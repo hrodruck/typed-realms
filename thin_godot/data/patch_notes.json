@@ -1,13 +1,22 @@
 {
-	"client_version": "0.3.0",
+	"client_version": "0.4.0",
 	"entries": [
+		{
+			"version": "0.4.0",
+			"date": "2026-11-28",
+			"items": [
+				"Scene Editor grid tools: a tools row with Brush, Replace, Rect, Fill and Pick, 50-step undo/redo, resize up to 30x30, Add Wall Border, and Replace everywhere.",
+				"Redesigned start screen.",
+				"The per-rule character limit is now 4000."
+			]
+		},
 		{
 			"version": "0.3.0",
 			"date": "2026-11-28",
 			"items": [
 				"Command history: Up and Down in the command box cycle through the prompts you sent this session. Down past the newest restores what you were typing.",
 				"Start-card realm picker: choose a realm on the start card. Continue appears when that realm has a saved run.",
-				"Long-rule levels: scenes with a rule over 2000 characters now open in the Scene Editor and the assistant, with a warning. Saving a new or edited long rule is still capped."
+				"Long-rule levels: scenes with very long rules now open in the Scene Editor and the assistant, with a warning. The per-rule limit is now 4000 characters."
 			]
 		},
 		{

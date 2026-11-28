@@ -50,9 +50,15 @@ func _initialize() -> void:
 		prev = entry
 		for line in entry["items"]:
 			blob += str(line).to_lower() + "\n"
+	_check(str(data.get("client_version", "")) == "0.4.0", "visible client version is 0.4.0")
+	_check(data["entries"][0]["version"] == "0.4.0", "0.4.0 is listed first")
+	_check(blob.contains("grid") and blob.contains("brush") and blob.contains("undo"), "notes mention the grid tools")
+	_check(blob.contains("start screen"), "notes mention the redesigned start screen")
+	_check(blob.contains("4000"), "notes mention the 4000-character rule limit")
+	_check(not blob.contains("2000"), "notes no longer mention the old 2000-character cap")
 	_check(blob.contains("command history"), "notes mention command history")
 	_check(blob.contains("realm picker") or blob.contains("start-card"), "notes mention the start-card realm picker")
-	_check(blob.contains("2000") or blob.contains("long-rule") or blob.contains("long rule"), "notes mention long-rule levels")
+	_check(blob.contains("long-rule") or blob.contains("long rule") or blob.contains("very long rules"), "notes mention long-rule levels")
 	_check(blob.contains("realm") and blob.contains("scene"), "notes mention realm/scene wording")
 	_check(blob.contains("combat") and blob.contains("action"), "notes mention the combat damage cap")
 	_check(blob.contains("bold") or blob.contains("**bold**"), "notes mention bold rendering")
