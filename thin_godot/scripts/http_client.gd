@@ -184,6 +184,7 @@ func create_and_start_session(starting_level: String = "") -> void:
 		_close_on_server(old_id)
 		save_session_id("")
 	_pending_starting_level = starting_level.strip_edges()
+	save_session_realm(_pending_starting_level)
 	_enqueue_game_request("create", HTTPClient.METHOD_POST, "/sessions", {})
 
 
@@ -878,7 +879,25 @@ static func save_session_id(id: String) -> void:
 	var cfg := ConfigFile.new()
 	cfg.load(_session_file)
 	cfg.set_value("session", "id", id)
+	if id.is_empty():
+		cfg.set_value("session", "realm", "")
 	cfg.save(_session_file)
+
+
+## The realm (starting entrypoint) the saved run began in; the start card offers Continue only
+## for that realm. "" means unknown (a run saved before this was recorded).
+static func save_session_realm(realm: String) -> void:
+	var cfg := ConfigFile.new()
+	cfg.load(_session_file)
+	cfg.set_value("session", "realm", realm)
+	cfg.save(_session_file)
+
+
+static func saved_session_realm() -> String:
+	var cfg := ConfigFile.new()
+	if cfg.load(_session_file) != OK:
+		return ""
+	return str(cfg.get_value("session", "realm", ""))
 
 
 static func saved_session_id() -> String:

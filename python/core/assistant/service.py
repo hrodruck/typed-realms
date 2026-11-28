@@ -20,7 +20,7 @@ from core.levels.dungeon import DUNGEON_MAX_LEVELS, check_dungeon_change, dungeo
 from core.levels.patch import (
     LevelPatchError,
     apply_and_check_patch,
-    split_cell,
+    player_left_grid,
     summarize_patch,
 )
 
@@ -232,21 +232,13 @@ def _clip_reply(text: str) -> str:
     return text if len(text) <= MAX_REPLY_CHARS else text[: MAX_REPLY_CHARS - 3].rstrip() + "..."
 
 
-def _player_cells(level: Mapping[str, Any]) -> int:
-    count = 0
-    for row in level.get("Grid") or []:
-        if isinstance(row, list):
-            count += sum(1 for cell in row if isinstance(cell, str) and "PlayerBody" in split_cell(cell))
-    return count
-
-
 async def _check_patch(level: dict[str, Any], patch: dict[str, Any]) -> dict[str, Any]:
     """Apply the model's patch with the structural checks only (no content-safety call)."""
     ops = patch.get("ops")
     if isinstance(ops, list) and len(ops) > MAX_PATCH_OPS_PER_REPLY:
         raise LevelPatchError(f"Too many ops ({len(ops)}); at most {MAX_PATCH_OPS_PER_REPLY} per reply.")
     patched = await apply_and_check_patch(level, patch, moderate=False)
-    if _player_cells(level) == 1 and _player_cells(patched) != 1:
+    if player_left_grid(level, patched):
         raise LevelStructureError("PlayerBody must stay on the Grid exactly once.")
     return patched
 

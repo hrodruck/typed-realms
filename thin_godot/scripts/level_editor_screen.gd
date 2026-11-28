@@ -481,8 +481,9 @@ func _on_level_validate_approved() -> void:
 			_populate_from_level(data)
 			_set_busy(false)
 			_clear_error()
-			if _load_note != "" and status_label:
-				status_label.text = _load_note
+			var load_status := (_load_note + " " + LevelData.long_rules_warning(data.get("Behaviors", {}))).strip_edges()
+			if load_status != "" and status_label:
+				status_label.text = load_status
 				status_label.visible = true
 			_load_note = ""
 		PendingAction.SAVE:
@@ -505,6 +506,10 @@ func _on_level_validate_approved() -> void:
 			_trigger_download(data)
 			_set_busy(false)
 			_clear_error()
+			var download_warning := LevelData.long_rules_warning(data.get("Behaviors", {}))
+			if download_warning != "" and status_label:
+				status_label.text = download_warning
+				status_label.visible = true
 		_:
 			_set_busy(false)
 
@@ -535,7 +540,7 @@ func _on_level_apply_rejected(detail: String) -> void:
 	_pending_action = PendingAction.NONE
 	_pending_level_data = {}
 	_set_busy(false)
-	_show_error("Apply rejected: %s" % detail)
+	_show_error(LevelData.apply_rejection_message(detail))
 
 
 func _on_backend_error(message: String) -> void:

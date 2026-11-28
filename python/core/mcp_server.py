@@ -23,10 +23,10 @@ from core.levels import LevelRepository
 from core.levels.dungeon import DUNGEON_MAX_LEVELS, check_dungeon_change
 from core.levels.patch import (
     MAX_PATCH_OPS,
-    split_cell,
     LevelPatchError,
     LevelPatchRejectedError,
     apply_and_check_patch,
+    player_left_grid,
     summarize_patch,
     validate_level_dict,
 )
@@ -61,15 +61,6 @@ def _too_large(level: Any) -> bool:
         return len(json.dumps(level, ensure_ascii=False)) > MAX_LEVEL_JSON_CHARS
     except (TypeError, ValueError):
         return True
-
-
-def _player_cells(level: dict[str, Any]) -> int:
-    grid = level.get("Grid") or []
-    return sum(
-        1
-        for row in grid if isinstance(row, list)
-        for cell in row if isinstance(cell, str) and "PlayerBody" in split_cell(cell)
-    )
 
 
 _UNNAMED = "_your_level"
@@ -230,7 +221,7 @@ def build_mcp_server(
         except ModerationUnavailableError:
             return {"ok": False, "error": "safety_check_unavailable",
                     "message": "The content-safety check is unavailable right now. Try again later."}
-        if _player_cells(level) == 1 and _player_cells(patched) != 1:
+        if player_left_grid(level, patched):
             return {"ok": False, "error": "structure", "message": "PlayerBody must stay on the Grid exactly once."}
         name = str(level.get("level_name") or "").replace(".json", "").strip() or _UNNAMED
         dungeon = _dungeon_error(get_repo(), levels, name, level, patched)

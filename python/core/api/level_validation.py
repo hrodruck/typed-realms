@@ -6,6 +6,8 @@ MCP tools, headless tests) can share the exact checks the API endpoints use.
 
 from __future__ import annotations
 
+from typing import Mapping
+
 from .behaviors_validation import BehaviorsValidationError, validate_behaviors_dict
 from .models import LevelApplyRequest
 
@@ -27,8 +29,17 @@ def _is_identifier(text: str) -> bool:
     return all((c.isalnum() and c.isascii()) or c == "_" for c in text)
 
 
-def validate_level_structure(body: LevelApplyRequest, *, require_name: bool = False) -> None:
-    """Shared structural checks for apply/register/sync and level patches (no moderation)."""
+def validate_level_structure(
+    body: LevelApplyRequest,
+    *,
+    require_name: bool = False,
+    unchanged_rules_from: Mapping[str, str] | None = None,
+) -> None:
+    """Shared structural checks for apply/register/sync and level patches (no moderation).
+
+    ``unchanged_rules_from``: only for level patches. Rules identical to this baseline keep
+    passing even when over the length limit; every new or edited rule is still capped.
+    """
     level_name = (body.level_name or "").strip()
     if require_name and not level_name:
         raise LevelStructureError("level_name is required.")
@@ -84,6 +95,6 @@ def validate_level_structure(body: LevelApplyRequest, *, require_name: bool = Fa
         raise LevelStructureError("PlayerInstructions is too long (max 2048 characters).")
 
     try:
-        validate_behaviors_dict(body.Behaviors or {})
+        validate_behaviors_dict(body.Behaviors or {}, unchanged_from=unchanged_rules_from)
     except BehaviorsValidationError as e:
         raise LevelStructureError(str(e)) from e
