@@ -139,7 +139,7 @@ func _test_screen_flow() -> void:
 			screen.load_library_button, screen.delete_library_button, screen.restore_version_button,
 			screen.apply_button, screen.play_from_start_button, screen.close_button]:
 		_check(b is Button and b.is_inside_tree(), "button built: %s" % (b.text if b else "null"))
-	_check(screen.apply_button.text == "Apply & Play Room" and screen.play_from_start_button.text == "Play from start", "action labels")
+	_check(screen.apply_button.text == "Apply & Play Scene" and screen.play_from_start_button.text == "Play from start", "action labels")
 	var panel = screen.assistant_panel
 	var panel_buttons: Array = []
 	for n in panel.find_children("*", "Button", true, false):

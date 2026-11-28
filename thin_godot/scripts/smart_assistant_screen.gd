@@ -164,17 +164,17 @@ func _build() -> void:
 	var actions := HBoxContainer.new()
 	actions.add_theme_constant_override("separation", 8)
 	vbox.add_child(actions)
-	apply_button = _button("Apply & Play Room", "Saves this level to the library and applies it to the room you are playing.", _on_apply_pressed)
+	apply_button = _button("Apply & Play Scene", "Saves this scene to the library and applies it to the scene you are playing.", _on_apply_pressed)
 	actions.add_child(apply_button)
 	actions.add_child(VSeparator.new())
 	var start_label := Label.new()
 	start_label.text = "Start room:"
 	actions.add_child(start_label)
 	start_option = OptionButton.new()
-	start_option.tooltip_text = "First room of the dungeon"
+	start_option.tooltip_text = "First scene of the realm"
 	start_option.custom_minimum_size = Vector2(180, 0)
 	actions.add_child(start_option)
-	play_from_start_button = _button("Play from start", "Saves this level to the library and plays its dungeon from the first room.", _on_play_from_start_pressed)
+	play_from_start_button = _button("Play from start", "Saves this scene to the library and plays its realm from the first scene.", _on_play_from_start_pressed)
 	actions.add_child(play_from_start_button)
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -214,7 +214,7 @@ func _build_left_pane() -> Control:
 	level_name_edit.text_changed.connect(_on_level_name_changed)
 	left.add_child(level_name_edit)
 	entrypoint_check = CheckBox.new()
-	entrypoint_check.text = "Entrypoint (a dungeon's first room)"
+	entrypoint_check.text = "Entrypoint (a realm's first scene)"
 	entrypoint_check.toggled.connect(_on_entrypoint_toggled)
 	left.add_child(entrypoint_check)
 
@@ -812,7 +812,7 @@ func _on_apply_pressed() -> void:
 		return
 	var lvl_name := str(data["level_name"])
 	if not LevelLibrary.save_level(lvl_name, data):
-		_show_error("Failed to save level to local library.")
+		_show_error("Failed to save scene to local library.")
 		return
 	_level = data.duplicate(true)
 	_refresh_library_list(lvl_name)
@@ -901,12 +901,12 @@ func _on_play_from_start_pressed() -> void:
 	if data.is_empty():
 		return
 	if start_option.item_count == 0 or start_option.selected < 0:
-		_show_error("No entrypoint level to start from. Mark a first room as Entrypoint and save it.")
+		_show_error("No entrypoint scene to start from. Mark a first scene as Entrypoint and save it.")
 		return
 	var lvl_name := str(data["level_name"])
 	# Unchanged levels add no version (see LevelLibrary.save_level).
 	if not LevelLibrary.save_level(lvl_name, data, "saved before play from start"):
-		_show_error("Failed to save level to local library.")
+		_show_error("Failed to save scene to local library.")
 		return
 	_level = data.duplicate(true)
 	var entrypoint := start_option.get_item_text(start_option.selected)
@@ -950,7 +950,7 @@ func _clear_error() -> void:
 # --- Next step after the assistant changes the level ---
 
 func _on_assistant_change_accepted(summary: String) -> void:
-	show_next_step("Saved \"%s\" to your library. Next: press Apply & Play Room to see it in the room you are playing, or Play from start to replay the dungeon." % summary)
+	show_next_step("Saved \"%s\" to your library. Next: press Apply & Play Scene to see it in the scene you are playing, or Play from start to replay the realm." % summary)
 
 
 func _on_proposal_pending_changed(is_pending: bool) -> void:

@@ -71,7 +71,7 @@ func _build() -> void:
 
 	var head := HBoxContainer.new()
 	var title := Label.new()
-	title.text = "Level assistant"
+	title.text = "Scene assistant"
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(title)
 	var close_button := Button.new()
@@ -113,32 +113,32 @@ func _build() -> void:
 	var buttons := HBoxContainer.new()
 	_accept_button = Button.new()
 	_accept_button.text = "Accept change"
-	_accept_button.tooltip_text = "Apply this change to the level and save it as a new library version."
+	_accept_button.tooltip_text = "Apply this change to the scene and save it as a new library version."
 	_accept_button.add_theme_color_override("font_color", SEND_COLOR)
 	_accept_button.pressed.connect(_on_accept_pressed)
 	buttons.add_child(_accept_button)
 	_accept_grid_button = Button.new()
 	_accept_grid_button.name = "AcceptGridButton"
 	_accept_grid_button.text = "Grid only"
-	_accept_grid_button.tooltip_text = "Accept only the grid, objects and arrival text of each changed level; keep their behaviors. New levels are saved whole."
+	_accept_grid_button.tooltip_text = "Accept only the grid, objects and arrival text of each changed scene; keep their behaviors. New scenes are saved whole."
 	_accept_grid_button.pressed.connect(_on_accept_pressed.bind(LevelData.PART_GRID))
 	buttons.add_child(_accept_grid_button)
 	_accept_behaviors_button = Button.new()
 	_accept_behaviors_button.name = "AcceptBehaviorsButton"
 	_accept_behaviors_button.text = "Behaviors only"
-	_accept_behaviors_button.tooltip_text = "Accept only the behaviors and player instructions of each changed level; keep their grid. New levels are saved whole."
+	_accept_behaviors_button.tooltip_text = "Accept only the behaviors and player instructions of each changed scene; keep their grid. New scenes are saved whole."
 	_accept_behaviors_button.pressed.connect(_on_accept_pressed.bind(LevelData.PART_BEHAVIORS))
 	buttons.add_child(_accept_behaviors_button)
 	_undo_button = Button.new()
 	_undo_button.text = "Undo"
-	_undo_button.tooltip_text = "Before Accept: discard the proposal. After Accept: go back to the previous level (saved as a new version)."
+	_undo_button.tooltip_text = "Before Accept: discard the proposal. After Accept: go back to the previous scene (saved as a new version)."
 	_undo_button.pressed.connect(_on_undo_pressed)
 	buttons.add_child(_undo_button)
 	_diff_box.add_child(buttons)
 	vbox.add_child(_diff_box)
 
 	_input = TextEdit.new()
-	_input.placeholder_text = "Ask for ideas or a change to this level..."
+	_input.placeholder_text = "Ask for ideas or a change to this scene..."
 	_input.custom_minimum_size = Vector2(0, 70)
 	_input.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY
 	vbox.add_child(_input)
@@ -280,7 +280,7 @@ func on_assistant_replied(data: Dictionary) -> void:
 	var dungeon_size: int = (data.get("dungeon") as Array).size() if data.get("dungeon") is Array else 0
 	# No patch view without the level the request was made from (e.g. another level was opened).
 	if (has_current or not others.is_empty()) and not _sent_level.is_empty() and cap > 0 and dungeon_size > cap:
-		_append_note("That change would make this dungeon %d levels; the limit is %d. Nothing was changed." % [dungeon_size, cap])
+		_append_note("That change would make this realm %d scenes; the limit is %d. Nothing was changed." % [dungeon_size, cap])
 		_offer_retry()
 	elif (has_current or not others.is_empty()) and not _sent_level.is_empty():
 		var before: Dictionary = _sent_level
@@ -299,13 +299,13 @@ func on_assistant_replied(data: Dictionary) -> void:
 	elif data.get("patch") is Dictionary:
 		# A patch without a checked level (or the level it was made for is gone): never a silent no-op.
 		push_warning("[assistant] patch came back without a usable level: level=%s" % typeof(level))
-		_append_note("A change came back but could not be shown, so the level is unchanged. Press Retry to ask again.")
+		_append_note("A change came back but could not be shown, so the scene is unchanged. Press Retry to ask again.")
 		_offer_retry()
 	elif not str(data.get("patch_error", "")).is_empty():
-		_append_note("No change proposed: " + str(data.get("patch_error")) + " The level is unchanged. Press Retry to ask again.")
+		_append_note("No change proposed: " + str(data.get("patch_error")) + " The scene is unchanged. Press Retry to ask again.")
 		_offer_retry()
 	elif bool(data.get("retry_suggested", false)) or claims_change(reply):
-		_append_note("No change came with this reply, so the level is unchanged. Press Retry to ask again.")
+		_append_note("No change came with this reply, so the scene is unchanged. Press Retry to ask again.")
 		_offer_retry()
 	_update_controls()
 
@@ -336,7 +336,7 @@ static func other_level_changes(data: Dictionary, current_name: String) -> Array
 static func changed_level_names(proposal: Dictionary) -> Array[String]:
 	var names: Array[String] = []
 	if proposal.get("level") is Dictionary and not (proposal["level"] as Dictionary).is_empty():
-		names.append(str((proposal.get("before", {}) as Dictionary).get("level_name", "this level")))
+		names.append(str((proposal.get("before", {}) as Dictionary).get("level_name", "this scene")))
 	for c in proposal.get("changes", []):
 		names.append(str(c["level_name"]) + (" (new)" if c.get("new", false) else ""))
 	return names
@@ -409,7 +409,7 @@ func _on_accept_pressed(part: String = LevelData.PART_ALL) -> void:
 	var has_current := not current_level.is_empty()
 	if part == LevelData.PART_GRID and (pending.get("changes", []) as Array).any(func(c): return c.get("new", false)):
 		# New levels are linked through exit rules, which are behaviors: grid only would orphan them.
-		_set_status("This change creates new levels, linked through behaviors. Use Accept change or Behaviors only.")
+		_set_status("This change creates new scenes, linked through behaviors. Use Accept change or Behaviors only.")
 		return
 	if not has_current and others.is_empty():
 		_set_status("This change has nothing in the %s part. Pick another option, or Undo." % ("grid" if part == LevelData.PART_GRID else "behaviors"))
@@ -433,7 +433,7 @@ func _on_accept_pressed(part: String = LevelData.PART_ALL) -> void:
 	_append_note("Accepted and saved to your library: " + summary + where)
 	pending = {}
 	_diff_title.text = "Accepted. Undo goes back to the previous version."
-	_proposal_banner.text = "Saved. To see it in the game, press Apply & Play Room below (or Play from start)."
+	_proposal_banner.text = "Saved. To see it in the game, press Apply & Play Scene below (or Play from start)."
 	_set_status("")
 	_update_controls()
 	proposal_pending_changed.emit(false)
@@ -480,7 +480,7 @@ func _show_diff(before: Dictionary, after: Dictionary, summary: String, others: 
 	var rows := LevelDiff.diff(before, after) if not after.is_empty() else []
 	if not others.is_empty():
 		if not rows.is_empty():
-			rows.push_front({"section": "Level", "item": str(before.get("level_name", "this level")), "before": "", "after": "", "header": true})
+			rows.push_front({"section": "Scene", "item": str(before.get("level_name", "this scene")), "before": "", "after": "", "header": true})
 		var template := LevelData.load_template()
 		for c in others:
 			var base: Dictionary = c["before"]

@@ -6,7 +6,7 @@ extends Control
 
 const TITLE := "How to play"
 const NO_INSTRUCTIONS := "Type what you want to do in the box at the bottom and press Enter."
-const RECOMPUTE_TEXT := "[b]Recompute[/b]\nDidn't like how your last action played out? Press Recompute to undo it and have the game play that same action again. The game works it out from scratch, so the result can be different.\n\n• It only redoes your most recent action.\n• If that action took you into another room, you are put back in the previous room first.\n• It doesn't change what you typed. To try something different, just type a new action instead."
+const RECOMPUTE_TEXT := "[b]Recompute[/b]\nDidn't like how your last action played out? Press Recompute to undo it and have the game play that same action again. The game works it out from scratch, so the result can be different.\n\n• It only redoes your most recent action.\n• If that action took you into another scene, you are put back in the previous scene first.\n• It doesn't change what you typed. To try something different, just type a new action instead."
 
 var _instructions := ""
 var _body: RichTextLabel
@@ -17,7 +17,7 @@ static func build_bbcode(instructions: String) -> String:
 	var level_text := instructions.strip_edges()
 	if level_text.is_empty():
 		level_text = NO_INSTRUCTIONS
-	return "[b]This level[/b]\n" + level_text + "\n\n" + RECOMPUTE_TEXT
+	return "[b]This scene[/b]\n" + level_text + "\n\n" + RECOMPUTE_TEXT
 
 
 func _ready() -> void:

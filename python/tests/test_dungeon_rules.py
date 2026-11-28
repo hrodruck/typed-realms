@@ -42,20 +42,20 @@ def test_zero_entry_levels_allowed_but_warned():
     levels = chain("a", 3, entry=False)
     after = dict(levels, a_2=lvl("a_1"))
     assert check_dungeon_change(["a_2"], levels, after) == []
-    assert "no entry level" in entrypoint_warning("a_1", levels)
+    assert "no entry scene" in entrypoint_warning("a_1", levels)
 
 
 def test_link_merging_two_entries_is_rejected():
     before = {**chain("a", 2), **chain("b", 2)}
     after = dict(before, a_1=lvl("b_0"))
     problems = check_dungeon_change(["a_1"], before, after)
-    assert len(problems) == 1 and "only one entry level" in problems[0] and "a_0, b_0" in problems[0]
+    assert len(problems) == 1 and "only one entry scene" in problems[0] and "a_0, b_0" in problems[0]
 
 
 def test_marking_a_second_entry_is_rejected():
     before = chain("a", 3)
     after = dict(before, a_2=lvl(entry=True))
-    assert "only one entry level" in " ".join(check_dungeon_change(["a_2"], before, after))
+    assert "only one entry scene" in " ".join(check_dungeon_change(["a_2"], before, after))
 
 
 def test_cap_exactly_ten_ok_eleven_rejected():
@@ -65,7 +65,7 @@ def test_cap_exactly_ten_ok_eleven_rejected():
     assert check_dungeon_change(["a_8", "a_9"], before, ten) == []
     eleven = dict(ten, a_9=lvl("a_10"), a_10=lvl())
     problems = check_dungeon_change(["a_9", "a_10"], ten, eleven)
-    assert problems and f"at most {DUNGEON_MAX_LEVELS} levels" in problems[0] and "11 levels" in problems[0]
+    assert problems and f"at most {DUNGEON_MAX_LEVELS} scenes" in problems[0] and "11 scenes" in problems[0]
 
 
 def test_link_merging_past_the_cap_is_rejected():
@@ -81,7 +81,7 @@ def test_unlinking_splits_and_each_part_keeps_its_own_rules():
     assert dungeon_of("a_2", after) == {"a_2", "a_3"}
     assert check_dungeon_change(["a_1"], before, after) == []
     assert entrypoint_warning("a_0", after) == ""
-    assert "no entry level" in entrypoint_warning("a_3", after)
+    assert "no entry scene" in entrypoint_warning("a_3", after)
 
 
 def test_cycles_and_self_links():
@@ -102,7 +102,7 @@ def test_deleting_the_entry_level_leaves_a_warning():
     levels = chain("a", 3)
     after = {k: v for k, v in levels.items() if k != "a_0"}
     assert entrypoints_in(dungeon_of("a_1", after), after) == []
-    assert "no entry level" in entrypoint_warning("a_1", after)
+    assert "no entry scene" in entrypoint_warning("a_1", after)
 
 
 def test_already_broken_dungeon_stays_editable_but_cannot_get_worse():
@@ -171,7 +171,7 @@ async def test_apply_blocks_a_second_entry_in_the_dungeon(api):
         sid = (await c.post("/sessions")).json()["session_id"]
         # Links into the published one-tool dungeon, whose entry is 00_one_tool.
         r = await c.post(f"/sessions/{sid}/levels/register", json=_room("my_side_room", "one_tool_east", True))
-        assert r.status_code == 400 and "only one entry level" in r.json()["detail"]
+        assert r.status_code == 400 and "only one entry scene" in r.json()["detail"]
         r = await c.post(f"/sessions/{sid}/levels/register", json=_room("my_side_room", "one_tool_east", False))
         assert r.status_code == 200, r.text
 
@@ -183,4 +183,4 @@ async def test_play_from_start_warns_without_an_entry(api):
             "levels": {"lonely_a": lvl("lonely_b"), "lonely_b": lvl()},
         })
     assert r.status_code == 200
-    assert "no entry level" in r.json()["warning"]
+    assert "no entry scene" in r.json()["warning"]

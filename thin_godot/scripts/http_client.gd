@@ -87,7 +87,7 @@ const DEV_PATH_MARKER := "/godot-dev/"
 const GAME_CLIENT_TOKEN := "WihoQgMVg62zmfgzgdBByu6J2guObop3LuYY3Llfb0wUlB3KC0BXCoXWEK0dQQbMnEoGlDob0SR"
 
 ## Shown when the server refuses for the day (HTTP 429). The client never shows budget or quota figures.
-const ASSISTANT_LIMIT_MESSAGE := "The level assistant is resting for today. Try again tomorrow."
+const ASSISTANT_LIMIT_MESSAGE := "The scene assistant is resting for today. Try again tomorrow."
 const SPRITE_LIMIT_MESSAGE := "New sprites can't be drawn right now. Try again tomorrow. Existing sprites still show."
 
 @export var backend_url: String = PROD_BACKEND_URL

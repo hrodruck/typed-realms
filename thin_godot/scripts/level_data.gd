@@ -244,7 +244,7 @@ static func entry_conflict(level_name: String, result: Dictionary) -> String:
 				others.append(str(n))
 	if others.is_empty():
 		return ""
-	return "This dungeon already has an entry level (%s). A dungeon has only one: unmark it there first." % ", ".join(others)
+	return "This realm already has an entry scene (%s). A realm has only one: unmark it there first." % ", ".join(others)
 
 
 ## `edited`'s grid part, behaviors part, or all of it, on top of `base` (the latest saved version).

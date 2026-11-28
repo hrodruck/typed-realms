@@ -252,7 +252,7 @@ async def test_apply_patch_refuses_a_link_that_joins_two_entries(server, moderat
     # my_start is an entry; linking it into the published One Tool dungeon (entry 00_one_tool) is refused.
     patch = {"ops": [{"op": "set_behavior", "key": "Exit", "value": "EastExit leads to 'one_tool_east'."}]}
     out = (await _call(server, "apply_patch", {"level": _linked("my_start", entry=True), "patch": patch})).structured_content
-    assert out["ok"] is False and out["error"] == "dungeon" and "only one entry level" in out["message"]
+    assert out["ok"] is False and out["error"] == "dungeon" and "only one entry scene" in out["message"]
 
 
 async def test_apply_patch_counts_your_levels_for_the_cap(server, moderation):
@@ -264,7 +264,7 @@ async def test_apply_patch_counts_your_levels_for_the_cap(server, moderation):
     grow = {"ops": [{"op": "set_behavior", "key": "Exit", "value": "EastExit leads to 'my_r10'."}]}
     out = (await _call(server, "apply_patch", {"level": chain["my_r9"], "patch": grow,
                                                 "levels": {**chain, "my_r0": head, "my_r10": _linked("my_r10")}})).structured_content
-    assert out["ok"] is False and out["error"] == "dungeon" and "11 levels" in out["message"]
+    assert out["ok"] is False and out["error"] == "dungeon" and "11 scenes" in out["message"]
 
 
 async def test_validate_level_enforces_one_entry(server, moderation):

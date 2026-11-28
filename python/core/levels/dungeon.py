@@ -186,12 +186,12 @@ def check_dungeon_change(
         entries = entrypoints_in(group, after)
         if len(group) > DUNGEON_MAX_LEVELS and len(group) > old_size:
             problems.append(
-                f"A dungeon can have at most {DUNGEON_MAX_LEVELS} levels; this change would make the dungeon "
-                f"of '{name}' {len(group)} levels."
+                f"A realm can have at most {DUNGEON_MAX_LEVELS} scenes; this change would make the realm "
+                f"of '{name}' {len(group)} scenes."
             )
         if len(entries) > MAX_ENTRYPOINTS_PER_DUNGEON and len(entries) > old_entries:
             problems.append(
-                f"A dungeon can have only one entry level; this change would give the dungeon of '{name}' "
+                f"A realm can have only one entry scene; this change would give the realm of '{name}' "
                 f"{len(entries)}: {', '.join(entries)}. Unmark all but one first."
             )
     return problems
@@ -202,7 +202,7 @@ def entrypoint_warning(level_name: str, levels: Mapping[str, Mapping[str, Any]])
     group = dungeon_of(level_name, levels)
     entries = entrypoints_in(group, levels)
     if not entries:
-        return "This dungeon has no entry level yet. Mark its first room as Entrypoint."
+        return "This realm has no entry scene yet. Mark its first scene as Entrypoint."
     if len(entries) > MAX_ENTRYPOINTS_PER_DUNGEON:
-        return f"This dungeon has {len(entries)} entry levels ({', '.join(entries)}); keep only one."
+        return f"This realm has {len(entries)} entry scenes ({', '.join(entries)}); keep only one."
     return ""

@@ -49,7 +49,7 @@ theme_override_constants/separation = 12
 [node name="TitleLabel" type="Label" parent="Panel/Margin/VBox"]
 layout_mode = 2
 theme_override_font_sizes/font_size = 28
-text = "Choose starting level"
+text = "Choose starting realm"
 horizontal_alignment = 1
 
 [node name="LevelOption" type="OptionButton" parent="Panel/Margin/VBox"]
