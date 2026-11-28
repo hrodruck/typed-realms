@@ -84,3 +84,24 @@ def test_only_the_hall_exit_lists_persistency_keys(level_repo: LevelRepository):
     for name, data in _levels(level_repo).items():
         has_keys = any("PersistencyKeys" in v for v in data["Behaviors"].values())
         assert has_keys == (name == HALL), name
+
+
+def test_founders_well_is_visible_beside_the_coins(level_repo: LevelRepository):
+    data = level_repo.get_level("01_treasure_dungeon")
+    well = data["Objects"]["FoundersWell"]
+    coins = data["Objects"]["OfferingCoins"]
+    assert well["in_grid"] and (well.get("sprite_description") or "").strip()
+    assert "well" in well["sprite_description"].lower()
+    well_cells, coin_cells = [], []
+    for r, row in enumerate(data["Grid"]):
+        for c, cell in enumerate(row):
+            names = {t.strip() for t in cell.split(";") if t.strip()}
+            if "FoundersWell" in names:
+                well_cells.append((r, c))
+                assert "OfferingCoins" not in names
+            if "OfferingCoins" in names:
+                coin_cells.append((r, c))
+    assert len(well_cells) == 1 and len(coin_cells) == 1
+    (wr, wc), (cr, cc) = well_cells[0], coin_cells[0]
+    assert max(abs(wr - cr), abs(wc - cc)) == 1
+    assert coins["in_grid"] and "rim" in coins["state"].lower()
