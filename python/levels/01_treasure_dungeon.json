@@ -57,13 +57,13 @@
       "z_index": 300,
       "in_grid": true,
       "state": "spring basin of clear, softly glowing water",
-      "sprite_description": "round stone spring basin with clear glowing water"
+      "sprite_description": "circular waist-high stone well with a carved mossy rim and a deep basin of clear glowing water"
     },
     "OfferingCoins": {
       "z_index": 310,
       "in_grid": true,
-      "state": "a handful of old offering coins on the basin floor (treasure)",
-      "sprite_description": "small pile of old coins glinting underwater"
+      "state": "a handful of old offering coins on the well's stone rim (treasure)",
+      "sprite_description": "small pile of old bronze offering coins on a stone rim"
     },
     "WellGuardian": {
       "z_index": 400,
@@ -144,8 +144,8 @@
       "Floor",
       "Floor",
       "Floor",
-      "Floor;FoundersWell;OfferingCoins",
-      "Floor",
+      "Floor;FoundersWell",
+      "Floor;OfferingCoins",
       "Floor",
       "Floor",
       "Floor",
