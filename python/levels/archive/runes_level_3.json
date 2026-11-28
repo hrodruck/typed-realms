@@ -1,0 +1,277 @@
+{
+  "Behaviors": {
+    "ActionValidity": "Allow any action the player describes when it is physically or logically plausible in a fantasy dungeon, given the visible properties of objects, entities, and the environment. Do not reject an action merely because it would create new effects, change state, or alter the grid. Resolve it with the existing rule systems, including RandomData checks, damage, state updates, Grid Delta, Optional Object Updates, Removal for remnants, and so on. Do not simulate an action that is physically impossible without means or capabilities the player lacks, such as walking through solid walls, lifting an entire building alone, or phasing through floors. Do not simulate an action that directly contradicts a specific, established behavior rule. Do not simulate an attempt to invent a new undefined magical power, to create an item from nothing, or to bypass a core mechanic without justification. Do not simulate a clear exploit, such as an infinite loop, uncontrolled duplication, or breaking the game state. Do allow and simulate, with a challenge, a creative but grounded use of the environment, carried items, or existing objects, such as an improvised tool, striking with a weapon, pushing a heavy object, or prying at a mechanism. Do allow and simulate a novel interaction with a substantial object or structure, including damaging it, moving it, clogging it, toppling it, or significantly altering it. Those actions should feel difficult and consequential. You may apply a difficulty check from 5 to 20, require multiple actions or an appropriate tool, produce an interesting side effect or a partial result, or combine those. Success must be earned. On success, make logical updates to the grid and to state. When you destroy or significantly alter an object, follow Removal and replace it with a remnant rather than deleting it. Prefer an interesting partial outcome over instant total success or total failure. When in doubt, bias toward disallowing the attempt.",
+    "AncientStone": "There is a kind of object called \"ancient stone\". The player can expose it to an element, one of water, fire, earth, air, dark, or light, through an interaction, and that transforms it into the corresponding rune. For example, expose to fire -> Firerune. When a rune is used, it reverts back to ancient stone and the stone remains in inventory.",
+    "Combat": "An entity generally has between 5 and 15 health. An attack deals 1 to 3 damage. At 0 health the entity is dead, and you update its state.",
+    "CoreSystems": "PlayerBody is a RigidBody. The player gets up to 2 actions on a turn. Each action allows 3 Manhattan movements. Every mob and every creature acts every turn, after the player. An action is either a Move or an Interact, and it is never both.",
+    "CreatureAction": "Every creature, monster, and mob must proactively make a decision on every turn.",
+    "Exit1": "This rule concerns Exit1. The exit opens only when all the dark runeslots in the room are filled. The sprite description for the exit when it's closed is \"An ancient ominous door with darkened decoration\". The exit closes again if any of the dark runeslots is emptied. It leads to runes_template.",
+    "Exit3": "This rule concerns Exit3. The exit opens only when all the fire runeslots in the room are filled. The sprite description for the exit when it's closed is \"An ancient ominous door with fiery glyphs\". The exit closes again if any of the fire runeslots is emptied. It leads to runes_template.",
+    "General": "A specific rule overrides a general rule. Keep the grid, the states, and ObjectKey consistent.",
+    "Hiding": "Hiding is possible only behind cover that hides.",
+    "Interaction": "An interaction generally affects adjacent tiles, at a Chebyshev distance ≤1.",
+    "Movement": "Change only the key of the object that is moving. Leave a background tile such as Floor, Wall, or Debris in place unless it is explicitly destroyed. Calculate movement with MANHATTAN distance.",
+    "RandomSystem": "For an uncertain result, use the RandomData numbers from 1 to 20 in order. Easy succeeds at ≥5. Medium succeeds at ≥10. Hard succeeds at ≥15. On a failed check, narrate a slip this time, not an impossibility, and say the player may try again unless a rule spends that chance. Use \"can't\", \"impossible\", \"won't work\", and \"too heavy/sturdy\" only for ActionValidity rejects, which consume no roll.",
+    "RangedActions": "This is an EXCEPTION to the general Interaction rule. Some actions can target a tile or an entity farther away than adjacent, at a Chebyshev distance > 1. Use that exception for an action that naturally reaches a distant target, such as throwing a carried item, for example the pebble, firing a projectile, or another ability that has inherent range. The player must have a reasonable way to affect that distant target, by carrying a throwable item, by possessing a ranged weapon, or by using a defined ability with range. It still costs 1 Interact action. There should be a reasonably clear path or line of effect. Resolve the effect in a plausible and conservative way. A greater distance usually means reduced accuracy, a weaker effect, or a higher chance of missing. An attempt to use a ranged action to create a powerful, magical, or undefined effect is still governed by ActionValidity, and ActionValidity may block it. Every other interaction that has no natural ranged component stays limited to adjacent tiles only, at a Chebyshev distance ≤1.",
+    "Removal": "When a creature or an object is killed or destroyed, do not take it off the grid entirely. Replace it with a remnant, such as a corpse or ruins, and update the States object so it shows what happened. Also update the state of every destroyed or killed entity so it marks that they are broken, or dead, or the like.",
+    "RigidBody": "A rigid body, including PlayerBody, cannot share a tile with another rigid body.",
+    "RuneCarrying": "The player can carry only 1 rune at a time.",
+    "RuneSlots": "Each runeslot accepts only its corresponding rune. Runeslot1 only accepts Firerune, and each other runeslot only accepts its own corresponding rune. A runeslot can update its sprite_description and its state when a rune is placed. The rune object itself must remain a separate entry in the same grid square, for example via \";Firerune\" in the cell key, rather than merging into the slot object. The player can pick up a rune from an adjacent runeslot. The player can place a carried rune into a matching empty runeslot.",
+    "RuneUsage": "A rune allows creative manipulation of its element. Firerune is the example for fire effects. After use, the rune loses its power and reverts to an \"ancient stone\".",
+    "SkeletonArcher": "The SkeletonArcher fires an arrow. The arrow hits when it takes a random value higher or equal than 7. The arrow always deals 2 damage."
+  },
+  "Entrypoint": false,
+  "Grid": [
+    [
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall",
+      "Floor;Exit2",
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "Floor",
+      "Floor",
+      "Floor;Firerune",
+      "Floor;PlayerBody",
+      "Floor;Earthrune",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor;Exit3"
+    ],
+    [
+      "Wall",
+      "Floor",
+      "RaisedPlatform",
+      "RaisedPlatform;SkeletonArcher",
+      "RaisedPlatform",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "Wall",
+      "Wall",
+      "RaisedPlatform;Exit1",
+      "Wall",
+      "Wall;Runeslot1",
+      "Wall;Runeslot5",
+      "Wall",
+      "Wall",
+      "Wall"
+    ]
+  ],
+  "InitialMessage": "You are the black knight with a red cape. You've been successfully teleported to the dungeon! Find a way out with the treasure.  Good luck!!\n",
+  "Objects": {
+    "Airrune": {
+      "in_grid": true,
+      "sprite_description": "pale blue inscribed stone with swirling wind patterns",
+      "state": "An air rune attuned to its slot",
+      "z_index": 100
+    },
+    "Darkrune": {
+      "in_grid": true,
+      "sprite_description": "black inscribed stone with shadowy void patterns",
+      "state": "A dark rune attuned to its slot",
+      "z_index": 100
+    },
+    "Earthrune": {
+      "in_grid": true,
+      "sprite_description": "brownish-green inscribed stone with earthy textures",
+      "state": "An earth rune attuned to its slot",
+      "z_index": 100
+    },
+    "Exit1": {
+      "in_grid": true,
+      "sprite_description": "An ancient ominous door with darkened decoration",
+      "state": "Closed",
+      "z_index": 100
+    },
+    "Exit2": {
+      "in_grid": true,
+      "sprite_description": "An ancient door with strange glyphs",
+      "state": "Closed",
+      "z_index": 100
+    },
+    "Exit3": {
+      "in_grid": true,
+      "sprite_description": "An ancient, ominous door with fiery glyphs",
+      "state": "Closed",
+      "z_index": 100
+    },
+    "Firerune": {
+      "in_grid": true,
+      "sprite_description": "glowing red inscribed stone with flame engravings",
+      "state": "A fire rune attuned to its slot",
+      "z_index": 100
+    },
+    "Floor": {
+      "in_grid": true,
+      "sprite_description": "gray stone dungeon floor",
+      "state": "sturdy stone",
+      "z_index": 100
+    },
+    "Inventory": {
+      "in_grid": true,
+      "sprite_description": "",
+      "state": "[]",
+      "z_index": 100
+    },
+    "Moonshine": {
+      "in_grid": true,
+      "sprite_description": "Some pale rays of light from above",
+      "state": "shining over the ground",
+      "z_index": 100
+    },
+    "PlayerBody": {
+      "in_grid": true,
+      "sprite_description": "armored adventurer with flowing red cape. Their armor is dark.",
+      "state": "Healthy warrior (20 health)",
+      "z_index": 100
+    },
+    "RaisedPlatform": {
+      "in_grid": true,
+      "sprite_description": "A raised stony platform, several feet above regular floor",
+      "state": "several feet above the ground\t",
+      "z_index": 100
+    },
+    "Runeslot1": {
+      "in_grid": true,
+      "sprite_description": "carved stone slot on the wall, empty and awaiting for a fire rune",
+      "state": "An amplifying place for elemental runes of power, empty and awaiting for the fire rune.",
+      "z_index": 100
+    },
+    "Runeslot2": {
+      "in_grid": true,
+      "sprite_description": "carved stone slot on the wall, swirling with gusts of wind",
+      "state": "An amplifying place for elemental runes of power, filled with rune Air",
+      "z_index": 100
+    },
+    "Runeslot3": {
+      "in_grid": true,
+      "sprite_description": "carved stone slot on the wall, glistening with flowing water",
+      "state": "An amplifying place for elemental runes of power, filled with rune Water",
+      "z_index": 100
+    },
+    "Runeslot4": {
+      "in_grid": true,
+      "sprite_description": "carved stone slot on the wall, sturdy and earthen with moss",
+      "state": "An amplifying place for elemental runes of power, filled with rune Earth",
+      "z_index": 100
+    },
+    "Runeslot5": {
+      "in_grid": true,
+      "sprite_description": "carved stone slot on the wall, empty and awaiting for a dark rune",
+      "state": "An amplifying place for elemental runes of power, fempty and awaiting for the dark rune.",
+      "z_index": 100
+    },
+    "Runeslot6": {
+      "in_grid": true,
+      "sprite_description": "carved stone slot on the wall, empty and awaiting for a light rune",
+      "state": "An amplifying place for elemental runes of power, empty and awaiting for the light rune.",
+      "z_index": 100
+    },
+    "SkeletonArcher": {
+      "in_grid": true,
+      "sprite_description": "A skeleton archer aiming their bow",
+      "state": "Agressive, firing arrows, full of dark energy and hatred",
+      "z_index": 100
+    },
+    "Wall": {
+      "in_grid": true,
+      "sprite_description": "Solid stone wall blocking the way.",
+      "state": "impenetrable",
+      "z_index": 100
+    },
+    "Waterrune": {
+      "in_grid": true,
+      "sprite_description": "deep blue inscribed stone with wave carvings",
+      "state": "Placed in Runeslot3",
+      "z_index": 100
+    }
+  },
+  "PlayerInstructions": "You have 2 actions per turn. Both can be either 1 movement or 1 interaction. Be creative!\nEach movement action allows 3 tiles in one of the 4 directions.\nInteractions can be anything within adjacent squares.",
+  "level_name": "runes_level_3"
+}

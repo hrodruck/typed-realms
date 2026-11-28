@@ -1,0 +1,577 @@
+"""
+TurnOrchestrator - Coordinates one turn: prompt → (mocked) LLM → parse → apply state.
+
+Real LLM calls (when client provided) are logged per-session to llm_logs/
+under the python root. These logs never leak to thin clients or players.
+"""
+
+from typing import Dict, Any, List, Optional
+import json
+import time
+
+from .session import GameSession
+from ..parser import ResponseParser
+from ..llm import BaseLLMClient
+from ..llm.mercury_client import SafetyGuardrailError
+from ..logging import log_llm_interaction
+
+SAFETY_PLAYER_VIEW = (
+    "Sorry. That message was stopped by a safety guardrail. "
+    "Please rephrase it and try again."
+)
+
+_log_failure_warned = False
+
+
+class TurnOrchestrator:
+    """Handles the full game loop for a session (start + turns + transitions)."""
+
+    def __init__(self, session: GameSession, llm_client: Optional[BaseLLMClient] = None, session_id: Optional[str] = None):
+        self.session = session
+        self.parser = ResponseParser()
+        self.llm_client = llm_client
+        self.session_id: str = session_id or f"orchestrator-{id(self)}"
+        self._last_response_text: str = ""
+        self._last_prompt_sent: str = ""
+        # Internal counter used only for naming LLM interaction log files.
+        # (The public turn number exposed to thin clients is managed by the API layer.)
+        self._llm_turn: int = 0
+        # Post-turn snapshots for human `snapshot` command.
+        # _last_completed_turn_snapshot = most recent turn that finished
+        # _penultimate_turn_snapshot   = the turn before that.
+        # Human `snapshot` (after doing an action) wants the penultimate one:
+        # "I just tried X, now save the state from the turn before I tried X".
+        self._last_completed_turn_snapshot: Optional[Dict[str, Any]] = None
+        self._penultimate_turn_snapshot: Optional[Dict[str, Any]] = None
+
+    # ------------------------------------------------------------------
+    # Public API
+    # ------------------------------------------------------------------
+
+    async def start_run(self, use_mock: bool = False, starting_level: Optional[str] = None) -> Dict[str, Any]:
+        """Start a brand new game run."""
+        initial_prompt = self.session.start_run(starting_level=starting_level)
+        self._last_prompt_sent = initial_prompt
+
+        t0 = time.perf_counter()
+        if use_mock or self.llm_client is None:
+            response_text = self._get_mock_initial_response()
+        else:
+            try:
+                response_text = await self.llm_client.generate(initial_prompt)
+                self._log_llm_interaction(initial_prompt, response_text, command="(start)")
+                self._llm_turn += 1
+            except Exception as e:
+                self._log_llm_interaction(initial_prompt, None, command="(start)", error=str(e))
+                raise
+        latency_ms = (time.perf_counter() - t0) * 1000
+
+        self._last_response_text = response_text
+
+        sections = self.parser.parse_response_sections(response_text)
+        processed = self.parser.process_response_data(
+            self.session._build_level_data_for_prompt(), sections
+        )
+
+        # Apply initial state
+        self.session.current_objects = processed.get("current_objects", self.session.current_objects)
+        self.session.current_grid = processed.get("current_grid", self.session.current_grid)
+        self.session.current_states = processed.get("current_states", self.session.current_states)
+
+        initial_msg = self.session.get_and_clear_initial_message()
+
+        result = {
+            "player_view": processed.get("player_view", "") + ("\n\n" + initial_msg if initial_msg else ""),
+            "level_name": self.session.current_level_name,
+            "prompt_sent": initial_prompt,
+            "simulator_response": response_text,
+            "has_ended": False,
+            "game_llm_latency_ms": round(latency_ms, 2),
+        }
+
+        # Capture the initial state as the "previous turn" for human snapshot
+        self._capture_completed_turn_snapshot(command="(start)")
+
+        return result
+
+    async def process_command(self, player_input: str, use_mock: bool = False) -> Dict[str, Any]:
+        """Process one player command and handle potential level transitions."""
+        self.session.backup_for_recompute(player_input)
+
+        prompt = self.session.build_turn_prompt(player_input)
+        self._last_prompt_sent = prompt
+
+        t0 = time.perf_counter()
+        if use_mock or self.llm_client is None:
+            response_text = self._get_mock_turn_response(player_input)
+        else:
+            try:
+                response_text = await self.llm_client.generate(prompt)
+                self._log_llm_interaction(prompt, response_text, command=player_input)
+                self._llm_turn += 1
+            except SafetyGuardrailError as e:
+                self._log_llm_interaction(prompt, None, command=player_input, error=str(e))
+                return {
+                    "player_view": SAFETY_PLAYER_VIEW,
+                    "safety_rejected": True,
+                    "has_ended": False,
+                    "has_won": False,
+                    "has_lost": False,
+                    "new_level": "",
+                    "prompt_sent": prompt,
+                    "simulator_response": "",
+                    "game_llm_latency_ms": round((time.perf_counter() - t0) * 1000, 2),
+                }
+            except Exception as e:
+                self._log_llm_interaction(prompt, None, command=player_input, error=str(e))
+                raise
+        latency_ms = (time.perf_counter() - t0) * 1000
+
+        self._last_response_text = response_text
+
+        sections = self.parser.parse_response_sections(response_text)
+        processed = self.parser.process_response_data(
+            self.session._build_level_data_for_prompt(), sections
+        )
+
+        result = {
+            "player_view": processed["player_view"],
+            "has_ended": processed["has_ended"],
+            "has_won": processed.get("has_won", False),
+            "has_lost": processed.get("has_lost", False),
+            "new_level": processed["new_level"],
+            "prompt_sent": prompt,
+            "simulator_response": response_text,
+            "game_llm_latency_ms": round(latency_ms, 2),
+        }
+
+        if processed["new_level"] and not (
+            processed.get("has_ended") and (processed.get("has_won") or processed.get("has_lost"))
+        ):
+            # Transition path:
+            # - Inside _handle: apply this turn's deltas to the *leaving* room (so player ends up at the exit in the saved state),
+            #   save the leaving room, then switch to target (rely on load_level for first-visit entry or saved state for returns),
+            #   apply carried persist data.
+            # - We still do not use the processed post-state as the live world for the *target* room.
+            self._handle_level_transition(processed)
+        else:
+            # Normal turn: apply the simulator's object/grid/state updates
+            self.session.current_objects = processed["current_objects"]
+            self.session.current_grid = processed["current_grid"]
+            self.session.current_states = processed["current_states"]
+
+        # Capture a clean snapshot of this completed turn (post-state) for human "previous turn" snapshots
+        self._capture_completed_turn_snapshot(command=player_input)
+
+        return result
+
+    async def recompute_last_turn(self) -> Dict[str, Any]:
+        """Restore previous state and re-run the last command (for debugging bad LLM output)."""
+        if not self.session.restore_from_backup():
+            return {"error": "No backup available for recompute"}
+
+        if not self.session.last_player_input:
+            return {"error": "No previous input to recompute"}
+
+        return await self.process_command(self.session.last_player_input)
+
+    # ------------------------------------------------------------------
+    # Turn Repro Snapshots support
+    # ------------------------------------------------------------------
+
+    def capture_last_turn_snapshot(
+        self, player_view: str = "", extra: Optional[Dict[str, Any]] = None
+    ) -> Optional[Dict[str, Any]]:
+        """
+        Build a rich repro snapshot for the *last completed turn*, using the
+        recompute backup (the pre-command Markov state + the command that was
+        issued for it) + the I/O that resulted.
+
+        This provides the pre-turn state + post-turn I/O bundle, which is useful
+        for recompute-style debugging (exact reproduction of a specific LLM call).
+        Human `snapshot` and agent tester snapshots now use capture_previous_turn_snapshot
+        instead (post-state of the penultimate turn, for "save the world as I last saw it").
+
+        Returns None if no backup from a previous turn is available.
+        """
+        import copy
+        import time
+
+        backup = self.session.get_recompute_backup()
+        if not backup:
+            return None
+
+        cmd = self.session.last_player_input or ""
+        extra = dict(extra or {})
+        # Note: player_view param is accepted for compatibility but is no longer
+        # stored as a top-level duplicate field (it is part of simulator_response).
+
+        # Pre-turn Markov state from the backup (the whole point of this method).
+        # Backup now includes behaviors (captured at the pre-turn moment).
+        pre_state = {
+            "objects": backup["objects"],
+            "grid": backup["grid"],
+            "behaviors": backup.get("behaviors", copy.deepcopy(self.session.current_behaviors)),
+            "states": backup["states"],
+        }
+
+        # Assemble directly (previous-turn semantics + post-turn I/O from live orchestrator).
+        # This replaces the old "build live then mutate" hack with an explicit construction.
+        snapshot = {
+            "version": 1,
+            "turn": -1,  # callers override with the real completed turn number
+            "timestamp": time.time(),
+            "level_name": self.session.current_level_name,
+            "command": cmd,
+            "state": pre_state,
+            "grid": copy.deepcopy(backup["grid"]),
+            # No top-level player_view (avoid duplication with simulator_response)
+            "simulator_prompt": getattr(self, "_last_prompt_sent", ""),
+            "simulator_response": getattr(self, "_last_response_text", ""),
+            "player_state": copy.deepcopy(self.session.current_states.get("PlayerBody", "")),
+            "goal_index": getattr(self.session, "current_goal_index", None),
+            "metadata": {
+                "captured_by": extra.get("captured_by", "unknown"),
+            },
+        }
+
+        if extra:
+            snapshot["metadata"].update({k: v for k, v in extra.items() if k != "captured_by"})
+            if "reasoning_context" in extra:
+                snapshot["reasoning_context"] = extra["reasoning_context"]
+
+        return snapshot
+
+    def _capture_completed_turn_snapshot(self, command: str) -> None:
+        """Internal: store clean post-turn snapshots of completed turns.
+
+        We keep two levels so that `snapshot` in human play can go back to
+        the turn *before* the most recent action the player took.
+        """
+        try:
+            from core.headless import repro_snapshot
+            new_snap = repro_snapshot.build_snapshot_dict(
+                turn=-1,
+                command=command,
+                session=self.session,
+                orchestrator=self,
+            )
+        except Exception:
+            new_snap = None
+
+        # Shift: the previous "last" becomes the penultimate
+        self._penultimate_turn_snapshot = self._last_completed_turn_snapshot
+        self._last_completed_turn_snapshot = new_snap
+
+    def capture_previous_turn_snapshot(
+        self, player_view: str = "", extra: Optional[Dict[str, Any]] = None
+    ) -> Optional[Dict[str, Any]]:
+        """
+        Return a clean snapshot of "the previous turn" for human play.
+
+        For the human `snapshot` command this means: the turn *before* the most
+        recent action the player just took.
+
+        Example the user wants:
+            look around  (Turn 2 result)
+            drink        (Turn 3 result)
+            snapshot     --> should give a clean snapshot of Turn 2 ("look around")
+
+        This uses the penultimate completed-turn data (post-state + matching view
+        from when that turn actually finished).
+
+        Returns None if we don't have a turn before the most recent one yet.
+        """
+        if not self._penultimate_turn_snapshot:
+            return None
+
+        import copy
+
+        snap = copy.deepcopy(self._penultimate_turn_snapshot)
+
+        # Do not override player_view here. The snapshot was built at turn completion time
+        # with the correct view for that turn (now only present inside simulator_response
+        # to avoid duplicate fields in the snapshot format).
+
+        if extra:
+            snap.setdefault("metadata", {})
+            snap["metadata"].update({k: v for k, v in extra.items() if k != "captured_by"})
+            if "captured_by" in extra:
+                snap["metadata"]["captured_by"] = extra["captured_by"]
+            if "reasoning_context" in extra:
+                snap["reasoning_context"] = extra["reasoning_context"]
+
+        return snap
+
+    def restore_from_snapshot(self, snapshot: Dict[str, Any]) -> None:
+        """
+        Restore a GameSession to the Markov state recorded in a snapshot.
+        Also restores the last prompt/response fields for debug visibility.
+
+        This is a convenience wrapper around the single canonical
+        GameSession.restore_markov_state (strict, single path).
+        """
+        state = snapshot.get("state", {})
+        self.session.restore_markov_state(state)
+
+        if "level_name" in snapshot:
+            self.session.current_level_name = snapshot["level_name"]
+
+        # Restore last I/O so "last" / debug commands see the snapshot's history
+        self._last_prompt_sent = snapshot.get("simulator_prompt", "")
+        self._last_response_text = snapshot.get("simulator_response", "")
+
+    # ------------------------------------------------------------------
+    # Internal helpers
+    # ------------------------------------------------------------------
+
+    def _handle_level_transition(self, processed: Dict[str, Any]) -> None:
+        """On NewLevel: apply the LLM-provided leaving deltas (player moved to exit
+        in the *current* room) to the live state, then save the room (so return visits
+        re-enter at the door used). Then extract persist, load/restore *target* room
+        (rely on load_level for first-visit entry position), apply carried data.
+        """
+        new_level = processed["new_level"]
+        persist_keys = processed.get("persistency_keys", [])
+
+        leaving_level = self.session.current_level_name
+        if leaving_level:
+            # Apply deltas from this transition turn that position the player at the exit
+            # *in the leaving room*. This makes the saved snapshot have the player at
+            # the door used (for correct re-entry position on future return).
+            # We only do this for the leaving room; target gets its own placement.
+            self.session.current_objects = processed.get("current_objects", self.session.current_objects)
+            self.session.current_grid = processed.get("current_grid", self.session.current_grid)
+            self.session.current_states = processed.get("current_states", self.session.current_states)
+
+            self.session.save_current_room_state()
+
+        # Extract carry-over (player object etc.) from the (now exit-positioned) leaving state.
+        self.session.extract_persistent_data(persist_keys)
+
+        # Restore saved state if previously visited this room; else fresh template.
+        restored = self.session._restore_room_state(new_level)
+        if not restored:
+            if not self.session.load_level(new_level):
+                print(f"Orchestrator: FAILED level transition to {new_level}")
+                return
+
+        # Merge latest carried attributes (health, inv, etc.) onto the (restored or fresh) target.
+        self.session.apply_persistent_data()
+
+        # Position: for first visit rely on load_level (template entry). For return visits
+        # the restored grid already has the player at the exit used when we left last time.
+        # No forced template placement on restore.
+
+        print(f"Orchestrator: Level transition complete -> {self.session.current_level_name}")
+
+        # Stash carried message (used only on fresh start_run for now; "not yet" for mid-run)
+        carried_msg = processed.get("message_to_new_level", "")
+        if carried_msg:
+            self.session._initial_message_cache[self.session.current_level_name] = carried_msg
+
+    # ------------------------------------------------------------------
+    # LLM interaction logging (per-session, never leaks to clients/players)
+    # ------------------------------------------------------------------
+
+    def _log_llm_interaction(
+        self,
+        prompt: str,
+        response: Optional[str],
+        *,
+        command: Optional[str] = None,
+        error: Optional[str] = None,
+    ) -> None:
+        """Best-effort log of one round-trip to the game simulator LLM."""
+        try:
+            model = getattr(self.llm_client, "default_model", None) if self.llm_client else None
+            log_llm_interaction(
+                self.session_id,
+                turn=self._llm_turn,
+                prompt=prompt,
+                response=response,
+                command=command,
+                error=error,
+                model=model,
+            )
+        except Exception as e:
+            # Logging must never affect gameplay, but for diagnosis we surface
+            # the first failure (otherwise it is too easy for the directory
+            # to stay empty with zero feedback even when real LLM calls succeed).
+            global _log_failure_warned
+            if not _log_failure_warned:
+                print(f"[Orchestrator] WARNING: LLM interaction logging failed for session {self.session_id}: {e}")
+                _log_failure_warned = True
+
+    # ------------------------------------------------------------------
+    # Mocked LLM Responses (Phase 2 only)
+    # ------------------------------------------------------------------
+
+    def _get_mock_initial_response(self) -> str:
+        """Mocked response for the very first level load."""
+        return """
+<response>
+### Player View
+You arrive in a mysterious fountain room.
+
+### Optional Object Updates
+{
+  "PlayerBody": {
+    "z_index": 500,
+    "in_grid": true,
+    "state": "Healthy warrior (20 health)",
+    "sprite_description": "armored adventurer with flowing red cape"
+  }
+}
+
+### Grid Delta
+{}
+
+### Ending Status
+{
+  "HasEnded": false,
+  "NewLevel": ""
+}
+</response>
+"""
+
+    def _mock_persistency_keys(self) -> List[str]:
+        """Build PersistencyKeys for mocked transitions (mirrors prompt contract)."""
+        keys = ["PlayerBody", "Inventory"]
+        inv_state = self.session.current_states.get("Inventory", "")
+        if not inv_state:
+            inv_obj = self.session.current_objects.get("Inventory", {})
+            inv_state = inv_obj.get("state", "")
+        try:
+            items = json.loads(inv_state) if isinstance(inv_state, str) else (inv_state or [])
+        except json.JSONDecodeError:
+            items = []
+
+        for item in items:
+            if not isinstance(item, str):
+                continue
+            for behavior_key, rule_text in self.session.current_behaviors.items():
+                if behavior_key in keys:
+                    continue
+                if item in rule_text and "Inventory" in rule_text:
+                    keys.append(behavior_key)
+                    break
+        return keys
+
+    def _get_mock_turn_response(self, player_input: str) -> str:
+        """Returns plausible mocked responses for testing transitions."""
+        cmd = player_input.lower()
+
+        if "mock die" in cmd or cmd.strip() == "die":
+            return """
+<response>
+### Player View
+You collapse, dead.
+
+### Optional Object Updates
+{
+  "PlayerBody": {
+    "z_index": 500,
+    "in_grid": true,
+    "state": "Dead warrior (0 health)",
+    "sprite_description": "lifeless armored body"
+  }
+}
+
+### Grid Delta
+{}
+
+### Ending Status
+{
+  "HasEnded": true,
+  "HasWon": false,
+  "HasLost": true,
+  "NewLevel": "",
+  "PersistencyKeys": [],
+  "MessageToNewLevel": ""
+}
+</response>
+"""
+
+        if "exit" in cmd or "south" in cmd:
+            # Simulate reaching the exit and triggering transition.
+            # Include leaving deltas so that when applied before save, the leaving room
+            # has the player positioned at the exit used (for correct re-entry later).
+            persist_keys = json.dumps(self._mock_persistency_keys())
+            return f"""
+<response>
+### Player View
+You step through the dark exit. The world shifts.
+
+### Optional Object Updates
+{{
+  "PlayerBody": {{
+    "z_index": 500,
+    "in_grid": true,
+    "state": "Healthy warrior (19 health)",
+    "sprite_description": "armored adventurer with flowing red cape"
+  }}
+}}
+
+### Grid Delta
+{{
+  "5,4": "Floor",
+  "6,4": "Floor;PlayerBody"
+}}
+
+### Ending Status
+{{
+  "HasEnded": false,
+  "NewLevel": "treasure_dungeon_level_2",
+  "PersistencyKeys": {persist_keys},
+  "MessageToNewLevel": "You escaped the fountain room. The player is still healthy. Player key is PlayerBody."
+}}
+</response>
+"""
+
+        if "move" in cmd or "north" in cmd or "west" in cmd:
+            return """
+<response>
+### Player View
+You move carefully through the room.
+
+### Optional Object Updates
+{
+  "PlayerBody": {
+    "z_index": 500,
+    "in_grid": true,
+    "state": "Healthy warrior (20 health)",
+    "sprite_description": "armored adventurer with flowing red cape"
+  }
+}
+
+### Grid Delta
+{
+  "4,3": "Floor;PlayerBody"
+}
+
+### Ending Status
+{
+  "HasEnded": false,
+  "NewLevel": ""
+}
+</response>
+"""
+
+        return """
+<response>
+### Player View
+You wait and observe your surroundings.
+
+### Optional Object Updates
+{}
+
+### Grid Delta
+{}
+
+### Ending Status
+{
+  "HasEnded": false
+}
+</response>
+"""

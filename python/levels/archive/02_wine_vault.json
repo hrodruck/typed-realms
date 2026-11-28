@@ -1,0 +1,108 @@
+{
+  "Behaviors": {
+    "General": "When a specific rule and a general rule disagree, follow the specific rule. Keep the grid, the states, and ObjectKey consistent.",
+    "CoreSystems": "PlayerBody is a RigidBody. The player gets up to 2 actions on a turn. Each action allows 3 Manhattan movements. Each action is either a Move or an Interact. An action is never both. Run a creature phase after the player.",
+    "ActionValidity": "Allow a physically plausible use of the casks, the torch, thrown bottles, and the stair. Do not let the player walk through a RigidBody, invent new magic, or duplicate items. A creative attempt that this room does not name uses a Medium DC 10 and a partial result. When in doubt, refuse only an exploit or an impossibility.",
+    "Movement": "Use Manhattan paths only. A movement action covers at most 3 tiles. In Grid Delta, write the moving body only on the cell where it stops. Restore the floor on the cell it left. Never list PlayerBody on two coordinates. Movement cannot pass through a RigidBody.",
+    "Interaction": "An interaction affects an adjacent tile, at a Chebyshev distance of 1 or less, unless the action is throwing bottles.",
+    "RigidBody": "PlayerBody, CaskWorm while alive, RedCask, VinegarCask, and BottleCask cannot share a tile. A dead worm is not a RigidBody. Torch, NorthDoor, and EastStair are not rigid.",
+    "Inventory": "Inventory.state is a JSON list of strings. Add or remove an item by parsing that list and writing it back. Do not duplicate an item.",
+    "RandomSystem": "Consume RandomData sequentially. Medium succeeds on 10 or higher. A roll of 1 fails. A roll strictly below the threshold fails. Do not roll damage for the worm's bite. On a failed check, narrate a slip this time, not an impossibility, and say the player may try again unless a rule spends that chance. Use \"can't\", \"impossible\", \"won't work\", and \"too heavy/sturdy\" only for ActionValidity rejects, which consume no roll.",
+    "StatePersistence": "Read the worm's health and posture only from CaskWorm.state. Never reset them to the template after they change.",
+    "LossCondition": "When PlayerBody has 0 health or is dead, set HasEnded true, HasLost true, and HasWon false.",
+    "PlayerView": "End every Player View with a final line \"You now have: <items>\". List Inventory.state separated by commas, or \"You now have: nothing\" when the list is empty. Mention a new HP value when the player is wounded.",
+    "Sprites": "Do not change a sprite_description unless this room gives the exact replacement sentence.",
+    "CreatureAction": "Only a hostile living CaskWorm acts. It may move up to 3 Manhattan tiles toward PlayerBody and then bite if adjacent, or only bite. The bite deals exactly 3 damage, with no roll. An asleep worm does not act.",
+    "Vault": "This is the temple wine cellar under the pantry. The east stair is plugged by the cask-worm. Three casks are the tools. A wall torch is worth taking.",
+    "CaskWorm": "CaskWorm starts on row 5, column 9, the east stair, with state CaskWorm; 10 health; on the stair. It is hostile only when its state says hostile. While it is on the stair it does not leave on its own. At 0 health its state is CaskWorm; 0 health; dead; off the stair, it is not a RigidBody, and its sprite_description is exactly \"pale cask-worm lying slack and torn open\".",
+    "RedCask": "RedCask is the red wine cask on row 2, column 2. One adjacent Interact pours it. If CaskWorm is alive, set its state to CaskWorm; <current health> health; asleep; off the stair. If it is still on row 5 column 9, move it to row 5 column 8 and leave Floor;EastStair on row 5 column 9. An asleep worm wakes only if it is attacked.",
+    "VinegarCask": "VinegarCask is on row 3, column 7. One adjacent Interact splashes the worm. If CaskWorm is alive, move it to row 3 column 8 and set CaskWorm; <current health> health; hostile; off the stair. Leave Floor;EastStair on row 5 column 9 if the worm left that cell. The stair is then clear, and the worm will hunt.",
+    "BottleCask": "BottleCask is on row 4, column 4. One adjacent Interact empties it. Append bottles to Inventory.state and set the cask state to empty. While Inventory contains bottles, a throw at the worm is a ranged Interact, deals exactly 1 damage, and removes bottles. Smashing the bottles on the worm is allowed only when PlayerBody is adjacent to the worm. That smash is a Medium check, DC 10. Success deals 3 damage and removes bottles. Failure removes bottles and deals no damage.",
+    "Torch": "Torch hangs on row 6, column 2. It is not a RigidBody. One adjacent Interact takes it. Remove it from the grid, set in_grid false, and append torch to Inventory.state.",
+    "EastStair": "EastStair is on row 5, column 9. An Interact while PlayerBody is on or adjacent to that cell climbs it only when CaskWorm.state contains off the stair or dead. Set NewLevel to 02_bell_nave. Set PersistencyKeys to PlayerBody and Inventory. Set MessageToNewLevel to the player's health and the Inventory.state list. Do not set HasEnded. If the worm is still on the stair, the climb does nothing.",
+    "NorthDoor": "NorthDoor is on row 0, column 5. An Interact while PlayerBody is on or adjacent to that cell returns to the pantry. Set NewLevel to 02_keepers_pantry. Set PersistencyKeys to PlayerBody and Inventory. Set MessageToNewLevel to the player's health and the Inventory.state list. Do not set HasEnded."
+  },
+  "InitialMessage": "The stair lands in a low wine cellar. A pale worm the size of a cask is corked into the east stair. Three casks sweat in the dark. A torch burns on the south wall.\n",
+  "PlayerInstructions": "You have 2 actions per turn. Each action is one movement of up to 3 tiles, or one interaction.\nThe casks can be tapped. The east stair is the way on. The north stair goes back.",
+  "Entrypoint": false,
+  "Objects": {
+    "PlayerBody": {
+      "z_index": 500,
+      "in_grid": true,
+      "state": "Healthy warrior (20 health)",
+      "sprite_description": "armored adventurer with flowing red cape. Their armor is dark."
+    },
+    "Floor": {
+      "z_index": 10,
+      "in_grid": true,
+      "state": "wine-stained flagstone",
+      "sprite_description": "gray stone dungeon floor"
+    },
+    "Wall": {
+      "z_index": 200,
+      "in_grid": true,
+      "state": "impenetrable",
+      "sprite_description": "Solid stone wall blocking the way."
+    },
+    "CaskWorm": {
+      "z_index": 420,
+      "in_grid": true,
+      "state": "CaskWorm; 10 health; on the stair",
+      "sprite_description": "pale bloated cask-worm, cork-colored and dripping"
+    },
+    "RedCask": {
+      "z_index": 300,
+      "in_grid": true,
+      "state": "full; red wine",
+      "sprite_description": "red-stained wine cask with a wooden tap"
+    },
+    "VinegarCask": {
+      "z_index": 300,
+      "in_grid": true,
+      "state": "full; vinegar",
+      "sprite_description": "green-tinged vinegar cask with a wooden tap"
+    },
+    "BottleCask": {
+      "z_index": 300,
+      "in_grid": true,
+      "state": "full; empty bottles",
+      "sprite_description": "open cask packed with empty glass bottles"
+    },
+    "Torch": {
+      "z_index": 280,
+      "in_grid": true,
+      "state": "burning on a sconce",
+      "sprite_description": "iron wall torch with a pitch flame"
+    },
+    "EastStair": {
+      "z_index": 250,
+      "in_grid": true,
+      "state": "plugged by the worm",
+      "sprite_description": "stone stair climbing east"
+    },
+    "NorthDoor": {
+      "z_index": 250,
+      "in_grid": true,
+      "state": "open stair up",
+      "sprite_description": "stone stair back up to the pantry"
+    },
+    "Inventory": {
+      "z_index": 0,
+      "in_grid": false,
+      "state": "[\"pebble\"]",
+      "sprite_description": ""
+    }
+  },
+  "Grid": [
+    ["Wall", "Wall", "Wall", "Wall", "Wall", "Floor;NorthDoor", "Wall", "Wall", "Wall", "Wall"],
+    ["Wall", "Floor", "Floor", "Floor", "Floor", "Floor;PlayerBody", "Floor", "Floor", "Floor", "Wall"],
+    ["Wall", "Floor", "Floor;RedCask", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Wall"],
+    ["Wall", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor;VinegarCask", "Floor", "Wall"],
+    ["Wall", "Floor", "Floor", "Floor", "Floor;BottleCask", "Floor", "Floor", "Floor", "Floor", "Wall"],
+    ["Wall", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor;CaskWorm;EastStair"],
+    ["Wall", "Floor", "Floor;Torch", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Wall"],
+    ["Wall", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Wall"],
+    ["Wall", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Wall"],
+    ["Wall", "Wall", "Wall", "Wall", "Wall", "Wall", "Wall", "Wall", "Wall", "Wall"]
+  ]
+}

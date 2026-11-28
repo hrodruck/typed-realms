@@ -1,0 +1,218 @@
+{
+  "Behaviors": {
+    "LexiconTracker": "The Lexicon object is the single source of truth for spellbreath mechanics, and in_grid is false because it is not on the grid. Its state holds words, a JSON array of known incantation tokens. Its state holds breath, an integer from 0-3. Its state holds level, an integer. Its state holds pendingWordChoice, a bool. Its state holds pendingWordOptions, a JSON array. Its state holds breathBowlUsed, a bool. Its state holds ossuaryGift, plain English that tracks the room-1 word reward. ossuaryGift starts as 'not yet offered'. ossuaryGift becomes 'waiting for your choice' when the arch opens. ossuaryGift becomes 'word claimed' after the player learns a new word. PlayerBody.state holds the player physical and status information, including health, wounds, conditions, and posture. PlayerBody.state may also hold any other useful player-facing detail you see fit. PlayerBody.state must never hold words, breath, level, pendingWordChoice, pendingWordOptions, breathBowlUsed, or ossuaryGift. When a spell resource changes, update only the Lexicon object. When health or physical status changes, update only PlayerBody. Never merge a spell field into PlayerBody. Never merge a physical field into Lexicon. A query such as 'what is my lexicon' reads Lexicon.words and lists those words for the player.",
+    "LexiconMagic": "A command is an incantation only if it starts with the exact prefix \"spellbreath \", and that prefix match ignores case. Strip the prefix, and the remainder is the incantation sentence. Tokenize the sentence on whitespace. Every token must be an exact case-insensitive match to a word in Lexicon.words, the JSON array in the Lexicon object state. A single-word incantation is allowed, for example \"spellbreath kill\". If any token is not in Lexicon.words, the incantation is invalid. An invalid incantation costs 1 player action. An invalid incantation does not cost breath. An invalid incantation has no magical effect on the world. In the Player View, the words refuse to form — those words are not in your lexicon. A synonym always fails validation. A non-lexicon word always fails validation. A valid incantation costs 1 player action and also costs 1 breath. Deduct 1 from breath in the Lexicon object state. Breath cannot go below 0. If breath is 0, the incantation still costs the action, but it has no magical effect. Interpret a valid incantation with the ordinary English meanings of the words. There are no hidden per-word definitions. Before you apply a global effect, exclude Wall tiles and StoneArch, following ImpenetrableWalls and the StoneArch rules, because they are never valid targets. Apply the meaning of the sentence globally across the rest of the level. Affect every other object, creature, and terrain feature that semantically matches, not just one target. Collateral damage is expected among valid targets. An incantation counts as one player action, and that action is Move or Interact or an incantation, per CoreSystems. Always keep the Lexicon object state current when a spell resource changes.",
+    "ImpenetrableWalls": "The ancient boundary walls are beyond spoken law. A Wall tile is never a valid target for a spellbreath incantation. Magic washes over a wall harmlessly. An incantation cannot kill a Wall tile. An incantation cannot open a Wall tile. An incantation cannot revert a Wall tile. An incantation cannot grow a Wall tile. An incantation cannot otherwise alter a Wall tile. Walls stay impenetrable stone for the entire level.",
+    "LexiconLearn": "When the Lexicon object state has pendingWordChoice set to true, the player may learn a new word. The player commands \"learn <word>\" in natural language, for example \"learn open\". The word must exactly match one entry in pendingWordOptions, the JSON array in the Lexicon object state, and the match ignores case. On a success, append the word to Lexicon.words. On a success, set pendingWordChoice to false. On a success, clear pendingWordOptions. On a success, set ossuaryGift to 'word claimed'. On a success, refill breath to 3. On a success, increment level by 1. On a success, congratulate the player. An invalid pick does not consume the opportunity. Remind the player of the valid options.",
+    "CoreSystems": "PlayerBody is a RigidBody. PlayerBody may take up to 2 actions per turn. Each action allows 3 Manhattan movements. Every mob and creature acts every turn after the player. Each action is Move, or Interact, or an incantation. One action is never more than one of those types.",
+    "Movement": "Only change the key of the object that is moving. A background tile such as Floor or Wall remains unless it is explicitly destroyed. Calculate movement using MANHATTAN distance.",
+    "RigidBody": "A rigid body cannot share a tile with another rigid body. PlayerBody, GreenMoss, and StoneArch are rigid bodies.",
+    "Combat": "Creatures here generally have between 4-15 health. An attack deals 1-3 damage. A creature at 0 health is dead, so update its state per Removal.",
+    "CreatureAction": "Every creature, monster, and mob must make a decision on its own every turn. This room has no hostile creatures.",
+    "RandomSystem": "Use the RandomData numbers from 1-20 sequentially for an uncertain result. An Easy check succeeds on >=5. A Medium check succeeds on >=10. A Hard check succeeds on >=15. On a failed check, narrate a slip this time, not an impossibility, and say the player may try again unless a rule spends that chance. Use \"can't\", \"impossible\", \"won't work\", and \"too heavy/sturdy\" only for ActionValidity rejects, which consume no roll.",
+    "Interaction": "An interaction generally affects an adjacent tile, at Chebyshev distance <=1.",
+    "Hiding": "Hiding applies to PlayerBody and to every creature. Hiding is only possible behind intact concealing cover. Entering hiding costs 1 action. While the entity is hidden, set z_index to 1-9, below Floor, so it is not visible. Note the hiding in its state. The entity leaves hiding on the same turn it attacks, casts an incantation, moves out from behind cover, or loses its cover. The reveal is automatic. On the reveal, set z_index to 100-500. On the reveal, remove hiding from state. Update that state on the same turn.",
+    "Removal": "When a creature or object is killed or destroyed, do not remove it entirely from the grid. Replace it with a remnant such as a corpse, ruins, or dead moss. Update its state so it reflects what happened.",
+    "General": "A specific rule overrides a general rule. Keep the grid, the states, and the object names consistent.",
+    "LossCondition": "When PlayerBody has 0 health, is dead, or cannot continue, set Ending Status so HasEnded is true, HasLost is true, and HasWon is false. The run is over.",
+    "GreenMoss": "GreenMoss is a thick carpet of living green moss choking the StoneArch. It is the only thing keeping the arch sealed. GreenMoss is a RigidBody. It is semantically green, and it is alive. It blocks passage east until it is destroyed, cleared, reverted, or otherwise removed. When it is destroyed or cleared, replace it with DeadMossRemnant or with bare Floor, as appropriate. On the same turn GreenMoss stops blocking the arch, you must update StoneArch so that it is open. The StoneArch state must indicate that the passage is clear. On that same turn, fire OssuaryRoom1Complete if it has not fired yet.",
+    "StoneArch": "StoneArch is a stone archway in the east wall. It is the only exit to the Green Warren, which is level_lexicon_ossuary_2_v2. Its state starts as \"sealed shut; jammed with green moss\". The arch is sealed only because of the moss. There is no separate lock. The stone frame of the arch is beyond spoken law. An incantation cannot destroy StoneArch. An incantation cannot remove StoneArch. When GreenMoss is gone, whether it was destroyed or cleared, the arch must become open on that same turn. Update the state to \"open; passage clear to the Green Warren beyond\". Update sprite_description so it shows an open passable arch. The arch must never stay sealed after the moss obstruction is gone. OssuaryRoom1Complete fires on that same turn. The player may step through into the next level only when Lexicon.ossuaryGift reads 'word claimed'. If ossuaryGift is still 'not yet offered' but the arch is open, fire OssuaryRoom1Complete first. Something in the spoken law still holds the player back from leaving until they receive the gift and claim it. If ossuaryGift is 'waiting for your choice', the arch refuses passage until the player learns open, bind, or grow. Do not transition in that case. Tell the player plainly that they must claim their new word first. Only when ossuaryGift is 'word claimed' may stepping through set NewLevel to level_lexicon_ossuary_2_v2. Set PersistencyKeys to [\"PlayerBody\", \"Lexicon\"]. Include a short MessageToNewLevel noting that the player is PlayerBody and that spell state lives in Lexicon.",
+    "BreathBowl": "BreathBowl is a small ceramic bowl radiating warm air. If the player interacts with it, and breathBowlUsed is not true in the Lexicon object state, restore 1 breath in Lexicon. Breath cannot rise above a maximum of 3. Set breathBowlUsed to true. Tell the player they inhaled a restorative breath. The bowl can be used only once.",
+    "WordWall": "WordWall is an ancient inscription, and in_grid is false because it is not on the grid. When the player examines or interacts with the north wall, or with WordWall, read Lexicon.words and reveal the current word list. Also explain that incantations begin with spellbreath, for example spellbreath kill green. Each valid incantation costs 1 action and 1 breath. Words strike everything they match.",
+    "OssuaryRoom1Complete": "This is mandatory. Fire it on the same turn GreenMoss no longer blocks the arch, whether the moss was destroyed, cleared, or reduced to a harmless remnant. On that same turn, StoneArch must read open. Never defer this to a later command. Do not fire it because a wall was affected. Do not fire it because other stone was affected. If Lexicon.ossuaryGift is still 'not yet offered', set ossuaryGift to 'waiting for your choice'. Set pendingWordChoice to true. Set pendingWordOptions to [\"open\", \"bind\", \"grow\"]. Tell the player the ossuary stirs. Tell the player the arch stands open, but the spoken law offers one new word before they may pass. They must command learn open, learn bind, or learn grow before they step through. This reward must not be skipped.",
+    "ActionValidity": "Allow any player-described action that is physically or logically plausible in a fantasy dungeon setting, given the visible properties of objects, entities, and the environment. Do not reject an action simply because it would create new effects, change state, or alter the grid. Resolve it with the existing rule systems, including RandomData checks, damage, state updates, Grid Delta, Optional Object Updates, Removal for remnants, and the like. Do not simulate the action when it is physically impossible without additional means or capabilities the player does not possess, such as walking through solid walls, lifting an entire building alone, or phasing through floors. Do not simulate the action when it directly contradicts a specific, established behavior rule. Do not simulate the action when it invents new undefined magical powers, creates items from nothing, or bypasses core mechanics without justification. Do not simulate the action when it is a clear exploit attempt, such as an infinite loop, uncontrolled duplication, or breaking the game state. Also simulate creative but grounded use of the environment, carried items, or existing objects, such as an improvised tool, striking with a weapon, pushing a heavy object, or prying at a mechanism. Also simulate a novel interaction with a substantial object or structure, by damaging it, moving it, clogging it, toppling it, or significantly altering it. Those actions should feel difficult and consequential. Apply difficulty checks from 5 to 20, require multiple actions or appropriate tools, and/or produce interesting side effects or partial results. Success must be earned. On a success, make logical updates to the grid and to state. When destroying or significantly altering an object, use Removal and replace it with a remnant rather than deleting it. Prefer an interesting partial outcome over instant total success or total failure. When in doubt, bias toward disallowing the attempt."
+  },
+  "InitialMessage": "You wake in the Five-Word Ossuary — a collapsed scriptorium where spoken law still shapes reality.\n\nYour lexicon: kill, green, stone, life, revert.\nSpeak incantations starting with spellbreath (for example: spellbreath kill green). Each valid incantation costs one action and one Breath. Words mean what they mean — and they strike EVERYTHING they match.\n\nThick green moss chokes a stone arch to the east. A faded inscription covers the north wall. A small breath-bowl sits nearby.\n",
+  "Objects": {
+    "PlayerBody": {
+      "z_index": 500,
+      "in_grid": true,
+      "state": "Healthy lexicon-mage (18 health); standing in the collapsed scriptorium",
+      "sprite_description": "hooded scholar-mage in worn robes, ink-stained fingers, faintly glowing breath"
+    },
+    "Lexicon": {
+      "z_index": 0,
+      "in_grid": false,
+      "state": "words: [\"kill\", \"green\", \"stone\", \"life\", \"revert\"]; breath: 3; level: 1; pendingWordChoice: false; pendingWordOptions: []; breathBowlUsed: false; ossuaryGift: not yet offered",
+      "sprite_description": ""
+    },
+    "Floor": {
+      "z_index": 10,
+      "in_grid": true,
+      "state": "ancient scriptorium flagstones",
+      "sprite_description": "worn gray stone floor with faded ink stains"
+    },
+    "Wall": {
+      "z_index": 200,
+      "in_grid": true,
+      "state": "impenetrable ancient stone",
+      "sprite_description": "crumbling stone wall covered in eroded inscriptions"
+    },
+    "Torch_1": {
+      "z_index": 100,
+      "in_grid": true,
+      "state": "burning steadily",
+      "sprite_description": "iron sconce with warm orange torch flame"
+    },
+    "Torch_2": {
+      "z_index": 100,
+      "in_grid": true,
+      "state": "burning steadily",
+      "sprite_description": "iron sconce with warm orange torch flame"
+    },
+    "GreenMoss": {
+      "z_index": 300,
+      "in_grid": true,
+      "state": "thick living green moss; jamming the stone arch; 8 hp",
+      "sprite_description": "lush green moss carpet spilling over a stone archway"
+    },
+    "StoneArch": {
+      "z_index": 320,
+      "in_grid": true,
+      "state": "sealed shut; jammed with green moss; exit to the Green Warren beyond",
+      "sprite_description": "ancient stone archway sealed tight, green moss choking the passage"
+    },
+    "BreathBowl": {
+      "z_index": 250,
+      "in_grid": true,
+      "state": "warm ceramic bowl; unused; holds a breath of restorative air",
+      "sprite_description": "small ceramic bowl with faint warm vapor rising"
+    },
+    "WordWall": {
+      "z_index": 0,
+      "in_grid": false,
+      "state": "north wall inscription listing starter words and the spellbreath prefix",
+      "sprite_description": ""
+    },
+    "Inventory": {
+      "z_index": 0,
+      "in_grid": false,
+      "state": "[]",
+      "sprite_description": ""
+    }
+  },
+  "Grid": [
+    [
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "Floor",
+      "Floor",
+      "Floor;Torch_1",
+      "Floor",
+      "Floor",
+      "Floor;Torch_2",
+      "Floor",
+      "Floor",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor;GreenMoss;StoneArch",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "Floor",
+      "Floor;BreathBowl",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor;PlayerBody",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall"
+    ]
+  ],
+  "PlayerInstructions": "Your lexicon: kill, green, stone, life, revert.\nSpeak incantations starting with spellbreath (e.g. spellbreath kill green). Each valid incantation costs one action and one Breath.",
+  "Entrypoint": false
+}

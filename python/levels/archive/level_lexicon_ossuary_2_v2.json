@@ -1,0 +1,232 @@
+{
+  "Behaviors": {
+    "LexiconTracker": "The Lexicon object is the single source of truth for spellbreath mechanics, and in_grid is false because it is not on the grid. Its state holds words, a JSON array of known incantation tokens. Its state holds breath, an integer from 0-3. Its state holds level, an integer. Its state holds pendingWordChoice, a bool. Its state holds pendingWordOptions, a JSON array. Its state holds breathBowlUsed, a bool. Its state holds ossuaryGift, carried from room 1, and ossuaryGift should read 'word claimed' if the player arrived properly. Its state holds warrenGift, plain English that tracks the room-2 word reward. warrenGift is 'not yet offered', 'waiting for your choice', or 'word claimed'. PlayerBody.state holds the player physical and status information, including health, wounds, conditions, and posture. PlayerBody.state may also hold any other useful player-facing detail you see fit. PlayerBody.state must never hold words, breath, level, pendingWordChoice, pendingWordOptions, breathBowlUsed, ossuaryGift, or warrenGift. When a spell resource changes, update only the Lexicon object. When health or physical status changes, update only PlayerBody. Never merge a spell field into PlayerBody. Never merge a physical field into Lexicon. A query such as 'what is my lexicon' reads Lexicon.words and lists those words for the player.",
+    "LexiconMagic": "A command is an incantation only if it starts with the exact prefix \"spellbreath \", and that prefix match ignores case. Strip the prefix, and the remainder is the incantation sentence. Tokenize the sentence on whitespace. Every token must be an exact case-insensitive match to a word in Lexicon.words, the JSON array in the Lexicon object state. A single-word incantation is allowed, for example \"spellbreath kill\". If any token is not in Lexicon.words, the incantation is invalid. An invalid incantation costs 1 player action. An invalid incantation does not cost breath. An invalid incantation has no magical effect on the world. In the Player View, the words refuse to form — those words are not in your lexicon. A synonym always fails validation. A non-lexicon word always fails validation. A valid incantation costs 1 player action and also costs 1 breath. Deduct 1 from breath in the Lexicon object state. Breath cannot go below 0. If breath is 0, the incantation still costs the action, but it has no magical effect. Interpret a valid incantation with the ordinary English meanings of the words. There are no hidden per-word definitions. Before you apply a global effect, exclude Wall tiles per ImpenetrableWalls, because they are never valid targets. Apply the meaning of the sentence globally across the rest of the level. Affect every other object, creature, and terrain feature that semantically matches, not just one target. Collateral damage is expected among valid targets. An incantation counts as one player action, and that action is Move or Interact or an incantation, per CoreSystems. Always keep the Lexicon object state current when a spell resource changes.",
+    "ImpenetrableWalls": "The ancient boundary walls are beyond spoken law. A Wall tile is never a valid target for a spellbreath incantation. Magic washes over a wall harmlessly. An incantation cannot kill a Wall tile. An incantation cannot open a Wall tile. An incantation cannot revert a Wall tile. An incantation cannot grow a Wall tile. An incantation cannot otherwise alter a Wall tile. Walls stay impenetrable stone for the entire level.",
+    "LexiconLearn": "When the Lexicon object state has pendingWordChoice set to true, the player may learn a new word. The player commands \"learn <word>\" in natural language, for example \"learn fire\". The word must exactly match one entry in pendingWordOptions, the JSON array in the Lexicon object state, and the match ignores case. On a success, append the word to Lexicon.words. On a success, set pendingWordChoice to false. On a success, clear pendingWordOptions. On a success, set warrenGift to 'word claimed'. On a success, refill breath to 3. On a success, increment level by 1. On a success, congratulate the player. An invalid pick does not consume the opportunity. Remind the player of the valid options.",
+    "CoreSystems": "PlayerBody is a RigidBody. PlayerBody may take up to 2 actions per turn. Each action allows 3 Manhattan movements. Every mob and creature acts every turn after the player. Each action is Move, or Interact, or an incantation. One action is never more than one of those types.",
+    "Movement": "Only change the key of the object that is moving. A background tile such as Floor or Wall remains unless it is explicitly destroyed. Calculate movement using MANHATTAN distance.",
+    "RigidBody": "A rigid body cannot share a tile with another rigid body. PlayerBody, Goblin1, Goblin2, GreenSlime, StonePillar, MossCover, and WarrenExit rubble are rigid bodies.",
+    "Combat": "Creatures here generally have between 4-15 health. An attack deals 1-3 damage. A creature at 0 health is dead, so update its state per Removal.",
+    "CreatureAction": "Every creature, monster, and mob must make a decision on its own every turn after the player.",
+    "RandomSystem": "Use the RandomData numbers from 1-20 sequentially for an uncertain result. An Easy check succeeds on >=5. A Medium check succeeds on >=10. A Hard check succeeds on >=15. On a failed check, narrate a slip this time, not an impossibility, and say the player may try again unless a rule spends that chance. Use \"can't\", \"impossible\", \"won't work\", and \"too heavy/sturdy\" only for ActionValidity rejects, which consume no roll.",
+    "Interaction": "An interaction generally affects an adjacent tile, at Chebyshev distance <=1.",
+    "Hiding": "Hiding applies to PlayerBody and to every creature. Hiding is only possible behind intact concealing cover, for example MossCover, either by sharing its tile or by standing on a tile Chebyshev-adjacent to it. Entering hiding costs 1 action. The entity takes cover and is not visible. While it is hidden, set z_index to 1-9, which is below Floor rendering. Note the hiding in state, for example 'hiding behind moss'. A hidden entity leaves hiding on the same turn it attacks, casts an incantation, or moves to a tile that is no longer behind cover. It also leaves hiding on the turn its cover is destroyed. Revealing is automatic and costs nothing. On the reveal, raise z_index to 100-500. On the reveal, remove hiding or hidden from state. Update Optional Object Updates on that same turn. Player View must not describe a hidden enemy the player could not see. Once that enemy is revealed, show it normally.",
+    "Removal": "When a creature or object is killed or destroyed, do not remove it entirely from the grid. Replace it with a remnant such as a corpse, ruins, or dead moss. Update its state so it reflects what happened.",
+    "General": "A specific rule overrides a general rule. Keep the grid, the states, and the object names consistent.",
+    "LossCondition": "When PlayerBody has 0 health, is dead, or cannot continue, set Ending Status so HasEnded is true, HasLost is true, and HasWon is false. The run is over.",
+    "GoblinWarren": "Goblin1 and Goblin2 are green-skinned goblins, and they are semantically GREEN. Each has 6 hp. They are aggressive. They are tactical. Each may take up to 2 actions per turn. On a movement action, a goblin moves up to 2 tiles. On an attack action, a goblin makes a melee attack against an adjacent target. Both start hidden behind MossCover, following the Hiding rules. The moment either goblin attacks, or moves out from behind cover, it leaves hiding on that same turn. On that reveal, z_index must be 300+. Remove 'hidden' from its state in Optional Object Updates. On death, it drops a rusty knife. On death, it becomes a goblin corpse.",
+    "GreenSlime": "GreenSlime is a malevolent green slime. It has 5 hp. It is semantically GREEN. It deals 2 damage on a hit. It can move 1 tile and attack. Or it can attack once per turn. It acts on its own every turn.",
+    "MossCover": "MossCover is a thick patch of green moss over rubble. It is excellent concealing cover for Hiding. It is semantically GREEN, and it is alive. MossCover is always visible above the floor, at z_index 50-80, and never below Floor. Only a hidden creature uses z_index 1-9 beneath the floor. The moss mound itself must remain seen. When MossCover is destroyed, any creature that was hiding behind it is revealed on that same turn. An incantation that kills or harms a green thing can destroy MossCover. When MossCover is destroyed, it becomes DeadMossRemnant. DeadMossRemnant no longer grants hiding.",
+    "StonePillar": "StonePillar is a fallen column of gray stone, and it is not green. It provides cover but not hiding. If attacked physically it has 15 hp.",
+    "WoundedBat": "WoundedBat is a gray injured bat clinging to the west alcove. It has 4 hp. It is not green. It stays passive unless it is attacked. A life-related incantation can heal it.",
+    "WarrenExit": "WarrenExit is a passage to the north-east that leads deeper into the ossuary. It is currently rubble-choked and impassable. The deeper halls are not yet built. Its state is \"sealed by collapse; deeper ossuary unreachable\". Do not transition to any level. When the player examines it after the hostiles are cleared, mention that rubble blocks the way for now.",
+    "OssuaryRoom2Progress": "This is mandatory. Fire it on the same turn Goblin1, Goblin2, and GreenSlime are all dead or destroyed. Never defer it. If Lexicon.warrenGift is still 'not yet offered', set warrenGift to 'waiting for your choice'. Set pendingWordChoice to true. Set pendingWordOptions to [\"fire\", \"sleep\", \"blood\"]. Tell the player they have cleared the Green Warren. The cavern offers them one new word. They may learn fire, learn sleep, or learn blood. WarrenExit remains sealed until a future expansion.",
+    "ActionValidity": "Allow any player-described action that is physically or logically plausible in a fantasy dungeon setting, given the visible properties of objects, entities, and the environment. Do not reject an action simply because it would create new effects, change state, or alter the grid. Resolve it with the existing rule systems, including RandomData checks, damage, state updates, Grid Delta, Optional Object Updates, Removal for remnants, and the like. Do not simulate the action when it is physically impossible without additional means or capabilities the player does not possess, such as walking through solid walls, lifting an entire building alone, or phasing through floors. Do not simulate the action when it directly contradicts a specific, established behavior rule. Do not simulate the action when it invents new undefined magical powers, creates items from nothing, or bypasses core mechanics without justification. Do not simulate the action when it is a clear exploit attempt, such as an infinite loop, uncontrolled duplication, or breaking the game state. Also simulate creative but grounded use of the environment, carried items, or existing objects, such as an improvised tool, striking with a weapon, pushing a heavy object, or prying at a mechanism. Also simulate a novel interaction with a substantial object or structure, by damaging it, moving it, clogging it, toppling it, or significantly altering it. Those actions should feel difficult and consequential. Apply difficulty checks from 5 to 20, require multiple actions or appropriate tools, and/or produce interesting side effects or partial results. Success must be earned. On a success, make logical updates to the grid and to state. When destroying or significantly altering an object, use Removal and replace it with a remnant rather than deleting it. Prefer an interesting partial outcome over instant total success or total failure. When in doubt, bias toward disallowing the attempt."
+  },
+  "InitialMessage": "You step through the stone arch into the Green Warren — a cavern where green things thrive and hunt.\n\nGreen-skinned goblins lurk behind mossy cover. A green slime pulses at the chamber's heart. A gray wounded bat trembles in a side alcove. A stone pillar offers cover that moss cannot match.\n\nRemember: spellbreath incantations strike EVERYTHING that matches. Precision is your problem.\n",
+  "Objects": {
+    "PlayerBody": {
+      "z_index": 500,
+      "in_grid": true,
+      "state": "Healthy lexicon-mage (18 health); just entered the Green Warren",
+      "sprite_description": "hooded scholar-mage in worn robes, ink-stained fingers, faintly glowing breath"
+    },
+    "Lexicon": {
+      "z_index": 0,
+      "in_grid": false,
+      "state": "words: [\"kill\", \"green\", \"stone\", \"life\", \"revert\"]; breath: 3; level: 1; pendingWordChoice: false; pendingWordOptions: []; breathBowlUsed: false; ossuaryGift: word claimed; warrenGift: not yet offered",
+      "sprite_description": ""
+    },
+    "Floor": {
+      "z_index": 10,
+      "in_grid": true,
+      "state": "damp cavern stone",
+      "sprite_description": "damp gray cavern floor with scattered pebbles"
+    },
+    "Wall": {
+      "z_index": 200,
+      "in_grid": true,
+      "state": "impenetrable cavern rock",
+      "sprite_description": "rough natural cavern wall"
+    },
+    "Torch_1": {
+      "z_index": 100,
+      "in_grid": true,
+      "state": "flickering",
+      "sprite_description": "sputtering torch in a wall crack"
+    },
+    "MossCover": {
+      "z_index": 80,
+      "in_grid": true,
+      "state": "thick green moss over rubble; excellent hiding; 6 hp",
+      "sprite_description": "low mound of vivid green moss covering rubble"
+    },
+    "StonePillar": {
+      "z_index": 350,
+      "in_grid": true,
+      "state": "fallen gray stone column; sturdy cover",
+      "sprite_description": "toppled stone pillar of gray granite"
+    },
+    "GreenSlime": {
+      "z_index": 400,
+      "in_grid": true,
+      "state": "malevolent green slime; 5 hp; hungry",
+      "sprite_description": "translucent green slime blob with a dark core"
+    },
+    "Goblin1": {
+      "z_index": 3,
+      "in_grid": true,
+      "state": "hidden behind moss; green-skinned goblin; 6 hp; aggressive",
+      "sprite_description": "wiry green-skinned goblin with yellow eyes"
+    },
+    "Goblin2": {
+      "z_index": 3,
+      "in_grid": true,
+      "state": "hidden behind moss; green-skinned goblin; 6 hp; aggressive",
+      "sprite_description": "wiry green-skinned goblin with a rusty knife"
+    },
+    "WoundedBat": {
+      "z_index": 280,
+      "in_grid": true,
+      "state": "gray wounded bat; 4 hp; passive; not green",
+      "sprite_description": "small gray bat with a torn wing"
+    },
+    "WarrenExit": {
+      "z_index": 300,
+      "in_grid": true,
+      "state": "sealed by collapse; deeper ossuary unreachable",
+      "sprite_description": "rubble-choked passage leading deeper into the ossuary"
+    },
+    "Inventory": {
+      "z_index": 0,
+      "in_grid": false,
+      "state": "[]",
+      "sprite_description": ""
+    }
+  },
+  "Grid": [
+    [
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "Floor",
+      "Floor;MossCover",
+      "Floor;MossCover",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor;WarrenExit",
+      "Floor;WarrenExit",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "Floor;Goblin1",
+      "Floor",
+      "Floor;Goblin2",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "Floor",
+      "Floor",
+      "Floor;StonePillar",
+      "Floor",
+      "Floor;GreenSlime",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "Floor;WoundedBat",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor;PlayerBody",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor;Torch_1",
+      "Floor",
+      "Floor",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Wall",
+      "Wall",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall"
+    ]
+  ],
+  "PlayerInstructions": "Speak incantations starting with spellbreath (e.g. spellbreath kill green). Each valid incantation costs one action and one Breath. Words strike EVERYTHING they match — precision is your problem.",
+  "Entrypoint": false
+}

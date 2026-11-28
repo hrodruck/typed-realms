@@ -1,0 +1,107 @@
+{
+  "Behaviors": {
+    "ActionValidity": "Allow plausible actions in a fantasy dungeon given the visible properties of objects, entities and environment, even if they create new effects or change the grid; resolve them with the existing rules (RandomData, damage, state, Grid Delta, Optional Object Updates, Removal). Reject: physically impossible actions without the needed means (walking through walls, lifting a building, phasing through floors); actions contradicting an established rule; inventing undefined powers, creating items from nothing, or bypassing core mechanics without justification; exploits (infinite loops, duplication, breaking game state). Creative but grounded uses of the environment, carried items or objects (improvised tools, striking, pushing, prying), and novel interactions with substantial objects (damaging, moving, clogging, toppling) are allowed but hard and consequential: a 5-20 check, multiple actions or proper tools, and/or a side effect or partial result. Success must be earned; prefer an interesting partial outcome over total success or failure. On success, update grid and state; destroyed or altered objects follow Removal. When in doubt, disallow.",
+    "TwoActions": "The player gets up to 2 actions on a turn. Each action is either a Move of up to 3 Manhattan tiles or an Interact, never both. If the command states one goal and no other action, spend both actions on it as needed, such as two Moves toward a far door, even if it stays out of reach. Every mob and every creature acts on every turn, after the player.",
+    "Movement": "Use Manhattan paths only. A movement action covers at most 3 tiles. In Grid Delta, write the moving body only on the cell where it stops. Restore the floor on the cell it left. Never list PlayerBody on two coordinates. Movement cannot pass through a RigidBody.",
+    "RigidBody": "A rigid body cannot share a tile with another rigid body, and movement cannot pass through one. PlayerBody, living creatures, walls, and other solid objects are rigid bodies.",
+    "SplitObjects": "Objects are shared definitions: every grid cell that lists an object name uses that same object, so changing the object changes every cell that lists it. When an action changes only one tile of a shared object, such as breaking a single Floor tile, do not change the shared object. In Optional Object Updates, create a new object for that tile, named after the original plus a short change and its row and column, such as Floor_hole_3_4, with its own z_index, in_grid, state, and sprite_description. Then, in Grid Delta, swap the name in that cell only. Change the shared object only when the change really applies to every tile that uses it.",
+    "HiddenStaysHidden": "A hidden object, creature, or item stays hidden until the player discovers it through an action, such as searching, opening, or moving its cover, or until a rule reveals it. While it is hidden, keep its z_index at 1-9, below Floor, so it does not show on the screen, and Player View must not describe it. On discovery, raise its z_index to the normal range, 100-500, and remove hidden from its state in Optional Object Updates on that same turn.",
+    "Inventory": "Inventory.state is a JSON list of strings. Add or remove an item by parsing that list and writing it back. Do not duplicate an item. Only an item listed in Inventory.state can be used, thrown, or given; an item the player does not carry cannot be used. Picking something up moves it from the grid into the inventory: remove it from its grid cell in Grid Delta and add it to Inventory.state on the same turn. Dropping or giving an item removes it from Inventory.state.",
+    "OtherCharacters": "Other characters act for themselves. Every creature, every monster, and every mob must make decisions proactively on every turn. A narrator-controlled character reacts according to its own state, goals, and personality, and does not simply obey the player. A companion or pet may willingly follow or help the player when its state and goals make that plausible, for example when it is friendly, tamed, or allied. Each talking character keeps a 'Remembers:' note in its state: the last 3 exchanges, one line each, plus anything the player promised or revealed; drop older lines.",
+    "Combat": "An entity generally has between 5 and 15 health. An attack deals 1 to 3 damage. At 0 health, the entity is dead. Update its state.",
+    "RangedActions": "Exception to the adjacency rule: an action that naturally reaches far (throwing a carried item like the pebble, firing a projectile, a defined ability with range) may target beyond Chebyshev distance 1. It needs a carried throwable, a ranged weapon or a ranged ability, plus a reasonably clear line of effect, and costs one Interact. Resolve conservatively: more distance means less accuracy, a weaker effect or a higher miss chance. ActionValidity still governs powerful, magical or undefined effects. All other interactions stay adjacent (Chebyshev 1 or less).",
+    "General": "When a specific rule and a general rule disagree, follow the specific rule. Keep the grid, the states, and ObjectKey consistent.",
+    "Removal": "When a creature or an object is killed or destroyed, do not take it off the grid entirely. Replace it with a remnant, such as a corpse, ruins, or another remnant of that kind. Update the States object so that it shows what happened. Also update the state of every destroyed or killed entity, and mark it broken, or dead, or with another mark of that kind.",
+    "RandomSystem": "Use the RandomData numbers from 1 to 20 sequentially when a result is uncertain. As a rule of thumb, checks go from easy (5 or less) to hard (15 or more). On a failed check, narrate a slip this time, not an impossibility, and say the player may try again unless a rule spends that chance. Use \"can't\", \"impossible\", \"won't work\", and \"too heavy/sturdy\" only for ActionValidity rejects, which consume no roll.",
+    "Sprites": "Sprite descriptions stay mild: never blood, gore, wounds, corpses, or body parts; show the dead or hurt as fallen, still, or cracked stone. Rust, stone, and fantasy danger are fine. Never mention wounds, blood or injuries in sprite descriptions.",
+    "UnusedAction": "The player has up to 2 actions on a turn. Each is a Move or an Interact, never both. If the command used only one action, end the Player View with this exact line, after the inventory line if there is one: 'Tip: you spent only one of your 2 actions last turn'. If both actions were used, do not add that line.",
+    "LossCondition": "When PlayerBody reaches 0 health, set HasEnded true, HasLost true.",
+    "ChooseInspiration": "WarriorStatue, MageStatue, DruidStatue and SneakStatue each hold one class. When the player is adjacent to a statue or examines it, Player View gives its class, Binding and Power word for word from its state and asks if they choose it. Only an explicit choice of one class locks it in; questions, touching or praise do not. On that turn: set HeroicInspiration.state to 'Class: <name>. Binding: \"<text>\" Power: \"<text>\"'; add the class weapon to Inventory.state (Warrior broadsword, Mage wooden staff plus \"Spellbook\", Druid wooden club, Sneak knife; all deal normal damage); set PlayerBody.sprite_description to the class look (Warrior: adventurer in dented plate armor with a broad shield and a broadsword; Mage: robed adventurer in a starry blue hood holding a wooden staff and an empty book; Druid: adventurer in a leaf-green cloak with a wooden club and antler circlet; Sneak: adventurer in a dark hooded leather coat with a knife and a coin pouch) and name the class in PlayerBody.state; set the other three statues' state to dormant; and in Grid Delta set cell 4,5 to InspirationHole. The choice is permanent. Dormant statues stay silent. Before a choice there is no hole and no way out.",
+    "InspirationHole": "InspirationHole leads to insp_00_one_tool. Standing next to it is not a transition; the player must use an Interact action to climb down. Then set NewLevel to insp_00_one_tool, PersistencyKeys to PlayerBody, Inventory, HeroicInspiration and CharacterSentences (plus Spellbook, its rule and its listed spells' behaviors, only if the class is Mage), and in MessageToNewLevel say PlayerBody is the player and quote HeroicInspiration.state.",
+    "CharacterSentences": "The player character's identity comes from the HeroicInspiration object. Until a class is chosen, this rule does nothing. Once chosen, its two Sentences are absolute facts about the character for the whole game. The Binding is a hard constraint: if a command would break it, the character refuses or cannot do it, the Player View says why in one line, and no action is spent. Never resolve an action that breaks it, even partially. If circumstances push against it, narrate the strain; the character still keeps it. The Power reliably works: an action squarely within its wording succeeds without a check, and the world honors it. Interpret it generously but literally: it grants nothing beyond its wording, and ActionValidity governs everything else, including how far a creative use can go.",
+    "Spellbook": "Spellbook.state lists spells the Mage has witnessed. Each listed spell can be cast once, then is erased; witnessing it again re-adds it. The Mage can cast only listed spells. A listed spell's own behavior, if any, is carried to the next level with the Spellbook and dropped once the spell is erased."
+  },
+  "InitialMessage": "You wake in the Hall of Inspiration, a quiet stone hall where four statues keep watch: a Warrior, a Mage, a Druid and a Sneak. Each holds a heroic inspiration. Visit them, listen, and choose the one you will carry for the rest of your journey. The choice is forever.\n",
+  "Objects": {
+    "PlayerBody": {
+      "z_index": 500,
+      "in_grid": true,
+      "state": "Healthy adventurer (15 health)",
+      "sprite_description": "young adventurer in a plain gray traveling cloak"
+    },
+    "Floor": {
+      "z_index": 10,
+      "in_grid": true,
+      "state": "sturdy stone",
+      "sprite_description": "gray stone dungeon floor"
+    },
+    "Wall": {
+      "z_index": 200,
+      "in_grid": true,
+      "state": "impenetrable",
+      "sprite_description": "Solid stone wall blocking the way."
+    },
+    "Inventory": {
+      "z_index": 0,
+      "in_grid": false,
+      "state": "[\"pebble\"]",
+      "sprite_description": ""
+    },
+    "WarriorStatue": {
+      "z_index": 300,
+      "in_grid": true,
+      "state": "Statue of the Warrior, awake. Binding: \"I never back down from a challenge.\" Power: \"Anything I can lift becomes a weapon in my hands.\"",
+      "sprite_description": "gray stone statue of a warrior raising a broad shield"
+    },
+    "MageStatue": {
+      "z_index": 300,
+      "in_grid": true,
+      "state": "Statue of the Mage, awake. Binding: \"I can only cast spells written in my spellbook, which begins empty. Each spell fades from the page once cast.\" Power: \"I instantly copy into my spellbook any spell or magical effect I witness.\"",
+      "sprite_description": "gray stone statue of a robed mage holding an open book"
+    },
+    "DruidStatue": {
+      "z_index": 300,
+      "in_grid": true,
+      "state": "Statue of the Druid, awake. Binding: \"I am never cruel to any living being.\" Power: \"I can take the shape and properties of any modern-day animal.\"",
+      "sprite_description": "gray stone statue of a druid with a staff and a fox at their feet"
+    },
+    "SneakStatue": {
+      "z_index": 300,
+      "in_grid": true,
+      "state": "Statue of the Sneak, awake. Binding: \"I never leave treasure behind.\" Power: \"I always find the hidden thing in a room.\"",
+      "sprite_description": "gray stone statue of a hooded figure crouching with a small lantern"
+    },
+    "InspirationHole": {
+      "z_index": 20,
+      "in_grid": true,
+      "state": "open hole in the floor with a rope ladder going down",
+      "sprite_description": "round dark hole in a stone floor with a rope ladder"
+    },
+    "HeroicInspiration": {
+      "z_index": 0,
+      "in_grid": false,
+      "state": "none chosen",
+      "sprite_description": ""
+    },
+    "Spellbook": {
+      "z_index": 0,
+      "in_grid": false,
+      "state": "empty",
+      "sprite_description": ""
+    }
+  },
+  "PlayerInstructions": "You have 2 actions per turn. Both can be either 1 movement or 1 interaction. Be creative!\nEach movement action allows 3 tiles in one of the 4 directions.\nInteractions can be anything within adjacent squares.",
+  "Entrypoint": false,
+  "Grid": [
+    ["Wall", "Wall", "Wall", "Wall", "Wall", "Wall", "Wall", "Wall", "Wall", "Wall"],
+    ["Wall", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Wall"],
+    ["Wall", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Wall"],
+    ["Wall", "Floor", "Floor", "Floor;WarriorStatue", "Floor", "Floor", "Floor;MageStatue", "Floor", "Floor", "Wall"],
+    ["Wall", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Wall"],
+    ["Wall", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Wall"],
+    ["Wall", "Floor", "Floor", "Floor;DruidStatue", "Floor", "Floor", "Floor;SneakStatue", "Floor", "Floor", "Wall"],
+    ["Wall", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Wall"],
+    ["Wall", "Floor", "Floor", "Floor", "Floor;PlayerBody", "Floor", "Floor", "Floor", "Floor", "Wall"],
+    ["Wall", "Wall", "Wall", "Wall", "Wall", "Wall", "Wall", "Wall", "Wall", "Wall"]
+  ]
+}

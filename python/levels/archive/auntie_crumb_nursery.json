@@ -1,0 +1,259 @@
+{
+  "Behaviors": {
+    "General": "A specific rule overrides a general rule. Keep the grid, the states, and the object names consistent.",
+    "CoreSystems": "PlayerBody is a RigidBody. The player has 2 actions on each turn. Each action is a Move of 3 Manhattan tiles or an Interact, and never both in one action. A command that is only going, walking, or heading toward a direction, an object, or a door uses BOTH actions as Move, up to 6 tiles. Run the Creature phase after the player when that phase is appropriate.",
+    "ActionValidity": "Allow any action the player describes when it is physically or logically plausible in a whimsical witch's cottage of candy architecture, manners, baking, and talking furniture, given the visible properties of the objects and the room. Do not reject an action only because it would create new effects, change a state, or alter the grid. Resolve a kept action with RandomData checks, damage, state updates, Grid Delta, Optional Object Updates, and Removal for remnants. Reject an action that is physically impossible without a means the player lacks, such as phasing through FrostedWall into the forest while a current law still forbids leaving the house, or lifting the whole cottage. Reject an action that directly contradicts a specific current HouseLaws sentence. Reject undefined grand magic, items made from nothing, and exploits such as infinite food or duplicating the lease. Allow and simulate, with a challenge, eating, baking, writing, talking, smudging, pushing, lying, refusing food, naming, sharing, and propping. Allow a novel use of crumbs, bone, cake, the oven, the book, or the frame. Use DC 5-20 when the attempt should be hard. Prefer a partial interesting outcome. Do not complete a room transition just because the player named the next room from across the floor. If the command is move-only, walk toward the door for 6 tiles. Unlocking is a later Interact, and that Interact must satisfy the door's own rule. When you are in doubt, disallow the action only if it breaks a current law or is a pure exploit.",
+    "RangedActions": "Throwing the pocket crumb, or another carried item, is an exception to Interaction. That throw may target a Chebyshev distance >1 when the line of effect is reasonably clear. The throw costs one Interact. A greater distance is less accurate. Undefined magic at range is still blocked by ActionValidity.",
+    "Movement": "Paths are Manhattan only. In the Grid Delta, write the body only where it stops. Restore the floor on the cell it left, back to that cell's base tile, such as CandyFloor or Crumbs. Omit cells it only walked through. Do not list PlayerBody on two coordinates. A body cannot pass through a RigidBody. If the command is only going, walking, or heading toward a direction, an object, or a door, and it does not eat, read, talk, write, bake, open, or fight, spend BOTH actions as Move, up to 6 Manhattan tiles. Stop at the destination or at a RigidBody. Do not cap that walk at 3 tiles when a second Move action remains and they only asked to go toward something. If they also Interact this turn, the Move is at most 3 tiles. Approaching a locked door is movement. Opening that door is a later Interact.",
+    "Interaction": "An Interact generally affects only an adjacent tile, at Chebyshev distance ≤1. RangedActions is the exception.",
+    "RigidBody": "These rigid bodies cannot share a tile: PlayerBody, GingerbreadMan1, Table, Oven, Cage, GuestBook, Cradle, LicoriceDoor, HallDoor, KitchenDoor, NurseryDoor, and FrontDoor. Crumbs, Cake remnants, Bone, Lullaby, and Chair are not rigid. PlayerBody may occupy a Chair cell, and that is sitting. HouseLaws and Portrait sit on the walls, and nobody walks onto them.",
+    "Combat": "A creature generally has 4-12 health. An attack deals 1-3 damage. At 0 health the creature is dead or crumbled, so update its state. Combat is allowed, but it is a bad idea in this house.",
+    "RandomSystem": "Consume RandomData sequentially. An Easy check succeeds on a roll ≥5. A Medium check succeeds on a roll ≥10. A Hard check succeeds on a roll ≥15. A roll strictly below the threshold is a failure. Damage for a generic attack is (roll mod 3)+1. On a failed check, narrate a slip this time, not an impossibility, and say the player may try again unless a rule spends that chance. Use \"can't\", \"impossible\", \"won't work\", and \"too heavy/sturdy\" only for ActionValidity rejects, which consume no roll.",
+    "StatePersistence": "At the start of every turn, read numeric stats and flags, including hungry, fed, plump, identities, and laws, only from the current object state strings. Never reset an existing entity to a template value.",
+    "Removal": "When a creature or object is killed, eaten, or destroyed, replace it with a remnant such as Crumbs or wreckage, and update that object's state. Remnants are not rigid bodies. PlayerBody may occupy a Crumbs tile.",
+    "LossCondition": "When PlayerBody has 0 health, is dead, or has been baked as food, set Ending Status so that HasEnded is true, HasLost is true, and HasWon is false.",
+    "PlayerView": "Write in a tone of hush, dust, and a house that remembers being a guest. Do not add oven-hum. After the narrative, print The House Lease: and then the three numbered laws. Then print You now have: <items>. Do not reveal meal until the book is read. If Grid Delta is empty, do not use movement verbs.",
+    "CreatureAction": "When the creature phase runs, living GingerbreadMen and an on-grid Witch act by their own rules. An off-grid Auntie may still speak through Portrait, Chair, or Oven, and that speech is voice only. You may skip the creature phase when nothing would act.",
+    "HiddenStaysHidden": "Hiding needs cover that hides the body, such as a GingerbreadWall alcove or the Cage. A hidden object, creature, or item stays hidden until the player discovers it through an action, such as searching, opening, or moving its cover, or until a rule reveals it. While it is hidden, keep its z_index at 1-9, below Floor, so it does not show on the screen, and Player View must not describe it. On discovery, raise its z_index to the normal range, 100-500, and remove hidden from its state in Optional Object Updates on that same turn.",
+    "HouseLaws": "The lease hangs in a gilt frame. The original lease is exactly these lines. 1. No guest may leave until they have been properly fed. 2. What is written in the guest book is what you are. 3. What goes into the oven comes out as food. At most ONE law may differ from this original. If two or more differ, revert ALL three immediately. The first adjacent Interact that brings no new wording is a read only, so append ; lease_read to HouseLaws.state and keep the three numbered lines. Do not change a law unless the player explicitly provides a new short sentence this turn. After that change, set HouseLaws.state to the full current three-line lease plus any lease_read flag. Law 1 forbids leaving the house, which means FrontDoor and FrostedWall out toward the forest. Inner doors have their own locks.",
+    "HouseReality": "Apply this only on a turn when a HouseLaws sentence actually changed. Update the room so the current three laws are literally true. Change as little as possible, such as opening a door, changing a sprite, allowing leaving, or retargeting the oven. Do not invent new magic beyond making those sentences true. If no law changed this turn, do not apply this rule. If a rewritten law would violate user policy, revert to the original lease and the player loses.",
+    "GuestBook": "The book stands on a pedestal. It starts as The visitor is recorded as: meal. The first adjacent Interact that brings no new wording is a read, so Player View may reveal the meal line, and you append ; visitor_has_read to GuestBook.state. Writing a new identity is a separate Interact, and the player must supply the word. Law 2 makes that identity true. If they write without having read, the ink still takes, but the furniture remarks that they did not look. If the identity is meal, the oven and Auntie want them plump. If the identity is guest, the house offers hospitality. If the identity is owner, the house resists unless a law supports it.",
+    "EdibleArchitecture": "An adjacent Interact may eat GingerbreadWall, Table, Cake, GingerbreadMan1, LicoriceDoor, Chair, Cradle, or another candy object. Eating is not walking through. A partial eat comes first, and the state becomes half-eaten. A full eat replaces the object with Crumbs, and Crumbs are not rigid. Eating a passage through a door or a wall in order to skip a lock is Hard DC 15. On a failure, leave only crumbs and a witty refusal. Each significant sweet heals 2 HP, to a maximum of 20, and it advances Feeding. A nibble of CandyFloor is flavor only.",
+    "FrostedSkin": "The outer FrostedWall, and SealedEntrance with it, is house-skin and not the forest. A bite yields crumbs and a witty refusal. The missing outer tile grows back during the next creature phase unless a current law permits leaving the house or the Witch state says guests may leave. Never open the outer ring into Forest.",
+    "Feeding": "Read hungry, fed, plump, and health from PlayerBody.state. The player starts as lost traveler (16 health); hungry; not plump. Each significant sweet heals 2, to a maximum of 20, and steps the player from hungry to fed to plump. The third treat adds plump. Oven, GingerbreadMen, and Auntie read those words. If the player refuses offered food, note the offense on Portrait or on Witch, and the men usher harder. Do not reset these flags.",
+    "Crumbs": "Crumbs are the remnant of eaten sweets. Crumbs are not rigid. PlayerBody may share the tile. Auntie and the GingerbreadMen prefer to path along Crumbs when they usher someone. An Interact can eat the Crumbs or sweep them back to CandyFloor. The Inventory entry 'pocket crumb' may be dropped on an adjacent empty CandyFloor as a Crumbs decoy.",
+    "GingerbreadMen": "He is a RigidBody with 4 health. He is not malevolent, talkable, and edible. On the Creature phase, a hungry player is ushered toward Cake or Table. He does not attack on that usher. A plump player is ushered toward LicoriceDoor in the hall or the Oven in the kitchen. If he crumbles, leave a Crumbs remnant. Each talking character keeps a 'Remembers:' note in its state: the last 3 exchanges, one line each, plus anything the player promised or revealed; drop older lines.",
+    "Auntie": "The Witch starts with in_grid false. She speaks through Portrait, Chair, or Oven, offering hungry compliments and cake, and she never spoils a hidden mechanic. She materializes on an empty CandyFloor with in_grid true and z_index 480 when a law is broken, when the player is plump, or when her Portrait is baked or destroyed. While she is off the grid, she is voice only. On an on-grid Creature phase, one choice is to tidy by restoring one eaten GingerbreadWall or FrostedWall, unless a law forbids that repair. Another choice is to usher a plump player toward the Oven. Another choice is to offer cake. Talking to her is an Interact. She has 10 health. Injuring her makes the house hostile, so the next tidy may grow a GingerbreadWall onto an empty CandyFloor, and never onto PlayerBody on that same turn. Each talking character keeps a 'Remembers:' note in its state: the last 3 exchanges, one line each, plus anything the player promised or revealed; drop older lines.",
+    "Kindness": "If Auntie is present, either as an on-grid Witch or speaking through Portrait, Chair, or Oven, and the player makes a kind request that would let a prisoner go home, grant it with no DC. Sharing food with her, offering to cook for her, or forgiving her is that request. Set the Witch state to 'tired, no longer hungry; guests may leave'. FrontDoor and FrostedSkin then allow leaving without rewriting law 1. Consume an offered item only if the player actually gave it.",
+    "FrontDoor": "The north door is the true front door, and it covers two tiles. Going through it is leaving the house. If it is still bound, the Knocker asks on Interact, \"What are you written as?\" or \"What is the lady's name?\". Answering meal while law 1 holds keeps the door shut, and you note on the Witch that the oven noticed. A true name, or an identity that is not meal, is not enough by itself. The door stays blocked while law 1 forbids leaving, and the Witch state does not say guests may leave, and the Witch is not baked. If leaving is allowed, an adjacent Interact sets HasEnded and HasWon, and the player has escaped. Do not open the door just because they are fed.",
+    "SugarWindow": "The pane is Sugar-glass, and it shows the Forest path the player lost. Breaking it is a Medium DC, and that break is not a passage unless a current law permits leaving. An illegal break grows back, following FrostedSkin.",
+    "Lullaby": "The sheet is unread, and it is not rigid. An adjacent Interact reads it. Player View must print the verses, which split her name: A goody kept the kettle, a crumb kept the key / The house learned her hunger and would not set her free / Say both halves together if you want her to hear. Do not put Goody Crumb in state until after this read. After that read, Lullaby.state includes read, and the name is Goody Crumb. Taking the sheet adds lullaby to Inventory.",
+    "TrueName": "After the lullaby is read, speaking Goody Crumb to Auntie pauses her for one turn, so there is no tidy and no usher. The player must assemble the name from the verses. Do not volunteer it in Player View except in those verses. Writing Goody Crumb as the visitor is a lie unless a law supports it. The house tries to correct that lie on the next turn.",
+    "Chair": "This nursery chair is not a RigidBody. Sitting means PlayerBody shares the Chair cell. An adjacent sit is a Move of 1 tile onto the chair. Never refuse that sit because of RigidBody. While the player is seated, the chair is quiet, and then it whispers that the sheet on the floor used to be sung. Moving off the chair unsits the player. The chair is eatable. Each talking character keeps a 'Remembers:' note in its state: the last 3 exchanges, one line each, plus anything the player promised or revealed; drop older lines.",
+    "Cradle": "The cradle is empty wood. It is a RigidBody. It is talkable, edible, and pushable. If the player speaks to it, it creaks a memory of a guest who signed the book and never left. Give that memory as a hint, and do not lecture.",
+    "KitchenDoor": "The west door leads back to auntie_crumb_kitchen. The player is already admitted. An adjacent Interact goes through. Once the door is unlocked, the crossing is a two-step Interact. Keep these PersistencyKeys: PlayerBody, Inventory, HouseLaws, GuestBook, Witch, HouseLaws, HouseReality, GuestBook, Feeding, Auntie, Kindness, EdibleArchitecture, Crumbs. MessageToNewLevel carries the identity, the current laws, hungry/fed/plump+HP, visitor_has_read/lease_read, the examined flags, Auntie status, and the note that PlayerBody is the player. NewLevel is auntie_crumb_kitchen.",
+    "WinCondition": "The player HasWon if the Witch is baked in the Oven. The player also HasWon if they leave through FrontDoor while leaving is allowed. The player also HasWon if the GuestBook identity is owner, a current law supports that ownership, and the player is alive. Set HasEnded true together with HasWon. A Kindness escape uses that FrontDoor leaving.",
+    "SplitObjects": "Objects are shared definitions: every grid cell that lists an object name uses that same object. When an action changes only one tile of a shared object, such as eating one GingerbreadWall tile, do not change the shared object: create a new object for that tile in Optional Object Updates, such as GingerbreadWall_halfeaten_3_4, or put Crumbs in that cell only, and swap the name in Grid Delta. Change the shared object only when the change applies to every tile that uses it.",
+    "Inventory": "Inventory.state is a JSON list of strings. Add or remove an item by parsing that list and writing it back. Do not duplicate an item. Only an item listed in Inventory.state can be used, thrown, or given; an item the player does not carry cannot be used. Picking something up moves it from the grid into the inventory: remove it from its grid cell in Grid Delta and add it to Inventory.state on the same turn. Dropping or giving an item removes it from Inventory.state.",
+    "Sprites": "Sprite descriptions stay mild: never blood, gore, wounds, injuries, corpses, or body parts; show the dead or hurt as fallen, still, or cracked stone.",
+    "UnusedAction": "The player has up to 2 actions on a turn. Each is a Move or an Interact, never both. If the command used only one action, end the Player View with this exact line, after the inventory line if there is one: 'Tip: you spent only one of your 2 actions last turn'. If both actions were used, do not add that line."
+  },
+  "InitialMessage": "The oven's noise does not reach here. Sugar-glass looks onto black forest. A front door that might be a door, if it agrees. A yellowed sheet on the floor. The cradle is empty and still listening.\n",
+  "Objects": {
+    "PlayerBody": {
+      "z_index": 500,
+      "in_grid": true,
+      "state": "lost traveler (16 health); hungry; not plump",
+      "sprite_description": "a travel-worn young wanderer in a patched wool cloak and muddy boots, tired eyes, no armor"
+    },
+    "CandyFloor": {
+      "z_index": 10,
+      "in_grid": true,
+      "state": "sticky peppermint boards",
+      "sprite_description": "peppermint-striped candy floorboards, slightly sticky"
+    },
+    "FrostedWall": {
+      "z_index": 200,
+      "in_grid": true,
+      "state": "hard royal icing; house-skin; grows back",
+      "sprite_description": "thick white royal-icing outer wall of a gingerbread house, glittering sugar crystals"
+    },
+    "GingerbreadWall": {
+      "z_index": 180,
+      "in_grid": true,
+      "state": "fresh gingerbread; edible; rigid",
+      "sprite_description": "warm brown gingerbread wall studded with gumdrops"
+    },
+    "Crumbs": {
+      "z_index": 15,
+      "in_grid": false,
+      "state": "sweet rubble; not rigid",
+      "sprite_description": "scattered gingerbread crumbs and sugar dust"
+    },
+    "GuestBook": {
+      "z_index": 300,
+      "in_grid": true,
+      "state": "The visitor is recorded as: meal",
+      "sprite_description": "plump leather guest book on a candy pedestal, a fresh name line waiting"
+    },
+    "HouseLaws": {
+      "z_index": 220,
+      "in_grid": true,
+      "state": "1. No guest may leave until they have been properly fed.\n2. What is written in the guest book is what you are.\n3. What goes into the oven comes out as food.",
+      "sprite_description": "ornate gilt frame on gingerbread, three neat lines of spidery house rules"
+    },
+    "Inventory": {
+      "z_index": 0,
+      "in_grid": false,
+      "state": "[\"pocket crumb\"]",
+      "sprite_description": ""
+    },
+    "Witch": {
+      "z_index": 480,
+      "in_grid": false,
+      "state": "Auntie Crumb, off-grid, hungry-hospitable, not yet plump-interested",
+      "sprite_description": "a plump whimsical witch in a flour-dusted plum dress and gumdrop buttons, too-wide smile"
+    },
+    "Chair": {
+      "z_index": 240,
+      "in_grid": true,
+      "state": "talking parlor chair; wooden; Auntie sometimes sits in the grain",
+      "sprite_description": "overstuffed candy-stripe parlor chair with a faint smiling face in the upholstery"
+    },
+    "FrontDoor": {
+      "z_index": 210,
+      "in_grid": true,
+      "state": "true front door; knocker waits; bound by law 1",
+      "sprite_description": "a proper cottage front door of dark gingerbread with a brass gumdrop knocker, forest light under it"
+    },
+    "SugarWindow": {
+      "z_index": 190,
+      "in_grid": true,
+      "state": "sugar glass; forest visible; not a passage yet",
+      "sprite_description": "panes of clear sugar-glass showing a black fairy-tale forest beyond"
+    },
+    "Lullaby": {
+      "z_index": 140,
+      "in_grid": true,
+      "state": "unread sheet; a name is split across the verses",
+      "sprite_description": "a yellowed lullaby sheet with spidery ink, lying on peppermint boards"
+    },
+    "Cradle": {
+      "z_index": 250,
+      "in_grid": true,
+      "state": "empty; wooden; remembers a guest who signed and stayed",
+      "sprite_description": "an empty carved wooden cradle with a candy-stripe blanket folded over the rail"
+    },
+    "KitchenDoor": {
+      "z_index": 210,
+      "in_grid": true,
+      "state": "inner door back to the kitchen",
+      "sprite_description": "pastel door back toward oven-heat and sugar smoke"
+    }
+  },
+  "Grid": [
+    [
+      "FrostedWall",
+      "FrostedWall",
+      "FrostedWall",
+      "FrostedWall",
+      "FrontDoor",
+      "FrontDoor",
+      "FrostedWall",
+      "FrostedWall",
+      "FrostedWall",
+      "FrostedWall"
+    ],
+    [
+      "FrostedWall",
+      "GingerbreadWall",
+      "GingerbreadWall",
+      "GingerbreadWall",
+      "CandyFloor",
+      "CandyFloor",
+      "GingerbreadWall",
+      "GingerbreadWall",
+      "GingerbreadWall",
+      "FrostedWall"
+    ],
+    [
+      "FrostedWall",
+      "GingerbreadWall",
+      "CandyFloor",
+      "CandyFloor",
+      "CandyFloor",
+      "CandyFloor",
+      "CandyFloor",
+      "CandyFloor",
+      "GingerbreadWall",
+      "SugarWindow"
+    ],
+    [
+      "FrostedWall",
+      "GingerbreadWall;HouseLaws",
+      "CandyFloor",
+      "CandyFloor",
+      "CandyFloor",
+      "CandyFloor",
+      "CandyFloor",
+      "CandyFloor",
+      "GingerbreadWall",
+      "FrostedWall"
+    ],
+    [
+      "KitchenDoor",
+      "CandyFloor",
+      "CandyFloor;PlayerBody",
+      "CandyFloor",
+      "CandyFloor",
+      "CandyFloor;Cradle",
+      "CandyFloor",
+      "CandyFloor",
+      "GingerbreadWall",
+      "FrostedWall"
+    ],
+    [
+      "FrostedWall",
+      "GingerbreadWall",
+      "CandyFloor",
+      "CandyFloor;Chair",
+      "CandyFloor",
+      "CandyFloor",
+      "CandyFloor",
+      "CandyFloor",
+      "GingerbreadWall",
+      "FrostedWall"
+    ],
+    [
+      "FrostedWall",
+      "GingerbreadWall",
+      "CandyFloor",
+      "CandyFloor;GuestBook",
+      "CandyFloor",
+      "CandyFloor",
+      "CandyFloor;Lullaby",
+      "CandyFloor",
+      "GingerbreadWall",
+      "FrostedWall"
+    ],
+    [
+      "FrostedWall",
+      "GingerbreadWall",
+      "CandyFloor",
+      "CandyFloor",
+      "CandyFloor",
+      "CandyFloor",
+      "CandyFloor",
+      "CandyFloor",
+      "GingerbreadWall",
+      "FrostedWall"
+    ],
+    [
+      "FrostedWall",
+      "GingerbreadWall",
+      "GingerbreadWall",
+      "GingerbreadWall",
+      "GingerbreadWall",
+      "GingerbreadWall",
+      "GingerbreadWall",
+      "GingerbreadWall",
+      "GingerbreadWall",
+      "FrostedWall"
+    ],
+    [
+      "FrostedWall",
+      "FrostedWall",
+      "FrostedWall",
+      "FrostedWall",
+      "FrostedWall",
+      "FrostedWall",
+      "FrostedWall",
+      "FrostedWall",
+      "FrostedWall",
+      "FrostedWall"
+    ]
+  ],
+  "PlayerInstructions": "You have 2 actions per turn: move or interact.\nA walk toward something uses both actions (up to 6 tiles). Mixing in an interact caps the walk at 3.\nDoors have manners. Look closer. Eat, talk, write, bake, refuse, smudge one law at a time.",
+  "Entrypoint": false,
+  "level_name": "auntie_crumb_nursery"
+}

@@ -1,0 +1,103 @@
+{
+  "Behaviors": {
+    "General": "When a specific rule and a general rule disagree, follow the specific rule. Keep the grid, the states, and ObjectKey consistent.",
+    "CoreSystems": "PlayerBody is a RigidBody. The player gets up to 2 actions on a turn. Each action allows 3 Manhattan movements. The simulator may run a creature phase after the player when that is appropriate. Each action is either a Move or an Interact. An action is never both.",
+    "ActionValidity": "Allow any player-described action that is physically or logically plausible in a fantasy dungeon, given the visible properties of objects, entities, and the environment. Do not reject an action simply because it would create new effects, change state, or alter the grid. Resolve it with the existing rule systems, including RandomData checks, damage, state updates, Grid Delta, Optional Object Updates, Removal for remnants, and the rest. Do not simulate an action that is physically impossible without means or capabilities the player does not possess, such as walking through solid walls, lifting an entire building alone, or phasing through floors. Do not simulate an action that directly contradicts a specific, established behavior rule. Do not simulate an attempt to invent new undefined magical powers, to create items from nothing, or to bypass core mechanics without justification. Do not simulate a clear exploit attempt, such as an infinite loop, uncontrolled duplication, breaking the game state, or a similar exploit. Allow and simulate, with a challenge, a creative but grounded use of the environment, carried items, or existing objects, such as an improvised tool, striking something with a weapon, pushing a heavy object, or prying at a mechanism. Allow and simulate, with a challenge, a novel interaction with a substantial object or structure, such as damaging it, moving it, clogging it, toppling it, or significantly altering it. It should feel difficult and consequential. Apply a difficulty check from 5 to 20, require multiple actions or appropriate tools, and/or produce an interesting side effect or a partial result. Success must be earned. On success, make logical updates to the grid and the state. When a success destroys or significantly alters an object, follow Removal and replace it with a remnant rather than deleting it. Prefer an interesting partial outcome over instant total success or total failure. When in doubt, bias toward disallowing the attempt.",
+    "RangedActions": "This is an exception to the general Interaction rule. Some actions may target a tile or an entity at a Chebyshev distance greater than 1. Use that exception for an action that naturally reaches a distant target, such as throwing a carried item, for example the pebble, firing a projectile, or using another ability that already has range. The player must have a reasonable way to affect that distant target, by carrying a throwable item, by possessing a ranged weapon, or by using a defined ability that has range. The attempt still costs one Interact action. There should be a reasonably clear path or line of effect. Resolve the effect in a plausible and conservative way. A greater distance usually means reduced accuracy, a weaker effect, or a higher chance of missing. If someone uses a ranged action to create a powerful, magical, or undefined effect, ActionValidity still governs it, and ActionValidity may block it. Every other interaction that does not naturally work at range stays limited to adjacent tiles only, at a Chebyshev distance of 1 or less.",
+    "Movement": "Use Manhattan paths only. A movement action covers at most 3 tiles. In Grid Delta, the value for a cell is the full contents of that cell after the turn. Write the moving RigidBody only on the cell where it stops. Restore the floor on the cell it left. The base tile you put back may be Floor or another of that kind. Do not list that body on cells it only walked through. Never list PlayerBody on two coordinates. Movement cannot pass through another RigidBody.",
+    "Interaction": "An interaction generally affects adjacent tiles, at a Chebyshev distance of 1 or less. The exception is a ranged action that RangedActions explicitly allows.",
+    "RigidBody": "A rigid body cannot share a tile with another rigid body. That includes PlayerBody, Imp, Rat, and OakBar. A dead creature is not a rigid body.",
+    "Combat": "An attack from the player uses a normal damage roll. Map the next unused RandomData roll to a result from 1 to 3 by (roll mod 3) + 1. At 0 health, the creature is dead. Update its state. Read current health only from the creature's state string.",
+    "RandomSystem": "Consume RandomData sequentially. A success check is a hit, a DC, or a skill. Easy succeeds on 5 or higher. Medium succeeds on 10 or higher. Hard succeeds on 15 or higher. A roll strictly below the threshold is a failure. Do not succeed on a roll of 1. Do not label a roll Medium unless the check uses the Medium DC. Damage is separate from the success check. On a failed check, narrate a slip this time, not an impossibility, and say the player may try again unless a rule spends that chance. Use \"can't\", \"impossible\", \"won't work\", and \"too heavy/sturdy\" only for ActionValidity rejects, which consume no roll.",
+    "StatePersistence": "At the start of every turn, read each entity's current numeric stats only from its object state string, for example 'Imp; 4 health; hostile'. A default written in a behavior rule applies only when that value is first set. Never reset an existing entity to template values.",
+    "Removal": "When a creature is killed, leave it on the grid. Mark its state dead and 0 health. A corpse is not a rigid body. PlayerBody may occupy the same tile as a corpse.",
+    "LossCondition": "When PlayerBody has 0 health, or is dead, or cannot continue, set Ending Status so that HasEnded is true, HasLost is true, and HasWon is false. The run is over.",
+    "PlayerView": "End every Player View with a final line \"You now have: <items>\". That line lists the current Inventory.state, with the items separated by commas. Print it even when the list did not change this turn. If the list is empty, use \"You now have: nothing\" instead. HP belongs in the narrative body, not on this line. When Grid Delta is empty and the turn was Interact only, do not use movement verbs in the narrative.",
+    "CreatureAction": "Run a creature phase after the player. Only a hostile living creature acts. A calm Imp does not act. A paid Imp does not act. A creature does not act on the turn it first appears. Each acting creature may move up to 3 Manhattan tiles toward PlayerBody and then attack if adjacent, or it may only attack.",
+    "Sprites": "Do not change a sprite_description unless a rule on this level gives the exact replacement sentence. Until then, keep the description the object started with.",
+    "Pantry": "This is one temple pantry. The south door is barred by an oak beam. Imp stands on the only floor tile in front of that beam and will not leave until he is paid, shoved, or killed. The toll is one item: the pebble, the ham, or the silver spoon. The spoon is inside the grain sack. Opening that sack also releases a rat.",
+    "Imp": "Imp is a RigidBody on row 8, column 5. He starts as Imp; 6 health; calm; blocking. While his state contains blocking, he does not move and he does not attack. An adjacent talk, while he is blocking, makes him ask for a pebble, a ham, or a silver spoon. Talk does not move him. An adjacent Interact that gives exactly one of those strings from Inventory removes that string from the Inventory.state list, sets his state to Imp; 6 health; paid, and moves him to row 7 column 4. If row 7 column 4 contains PlayerBody, move him to row 7 column 6 instead. Leave Floor on row 8 column 5. A shove off the doorway is a Medium check, DC 10. Success moves him the same way and sets Imp; 6 health; hostile. Failure keeps him on row 8 column 5 and sets hostile. An attack sets hostile and uses the player damage roll. Do not reset his health after it changes. A hostile Imp acts in the creature phase. His attack deals exactly 2 damage, with no roll. At 0 health his state is Imp; 0 health; dead, he is not a RigidBody, and his sprite_description is exactly \"small horned kitchen imp lying dead in a stained apron\".",
+    "Ham": "Ham is not a RigidBody. It hangs on row 2, column 2. One adjacent Interact takes it. Remove Ham from the grid, leave Floor there, and append ham to the Inventory.state JSON list.",
+    "GrainSack": "GrainSack is not a RigidBody. It starts on row 2, column 7, state squirming; unopened. One adjacent Interact opens it, and only once. Append spoon to the Inventory.state JSON list. Set the sack state to torn; empty. Set its sprite_description to exactly \"torn burlap sack of grain\". Spawn Rat on row 3 column 7. If that cell already holds a RigidBody, spawn Rat on row 2 column 6 instead. Set Rat in_grid true.",
+    "Rat": "Rat starts off the grid. Once spawned, Rat is a hostile RigidBody with state Rat; 4 health; hostile. In the creature phase it acts by the CreatureAction rule. Its attack deals exactly 1 damage, with no roll. At 0 health its state is Rat; 0 health; dead, it is not a RigidBody, and its sprite_description is exactly \"dead gray cellar rat\". It does not act on the turn it appears.",
+    "OakBar": "OakBar is a RigidBody stacked on Exit at row 9, column 5. PlayerBody cannot enter that cell while OakBar is there. The only floor cell adjacent to the bar is row 8, column 5. An Interact lifts the bar only when PlayerBody is on row 8 column 5 and Imp state does not contain blocking. Remove OakBar from the cell and set OakBar in_grid false. Leave Floor;Exit. Set Exit state to open. If Imp is still blocking, the lift does nothing, and Player View says the imp is in the way.",
+    "ExitDoor": "When Exit state is open, an Interact by PlayerBody standing on row 8 column 5 goes down the stair into the wine vault. This is not a victory. Do not set HasEnded, HasWon, or HasLost. Set NewLevel to 02_wine_vault. Set PersistencyKeys to PlayerBody and Inventory. Set MessageToNewLevel to the player's health and the current Inventory.state list. Leaving is impossible while OakBar remains on the grid. Stepping onto the door cell is not required, and it is impossible while the bar is there."
+  },
+  "InitialMessage": "You drop through a broken chute into a temple pantry. South, an imp sits in a narrow doorway, in front of a door barred by an oak beam. A cold draft smells of wine. A smoked ham hangs to the northwest. A grain sack twitches to the northeast. The imp looks bored, and hungry. You still have your pebble.\n",
+  "PlayerInstructions": "You have 2 actions per turn. Each action is one movement or one interaction, never both.\nEach movement action allows 3 tiles in the four directions.\nThe imp will talk. Interactions reach an adjacent square.",
+  "Entrypoint": false,
+  "Objects": {
+    "PlayerBody": {
+      "z_index": 500,
+      "in_grid": true,
+      "state": "Healthy warrior (20 health)",
+      "sprite_description": "armored adventurer with flowing red cape. Their armor is dark."
+    },
+    "Floor": {
+      "z_index": 10,
+      "in_grid": true,
+      "state": "worn pantry flagstone",
+      "sprite_description": "gray stone dungeon floor"
+    },
+    "Wall": {
+      "z_index": 200,
+      "in_grid": true,
+      "state": "impenetrable",
+      "sprite_description": "Solid stone wall blocking the way."
+    },
+    "Imp": {
+      "z_index": 400,
+      "in_grid": true,
+      "state": "Imp; 6 health; calm; blocking",
+      "sprite_description": "small horned kitchen imp in a stained apron"
+    },
+    "Ham": {
+      "z_index": 300,
+      "in_grid": true,
+      "state": "hanging; untouched",
+      "sprite_description": "a large smoked ham hanging from a hook"
+    },
+    "GrainSack": {
+      "z_index": 300,
+      "in_grid": true,
+      "state": "squirming; unopened",
+      "sprite_description": "bulging burlap sack of grain"
+    },
+    "Rat": {
+      "z_index": 400,
+      "in_grid": false,
+      "state": "Rat; 4 health; hostile",
+      "sprite_description": "large gray cellar rat"
+    },
+    "OakBar": {
+      "z_index": 280,
+      "in_grid": true,
+      "state": "barring the cellar door",
+      "sprite_description": "thick oak beam barring a door"
+    },
+    "Exit": {
+      "z_index": 250,
+      "in_grid": true,
+      "state": "barred",
+      "sprite_description": "open cellar door to a dark stair"
+    },
+    "Inventory": {
+      "z_index": 0,
+      "in_grid": false,
+      "state": "[\"pebble\"]",
+      "sprite_description": ""
+    }
+  },
+  "Grid": [
+    ["Wall", "Wall", "Wall", "Wall", "Wall", "Wall", "Wall", "Wall", "Wall", "Wall"],
+    ["Wall", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Wall"],
+    ["Wall", "Floor", "Floor;Ham", "Floor", "Floor", "Floor", "Floor", "Floor;GrainSack", "Floor", "Wall"],
+    ["Wall", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Wall"],
+    ["Wall", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Wall"],
+    ["Wall", "Floor", "Floor", "Floor", "Floor", "Floor;PlayerBody", "Floor", "Floor", "Floor", "Wall"],
+    ["Wall", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Wall"],
+    ["Wall", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Wall"],
+    ["Wall", "Wall", "Wall", "Wall", "Wall", "Floor;Imp", "Wall", "Wall", "Wall", "Wall"],
+    ["Wall", "Wall", "Wall", "Wall", "Wall", "Floor;OakBar;Exit", "Wall", "Wall", "Wall", "Wall"]
+  ]
+}

@@ -1,0 +1,1069 @@
+extends Node2D
+
+## Main coordinator for the Thin Godot client (Phase 3 / Tier 1).
+## Mirrors the legacy layout structure as closely as possible.
+
+@onready var grid_panel: GridPanel = $GridPanel
+@onready var narrative_panel: NarrativePanel = $NarrativePanel
+@onready var input_buffer: TextEdit = $InputBuffer
+@onready var recompute_button: Button = $InputBuffer/RecomputeButton
+@onready var thinking_label: Label = $LLMThinkingLabel
+@onready var status_label: Label = $StatusLabel
+@onready var hover_preview: TextureRect = $HoverPreview
+@onready var hover_instruction: TextEdit = $HoverInstruction
+@onready var action_rules_label: RichTextLabel = $ActionRulesLabel
+@onready var cheat_mode_button: Button = $UICanvas/CheatModeButton
+@onready var debug_button: Button = $UICanvas/DebugButton
+@onready var level_editor_button: Button = $UICanvas/LevelEditorButton
+@onready var cheat_mode_screen: Control = $UICanvas/CheatModeScreen
+@onready var debug_screen: Control = $UICanvas/DebugScreen
+@onready var level_editor_screen: Control = $UICanvas/LevelEditorScreen
+@onready var intro_screen: Control = $UICanvas/IntroScreen
+@onready var play_level_picker: Control = $UICanvas/PlayLevelPicker
+# Built in code (main.tscn stays untouched): the Smart Assistant button takes the old Cheat
+# Mode button's top-right slot, and its screen lives in UICanvas next to the Level Editor.
+var smart_assistant_button: Button
+var smart_assistant_screen: Control
+
+var _backend  # Will be the BackendClient autoload singleton
+var _game_ui_nodes: Array[Node] = []
+var _current_state: Dictionary = {}
+var _status_pulse: Tween
+var _status_pulse_token := 0
+# Library level to reopen in the editor after "Play from start" (empty: the session's level).
+var _editor_return_level := ""
+
+# Hover state
+var _hover_highres_cache: Dictionary = {}  # object_name -> Image (256px)
+var _hover_descriptions: Dictionary = {}   # object_name -> last sprite_description seen (for invalidation on death etc.)
+var _last_hovered_cell := Vector2i(-1, -1)
+# Clicked tile: the hover panel stays on it (so its description can be scrolled) until the
+# same tile is clicked again or Esc is pressed. (-1, -1): nothing selected.
+var _selected_cell := Vector2i(-1, -1)
+var _selection_overlay: Control
+var _input_focused_at_press := false  # command box focus just before the latest click
+var _original_action_rules_text: String = ""  # level PlayerInstructions, shown in the help popup
+var help_button: Button
+var main_menu_button: Button
+var help_popup: Control
+
+func _ready() -> void:
+	# Center like the legacy client
+	var viewport_center = get_viewport_rect().size / 2.0
+	position = viewport_center
+
+	_backend = BackendClient  # Autoload singleton (see project.godot)
+
+	_game_ui_nodes = [
+		grid_panel,
+		narrative_panel,
+		input_buffer,
+		hover_preview,
+		hover_instruction,
+		action_rules_label,
+		status_label,
+		recompute_button,
+	]
+
+	_setup_cheat_mode()
+	_setup_debug()
+	_setup_level_editor()
+	_setup_smart_assistant()
+	_setup_help()
+	_setup_intro_screen()
+	_setup_play_level_picker()
+
+	# Wire buttons
+	recompute_button.pressed.connect(_on_recompute)
+
+	# Listen to the autoload BackendClient
+	_backend.state_received.connect(_on_state_received)
+	_backend.error_occurred.connect(_on_error)
+	_backend.thinking_changed.connect(_on_thinking_changed)
+	_backend.sprite_loaded.connect(_on_sprite_loaded)
+
+	# Hover exit detection (so we restore action rules text, like legacy)
+	if grid_panel:
+		grid_panel.mouse_exited.connect(_on_grid_mouse_exited)
+		grid_panel.gui_input.connect(_on_grid_gui_input)
+	_setup_tile_selection()
+
+	_hide_game_ui()
+	status_label.text = "Press Play to start."
+	if play_level_picker and play_level_picker.has_method("open_picker"):
+		play_level_picker.open_picker()
+	_setup_resume()
+
+	# Show the gray instructional placeholder until the player hovers a populated cell
+	if hover_instruction:
+		hover_instruction.visible = true
+
+
+## Saved runs: the main screen offers "Continue run" when the server still has one; quiet
+## reconnect status during an in-game server restart.
+func _setup_resume() -> void:
+	if _backend.has_signal("reconnecting"):
+		_backend.reconnecting.connect(_on_reconnecting)
+	if _backend.has_signal("session_resumed"):
+		_backend.session_resumed.connect(_on_session_resumed)
+	if play_level_picker and _backend.has_signal("saved_session_checked"):
+		_backend.saved_session_checked.connect(play_level_picker.set_continue_available)
+		play_level_picker.continue_requested.connect(_on_continue_requested)
+	_check_saved_run()
+
+
+func _check_saved_run() -> void:
+	if _backend.has_method("check_saved_session"):
+		_backend.check_saved_session()
+
+
+func _on_continue_requested() -> void:
+	_editor_return_level = ""
+	_show_game_ui()
+	status_label.text = "Loading your run..."
+	_backend.resume_saved_session()
+
+
+func _on_session_resumed() -> void:
+	if play_level_picker:
+		play_level_picker.hide()
+	if intro_screen:
+		intro_screen.hide()
+	_show_game_ui()
+
+
+func _on_reconnecting(active: bool) -> void:
+	if active:
+		status_label.text = "Reconnecting to the server..."
+	elif _backend.has_method("is_turn_busy") and _backend.is_turn_busy():
+		status_label.text = "Processing your turn..."
+
+
+func _setup_intro_screen() -> void:
+	if intro_screen and intro_screen.has_signal("restart_requested"):
+		if not intro_screen.restart_requested.is_connected(_on_restart_requested):
+			intro_screen.restart_requested.connect(_on_restart_requested)
+
+
+func _setup_play_level_picker() -> void:
+	if play_level_picker and play_level_picker.has_signal("play_requested"):
+		if not play_level_picker.play_requested.is_connected(_on_play_level_requested):
+			play_level_picker.play_requested.connect(_on_play_level_requested)
+
+
+func _on_play_level_requested(level_name: String) -> void:
+	_editor_return_level = ""
+	_start_session_at(level_name)
+
+
+func _on_play_from_start_requested(entrypoint: String, edited_level: String) -> void:
+	# A new session syncs the library (latest versions) and starts at the dungeon's first room.
+	_current_state = {}
+	_clear_tile_selection()
+	if play_level_picker:
+		play_level_picker.hide()
+	if intro_screen:
+		intro_screen.hide()
+	_start_session_at(entrypoint)
+	_editor_return_level = edited_level
+
+
+func _start_session_at(level_name: String) -> void:
+	_show_game_ui()
+	status_label.text = "Connecting to Python backend..."
+	if _backend and _backend.has_method("create_and_start_session"):
+		_backend.create_and_start_session(level_name)
+
+
+func _is_run_ended() -> bool:
+	var ended: bool = _current_state.get("has_ended", false)
+	var won: bool = _current_state.get("has_won", false)
+	var lost: bool = _current_state.get("has_lost", false)
+	return ended and (won or lost)
+
+
+func _check_level_sanity(grid: Array, objects: Dictionary) -> void:
+	"""Lightweight check after level editor apply or state update.
+	If the data looks broken (common with bad custom levels), show a friendly message
+	instead of letting later code hard-fail with confusing errors."""
+	var looks_bad := false
+	if grid.is_empty():
+		looks_bad = true
+	elif objects.is_empty() or not objects.has("PlayerBody"):
+		# PlayerBody is the main playable object; its absence usually means a broken edit
+		looks_bad = true
+
+	if looks_bad and status_label:
+		status_label.text = "Warning: level data may be invalid (possibly from a custom edit in the Level Editor). The game may not behave correctly."
+		# Keep the message visible for a bit; normal status updates will overwrite on next turn
+
+
+
+## Mid-game "Main menu": the run stays saved (no leave_session), so the main screen offers
+## "Continue run". Waits for a turn in progress so its answer isn't lost.
+func _on_main_menu_pressed() -> void:
+	if _backend.has_method("is_turn_busy") and _backend.is_turn_busy():
+		status_label.text = "Please wait — request in progress..."
+		return
+	if help_popup:
+		help_popup.visible = false
+	_editor_return_level = ""
+	_current_state = {}
+	_clear_tile_selection()
+	_hide_game_ui()
+	status_label.text = "Press Play to start."
+	if play_level_picker and play_level_picker.has_method("open_picker"):
+		play_level_picker.open_picker()
+	_check_saved_run()
+
+
+func _on_restart_requested() -> void:
+	if intro_screen:
+		intro_screen.hide()
+	_current_state = {}
+	_clear_tile_selection()
+	if _backend.has_method("leave_session"):
+		_backend.leave_session()  # back to the main screen: the run is over
+	_hide_game_ui()
+	status_label.text = "Press Play to start."
+	if play_level_picker and play_level_picker.has_method("open_picker"):
+		play_level_picker.open_picker()
+	_check_saved_run()
+
+
+func _setup_cheat_mode() -> void:
+	# Cheat Mode is no longer offered in the UI; its slot belongs to the Smart Assistant button.
+	if cheat_mode_button:
+		cheat_mode_button.visible = false
+		cheat_mode_button.disabled = true
+	if cheat_mode_screen and cheat_mode_screen.has_signal("closed"):
+		if not cheat_mode_screen.closed.is_connected(_on_cheat_mode_closed):
+			cheat_mode_screen.closed.connect(_on_cheat_mode_closed)
+
+
+func _on_cheat_mode_closed() -> void:
+	_show_game_ui()
+
+
+func _setup_help() -> void:
+	var canvas := get_node_or_null("UICanvas")
+	if canvas == null:
+		return
+	help_popup = preload("res://scripts/help_popup.gd").new()
+	canvas.add_child(help_popup)
+	help_popup.set_instructions(_original_action_rules_text)
+
+	help_button = Button.new()
+	help_button.name = "HelpButton"
+	help_button.text = "?  Help"
+	help_button.tooltip_text = "How to play"
+	help_button.focus_mode = Control.FOCUS_NONE  # keep keyboard focus in the command box
+	help_button.add_theme_font_size_override("font_size", 26)
+	help_button.add_theme_color_override("font_color", Color(0.08, 0.06, 0.02))
+	help_button.add_theme_color_override("font_hover_color", Color(0, 0, 0))
+	help_button.add_theme_color_override("font_pressed_color", Color(0, 0, 0))
+	for state in ["normal", "hover", "pressed"]:
+		var box := StyleBoxFlat.new()
+		box.bg_color = {"normal": Color(1, 0.84, 0.35), "hover": Color(1, 0.92, 0.55), "pressed": Color(0.9, 0.7, 0.2)}[state]
+		box.set_corner_radius_all(8)
+		box.set_border_width_all(2)
+		box.border_color = Color(1, 1, 1)
+		help_button.add_theme_stylebox_override(state, box)
+	# Directly under the hover image preview (HoverInstruction spans x 339..774, bottom y 135,
+	# relative to this node). The hover-description label below it is nudged down to make room.
+	help_button.offset_left = 339.0
+	help_button.offset_top = 143.0
+	help_button.offset_right = 509.0  # Recompute (517..637) and Main menu (645..774) to its right
+	help_button.offset_bottom = 191.0
+	if action_rules_label:
+		action_rules_label.offset_top = 199.0
+	help_button.visible = false
+	help_button.pressed.connect(func(): help_popup.open())
+	add_child(help_button)
+
+	# Back to the main screen without ending the run: "Continue run" brings it back.
+	main_menu_button = Button.new()
+	main_menu_button.name = "MainMenuButton"
+	main_menu_button.text = "Main menu"
+	main_menu_button.tooltip_text = "Back to the main screen. Your run is kept: use Continue run."
+	main_menu_button.focus_mode = Control.FOCUS_NONE
+	main_menu_button.add_theme_font_size_override("font_size", 22)
+	main_menu_button.offset_left = 645.0
+	main_menu_button.offset_top = help_button.offset_top
+	main_menu_button.offset_right = 774.0
+	main_menu_button.offset_bottom = help_button.offset_bottom
+	main_menu_button.visible = false
+	main_menu_button.pressed.connect(_on_main_menu_pressed)
+	add_child(main_menu_button)
+
+	# Recompute is a rarely needed tool: it leaves the command box for this row, plain like
+	# Main menu (main.tscn keeps it under InputBuffer; it is moved here at runtime).
+	if recompute_button:
+		recompute_button.reparent(self, false)
+		recompute_button.text = "Recompute"
+		recompute_button.focus_mode = Control.FOCUS_NONE
+		recompute_button.custom_minimum_size = Vector2.ZERO
+		recompute_button.add_theme_font_size_override("font_size", 18)
+		recompute_button.offset_left = 517.0
+		recompute_button.offset_top = help_button.offset_top
+		recompute_button.offset_right = 637.0
+		recompute_button.offset_bottom = help_button.offset_bottom
+
+
+func _setup_smart_assistant() -> void:
+	var canvas := get_node_or_null("UICanvas")
+	if canvas == null:
+		return
+	if smart_assistant_button == null:
+		smart_assistant_button = Button.new()
+		smart_assistant_button.name = "SmartAssistantButton"
+		smart_assistant_button.text = "Smart Assistant"
+		smart_assistant_button.tooltip_text = "Edit this level with the AI assistant."
+		smart_assistant_button.anchor_left = 1.0
+		smart_assistant_button.anchor_right = 1.0
+		smart_assistant_button.offset_left = -150.0
+		smart_assistant_button.offset_top = 10.0
+		smart_assistant_button.offset_right = -10.0
+		smart_assistant_button.offset_bottom = 40.0
+		smart_assistant_button.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+		smart_assistant_button.pressed.connect(_on_smart_assistant_button_pressed)
+		canvas.add_child(smart_assistant_button)
+	if smart_assistant_screen == null:
+		var screen_script: GDScript = load("res://scripts/smart_assistant_screen.gd")
+		smart_assistant_screen = screen_script.new()
+		smart_assistant_screen.name = "SmartAssistantScreen"
+		canvas.add_child(smart_assistant_screen)
+		smart_assistant_screen.closed.connect(_on_smart_assistant_closed)
+		smart_assistant_screen.level_saved.connect(_on_level_editor_saved)
+		smart_assistant_screen.play_from_start_requested.connect(_on_play_from_start_requested)
+
+
+func _on_smart_assistant_button_pressed() -> void:
+	if smart_assistant_screen and smart_assistant_screen.has_method("open"):
+		_hide_game_ui()
+		smart_assistant_screen.open(_editor_return_level)
+
+
+func _on_smart_assistant_closed() -> void:
+	_show_game_ui()
+
+
+func _setup_debug() -> void:
+	if debug_button and not debug_button.pressed.is_connected(_on_debug_button_pressed):
+		debug_button.pressed.connect(_on_debug_button_pressed)
+
+	if debug_screen and debug_screen.has_signal("closed"):
+		if not debug_screen.closed.is_connected(_on_debug_closed):
+			debug_screen.closed.connect(_on_debug_closed)
+
+
+func _on_debug_button_pressed() -> void:
+	if debug_screen and debug_screen.has_method("open"):
+		_hide_game_ui()
+		debug_screen.open()
+
+
+func _on_debug_closed() -> void:
+	_show_game_ui()
+
+
+func _setup_level_editor() -> void:
+	if level_editor_button and not level_editor_button.pressed.is_connected(_on_level_editor_button_pressed):
+		level_editor_button.pressed.connect(_on_level_editor_button_pressed)
+
+	if level_editor_screen and level_editor_screen.has_signal("closed"):
+		if not level_editor_screen.closed.is_connected(_on_level_editor_closed):
+			level_editor_screen.closed.connect(_on_level_editor_closed)
+
+	if level_editor_screen and level_editor_screen.has_signal("play_from_start_requested"):
+		if not level_editor_screen.play_from_start_requested.is_connected(_on_play_from_start_requested):
+			level_editor_screen.play_from_start_requested.connect(_on_play_from_start_requested)
+
+	if level_editor_screen and level_editor_screen.has_signal("level_saved"):
+		if not level_editor_screen.level_saved.is_connected(_on_level_editor_saved):
+			level_editor_screen.level_saved.connect(_on_level_editor_saved)
+
+	if level_editor_screen and level_editor_screen.has_signal("smart_assistant_requested"):
+		if not level_editor_screen.smart_assistant_requested.is_connected(_on_editor_smart_assistant_requested):
+			level_editor_screen.smart_assistant_requested.connect(_on_editor_smart_assistant_requested)
+
+
+func _on_level_editor_button_pressed() -> void:
+	if level_editor_screen and level_editor_screen.has_method("open"):
+		_hide_game_ui()
+		level_editor_screen.open(_editor_return_level)
+
+
+func _on_level_editor_closed() -> void:
+	_show_game_ui()
+
+
+## Grid tab "Or just tell the assistant what you want...": hand the level as edited (unsaved
+## edits included) to the Smart Assistant.
+func _on_editor_smart_assistant_requested(level: Dictionary) -> void:
+	if smart_assistant_screen == null or not smart_assistant_screen.has_method("open"):
+		return
+	level_editor_screen.close()
+	_hide_game_ui()
+	smart_assistant_screen.open("", level)
+
+
+func _on_level_editor_saved(data: Dictionary) -> void:
+	# Preview the edited data immediately for responsiveness.
+	_apply_player_instructions(str(data.get("PlayerInstructions", "")))
+	var initial_msg := str(data.get("InitialMessage", ""))
+	if narrative_panel and narrative_panel.has_method("update_narrative"):
+		narrative_panel.update_narrative(initial_msg)
+	elif narrative_panel:
+		narrative_panel.text = initial_msg
+	var g: Array = data.get("Grid", data.get("grid", []))
+	var o: Dictionary = data.get("Objects", data.get("objects", {}))
+	var preview := {"grid": g, "objects": o, "sprite_urls": {}}
+	_current_state = preview
+	if grid_panel:
+		grid_panel.update_from_state(preview)
+
+	# The Save path now applies the level to the server (via level editor).
+	# Pull the full authoritative RenderState so we have turn_number, narrative,
+	# has_*, sprite_urls etc. and the edited data is the source of truth on the backend.
+	if _backend and _backend.has_method("refresh_state"):
+		_backend.refresh_state()
+
+	# Light sanity check for custom levels (graceful recovery)
+	_check_level_sanity(g, o)
+
+
+func _hide_game_ui() -> void:
+	for node in _game_ui_nodes:
+		if node:
+			node.visible = false
+	_stop_status_pulse()
+	if cheat_mode_button:
+		cheat_mode_button.visible = false
+	if debug_button:
+		debug_button.visible = false
+	if level_editor_button:
+		level_editor_button.visible = false
+	if smart_assistant_button:
+		smart_assistant_button.visible = false
+	if help_button:
+		help_button.visible = false
+	if main_menu_button:
+		main_menu_button.visible = false
+	if help_popup:
+		help_popup.visible = false
+
+
+func _show_game_ui() -> void:
+	for node in _game_ui_nodes:
+		if node:
+			node.visible = true
+	if cheat_mode_button:
+		cheat_mode_button.visible = false
+	if debug_button:
+		debug_button.visible = true
+	if level_editor_button:
+		level_editor_button.visible = true
+	if smart_assistant_button:
+		smart_assistant_button.visible = true
+	if help_button:
+		help_button.visible = true
+	if main_menu_button:
+		main_menu_button.visible = true
+
+	var busy := false
+	if _backend and _backend.has_method("is_turn_busy"):
+		busy = _backend.is_turn_busy()
+	_on_thinking_changed(busy)
+	if not busy:
+		_refresh_status_from_state()
+
+
+func _submit_command() -> void:
+	if _is_run_ended():
+		return
+	var cmd = input_buffer.text.strip_edges()
+	if cmd.is_empty():
+		return
+	if _backend and _backend.has_method("is_turn_busy") and _backend.is_turn_busy():
+		status_label.text = "Please wait — request in progress..."
+		return
+	status_label.text = "Sending: " + cmd
+	_backend.send_player_command(cmd)
+
+
+func _on_recompute() -> void:
+	if _is_run_ended():
+		return
+	if _backend and _backend.has_method("is_turn_busy") and _backend.is_turn_busy():
+		status_label.text = "Please wait — request in progress..."
+		return
+	status_label.text = "Recomputing..."
+	_backend.recompute_last_turn()
+
+
+func _on_error(message: String) -> void:
+	_stop_status_pulse()
+	status_label.text = "Error: " + message
+	push_error(message)
+	if play_level_picker and play_level_picker.visible and play_level_picker.has_method("set_status"):
+		play_level_picker.set_status(message)
+	elif play_level_picker and play_level_picker.has_method("open_picker"):
+		_show_game_ui()
+		play_level_picker.open_picker()
+		if play_level_picker.has_method("set_status"):
+			play_level_picker.set_status(message)
+		_check_saved_run()  # the run may still be there to continue
+
+
+func _on_thinking_changed(is_thinking: bool) -> void:
+	if is_thinking:
+		_start_status_pulse("Processing your turn...")
+		status_label.text = "Processing your turn..."
+	else:
+		_stop_status_pulse()
+
+
+func _start_status_pulse(message: String) -> void:
+	if thinking_label == null:
+		return
+	_status_pulse_token += 1
+	thinking_label.text = message
+	thinking_label.visible = true
+	thinking_label.modulate.a = 1.0
+	if _status_pulse:
+		_status_pulse.kill()
+	_status_pulse = create_tween()
+	_status_pulse.set_loops()
+	_status_pulse.tween_property(thinking_label, "modulate:a", 0.28, 0.85).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	_status_pulse.tween_property(thinking_label, "modulate:a", 1.0, 0.85).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+
+
+func _stop_status_pulse() -> void:
+	_status_pulse_token += 1
+	if _status_pulse:
+		_status_pulse.kill()
+		_status_pulse = null
+	if thinking_label:
+		thinking_label.modulate.a = 1.0
+		thinking_label.visible = false
+
+
+func _pulse_loading_room() -> void:
+	_start_status_pulse("Loading room...")
+	var token := _status_pulse_token
+	var timer := get_tree().create_timer(1.7)
+	timer.timeout.connect(func() -> void:
+		if token != _status_pulse_token:
+			return
+		if _backend and _backend.has_method("is_turn_busy") and _backend.is_turn_busy():
+			return
+		_stop_status_pulse()
+		_refresh_status_from_state()
+	)
+
+
+func _on_sprite_loaded(object_name: String, size: int, image: Image) -> void:
+	if size == 256:
+		_hover_highres_cache[object_name] = image
+		# If we're currently hovering a cell that uses this sprite, refresh the preview
+		_update_hover_preview()
+
+
+func _input(event: InputEvent) -> void:
+	# Existing Enter key handling for input
+	if event is InputEventKey and event.pressed:
+		if event.keycode == KEY_ENTER or event.keycode == KEY_KP_ENTER:
+			if input_buffer.has_focus():
+				if event.shift_pressed:
+					# Shift+Enter: a newline in the command (sent as typed).
+					input_buffer.insert_text_at_caret("\n")
+				else:
+					_submit_command()
+				get_viewport().set_input_as_handled()
+				return
+		if event.keycode == KEY_ESCAPE and _selected_cell.x >= 0 and grid_panel.is_visible_in_tree() \
+				and not (help_popup and help_popup.visible):
+			_clear_tile_selection()
+			get_viewport().set_input_as_handled()
+			return
+
+	# Remember the command box focus before the GUI handles a click (a click elsewhere may
+	# take it away); a grid click puts the focus back.
+	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		_input_focused_at_press = input_buffer.has_focus()
+
+	# Hover detection over the grid area
+	if event is InputEventMouseMotion:
+		_handle_grid_hover(event.position)
+
+
+func _handle_grid_hover(mouse_pos: Vector2) -> void:
+	if not grid_panel or _current_state.is_empty():
+		return
+
+	if _selected_cell.x >= 0:
+		return  # the panel is pinned to the selected tile
+
+	var cell := _grid_cell_at(grid_panel.get_local_mouse_position())
+	if cell.x < 0:
+		if _last_hovered_cell.x >= 0:
+			_set_hover_image(null)
+		_last_hovered_cell = Vector2i(-1, -1)
+		return
+
+	if cell == _last_hovered_cell:
+		return
+
+	_last_hovered_cell = cell
+	_update_hover_preview()
+
+
+func _on_grid_mouse_exited() -> void:
+	if _selected_cell.x >= 0:
+		return
+	_clear_hover()
+
+
+## Grid size (columns, rows) of the current state, or (0, 0).
+func _grid_dims() -> Vector2i:
+	var grid_data: Array = _current_state.get("grid", [])
+	if grid_data.is_empty() or not (grid_data[0] is Array):
+		return Vector2i.ZERO
+	return Vector2i((grid_data[0] as Array).size(), grid_data.size())
+
+
+## On-screen rect of the grid image inside GridPanel (the texture is drawn aspect-fit, centered).
+func _grid_draw_rect() -> Rect2:
+	var dims := _grid_dims()
+	if dims.x == 0 or dims.y == 0 or not grid_panel:
+		return Rect2()
+	var tex_size := Vector2(dims) * 64.0
+	var panel_size := grid_panel.size
+	var fit := minf(panel_size.x / tex_size.x, panel_size.y / tex_size.y)
+	var shown := tex_size * fit
+	return Rect2((panel_size - shown) / 2.0, shown)
+
+
+## Cell (x = column, y = row) under a GridPanel-local point, or (-1, -1).
+func _grid_cell_at(local: Vector2) -> Vector2i:
+	var rect := _grid_draw_rect()
+	if rect.size.x <= 0.0 or not rect.has_point(local):
+		return Vector2i(-1, -1)
+	var dims := _grid_dims()
+	var rel := (local - rect.position) / rect.size
+	return Vector2i(clampi(int(rel.x * dims.x), 0, dims.x - 1), clampi(int(rel.y * dims.y), 0, dims.y - 1))
+
+
+func _setup_tile_selection() -> void:
+	if not grid_panel:
+		return
+	_selection_overlay = Control.new()
+	_selection_overlay.name = "TileSelectionOverlay"
+	_selection_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_selection_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_selection_overlay.draw.connect(_draw_tile_selection)
+	grid_panel.add_child(_selection_overlay)
+	# Long descriptions scroll in the hover panel while a tile is pinned.
+	if action_rules_label:
+		action_rules_label.scroll_active = true
+		action_rules_label.mouse_filter = Control.MOUSE_FILTER_STOP
+
+
+func _draw_tile_selection() -> void:
+	if _selected_cell.x < 0:
+		return
+	var rect := _grid_draw_rect()
+	var dims := _grid_dims()
+	if rect.size.x <= 0.0 or _selected_cell.x >= dims.x or _selected_cell.y >= dims.y:
+		return
+	var cell_size := rect.size / Vector2(dims)
+	var r := Rect2(rect.position + Vector2(_selected_cell) * cell_size, cell_size)
+	_selection_overlay.draw_rect(r.grow(-1.5), Color(1, 0.84, 0.35), false, 3.0)
+
+
+## Left click on the play grid: select (pin) the tile; clicking it again unpins it. If the
+## command box had focus, also type the tile's position at the caret, in the engine's own
+## 0-based "row 0 = top, col 0 = left" convention.
+func _on_grid_gui_input(event: InputEvent) -> void:
+	if not (event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT):
+		return
+	var cell := _grid_cell_at(grid_panel.get_local_mouse_position())
+	if cell.x < 0:
+		return
+	if cell == _selected_cell:
+		_clear_tile_selection()
+	else:
+		_select_tile(cell)
+		if _input_focused_at_press and input_buffer.editable:
+			_insert_tile_reference(cell)
+	if _input_focused_at_press:
+		input_buffer.grab_focus.call_deferred()
+	grid_panel.accept_event()
+
+
+func _insert_tile_reference(cell: Vector2i) -> void:
+	var line := input_buffer.get_line(input_buffer.get_caret_line())
+	var col := input_buffer.get_caret_column()
+	var ref := "Row: %d, Column: %d" % [cell.y, cell.x]
+	if col > 0 and line.substr(col - 1, 1).strip_edges() != "":
+		ref = " " + ref
+	input_buffer.insert_text_at_caret(ref)
+
+
+func _select_tile(cell: Vector2i) -> void:
+	_selected_cell = cell
+	_last_hovered_cell = cell
+	_update_hover_preview()
+	if _selection_overlay:
+		_selection_overlay.queue_redraw()
+
+
+## Unpin the tile; the panel follows the mouse again.
+func _clear_tile_selection() -> void:
+	if _selected_cell.x < 0:
+		return
+	_selected_cell = Vector2i(-1, -1)
+	if _selection_overlay:
+		_selection_overlay.queue_redraw()
+	_last_hovered_cell = Vector2i(-1, -1)
+	if grid_panel and grid_panel.is_visible_in_tree() and not _current_state.is_empty():
+		var cell := _grid_cell_at(grid_panel.get_local_mouse_position())
+		if cell.x >= 0:
+			_last_hovered_cell = cell
+			_update_hover_preview()
+			return
+	_set_hover_image(null)
+
+
+func _refresh_status_from_state(state: Dictionary = {}) -> void:
+	if not status_label:
+		return
+	var data := state if not state.is_empty() else _current_state
+	if data.is_empty():
+		return
+
+	var turn = data.get("turn_number", 0)
+	var flags = []
+	if data.get("has_won"): flags.append("VICTORY")
+	if data.get("has_lost"): flags.append("DEFEAT")
+	if data.get("new_level"): flags.append("→ " + str(data.get("new_level")))
+
+	var level_name := str(data.get("level_name", ""))
+	var parts: Array[String] = ["Turn %d" % turn]
+	if level_name != "":
+		parts.append(level_name)
+	if not flags.is_empty():
+		parts.append(" | ".join(flags))
+	status_label.text = "  ".join(parts)
+
+
+func _show_narrative(text: String, safety_note: bool) -> void:
+	if narrative_panel == null:
+		return
+	if safety_note:
+		narrative_panel.modulate = Color(1.0, 0.72, 0.72)
+	else:
+		narrative_panel.modulate = Color(1, 1, 1)
+	if narrative_panel.has_method("update_narrative"):
+		narrative_panel.update_narrative(text)
+	else:
+		narrative_panel.text = text
+
+
+func _apply_player_instructions(text: String) -> void:
+	if not action_rules_label:
+		return
+	# The corner label is now only for hover descriptions; level instructions live in the "?" popup.
+	_original_action_rules_text = text
+	if help_popup:
+		help_popup.set_instructions(text)
+	if hover_preview and hover_preview.texture == null:
+		action_rules_label.text = ""
+
+
+func _on_state_received(state: Dictionary) -> void:
+	var previous_level := str(_current_state.get("level_name", ""))
+	var arrived_level := str(state.get("level_name", ""))
+	var entered_room := arrived_level != "" and arrived_level != previous_level
+	_current_state = state
+	_apply_player_instructions(str(state.get("player_instructions", "")))
+
+	var g: Array = state.get("grid", [])
+	var o: Dictionary = state.get("objects", {})
+	_check_level_sanity(g, o)
+
+	if state.get("has_ended") and (state.get("has_won") or state.get("has_lost")):
+		_clear_tile_selection()
+		if intro_screen and intro_screen.has_method("show_outro"):
+			intro_screen.show_outro(state.get("has_won", false), state.get("narrative", ""))
+		_hide_game_ui()
+		_refresh_status_from_state(state)
+		return
+
+	if entered_room:
+		_pulse_loading_room()
+		_clear_tile_selection()
+	elif _selected_cell.x >= 0:
+		var dims := _grid_dims()
+		if _selected_cell.x >= dims.x or _selected_cell.y >= dims.y:
+			_clear_tile_selection()
+		elif _selection_overlay:
+			_selection_overlay.queue_redraw()
+
+	grid_panel.update_from_state(state)
+
+	var safety_note := str(state.get("narrative_tone", "")) == "safety"
+	_show_narrative(str(state.get("narrative", "")), safety_note)
+
+	_refresh_status_from_state(state)
+
+	if not safety_note:
+		input_buffer.text = ""
+
+	# Pre-request high-res sprites for hover (deduped in BackendClient.fetch_sprite).
+	_prefetch_highres_sprites(state)
+
+	# If the player is still hovering a cell after the state change (e.g. killed a goblin
+	# in that tile), refresh the hover image + description so sprite_description updates
+	# are immediately visible.
+	if _last_hovered_cell.x >= 0 and not _current_state.is_empty():
+		_update_hover_preview()
+
+
+func _prefetch_highres_sprites(state: Dictionary) -> void:
+	var high_urls: Dictionary = state.get("sprite_high_urls", {})
+	var objects: Dictionary = state.get("objects", {})
+
+	for obj_name in high_urls.keys():
+		var obj = objects.get(obj_name, {})
+
+		# Only use sprite_description (visual) to decide sprite fetches.
+		# Never fall back to "state" here — that was causing Inventory (and similar)
+		# to be requested ~100 times and 404 every frame.
+		var sprite_desc: String = ""
+		if obj is Dictionary:
+			var sd = obj.get("sprite_description", "")
+			if sd is String:
+				sprite_desc = sd
+		else:
+			if "sprite_description" in obj:
+				var sd = obj.sprite_description
+				if sd is String:
+					sprite_desc = sd
+
+		var current_desc: String = ""
+		if sprite_desc.strip_edges() != "":
+			current_desc = sprite_desc
+
+		var last_desc: String = _hover_descriptions.get(obj_name, "")
+		var has_cached: bool = _hover_highres_cache.has(obj_name)
+
+		if has_cached and current_desc == last_desc:
+			continue
+
+		if has_cached and current_desc != last_desc:
+			_hover_highres_cache.erase(obj_name)
+
+		var url: String = high_urls[obj_name]
+
+		if url.is_empty() and current_desc != "":
+			var sid: String = ""
+			if _backend:
+				if "session_id" in _backend:
+					sid = str(_backend.session_id)
+				elif _backend.has_method("get"):
+					sid = str(_backend.get("session_id"))
+			if sid != "":
+				url = "/sessions/%s/sprites/%s/256" % [sid, obj_name]
+
+		if not url.is_empty():
+			if _backend.has_method("is_sprite_fetch_blocked") and _backend.is_sprite_fetch_blocked(obj_name, 256):
+				continue
+			_hover_descriptions[obj_name] = current_desc
+			_backend.fetch_sprite(url, obj_name, 256)
+
+
+func _update_hover_preview() -> void:
+	if _last_hovered_cell.x < 0 or _current_state.is_empty():
+		return
+
+	var grid: Array = _current_state.get("grid", [])
+	if grid.is_empty() or not (grid[0] is Array) or _last_hovered_cell.y >= grid.size() or _last_hovered_cell.x >= grid[0].size():
+		return
+
+	var cell: String = grid[_last_hovered_cell.y][_last_hovered_cell.x]
+	var objects_in_cell := cell.split(";", false)
+
+	var objects_dict: Dictionary = _current_state.get("objects", {})
+	var z_list: Array = []
+
+	for obj_name in objects_in_cell:
+		var cell_obj_name := str(obj_name).strip_edges()
+		if cell_obj_name.is_empty() or not objects_dict.has(cell_obj_name):
+			continue
+		var z := 100
+		var obj = objects_dict[cell_obj_name]
+		if obj is Dictionary:
+			z = obj.get("z_index", 100)
+		else:
+			z = obj.z_index if "z_index" in obj else 100
+		z_list.append({"name": cell_obj_name, "z": z})
+
+	z_list.sort_custom(func(a, b): return a.z < b.z)
+
+	# Opportunistic high-res fetch for whatever is under the cursor right now.
+	# Only for objects that have a real sprite_description (prevents Inventory spam).
+	for entry in z_list:
+		var oname: String = entry.name
+		if _hover_highres_cache.has(oname):
+			continue
+		var o = objects_dict.get(oname, {})
+		var sprite_desc: String = ""
+		if o is Dictionary:
+			var sd = o.get("sprite_description", "")
+			if sd is String:
+				sprite_desc = sd
+		else:
+			if "sprite_description" in o:
+				var sd = o.sprite_description
+				if sd is String:
+					sprite_desc = sd
+		if sprite_desc.strip_edges() != "":
+			if _backend.has_method("is_sprite_fetch_blocked") and _backend.is_sprite_fetch_blocked(oname, 256):
+				continue
+			var sid: String = ""
+			if _backend:
+				if "session_id" in _backend:
+					sid = str(_backend.session_id)
+				elif _backend.has_method("get"):
+					sid = str(_backend.get("session_id"))
+			if sid != "":
+				var synth: String = "/sessions/%s/sprites/%s/256" % [sid, oname]
+				_hover_descriptions[oname] = sprite_desc
+				_backend.fetch_sprite(synth, oname, 256)
+
+	# Update the right-side description label (mirrors legacy GridHoverHandler behavior).
+	# Prefer the highest-z object that actually has a visual description
+	# (so a dead goblin / item wins over the floor underneath).
+	_update_hover_description(z_list, objects_dict)
+
+	# Composite high-res (256x256) — use a dark base like the grid renderer so transparent
+	# areas (from chroma-keyed sprites) don't pick up whatever UI color is behind the preview.
+	var composite := Image.create(256, 256, false, Image.FORMAT_RGBA8)
+	composite.fill(Color(0.1, 0.1, 0.12, 1.0))
+
+	for item in z_list:
+		var img: Image = _hover_highres_cache.get(item.name)
+		if img:
+			composite.blend_rect(img, Rect2i(0, 0, 256, 256), Vector2i.ZERO)
+
+	if z_list.size() > 0:
+		var tex := ImageTexture.create_from_image(composite)
+		_set_hover_image(tex)
+	else:
+		_set_hover_image(null)
+
+
+func _set_hover_image(tex: Texture2D) -> void:
+	hover_preview.texture = tex
+	# Hide the gray instructional box whenever a real hover image is shown.
+	# This completely prevents any visual mixing between the gray panel and the pristine sprites.
+	if hover_instruction:
+		hover_instruction.visible = (tex == null)
+
+	# When we clear the hover image (no objects or mouse left the interesting area),
+	# clear the lower-right hover label (level instructions are in the "?" help popup).
+	if tex == null and action_rules_label:
+		action_rules_label.text = ""
+
+
+func _update_hover_description(z_list: Array, objects_dict: Dictionary) -> void:
+	"""Show name + sprite_description (or state) for the primary hovered object.
+	Exactly parallels the legacy description_label behavior.
+
+	We no longer blindly take the absolute highest-z (which can be Floor or
+	other terrain). Instead we prefer the highest-z object in the cell that
+	has a non-empty sprite_description (or state). This makes dead goblins,
+	corpses, chests, etc. show their own description instead of the floor."""
+	if not action_rules_label or z_list.is_empty():
+		return
+
+	# Walk from highest z (end of ascending-sorted list) and pick the first
+	# one that carries a real visual/gameplay description.
+	var chosen_name: String = ""
+	var chosen_obj: Variant = null
+
+	for i in range(z_list.size() - 1, -1, -1):
+		var entry = z_list[i]
+		var candidate_name: String = entry.name
+		var candidate = objects_dict.get(candidate_name, {})
+		var has_desc := false
+
+		if candidate is Dictionary:
+			var sd = candidate.get("sprite_description", "")
+			var st = candidate.get("state", "")
+			if (sd is String and sd.strip_edges() != "") or (st is String and st.strip_edges() != ""):
+				has_desc = true
+		else:
+			if "sprite_description" in candidate:
+				var sd = candidate.sprite_description
+				if sd is String and sd.strip_edges() != "":
+					has_desc = true
+			elif "state" in candidate:
+				var st = candidate.state
+				if st is String and st.strip_edges() != "":
+					has_desc = true
+
+		if has_desc:
+			chosen_name = candidate_name
+			chosen_obj = candidate
+			break
+
+	# Fallback: just use the absolute highest-z thing in the cell
+	if chosen_name == "":
+		var top_entry = z_list[z_list.size() - 1]
+		chosen_name = top_entry.name
+		chosen_obj = objects_dict.get(chosen_name, {})
+
+	var hover_name: String = chosen_name
+	var obj = chosen_obj if chosen_obj != null else {}
+
+	# Safe extraction — the backend can occasionally send non-string or missing
+	# values for "state"/"sprite_description" (LLM variability, edge objects, etc.).
+	# We must never assign bool/null/etc. to a String variable.
+	var desc: String = ""
+	if obj is Dictionary:
+		var sd = obj.get("sprite_description", "")
+		if sd is String and sd != "":
+			desc = sd
+		else:
+			var st = obj.get("state", "")
+			if st is String:
+				desc = st
+	else:
+		if "sprite_description" in obj:
+			var sd = obj.sprite_description
+			if sd is String and sd != "":
+				desc = sd
+		elif "state" in obj:
+			var st = obj.state
+			if st is String:
+				desc = st
+
+	# Escape BBCode metacharacters in untrusted level data (name + description)
+	# to prevent injection into the RichTextLabel.
+	var safe_name := hover_name.replace("[", "[lb]").replace("]", "[rb]")
+	var safe_desc := desc.replace("[", "[lb]").replace("]", "[rb]") if desc else ""
+
+	var text := "[b]" + safe_name + "[/b]"
+	if safe_desc != "":
+		text += "\n" + safe_desc
+
+	action_rules_label.text = text
+
+
+func _clear_hover() -> void:
+	_last_hovered_cell = Vector2i(-1, -1)
+	_set_hover_image(null)
+	# _set_hover_image already restores the action rules text

@@ -1,0 +1,210 @@
+{
+  "Behaviors": {
+    "General": "When a specific rule and a general rule disagree, follow the specific rule. Keep the grid, the states, and ObjectKey consistent.",
+    "CoreSystems": "PlayerBody is a RigidBody. The player gets up to 2 actions on a turn. Each action allows 3 Manhattan movements. The simulator may run a creature phase after the player when that is appropriate. Each action is either a Move or an Interact. An action is never both. If the command states one goal and no other action, spend both actions on it as needed, such as two Moves toward a far door, even if it stays out of reach.",
+    "ActionValidity": "Allow any player-described action that is physically or logically plausible in a fantasy dungeon, given the visible properties of objects, entities, and the environment. Do not reject an action simply because it would create new effects, change state, or alter the grid. Resolve it with the existing rule systems, including RandomData checks, damage, state updates, Grid Delta, Optional Object Updates, Removal for remnants, and the rest. Do not simulate an action that is physically impossible without means or capabilities the player does not possess, such as walking through solid walls, lifting an entire building alone, or phasing through floors. Do not simulate an action that directly contradicts a specific, established behavior rule. Do not simulate an attempt to invent new undefined magical powers, to create items from nothing, or to bypass core mechanics without justification. Do not simulate a clear exploit attempt, such as an infinite loop, uncontrolled duplication, breaking the game state, or a similar exploit. Allow and simulate, with a challenge, a creative but grounded use of the environment, carried items, or existing objects, such as an improvised tool, striking something with a weapon, pushing a heavy object, or prying at a mechanism. Allow and simulate, with a challenge, a novel interaction with a substantial object or structure, such as damaging it, moving it, clogging it, toppling it, or significantly altering it. It should feel difficult and consequential. Apply a difficulty check from 5 to 20, require multiple actions or appropriate tools, and/or produce an interesting side effect or a partial result. Success must be earned. On success, make logical updates to the grid and the state. When a success destroys or significantly alters an object, follow Removal and replace it with a remnant rather than deleting it. Prefer an interesting partial outcome over instant total success or total failure. When in doubt, bias toward disallowing the attempt. A rejected action uses no roll. If every action in the command is rejected, nothing happens this turn: no creature or mob acts, nothing changes, no Tip line, and Player View only says why it can't be done, followed by the usual Health and inventory lines. This overrides rules that make others act every turn.",
+    "RangedActions": "This is an exception to the general Interaction rule. Some actions may target a tile or an entity at a Chebyshev distance greater than 1. Use that exception for an action that naturally reaches a distant target, such as throwing a carried item, for example the pebble, firing a projectile, or using another ability that already has range. The player must have a reasonable way to affect that distant target, by carrying a throwable item, by possessing a ranged weapon, or by using a defined ability that has range. The attempt still costs one Interact action. There should be a reasonably clear path or line of effect. Resolve the effect in a plausible and conservative way. A greater distance usually means reduced accuracy, a weaker effect, or a higher chance of missing. If someone uses a ranged action to create a powerful, magical, or undefined effect, ActionValidity still governs it, and ActionValidity may block it. Every other interaction that does not naturally work at range stays limited to adjacent tiles only, at a Chebyshev distance of 1 or less.",
+    "Movement": "Use Manhattan paths only. A movement action covers at most 3 tiles. In Grid Delta, the value for a cell is the full contents of that cell after the turn. Write the moving RigidBody only on the cell where it stops. Restore the floor on the cell it left. The base tile you put back may be Floor, Debris, or another of that kind. Never list PlayerBody on two coordinates. Movement cannot pass through another RigidBody.",
+    "Interaction": "An interaction generally affects adjacent tiles, at a Chebyshev distance of 1 or less. The exception is a ranged action that RangedActions explicitly allows.",
+    "RigidBody": "A rigid body cannot share a tile with another rigid body. That includes PlayerBody, Slimes, and other rigid bodies of that kind.",
+    "Combat": "Every hit deals damage from one bracket, chosen by the source's force, not by how well it was described:\n- Light, 1: unarmed blows, kicks, small thrown objects (pebble, cup).\n- Weapon, 2-3: one-handed weapons and natural weapons (sword, dagger, club, bite, claw).\n- Heavy, 3-5: two-handed weapons, large beasts, falls, crushing objects.\n- Devastating, 5-8: explosions, collapses, fire or acid floods.\nA level rule that gives an exact damage overrides the bracket. An attack hits on a d20 roll of 8 or more, 12 or more if the target's state says armored or agile. A sleeping, distracted or surprised target is hit automatically. Player View always says plainly whether each attack hit or missed, never rolls or numbers needed. Most creatures have 5-10 health, a boss up to 20. Write health and traits in state, e.g. \"health 8/8; armored\". At 0 health a creature is defeated. A badly hurt creature may flee or surrender first.",
+    "AreaEffects": "Some effects strike an area instead of one target: explosions, collapses, spreading fire, gas, floods. Judge the area from the source and the room: a burst of gunpowder covers a few tiles, a collapsing ceiling its span, gas fills what it can reach. Everything in the area, the attacker included, is hit with no attack roll. Those at the edge or in cover take the low end of the bracket or nothing.",
+    "RandomSystem": "Consume RandomData sequentially. A success check is a hit, a DC, or a skill. Easy succeeds on 5 or higher. Medium succeeds on 10 or higher. Hard succeeds on 15 or higher. A roll strictly below the threshold is a failure. Do not succeed on a roll of 1. Do not label a roll Medium unless the check uses the Medium DC. BloodAttraction uses a fixed DC 8. On a failed check, narrate a slip this time, not an impossibility, and say the player may try again unless a rule spends that chance. Use \"can't\", \"impossible\", \"won't work\", and \"too heavy/sturdy\" only for ActionValidity rejects, which consume no roll.",
+    "StatePersistence": "At the start of every turn, read each entity's current numeric stats only from its object state string, for example 'WaterSlime; health 3/5; alive'. A default written in a behavior rule, for example '5 hp', applies only when you are spawning a new entity. Never reset an existing entity to template values.",
+    "Removal": "When a creature or an object is killed or destroyed, do not take it off the grid entirely. Replace it with a remnant, such as a corpse, ruins, or another remnant of that kind. Update the States object so that it shows what happened. Also update the state of every destroyed or killed entity, and mark it broken, or dead, or with another mark of that kind. A remnant or a corpse is not a rigid body. PlayerBody may occupy the same tile as a corpse.",
+    "LossCondition": "When PlayerBody has 0 health, or is dead, or cannot continue, set Ending Status so that HasEnded is true, HasLost is true, and HasWon is false. The run is over.",
+    "PlayerView": "Before the inventory line, add \"Health: You <cur>/<max>, <creature> <cur>/<max>, …\" for PlayerBody and every living creature with health that is not hidden or invisible. End every Player View with a final line \"Your inventory now has: <items>\". That line lists the current Inventory.state, with the items separated by commas. Print it even when the list did not change this turn. If the list is empty, use \"Your inventory now has: nothing\" instead. HP belongs on the Health line, not on this line. When Grid Delta is empty and the turn was Interact only, do not use movement verbs in the narrative.",
+    "CreatureAction": "When the simulator runs a creature phase, each living creature should act according to its behavior rules. The simulator must not skip the entire creature phase.",
+    "Blessing": "If the player has at least one \"blessing\" item in their Inventory, they can ask a superior entity for help. That means the Inventory.state JSON array list contains the string \"blessing\". The superior entity will grant the request if it is kind, for example a request for healing, or the destruction of malevolent creatures. Guardians are not malevolent. A blessing cannot destroy them. Once a blessing is used, whether it was approved or not, it is consumed and it fades away. Remove exactly one \"blessing\" from the Inventory.state list. When a blessing is given, for example by drinking from the fountain, add one \"blessing\" item to the Inventory.state JSON array. Do that by parsing the current state as a Python/JSON list, appending \"blessing\", and stringifying the updated list back into the state string. There is no DC to approve a Blessing usage. Just check the other conditions, such as the action being kind/good-aligned. When the player receives a Blessing, tell them the following text:\"You have been BLESSED by higher powers! You can call upon this blessing anytime to perform a (good-aligned) minor miracle! \" Blessings are tracked exactly like other inventory items, for example the pebble.",
+    "Exit": "The transition to treasure_dungeon_level_2 has two steps. Stepping onto Exit alone is not a level transition. The player must use an Interaction action to descend.",
+    "HiddenStaysHidden": "Hiding is possible only behind cover that hides. A hidden object, creature, or item stays hidden until the player discovers it through an action, such as searching, opening, or moving its cover, or until a rule reveals it. While it is hidden, keep its z_index at 1-9, below Floor, so it does not show on the screen, and Player View must not describe it. On discovery, raise its z_index to the normal range, 100-500, and remove hidden from its state in Optional Object Updates on that same turn.",
+    "MysticFountain": "MysticFountain is not WaterFountain. For the voice lines, follow FountainVoices. An adjacent investigate or interact does not move the player. Player View must describe the examination only. When Grid Delta is empty, do not write step closer, approach, stride, or any other movement verb. If the player drinks the water, spawn WaterSlime on an empty Floor tile adjacent to the player. Change the fountain state to beautiful, spouting blood. Add one \"blessing\" to Inventory.state by appending \"blessing\" to the parsed list and updating the JSON string state. Print the Blessing text. If the player drinks the blood, spawn BloodSlime adjacent. MysticFountain is a RigidBody. PlayerBody cannot share its tile.",
+    "FountainVoices": "These lines go in Player View only. Copy the lines verbatim, and do not paraphrase them. Read MysticFountain.state first. If that state contains blood, then on every player turn append exactly \"A voice insists: drink one last time... to quench the thirst...\". Never append the invitation line in that case, because invitation_given is already set. If the state does not contain blood, but it contains water, and PlayerBody is adjacent at a Chebyshev distance of 1 or less, and the state lacks invitation_given, append exactly \"A mysterious voice invites you to drink from the fountain.\". When you append that invitation, add ; invitation_given to MysticFountain.state in Optional Object Updates. In every other case, there is no fountain voice. In Player View, do not use a distant voice. Do not say that the voice fades, quiets, grows distant, or stops. Do not say that the pull fades behind you. Do not use any urge wording while the fountain flows water.",
+    "FountainPurification": "If the player uses one of their blessings, a \"blessing\" item from their Inventory, to bless or purify the fountain, the fountain loses its special powers. Those powers are the ones described under MysticFountain. It becomes just an ordinary water fountain. Remove MysticFountain from the grid. Create a powerless \"WaterFountain\" object in its place. The consumption of the blessing follows the general Blessing behavior rule.",
+    "BlessFountain": "If the player uses one of their \"blessing\" items from Inventory to purify the fountain that flows blood, the fountain becomes a normal water fountain without any powers. The player spends one blessing and receives two for this kind act, a net of +1 blessing. Do that by adding two \"blessing\" entries to the Inventory.state list and removing one \"blessing\". This also applies the fountain purification effect described in FountainPurification.",
+    "BloodAttraction": "This is active while the MysticFountain state contains blood. For the voice text, follow FountainVoices. This is the check for movement away from the fountain. Each movement action that increases the Chebyshev distance from the fountain requires RandomData of 8 or higher. Otherwise that action is wasted. The player stays put for that action. Two movement actions mean two separate checks.",
+    "BloodSlime": "BloodSlime is a reddish slime monster. On every successful hit, it deals Weapon damage; do not roll a second time for the amount. It is malevolent. It can move and attack, or it can attack once.",
+    "WaterSlime": "WaterSlime is a bluish slime guardian. On every successful hit, it deals Light damage to the player; do not roll a second time for the amount. A player attack against WaterSlime still uses a normal Combat roll. It can move and attack, or it can attack once. It is not malevolent. It attacks the player when it is adjacent.",
+    "SplitObjects": "Objects are shared definitions: every grid cell that lists an object name uses that same object, so changing the object changes every cell that lists it. When an action changes only one tile of a shared object, such as cracking a single Floor tile, do not change the shared object. In Optional Object Updates, create a new object for that tile, named after the original plus a short change and its row and column, such as Floor_cracked_3_4, with its own z_index, in_grid, state, and sprite_description. Then, in Grid Delta, swap the name in that cell only. Change the shared object only when the change really applies to every tile that uses it.",
+    "Inventory": "Inventory.state is a JSON list of strings. Add or remove an item by parsing that list and writing it back. Do not duplicate an item. Only an item listed in Inventory.state can be used, thrown, or given; an item the player does not carry cannot be used. Picking something up moves it from the grid into the inventory: remove it from its grid cell in Grid Delta and add it to Inventory.state on the same turn. Dropping or giving an item removes it from Inventory.state.",
+    "OtherCharacters": "Other characters act for themselves. Every creature, every monster, and every mob must make decisions proactively on every turn. A narrator-controlled character reacts according to its own state, goals, and personality, and does not simply obey the player. A companion or pet may willingly follow or help the player when its state and goals make that plausible, for example when it is friendly, tamed, or allied. Each talking character keeps a 'Remembers:' note in its state: the last 3 exchanges, one line each, plus anything the player promised or revealed; drop older lines.",
+    "Sprites": "Sprite descriptions stay mild: never blood, gore, wounds, corpses, or body parts; show the dead or hurt as fallen, still, or cracked stone. Rust, stone, and fantasy danger are fine. Never mention wounds, blood or injuries in sprite descriptions.",
+    "UnusedAction": "The player has up to 2 actions on a turn. Each is a Move or an Interact, never both. If the command used only one action, end the Player View with this exact line, after the inventory line if there is one: 'Tip: you spent only one of your 2 actions last turn'. If both actions were used, do not add that line.",
+    "TextStyle": "You may highlight key words in Player View. Use only these forms, and close them the same way: [color=orange]ram[/color], [b]door[/b], [i]whisper[/i]. Color names: red, orange, yellow, green, cyan, blue, purple, pink, gray. Never write [orange] or HTML like </b> or </orange>. Use sparingly; give each color one meaning."
+  },
+  "InitialMessage": "You are the black knight with a red cape. You've been successfully teleported to the dungeon! Find a way out with the treasure. You start with a pebble in your inventory. Good luck!!\n",
+  "Objects": {
+    "PlayerBody": {
+      "z_index": 500,
+      "in_grid": true,
+      "state": "Healthy warrior (health 20/20)",
+      "sprite_description": "armored adventurer with flowing red cape. Their armor is dark."
+    },
+    "Floor": {
+      "z_index": 10,
+      "in_grid": true,
+      "state": "sturdy stone",
+      "sprite_description": "gray stone dungeon floor"
+    },
+    "Wall": {
+      "z_index": 200,
+      "in_grid": true,
+      "state": "impenetrable",
+      "sprite_description": "Solid stone wall blocking the way."
+    },
+    "Exit": {
+      "z_index": 250,
+      "in_grid": true,
+      "state": "open",
+      "sprite_description": "Open passage to a dark slider. You don't know where it leads."
+    },
+    "MysticFountain": {
+      "z_index": 300,
+      "in_grid": true,
+      "state": "beautiful, spouting water",
+      "sprite_description": "A beautiful and intricate fountain spouting water."
+    },
+    "Inventory": {
+      "z_index": 0,
+      "in_grid": false,
+      "state": "[\"pebble\"]",
+      "sprite_description": ""
+    },
+    "BloodSlime": {
+      "z_index": 400,
+      "in_grid": false,
+      "state": "reddish slime monster, health 5/5, malevolent",
+      "sprite_description": "reddish slime monster"
+    },
+    "WaterSlime": {
+      "z_index": 400,
+      "in_grid": false,
+      "state": "bluish slime guardian, health 5/5, not malevolent",
+      "sprite_description": "bluish slime guardian"
+    }
+  },
+  "Grid": [
+    [
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor;MysticFountain",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor;PlayerBody",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall",
+      "Floor;Exit",
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall"
+    ]
+  ],
+  "PlayerInstructions": "You have 2 actions per turn. Both can be either 1 movement or 1 interaction. Be creative!\nEach movement action allows 3 tiles in one of the 4 directions.\nInteractions can be anything within adjacent squares.",
+  "Entrypoint": false
+}

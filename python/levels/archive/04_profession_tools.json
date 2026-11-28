@@ -1,0 +1,63 @@
+{
+  "Entrypoint": false,
+  "InitialMessage": "You stand in a circular stone chamber. In the center is a plain pedestal. A calm, neutral voice echoes through the room: \"Name your craft.\" No further explanation is given. You feel that whatever you say next will be permanent.",
+  "PlayerInstructions": "Speak the name of a common profession (firefighter, plumber, carpenter, electrician, mechanic, chef, gardener, etc.). Once spoken, it cannot be changed.",
+  "Objects": {
+    "PlayerBody": {
+      "z_index": 500,
+      "in_grid": true,
+      "state": "Healthy adventurer standing in the chamber. No profession has been declared yet.",
+      "sprite_description": "adventurer in simple traveler's clothes"
+    },
+    "ProfessionPedestal": {
+      "z_index": 200,
+      "in_grid": true,
+      "state": "A plain stone pedestal. It waits for a spoken profession.",
+      "sprite_description": "simple unadorned stone pedestal"
+    },
+    "Floor": {
+      "z_index": 0,
+      "in_grid": false,
+      "state": "Plain stone floor",
+      "sprite_description": "worn stone floor tiles"
+    },
+    "Wall": {
+      "z_index": 10,
+      "in_grid": false,
+      "state": "Solid stone wall",
+      "sprite_description": "rough stone wall"
+    }
+  },
+  "Grid": [
+    ["Wall", "Wall", "Wall", "Wall", "Wall", "Wall", "Wall", "Wall", "Wall", "Wall"],
+    ["Wall", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Wall"],
+    ["Wall", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Wall"],
+    ["Wall", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Wall"],
+    ["Wall", "Floor", "Floor", "Floor", "Floor;ProfessionPedestal", "Floor", "Floor", "Floor", "Floor", "Wall"],
+    ["Wall", "Floor", "Floor", "Floor", "Floor;PlayerBody", "Floor", "Floor", "Floor", "Floor", "Wall"],
+    ["Wall", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Wall"],
+    ["Wall", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Wall"],
+    ["Wall", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Wall"],
+    ["Wall", "Wall", "Wall", "Wall", "Wall", "Wall", "Wall", "Wall", "Wall", "Wall"]
+  ],
+  "Behaviors": {
+    "ProfessionLock": "The player must declare a profession by clearly naming one (examples: firefighter, plumber, carpenter, electrician, mechanic, chef, gardener, blacksmith, tailor, baker). When they do so, immediately update PlayerBody.state to include 'Profession: [exact name they said] (locked)'. Do not allow any further changes to the profession. Once locked, transition the player to the level 'profession_tools_test' using NewLevel. Include PlayerBody in PersistencyKeys. In MessageToNewLevel, state the exact profession and that it is permanently locked. Refuse any attempt to leave or do other actions until a profession is chosen. If they try to name something that is not a real-world common profession, gently ask them to name a practical trade instead.",
+    "NoEscape": "There are no exits from this chamber until a profession is declared. Attempts to leave, break walls, or teleport fail silently or with a simple 'The chamber does not allow it yet.'",
+    "PermanentChoice": "Once a profession is recorded in PlayerBody.state, it can never be altered, removed, or overwritten in this run.",
+    "ActionValidity": "Allow plausible actions in a stone testing hall given the visible properties of objects, entities and environment, even if they create new effects or change the grid; resolve them with the existing rules (RandomData, damage, state, Grid Delta, Optional Object Updates, Removal). Reject: physically impossible actions without the needed means (walking through walls, lifting a building, phasing through floors); actions contradicting an established rule; inventing undefined powers, creating items from nothing, or bypassing core mechanics without justification; exploits (infinite loops, duplication, breaking game state). Creative but grounded uses of the environment, carried items or objects (improvised tools, striking, pushing, prying), and novel interactions with substantial objects (damaging, moving, clogging, toppling) are allowed but hard and consequential: a 5-20 check, multiple actions or proper tools, and/or a side effect or partial result. Success must be earned; prefer an interesting partial outcome over total success or failure. On success, update grid and state; destroyed or altered objects follow Removal. When in doubt, disallow.",
+    "TwoActions": "The player gets up to 2 actions on a turn. Each action is either a Move of up to 3 Manhattan tiles or an Interact, never both. If the command states one goal and no other action, spend both actions on it as needed, such as two Moves toward a far door, even if it stays out of reach. Every mob and every creature acts on every turn, after the player.",
+    "Movement": "Use Manhattan paths only. A movement action covers at most 3 tiles. In Grid Delta, write the moving body only on the cell where it stops. Restore the floor on the cell it left. Never list PlayerBody on two coordinates. Movement cannot pass through a RigidBody.",
+    "RigidBody": "A rigid body cannot share a tile with another rigid body, and movement cannot pass through one. PlayerBody, living creatures, walls, and other solid objects are rigid bodies.",
+    "SplitObjects": "Objects are shared definitions: every grid cell that lists an object name uses that same object, so changing the object changes every cell that lists it. When an action changes only one tile of a shared object, such as breaking a single Floor tile, do not change the shared object. In Optional Object Updates, create a new object for that tile, named after the original plus a short change and its row and column, such as Floor_hole_3_4, with its own z_index, in_grid, state, and sprite_description. Then, in Grid Delta, swap the name in that cell only. Change the shared object only when the change really applies to every tile that uses it.",
+    "HiddenStaysHidden": "A hidden object, creature, or item stays hidden until the player discovers it through an action, such as searching, opening, or moving its cover, or until a rule reveals it. While it is hidden, keep its z_index at 1-9, below Floor, so it does not show on the screen, and Player View must not describe it. On discovery, raise its z_index to the normal range, 100-500, and remove hidden from its state in Optional Object Updates on that same turn.",
+    "OtherCharacters": "Other characters act for themselves. Every creature, every monster, and every mob must make decisions proactively on every turn. A narrator-controlled character reacts according to its own state, goals, and personality, and does not simply obey the player. A companion or pet may willingly follow or help the player when its state and goals make that plausible, for example when it is friendly, tamed, or allied. Each talking character keeps a 'Remembers:' note in its state: the last 3 exchanges, one line each, plus anything the player promised or revealed; drop older lines.",
+    "Combat": "An entity generally has between 5 and 15 health. An attack deals 1 to 3 damage. At 0 health, the entity is dead. Update its state.",
+    "RangedActions": "Exception to the adjacency rule: an action that naturally reaches far (throwing a carried item, firing a projectile, a defined ability with range) may target beyond Chebyshev distance 1. It needs a carried throwable, a ranged weapon or a ranged ability, plus a reasonably clear line of effect, and costs one Interact. Resolve conservatively: more distance means less accuracy, a weaker effect or a higher miss chance. ActionValidity still governs powerful, magical or undefined effects. All other interactions stay adjacent (Chebyshev 1 or less).",
+    "General": "When a specific rule and a general rule disagree, follow the specific rule. Keep the grid, the states, and ObjectKey consistent. This level's own rules (ProfessionLock, NoEscape and PermanentChoice) are the specific rules here and take priority over every other rule.",
+    "Removal": "When a creature or an object is killed or destroyed, do not take it off the grid entirely. Replace it with a remnant, such as a corpse, ruins, or another remnant of that kind. Update the States object so that it shows what happened. Also update the state of every destroyed or killed entity, and mark it broken, or dead, or with another mark of that kind.",
+    "RandomSystem": "Use the RandomData numbers from 1 to 20 sequentially when a result is uncertain. As a rule of thumb, checks go from easy (5 or less) to hard (15 or more). On a failed check, narrate a slip this time, not an impossibility, and say the player may try again unless a rule spends that chance. Use \"can't\", \"impossible\", \"won't work\", and \"too heavy/sturdy\" only for ActionValidity rejects, which consume no roll.",
+    "Sprites": "Sprite descriptions stay mild: never blood, gore, wounds, corpses, or body parts; show the dead or hurt as fallen, still, or cracked stone. Rust, stone, and fantasy danger are fine. Never mention wounds, blood or injuries in sprite descriptions.",
+    "UnusedAction": "The player has up to 2 actions on a turn. Each is a Move or an Interact, never both. If the command used only one action, end the Player View with this exact line, after the inventory line if there is one: 'Tip: you spent only one of your 2 actions last turn'. If both actions were used, do not add that line.",
+    "LossCondition": "When PlayerBody reaches 0 health, set HasEnded true, HasLost true."
+  }
+}

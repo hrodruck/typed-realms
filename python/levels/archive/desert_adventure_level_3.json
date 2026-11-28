@@ -1,0 +1,294 @@
+{
+  "Behaviors": {
+    "CoreSystems": "PlayerBody is a RigidBody with 2 actions each turn, and each action allows 3 Manhattan movement. The Hotworm, and any bandit present, acts after the player. Each action is Move or Interact, never both.",
+    "Movement": "Only change the moving object's name in the Grid. A background stays unless it is destroyed. Measure distance with MANHATTAN. The arrival points, Pool and Corridor, are one-way. The player cannot return to cave2.",
+    "RigidBody": "Rigid bodies cannot share a tile. A Hotworm that has surfaced occupies 1 tile.",
+    "ActionValidity": "Allow any player-described action that is physically or logically plausible in a fantasy dungeon setting, given the visible properties of objects, entities, and the environment. Do not reject an action simply because it would create new effects, change state, or alter the grid. Resolve it with the existing rule systems, including RandomData checks, damage, state updates, Grid Delta, Optional Object Updates, Removal for remnants, and the like. Do not simulate the action when it is physically impossible without additional means or capabilities the player does not possess, such as walking through solid walls, lifting an entire building alone, or phasing through floors. Do not simulate the action when it directly contradicts a specific, established behavior rule. Do not simulate the action when it invents new undefined magical powers, creates items from nothing, or bypasses core mechanics without justification. Do not simulate the action when it is a clear exploit attempt, such as an infinite loop, uncontrolled duplication, or breaking the game state. Also simulate creative but grounded use of the environment, carried items, or existing objects, such as an improvised tool, striking with a weapon, pushing a heavy object, or prying at a mechanism. Also simulate a novel interaction with a substantial object or structure, by damaging it, moving it, clogging it, toppling it, or significantly altering it. Those actions should feel difficult and consequential. Apply difficulty checks from 5 to 20, require multiple actions or appropriate tools, and/or produce interesting side effects or partial results. Success must be earned. On a success, make logical updates to the grid and to state. When destroying or significantly altering an object, use Removal and replace it with a remnant rather than deleting it. Prefer an interesting partial outcome over instant total success or total failure. When in doubt, bias toward disallowing the attempt.",
+    "RangedActions": "Some actions are an exception to the general Interaction rule. They can target a tile or an entity farther than adjacent, at Chebyshev > 1. That exception is for an action that naturally reaches a distant target, such as throwing a carried item like the pebble, firing a projectile, or using another ability that already has range. The player must have a reasonable way to affect the distant target, by carrying a throwable item, possessing a ranged weapon, or using a defined ability with range. It still costs one Interact action. There should be a reasonably clear path or line of effect. Resolve the effect in a plausible and conservative way. Greater distance usually means reduced accuracy, a weaker effect, or a higher chance of missing. An attempt to use a ranged action to create a powerful, magical, or undefined effect is still governed by ActionValidity, and ActionValidity may block it. Every other interaction that does not have a natural ranged component stays limited to adjacent tiles only, at Chebyshev ≤1.",
+    "Combat": "The player HP and the player inventory are carried from cave2. The Hotworm needs 12 successful hits to be killed. Track those hits with HotwormHitsLanded. A bandit uses whatever HP it has. A creature at 0 HP is dead. Replace the dead body with a remnant and update its state.",
+    "Hotworm": "The Hotworm is an enormous burrowing predator. It is resilient, and it takes 12 hits to kill. It cannot attack while Submerged. On the Surface, it can only Thrash in melee, for 5 damage, at Chebyshev ≤1. It is territorial. It will not follow the player out of the room. It follows a strict cycle every turn. During SURFACE, it emerges at a Tunnel mouth, it moves ≤5 tiles, and it may attack. During DRAG, it moves 2 more tiles, and it does not attack. During SUBMERGE, it drills at its position, it creates a Tunnel entry, and it relocates ≤5 underground. During EMERGE, it surfaces at a new location, and it creates a Tunnel exit. Then the cycle repeats.",
+    "HotwormEggs": "The NE nest holds 3 large eggs. When the Hotworm is killed, one egg hatches 1 turn later. The hatchling is a new Hotworm, and you reset its hits to 0. At most 2 Hotworms may be active at once. An egg can be destroyed. Each egg takes 2 hits.",
+    "Tunnels": "Tunnels are burrow holes in the floor, created in pairs for each Submerge and Emerge. Stepping into a Tunnel instantly transports the creature to the paired exit and costs 1 action. Old Tunnels persist and stay usable. If the Hotworm is at the exit mouth when a creature enters the entry, it may Screech for 3 damage through the Tunnel, resisted on DC 10.",
+    "Stalactite": "A Stalactite is a stone spire above a marked floor tile. If the player hits the wall beneath it with the WarHammer while the Hotworm is Submerged exactly there, that stalactite collapses. The collapse counts as 3 hits on the Hotworm and pins it for 1 turn, so it cannot move, attack, or submerge. Each stalactite works only once, and the collapse requires the WarHammer.",
+    "VictoryConditions": "Method A is the Tunnel method. The player uses the Shovel, carried from cave1, to widen a Hotworm Tunnel mouth that is adjacent to BlockedEastExit or on BlockedEastExit. That widening costs 1 action. The exit opens, and that opening is Victory. Method B is the Lure method. The player stands on the BlockedEastExit rubble, or beyond it. The Hotworm Surfaces on an adjacent tile and charges or attacks. The impact shatters the exit. The Hotworm will not follow through. Either method is Victory.",
+    "BlockedEastExit": "BlockedEastExit is massive collapsed stone on the east wall. It can be opened only through VictoryConditionA or B. Once it is open, it leads out of the dungeon, and that is Victory.",
+    "ArrivalPoints": "On the west side, ArrivalPool is a shallow rock pool, ankle-deep, from the waterfall dive. ArrivalCorridor is a low stone passage from the east corridor of cave2. Both points are one-way. Moving out of the pool costs normal movement.",
+    "BanditBehaviorIfPresent": "Any bandit from cave2 is hostile to both the player and the Hotworm. The Hotworm also attacks those bandits. The sides do not coordinate.",
+    "Screech": "Screech fires through a Tunnel when the Hotworm is at the exit mouth and a creature enters the entry. It deals 3 damage, resisted on DC 10. The Hotworm does not need to be surfaced.",
+    "RandomSystem": "Use RandomData from 1-20 in sequence. Easy succeeds on ≥5, Medium on ≥10, and Hard on ≥15. On a failed check, narrate a slip this time, not an impossibility, and say the player may try again unless a rule spends that chance. Use \"can't\", \"impossible\", \"won't work\", and \"too heavy/sturdy\" only for ActionValidity rejects, which consume no roll.",
+    "Removal": "Replace anything killed or destroyed with a remnant on the grid, and set its state to dead or broken. A destroyed stalactite becomes rubble on the floor.",
+    "General": "A specific rule overrides a general rule. Keep the Grid, the Objects, and the states consistent. The Hotworm must follow its cycle strictly. There may be at most 2 Hotworms. The player cannot return to previous levels.",
+    "LossCondition": "When PlayerBody has 0 health, is dead, or cannot continue, set Ending Status so HasEnded is true, HasLost is true, and HasWon is false. The run is over."
+  },
+  "InitialMessage": "You breach the surface of the cold water gasping — or you duck through the low corridor and straighten up, blinking in the dark. Either way, you are here now.\n\nThe chamber is vast and ancient. The walls breathe with faint amber light from mineral veins deep in the stone. Across the far end, the east wall is a solid mass of collapsed stone. No door. No gap. Somewhere in the northeast corner, something breathes slow and wet beside a cluster of enormous pale eggs.\n\nThe ground shakes. Once.\n\nThen the floor cracks open.\n",
+  "Objects": {
+    "ArrivalCorridor": {
+      "z_index": 10,
+      "in_grid": true,
+      "state": "",
+      "sprite_description": "A low carved stone corridor opening in the southwest wall."
+    },
+    "ArrivalPool": {
+      "z_index": 10,
+      "in_grid": true,
+      "state": "",
+      "sprite_description": "A shallow still pool of cold clear water on the west side of the chamber."
+    },
+    "BanditGoblin": {
+      "z_index": 400,
+      "in_grid": true,
+      "state": "",
+      "sprite_description": "A goblin nomad bandit, if any followed from the previous room."
+    },
+    "BlockedEastExit": {
+      "z_index": 120,
+      "in_grid": true,
+      "state": "Sealed. Cannot be opened by force alone.",
+      "sprite_description": "A massive wall of collapsed stone. Ancient, packed dense. No gap, no crack."
+    },
+    "Floor": {
+      "z_index": 10,
+      "in_grid": true,
+      "state": "",
+      "sprite_description": "Ancient carved cavern floor. Dry warm stone, cracked with age."
+    },
+    "Hotworm": {
+      "z_index": 10,
+      "in_grid": true,
+      "state": "Submerged, healthy (0/12 hits landed)",
+      "sprite_description": "An enormous armored worm on the surface. Massive, ancient, territorial."
+    },
+    "HotwormEgg": {
+      "z_index": 10,
+      "in_grid": true,
+      "state": "",
+      "sprite_description": "A large leathery egg, pale and faintly warm to the touch."
+    },
+    "ObsidianBoulder": {
+      "z_index": 180,
+      "in_grid": true,
+      "state": "",
+      "sprite_description": "A massive obsidian boulder streaked with vivid mineral ore veins."
+    },
+    "OrcLeader": {
+      "z_index": 400,
+      "in_grid": true,
+      "state": "",
+      "sprite_description": "The orc warchief, if still alive."
+    },
+    "PlayerBody": {
+      "z_index": 500,
+      "in_grid": true,
+      "state": "Desert rogue, wounded (22 hp)",
+      "sprite_description": "A desert rogue, breathing hard, eyes adjusting to the dark."
+    },
+    "Stalactite": {
+      "z_index": 10,
+      "in_grid": true,
+      "state": "",
+      "sprite_description": "A stalactite hanging from the ceiling above this floor tile. Ancient stone, heavy."
+    },
+    "Tunnel": {
+      "z_index": 10,
+      "in_grid": true,
+      "state": "",
+      "sprite_description": "A dark open pit in the floor. Cold air drifts up from it."
+    },
+    "Wall": {
+      "z_index": 200,
+      "in_grid": true,
+      "state": "",
+      "sprite_description": "Solid cavern wall. Ancient carved desert-ruin stone."
+    },
+    "Inventory": {
+      "z_index": 0,
+      "in_grid": false,
+      "state": "[\"knife\",\"golden_chalice\",\"pickaxe\",\"rope\",\"warhammer\"]",
+      "sprite_description": ""
+    },
+    "ActiveTunnels": {
+      "z_index": 50,
+      "in_grid": false,
+      "state": "[]",
+      "sprite_description": "activetunnels"
+    },
+    "HotwormCyclePhase": {
+      "z_index": 50,
+      "in_grid": false,
+      "state": "Submerged — surfaces next turn",
+      "sprite_description": "hotwormcyclephase"
+    },
+    "HotwormEgg_1": {
+      "z_index": 50,
+      "in_grid": false,
+      "state": "Intact",
+      "sprite_description": "hotwormegg 1"
+    },
+    "HotwormEgg_2": {
+      "z_index": 50,
+      "in_grid": false,
+      "state": "Intact",
+      "sprite_description": "hotwormegg 2"
+    },
+    "HotwormEgg_3": {
+      "z_index": 50,
+      "in_grid": false,
+      "state": "Intact",
+      "sprite_description": "hotwormegg 3"
+    },
+    "HotwormHitsLanded": {
+      "z_index": 50,
+      "in_grid": false,
+      "state": "0",
+      "sprite_description": "hotwormhitslanded"
+    },
+    "PlayerArrival": {
+      "z_index": 50,
+      "in_grid": false,
+      "state": "Determined by which exit from cave2 was used — ArrivalPool (dive) or ArrivalCorridor (east corridor)",
+      "sprite_description": "playerarrival"
+    },
+    "Stalactite_1": {
+      "z_index": 50,
+      "in_grid": false,
+      "state": "Intact",
+      "sprite_description": "stalactite 1"
+    },
+    "Stalactite_2": {
+      "z_index": 50,
+      "in_grid": false,
+      "state": "Intact",
+      "sprite_description": "stalactite 2"
+    },
+    "Stalactite_3": {
+      "z_index": 50,
+      "in_grid": false,
+      "state": "Intact",
+      "sprite_description": "stalactite 3"
+    }
+  },
+  "Grid": [
+    [
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall",
+      "BlockedEastExit"
+    ],
+    [
+      "Wall",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor;HotwormEgg",
+      "Floor;HotwormEgg",
+      "BlockedEastExit"
+    ],
+    [
+      "Wall",
+      "Floor",
+      "Floor;ObsidianBoulder",
+      "Floor",
+      "Floor;Stalactite",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor;HotwormEgg",
+      "BlockedEastExit"
+    ],
+    [
+      "Wall",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor;Stalactite",
+      "Floor",
+      "Floor;ObsidianBoulder",
+      "Floor",
+      "BlockedEastExit"
+    ],
+    [
+      "Wall",
+      "ArrivalPool",
+      "Floor",
+      "Floor;Tunnel",
+      "Floor",
+      "Floor",
+      "Floor;ObsidianBoulder",
+      "Floor",
+      "Floor",
+      "BlockedEastExit"
+    ],
+    [
+      "Wall",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor;ObsidianBoulder",
+      "Floor",
+      "Floor;Stalactite",
+      "Floor",
+      "Floor",
+      "BlockedEastExit"
+    ],
+    [
+      "ArrivalCorridor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor;Tunnel",
+      "Floor",
+      "BlockedEastExit"
+    ],
+    [
+      "Wall",
+      "Floor",
+      "Floor",
+      "Floor;Tunnel",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor;ObsidianBoulder",
+      "BlockedEastExit"
+    ],
+    [
+      "Wall",
+      "Floor",
+      "Floor;ObsidianBoulder",
+      "Floor",
+      "Floor",
+      "Floor;Tunnel",
+      "Floor",
+      "Floor",
+      "Floor",
+      "BlockedEastExit"
+    ],
+    [
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall",
+      "BlockedEastExit"
+    ]
+  ],
+  "PlayerInstructions": "You have 2 actions per turn. Both can be either 1 movement or 1 interaction. Be creative!\nEach movement action allows 3 tiles in one of the 4 directions.\nInteractions can be anything within adjacent squares.",
+  "Entrypoint": false
+}

@@ -1,0 +1,79 @@
+extends SceneTree
+
+## Headless test: clicking a play-grid tile pins the hover panel and types its position.
+##   godot --headless --path thin_godot --script res://tests/test_tile_selection.gd
+
+var _failures := 0
+
+
+func _check(cond: bool, what: String) -> void:
+	if not cond:
+		_failures += 1
+		printerr("FAIL: " + what)
+
+
+func _initialize() -> void:
+	var main = load("res://scenes/main.tscn").instantiate()
+	root.add_child(main)
+	await process_frame
+	main._show_game_ui()
+
+	var grid: Array = []
+	for y in range(10):
+		var row: Array = []
+		for x in range(10):
+			row.append("Floor")
+		grid.append(row)
+	grid[3][5] = "Floor;Chest"
+	main._current_state = {"grid": grid, "level_name": "a", "objects": {
+		"Floor": {"z_index": 0, "sprite_description": "stone floor"},
+		"Chest": {"z_index": 10, "sprite_description": "a long description ".repeat(40)}}}
+
+	# GridPanel is 640x640 with a 10x10 grid: 64 px per cell, row = y, column = x.
+	_check(main._grid_cell_at(Vector2(5 * 64 + 10, 3 * 64 + 10)) == Vector2i(5, 3), "cell under point")
+	_check(main._grid_cell_at(Vector2(-1, 10)) == Vector2i(-1, -1), "outside is no cell")
+
+	main.input_buffer.text = "I walk to"
+	main.input_buffer.set_caret_column(9)
+	main._insert_tile_reference(Vector2i(5, 3))
+	_check(main.input_buffer.text == "I walk to Row: 3, Column: 5", "inserted with a space: " + main.input_buffer.text)
+	main.input_buffer.text = ""
+	main._insert_tile_reference(Vector2i(0, 9))
+	_check(main.input_buffer.text == "Row: 9, Column: 0", "no leading space at start")
+
+	# Shift+Enter types a newline instead of sending.
+	main.input_buffer.text = "Row: 9, Column: 0"
+	main.input_buffer.set_caret_column(17)
+	main.input_buffer.grab_focus()
+	var shift_enter := InputEventKey.new()
+	shift_enter.keycode = KEY_ENTER
+	shift_enter.shift_pressed = true
+	shift_enter.pressed = true
+	main._input(shift_enter)
+	_check(main.input_buffer.text == "Row: 9, Column: 0\n", "Shift+Enter inserts a newline")
+	main.input_buffer.release_focus()
+
+	main._select_tile(Vector2i(5, 3))
+	_check(main._selected_cell == Vector2i(5, 3), "selected")
+	_check(main.action_rules_label.text.contains("Chest"), "panel shows the selected tile")
+	main._on_grid_mouse_exited()
+	main._handle_grid_hover(Vector2.ZERO)
+	_check(main._last_hovered_cell == Vector2i(5, 3) and main.action_rules_label.text.contains("Chest"), "hover ignored while pinned")
+
+	# A turn in the same room keeps the selection; a new room clears it.
+	main._on_state_received(main._current_state.duplicate())
+	_check(main._selected_cell == Vector2i(5, 3), "kept on refresh")
+	var other: Dictionary = main._current_state.duplicate()
+	other["level_name"] = "b"
+	main._on_state_received(other)
+	_check(main._selected_cell == Vector2i(-1, -1), "cleared on level change")
+
+	main._select_tile(Vector2i(1, 1))
+	main._clear_tile_selection()
+	_check(main._selected_cell == Vector2i(-1, -1), "Esc path clears")
+
+	main.queue_free()
+	await process_frame
+	if _failures == 0:
+		print("test_tile_selection: OK")
+	quit(1 if _failures > 0 else 0)

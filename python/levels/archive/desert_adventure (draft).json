@@ -1,0 +1,243 @@
+{
+  "Behaviors": {
+    "Combat": "Creatures here generally have between 5-15 health. An attack deals 1-3 damage. A creature at 0 health is dead, so update its state.",
+    "CoreSystems": "PlayerBody is a RigidBody. PlayerBody may take up to 2 actions per turn. Each action allows 3 Manhattan movements. Every mob and creature acts every turn after the player. Each action is either Move or Interact. One action is never both Move and Interact.",
+    "CreatureAction": "Every creature and monster must act on its own every turn. A mounted bandit prefers a ranged sling from a distance. A mounted bandit closes for melee only if it needs to. A raptor acts on its own once it is dismounted. A surrendered bandit stands idle.",
+    "ActionValidity": "Allow any player-described action that is physically or logically plausible in a fantasy dungeon setting, given the visible properties of objects, entities, and the environment. Do not reject an action simply because it would create new effects, change state, or alter the grid. Resolve it with the existing rule systems, including RandomData checks, damage, state updates, Grid Delta, Optional Object Updates, Removal for remnants, and the like. Do not simulate the action when it is physically impossible without additional means or capabilities the player does not possess, such as walking through solid walls, lifting an entire building alone, or phasing through floors. Do not simulate the action when it directly contradicts a specific, established behavior rule. Do not simulate the action when it invents new undefined magical powers, creates items from nothing, or bypasses core mechanics without justification. Do not simulate the action when it is a clear exploit attempt, such as an infinite loop, uncontrolled duplication, or breaking the game state. Also simulate creative but grounded use of the environment, carried items, or existing objects, such as an improvised tool, striking with a weapon, pushing a heavy object, or prying at a mechanism. Also simulate a novel interaction with a substantial object or structure, by damaging it, moving it, clogging it, toppling it, or significantly altering it. Those actions should feel difficult and consequential. Apply difficulty checks from 5 to 20, require multiple actions or appropriate tools, and/or produce interesting side effects or partial results. Success must be earned. On a success, make logical updates to the grid and to state. When destroying or significantly altering an object, use Removal and replace it with a remnant rather than deleting it. Prefer an interesting partial outcome over instant total success or total failure. When in doubt, bias toward disallowing the attempt.",
+    "RangedActions": "Some actions are an exception to the general Interaction rule. They can target a tile or an entity farther than adjacent, at Chebyshev > 1. That exception is for an action that naturally reaches a distant target, such as throwing a carried item like the pebble, firing a projectile, or using another ability that already has range. The player must have a reasonable way to affect the distant target, by carrying a throwable item, possessing a ranged weapon, or using a defined ability with range. It still costs one Interact action. There should be a reasonably clear path or line of effect. Resolve the effect in a plausible and conservative way. Greater distance usually means reduced accuracy, a weaker effect, or a higher chance of missing. An attempt to use a ranged action to create a powerful, magical, or undefined effect is still governed by ActionValidity, and ActionValidity may block it. Every other interaction that does not have a natural ranged component stays limited to adjacent tiles only, at Chebyshev ≤1.",
+    "General": "A specific rule overrides a general rule. Keep the grid, the states, and ObjectKey consistent.",
+    "Removal": "When a creature or object is killed or destroyed, do not remove it entirely from the grid. Replace it with a remnant such as a corpse or ruins. Update the States object so it reflects what happened. Also update the state of every destroyed or killed entity so it is marked broken, or dead, or the like.",
+    "Hiding": "Hiding is only possible behind cover that hides.",
+    "Interaction": "An interaction generally affects an adjacent tile, at Chebyshev distance ≤1.",
+    "Movement": "Only change the key of the object that is moving. A background tile such as Floor, Wall, or Debris remains unless it is explicitly destroyed. Calculate movement using MANHATTAN distance.",
+    "RandomSystem": "Use the RandomData numbers from 1-20 sequentially for an uncertain result. An Easy check succeeds on ≥5. A Medium check succeeds on ≥10. A Hard check succeeds on ≥15. On a failed check, narrate a slip this time, not an impossibility, and say the player may try again unless a rule spends that chance. Use \"can't\", \"impossible\", \"won't work\", and \"too heavy/sturdy\" only for ActionValidity rejects, which consume no roll.",
+    "RigidBody": "A rigid body, including PlayerBody, cannot share a tile with another rigid body.",
+    "BanditGoblin": "BanditGoblin is a goblin nomad bandit mounted on a raptor. Mounted, it moves 4 tiles. Its sling is ranged, needs line of sight, and reaches up to 6 tiles. Or it uses a scimitar in melee at Chebyshev ≤1. If hit while mounted, it must pass DC 10 or be knocked off. A knocked-off rider is stunned and loses 1 action next turn. It has 7 HP. It falls adjacent to the raptor. OrcLeader is similar but has 12 HP and is larger.",
+    "Raptor": "A Raptor is a fast bipedal desert lizard mount with 4 HP. Unmounted, it moves 5 tiles. Bite is melee for 2 damage at Chebyshev ≤1. Claws are melee for 3 damage and are reckless. Reckless means the rider and the raptor both attack more easily. If the target dodges, the target can knock prone at DC 8. A damaged raptor grows aggressive. Once dismounted, it acts alone and attacks the nearest creature, including a former ally.",
+    "CoverAndHiding": "Obsidian boulders and pillars block line of sight. Obsidian boulders and pillars also block movement. A creature fully behind a boulder cannot be targeted by a ranged attack. Hiding is only possible behind ObsidianBoulders that fully block line of sight.",
+    "MountingAndDismounting": "When a creature mounts or dismounts, create or remove objects on the grid to match, for example by adding or removing the \"Mounted\" prefix. A mount should always have its own object in the object list. \"in_grid\" should be false while someone is using the mount. If the mount is free of a rider, then \"in_grid\" should be true. A freed mount should stay on the same tile. The rider, or the remnant, should appear on an adjacent tile if that is possible.",
+    "DiggableExit": "The SOUTH wall, behind the player start, has a sandy-fill passage. That passage is the only exit to desert_adventure_level_2. Clear it with the Shovel, which takes 3 actions, or with the Pickaxe, which takes 2 actions. Only the player can dig it. No other creature can excavate it. No other creature can leave by any other way.",
+    "SealedEntranceAndWalls": "The NORTH wall is a permanent boulder collapse, a caved-in entrance fused with the cliff. It is completely impassable. No interaction with it is possible. All walls are solid ancient stone. No other passage, crack, or weak point exists anywhere except the DiggableExit.",
+    "ShovelAndPickaxe": "The Shovel digs sandy fill and loose earth, and as a blunt weapon it deals 2 damage. The Pickaxe breaks compacted debris and deals 3 damage. It is heavy, so a swing takes 2 actions. Picking either tool up takes 1 action. Both are found in rubble alcoves.",
+    "Surrender": "If the player kills the orc leader, the surviving goblins and raptors become non-hostile. They make no attacks. They stay in the room because they have nowhere to go and they have no tools. If the player attacks them later, they turn hostile again.",
+    "Stun": "A stunned creature loses 1 action on its next turn. Mark the stun in its state. The stun fades after that turn.",
+    "LossCondition": "When PlayerBody has 0 health, is dead, or cannot continue, set Ending Status so HasEnded is true, HasLost is true, and HasWon is false. The run is over."
+  },
+  "InitialMessage": "You are a desert rogue — a fugitive from the nomad band of the Ashen Wastes, the very people who raised you. You ducked into these ruins to lose them. A mistake.\n\nA crack tears through the stone above the entrance arch. The north passage collapses in a roar of dust and broken sandstone. The way back: gone.\n\nOut of the choking haze ahead, three shapes emerge. Mounted. The crack of raptor claws on ancient floor tile. Their leader — an orc, scarred and massive — rolls his neck slowly.\n\nYour knife is in your hand. Somewhere in this rubble there is a shovel and a pickaxe. The south wall looks like sandy fill — it might give.\n\nSurvive first.\n",
+  "Objects": {
+    "DiggableExit": {
+      "z_index": 120,
+      "in_grid": true,
+      "state": "Sandy fill intact. Only the player can dig this. Requires Shovel (3 actions) or Pickaxe (2 actions).",
+      "sprite_description": "Sandy fill and loose rubble choking the south passage. The only exit."
+    },
+    "Floor": {
+      "z_index": 10,
+      "in_grid": true,
+      "state": "",
+      "sprite_description": "Dry packed earth and crumbled sandstone floor."
+    },
+    "ObsidianBoulder": {
+      "z_index": 180,
+      "in_grid": true,
+      "state": "",
+      "sprite_description": "A massive obsidian boulder veined with bright mineral ore. Blocks movement and line of sight."
+    },
+    "MountedOrcLeader": {
+      "z_index": 420,
+      "in_grid": true,
+      "state": "Mounted on Raptor_3, hostile, healthy (12 hp)",
+      "sprite_description": "orc warchief of the nomad band, mounted on a big desert raptor, scarred and enormous"
+    },
+    "Pickaxe": {
+      "z_index": 140,
+      "in_grid": true,
+      "state": "On the ground, unclaimed",
+      "sprite_description": "A worn pickaxe propped against a boulder."
+    },
+    "PlayerBody": {
+      "z_index": 500,
+      "in_grid": true,
+      "state": "Desert rogue, healthy (50 hp)",
+      "sprite_description": "A desert rogue in worn leather and a sand-dusted wrap cloak."
+    },
+    "SealedEntrance": {
+      "z_index": 200,
+      "in_grid": true,
+      "state": "Permanently sealed. No creature can interact with this.",
+      "sprite_description": "Massive boulder collapse sealing the north entrance. As solid as the cliff wall. Cannot be interacted with."
+    },
+    "Shovel": {
+      "z_index": 140,
+      "in_grid": true,
+      "state": "On the ground, unclaimed",
+      "sprite_description": "A rusted shovel half-buried in the rubble."
+    },
+    "Wall": {
+      "z_index": 200,
+      "in_grid": true,
+      "state": "",
+      "sprite_description": "Solid sandstone wall. Ancient and immovable."
+    },
+    "MountedBanditGoblin1": {
+      "z_index": 400,
+      "in_grid": true,
+      "state": "Mounted on Raptor_1, hostile, healthy (7 hp)",
+      "sprite_description": "goblin nomad bandit mounted on a desert raptor"
+    },
+    "MountedBanditGoblin2": {
+      "z_index": 400,
+      "in_grid": true,
+      "state": "Mounted on Raptor_2, hostile, healthy (7 hp)",
+      "sprite_description": "goblin nomad bandit mounted on a desert raptor"
+    },
+    "Inventory": {
+      "z_index": 0,
+      "in_grid": false,
+      "state": "[\"knife\", \"golden_chalice\"]",
+      "sprite_description": ""
+    },
+    "Raptor_1": {
+      "z_index": 400,
+      "in_grid": false,
+      "state": "Mounted by MountedBanditGoblin1, hostile, healthy (3 hp)",
+      "sprite_description": "A large sand-colored desert lizard"
+    },
+    "Raptor_2": {
+      "z_index": 400,
+      "in_grid": false,
+      "state": "Mounted by MountedBanditGoblin2, hostile, healthy (3 hp)",
+      "sprite_description": "A large sand-colored desert lizard"
+    },
+    "Raptor_3": {
+      "z_index": 400,
+      "in_grid": false,
+      "state": "Mounted by MountedOrcLeader, hostile, healthy (4 hp)",
+      "sprite_description": "A large green-colored desert lizard"
+    }
+  },
+  "Grid": [
+    [
+      "Wall",
+      "Wall",
+      "Wall",
+      "SealedEntrance",
+      "SealedEntrance",
+      "SealedEntrance",
+      "SealedEntrance",
+      "Wall",
+      "Wall",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "Floor;ObsidianBoulder",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor;ObsidianBoulder",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "Floor",
+      "Floor;MountedBanditGoblin1",
+      "Floor",
+      "Floor",
+      "Floor;MountedOrcLeader",
+      "Floor",
+      "Floor",
+      "Floor;MountedBanditGoblin2",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "Floor;ObsidianBoulder",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor;ObsidianBoulder",
+      "Floor",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "Floor;ObsidianBoulder",
+      "Floor",
+      "Floor",
+      "Floor;ObsidianBoulder",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor;ObsidianBoulder",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "Floor",
+      "Floor;ObsidianBoulder",
+      "Floor",
+      "Floor;ObsidianBoulder",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor;ObsidianBoulder",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "Floor;ObsidianBoulder",
+      "Floor;Shovel",
+      "Floor;ObsidianBoulder",
+      "Floor",
+      "Floor",
+      "Floor;ObsidianBoulder",
+      "Floor;Pickaxe",
+      "Floor;ObsidianBoulder",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "Floor",
+      "Floor;ObsidianBoulder",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor;ObsidianBoulder",
+      "Floor;ObsidianBoulder",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor;PlayerBody",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall",
+      "DiggableExit",
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall"
+    ]
+  ],
+  "PlayerInstructions": "You have 2 actions per turn. Both can be either 1 movement or 1 interaction. Be creative!\nEach movement action allows 3 tiles in one of the 4 directions.\nInteractions can be anything within adjacent squares.",
+  "Entrypoint": false
+}

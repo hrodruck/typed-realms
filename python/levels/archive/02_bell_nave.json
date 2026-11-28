@@ -1,0 +1,115 @@
+{
+  "Behaviors": {
+    "General": "When a specific rule and a general rule disagree, follow the specific rule. Keep the grid, the states, and ObjectKey consistent.",
+    "CoreSystems": "PlayerBody is a RigidBody. The player gets up to 2 actions on a turn. Each action is either a Move or an Interact, never both. Run a creature phase after the player.",
+    "ActionValidity": "Allow talk, offering food or silver, ringing a bell, and walking around the pit. Do not let the player fly, invent a new bell, or duplicate the winch key. A creative attempt this room does not name uses a Medium DC 10 and a partial result.",
+    "Movement": "Paths are Manhattan. If Inventory.state contains torch, a movement action covers at most 3 tiles. If it does not contain torch, a movement action covers at most 1 tile. Write the body only where it stops. Restore the floor behind it. Never list PlayerBody on two coordinates. A body cannot pass through a RigidBody.",
+    "Interaction": "An interaction affects an adjacent tile, at a Chebyshev distance of 1 or less.",
+    "RigidBody": "PlayerBody and a living Castellan cannot share a tile. Bells, HymnStone, Pit, Ledge, WestDoor, and EastGate are not rigid. A dead castellan is not a RigidBody.",
+    "Inventory": "Inventory.state is a JSON list of strings. Add or remove an item by parsing that list and writing it back. Do not duplicate an item.",
+    "RandomSystem": "Consume RandomData sequentially. The castellan's hits do not use a roll. The player's attacks use (roll mod 3) + 1. On a failed check, narrate a slip this time, not an impossibility, and say the player may try again unless a rule spends that chance. Use \"can't\", \"impossible\", \"won't work\", and \"too heavy/sturdy\" only for ActionValidity rejects, which consume no roll.",
+    "StatePersistence": "Read health and the castellan's mood only from current state strings. Never reset them.",
+    "LossCondition": "When PlayerBody has 0 health or is dead, set HasEnded true, HasLost true, and HasWon false.",
+    "PlayerView": "End every Player View with \"You now have: <items>\", listing Inventory.state, or \"You now have: nothing\". Mention new HP when the player is wounded. Do not quote the hymn until HymnStone is read or the castellan mutters it.",
+    "Sprites": "Do not change a sprite_description unless this room gives the exact replacement sentence.",
+    "CreatureAction": "A hostile living Castellan may move up to 3 Manhattan tiles toward PlayerBody and then strike if adjacent, or only strike. The strike deals exactly 3 damage, with no roll. An asleep, eating, or amused castellan does not act.",
+    "Nave": "This is a collapsed chapel. The stone hymn is the clue. One ring of the cracked bell opens the east gate. Any other ring wakes the castellan.",
+    "Darkness": "If Inventory.state does not contain torch, Pit keeps its floor sprite and Player View does not point out the hole. If Inventory.state contains torch, set Pit sprite_description to exactly \"a black open pit in the chapel floor\" and the narrative may name the hole once the player can see that side of the room.",
+    "Pit": "Pit is on row 4, column 5. Ledge is on row 5, column 5. If PlayerBody enters the pit cell and Inventory.state does not contain torch, deal 4 damage and place PlayerBody on the ledge instead. If Inventory.state contains torch, refuse that step. Player View says you see the drop and stop at the edge.",
+    "HymnStone": "HymnStone is on row 3, column 4. It is not a RigidBody. One adjacent Interact reads it. Player View quotes exactly: One crack, then silence. Append ; hymn read to HymnStone.state.",
+    "CrackedBell": "CrackedBell is on row 2, column 2. One adjacent Interact rings it. The first ring sets its state to rung once, appends ; cracked bell rung to PlayerBody.state, and sets EastGate state to open. Player View says the east gate unlocks. A later ring sets the bell to rung twice and sets Castellan to Castellan; 12 health; hostile if he is not already dead. When he becomes hostile, set his sprite_description to exactly \"huge man in a moldered surplice, standing with a heavy candlestick\".",
+    "WholeBell": "WholeBell is on row 2, column 7. One adjacent Interact rings it. That ring sets Castellan to Castellan; 12 health; hostile if he is not already dead, and uses the standing sprite sentence from CrackedBell. It does not open the gate by itself.",
+    "Castellan": "Castellan starts on row 7, column 7, state Castellan; 12 health; asleep. An adjacent talk while he is asleep makes him mutter \"One crack, then silence.\" He stays asleep. Offering ham, while adjacent and Inventory contains ham, removes ham and sets Castellan; 12 health; eating. He sits. He does not get up. Offering spoon, while adjacent and Inventory contains spoon, removes spoon, appends winch key to Inventory.state, and sets Castellan; 12 health; amused. An attack uses the player damage roll and makes him hostile if he is alive. At 0 health his state is Castellan; 0 health; dead, he is not a RigidBody, and his sprite_description is exactly \"huge man in a moldered surplice lying dead\". Keep his current health when a gift or a ring changes his mood. Do not reset a wounded castellan to 12.",
+    "EastGate": "EastGate is on row 4, column 9. It starts shut. An Interact while PlayerBody is on or adjacent to that cell, and the gate state is shut, does not set NewLevel. Player View says the gate is shut and mentions the bells. The same Interact while the gate state is open goes on. Set NewLevel to 02_gate_walk. Set PersistencyKeys to PlayerBody and Inventory. Set MessageToNewLevel to the player's health, whether PlayerBody.state contains cracked bell rung, and the Inventory.state list. Do not set HasEnded.",
+    "WestDoor": "WestDoor is on row 4, column 0. An Interact while PlayerBody is on or adjacent to that cell returns to the wine vault. Set NewLevel to 02_wine_vault. Set PersistencyKeys to PlayerBody and Inventory. Set MessageToNewLevel to the player's health and the Inventory.state list. Do not set HasEnded."
+  },
+  "InitialMessage": "The cellar stair opens into a chapel with a fallen roof. Two bells hang in the dark. Something large is breathing to the south. The floor in the middle sounds hollow.\n",
+  "PlayerInstructions": "You have 2 actions per turn. Each is a move or an interaction.\nWithout a torch, each move is only 1 tile. With a torch, each move is up to 3 tiles.\nThe west stair goes back to the wine vault.",
+  "Entrypoint": false,
+  "Objects": {
+    "PlayerBody": {
+      "z_index": 500,
+      "in_grid": true,
+      "state": "Healthy warrior (20 health)",
+      "sprite_description": "armored adventurer with flowing red cape. Their armor is dark."
+    },
+    "Floor": {
+      "z_index": 10,
+      "in_grid": true,
+      "state": "cracked chapel stone",
+      "sprite_description": "gray stone dungeon floor"
+    },
+    "Wall": {
+      "z_index": 200,
+      "in_grid": true,
+      "state": "impenetrable",
+      "sprite_description": "Solid stone wall blocking the way."
+    },
+    "CrackedBell": {
+      "z_index": 320,
+      "in_grid": true,
+      "state": "silent",
+      "sprite_description": "large bronze bell with a bright crack down one side"
+    },
+    "WholeBell": {
+      "z_index": 320,
+      "in_grid": true,
+      "state": "silent",
+      "sprite_description": "large intact bronze bell"
+    },
+    "HymnStone": {
+      "z_index": 40,
+      "in_grid": true,
+      "state": "unread",
+      "sprite_description": "fallen stone carved with a short line of text"
+    },
+    "Pit": {
+      "z_index": 30,
+      "in_grid": true,
+      "state": "hidden drop",
+      "sprite_description": "gray stone dungeon floor"
+    },
+    "Ledge": {
+      "z_index": 20,
+      "in_grid": true,
+      "state": "catch ledge",
+      "sprite_description": "gray stone dungeon floor"
+    },
+    "Castellan": {
+      "z_index": 450,
+      "in_grid": true,
+      "state": "Castellan; 12 health; asleep",
+      "sprite_description": "huge man in a moldered surplice, sitting asleep"
+    },
+    "EastGate": {
+      "z_index": 260,
+      "in_grid": true,
+      "state": "shut",
+      "sprite_description": "iron chapel gate, shut"
+    },
+    "WestDoor": {
+      "z_index": 250,
+      "in_grid": true,
+      "state": "stair down to the wine vault",
+      "sprite_description": "stone stair back to the wine vault"
+    },
+    "Inventory": {
+      "z_index": 0,
+      "in_grid": false,
+      "state": "[\"pebble\"]",
+      "sprite_description": ""
+    }
+  },
+  "Grid": [
+    ["Wall", "Wall", "Wall", "Wall", "Wall", "Wall", "Wall", "Wall", "Wall", "Wall"],
+    ["Wall", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Wall"],
+    ["Wall", "Floor", "Floor;CrackedBell", "Floor", "Floor", "Floor", "Floor", "Floor;WholeBell", "Floor", "Wall"],
+    ["Wall", "Floor", "Floor", "Floor", "Floor;HymnStone", "Floor", "Floor", "Floor", "Floor", "Wall"],
+    ["Floor;WestDoor", "Floor;PlayerBody", "Floor", "Floor", "Floor", "Floor;Pit", "Floor", "Floor", "Floor", "Floor;EastGate"],
+    ["Wall", "Floor", "Floor", "Floor", "Floor", "Floor;Ledge", "Floor", "Floor", "Floor", "Wall"],
+    ["Wall", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Wall"],
+    ["Wall", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor;Castellan", "Floor", "Wall"],
+    ["Wall", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Wall"],
+    ["Wall", "Wall", "Wall", "Wall", "Wall", "Wall", "Wall", "Wall", "Wall", "Wall"]
+  ]
+}

@@ -1,0 +1,217 @@
+"""
+LLM client for OpenRouter — game simulator via Mercury 3.
+
+OpenAI-compatible chat completions at https://openrouter.ai/api/v1.
+
+All prompts sent and responses received are logged by the orchestrator to
+per-session files under llm_logs/ (never printed to console, never sent to clients).
+
+Resilience: retries with backoff on transient errors, 5xx, and 429
+(with Retry-After respect). Timeouts are configured at construction. Non-retryable
+4xx (auth, bad request) fail fast. Metrics + structured events are emitted.
+"""
+
+import asyncio
+import os
+import random
+from typing import Any, Optional
+
+import httpx
+
+from .base import BaseLLMClient
+
+try:
+    from core.logging.metrics import get_metrics, log_structured, log_error
+except Exception:  # pragma: no cover
+    get_metrics = None  # type: ignore
+    log_structured = None  # type: ignore
+    log_error = None  # type: ignore
+
+
+def _inc(name: str, v: int = 1) -> None:
+    try:
+        if get_metrics is not None:
+            get_metrics().inc(name, v)
+    except Exception:
+        pass
+
+
+def _evt(event: str, **f: Any) -> None:
+    try:
+        if log_structured is not None:
+            log_structured(event, **f)
+        else:
+            print(f"[OpenRouter] {event} {f}")
+    except Exception:
+        pass
+
+
+def _err_evt(event: str, err: BaseException | str, **f: Any) -> None:
+    try:
+        if log_error is not None:
+            log_error(event, err, **f)
+        else:
+            print(f"[OpenRouter][err] {event}: {err} {f}")
+    except Exception:
+        pass
+
+
+try:
+    from dotenv import load_dotenv
+    load_dotenv()
+except Exception:
+    pass
+
+_DEFAULT_MODEL = "inception/mercury-3"
+_DEFAULT_API_URL = "https://openrouter.ai/api/v1"
+_VALID_REASONING_EFFORTS = frozenset({"instant", "low", "medium", "high"})
+_DEFAULT_REASONING_EFFORT = "instant"
+
+
+def _normalize_reasoning_effort(raw: Optional[str]) -> str:
+    value = (raw or _DEFAULT_REASONING_EFFORT).strip().lower()
+    if value in _VALID_REASONING_EFFORTS:
+        return value
+    return _DEFAULT_REASONING_EFFORT
+
+
+class OpenRouterClient(BaseLLMClient):
+    """
+    Client for the OpenRouter chat completions API (Mercury 3).
+
+    Expects environment variables:
+        OPEN_ROUTER_API_URL (default https://openrouter.ai/api/v1)
+        OPEN_ROUTER_API_KEY
+        OPEN_ROUTER_MODEL (default inception/mercury-3)
+        OPEN_ROUTER_REASONING_EFFORT (instant | low | medium | high; default instant)
+
+    Instant is Inception's lowest reasoning_effort. OpenRouter's unified effort
+    list for this model is high, medium, low, and none, so Instant is sent as
+    the provider field reasoning_effort, which this endpoint accepts.
+    """
+
+    def __init__(
+        self,
+        api_url: Optional[str] = None,
+        api_key: Optional[str] = None,
+        default_model: Optional[str] = None,
+        timeout: float = 90.0,
+        reasoning_effort: Optional[str] = None,
+    ):
+        self.api_url = api_url or os.getenv("OPEN_ROUTER_API_URL", _DEFAULT_API_URL)
+        self.api_key = api_key or os.getenv("OPEN_ROUTER_API_KEY")
+        self.default_model = (
+            default_model
+            or os.getenv("OPEN_ROUTER_MODEL")
+            or _DEFAULT_MODEL
+        )
+        self.timeout = timeout
+        self.reasoning_effort = _normalize_reasoning_effort(
+            reasoning_effort
+            if reasoning_effort is not None
+            else os.getenv("OPEN_ROUTER_REASONING_EFFORT")
+        )
+
+        self.max_retries: int = int(os.getenv("OPEN_ROUTER_MAX_RETRIES", "2"))
+        self.retry_base: float = float(os.getenv("OPEN_ROUTER_RETRY_BASE", "0.8"))
+
+        if not self.api_key:
+            raise ValueError("OPEN_ROUTER_API_KEY environment variable is required")
+
+        self._client = httpx.AsyncClient(timeout=timeout)
+
+    async def generate(self, prompt: str, model: Optional[str] = None) -> str:
+        """Send a single user prompt and return the assistant's text response."""
+        model = model or self.default_model
+
+        headers = {
+            "Authorization": f"Bearer {self.api_key}",
+            "Content-Type": "application/json",
+        }
+
+        body = {
+            "model": model,
+            "messages": [{"role": "user", "content": prompt}],
+            "reasoning_effort": self.reasoning_effort,
+        }
+
+        url = f"{self.api_url.rstrip('/')}/chat/completions"
+
+        _inc("llm_generate_calls_total", 1)
+        _evt(
+            "llm_generate",
+            model=model,
+            prompt_len=len(prompt),
+            reasoning_effort=self.reasoning_effort,
+        )
+
+        async def _do_post() -> str:
+            response = await self._client.post(url, json=body, headers=headers)
+            response.raise_for_status()
+            data = response.json()
+
+            if "choices" in data and data["choices"]:
+                choice = data["choices"][0]
+                if "message" in choice and "content" in choice["message"]:
+                    return choice["message"]["content"]
+
+            if "content" in data:
+                return data["content"]
+            if "text" in data:
+                return data["text"]
+
+            raise RuntimeError(f"Could not extract text from OpenRouter response: {data}")
+
+        last_err: Exception | None = None
+        for attempt in range(1, max(1, self.max_retries) + 1):
+            try:
+                text = await _do_post()
+                if attempt > 1:
+                    _inc("llm_retries_succeeded_total", 1)
+                return text
+            except httpx.HTTPStatusError as e:
+                last_err = e
+                status = e.response.status_code if e.response is not None else 0
+                _inc(f"llm_status_{status}", 1)
+
+                retryable = status == 429 or status >= 500
+                if retryable and attempt < self.max_retries:
+                    delay = self.retry_base * (2 ** (attempt - 1))
+                    if status == 429 and e.response is not None:
+                        ra = e.response.headers.get("Retry-After") or e.response.headers.get("retry-after")
+                        if ra:
+                            try:
+                                delay = max(delay, float(ra))
+                            except Exception:
+                                pass
+                    await asyncio.sleep(delay + random.uniform(0.0, 0.2))
+                    _inc("llm_retries_total", 1)
+                    _evt("llm_retry", attempt=attempt, status=status, delay=round(delay, 2))
+                    continue
+
+                _err_evt("llm_http_error", e, attempt=attempt, status=status, retryable=retryable)
+                raise
+
+            except (httpx.TimeoutException, httpx.ConnectError, httpx.ReadError, httpx.WriteError) as e:
+                last_err = e
+                if attempt < self.max_retries:
+                    delay = self.retry_base * (2 ** (attempt - 1))
+                    await asyncio.sleep(delay + random.uniform(0.0, 0.2))
+                    _inc("llm_retries_total", 1)
+                    _evt("llm_retry", attempt=attempt, error_type=type(e).__name__)
+                    continue
+                _err_evt("llm_transient_exhausted", e, attempt=attempt)
+                raise
+
+            except Exception as e:
+                last_err = e
+                _err_evt("llm_unexpected", e, attempt=attempt)
+                raise
+
+        if last_err:
+            _err_evt("llm_exhausted", last_err, attempts=self.max_retries)
+            raise last_err
+        raise RuntimeError("LLM generate failed with no error captured")
+
+    async def close(self):
+        await self._client.aclose()

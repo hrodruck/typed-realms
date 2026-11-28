@@ -1,0 +1,270 @@
+{
+  "Behaviors": {
+    "CoreSystems": "PlayerBody is a RigidBody. PlayerBody has 2 actions each turn. Each action allows 3 Manhattan movement. In ShallowWater, that movement is capped at 1 tile per action. Every mob acts every turn after the player. Each action is Move or Interact. One action is never both Move and Interact.",
+    "Movement": "Only change the moving object's name in the Grid. A background tile stays unless it is destroyed. Movement uses MANHATTAN distance. ShallowWater caps movement at 1 tile per action for every creature.",
+    "RigidBody": "Rigid bodies cannot share a tile. A mounted creature cannot enter a NarrowCorridor, which is 1 tile wide. A mounted creature must dismount first.",
+    "Combat": "The player HP is carried from the previous level. Attacks deal 2-4 damage. A creature at 0 HP is dead. On death, update its state. On death, replace it with a remnant.",
+    "BanditGoblin": "BanditGoblin is a goblin nomad bandit. Mounted, it moves 4 tiles. It may sling at range with line of sight (LoS) out to ≤6 tiles, or use a scimitar in melee at Chebyshev ≤1. Unmounted, it moves 1 tile. It has 7 HP. The orc leader variant has 12 HP, uses the same rules, and is larger.",
+    "Raptor": "A Raptor has 4 HP and, unmounted, moves 5 tiles. Bite deals 2 damage in melee. Claws deal 3 damage and are reckless. Once dismounted, it acts alone and attacks the nearest creature, including a former ally.",
+    "CreatureAction": "Every creature must act on its own every turn.",
+    "ActionValidity": "Allow any player-described action that is physically or logically plausible in a fantasy dungeon setting, given the visible properties of objects, entities, and the environment. Do not reject an action simply because it would create new effects, change state, or alter the grid. Resolve it with the existing rule systems, including RandomData checks, damage, state updates, Grid Delta, Optional Object Updates, Removal for remnants, and the like. Do not simulate the action when it is physically impossible without additional means or capabilities the player does not possess, such as walking through solid walls, lifting an entire building alone, or phasing through floors. Do not simulate the action when it directly contradicts a specific, established behavior rule. Do not simulate the action when it invents new undefined magical powers, creates items from nothing, or bypasses core mechanics without justification. Do not simulate the action when it is a clear exploit attempt, such as an infinite loop, uncontrolled duplication, or breaking the game state. Also simulate creative but grounded use of the environment, carried items, or existing objects, such as an improvised tool, striking with a weapon, pushing a heavy object, or prying at a mechanism. Also simulate a novel interaction with a substantial object or structure, by damaging it, moving it, clogging it, toppling it, or significantly altering it. Those actions should feel difficult and consequential. Apply difficulty checks from 5 to 20, require multiple actions or appropriate tools, and/or produce interesting side effects or partial results. Success must be earned. On a success, make logical updates to the grid and to state. When destroying or significantly altering an object, use Removal and replace it with a remnant rather than deleting it. Prefer an interesting partial outcome over instant total success or total failure. When in doubt, bias toward disallowing the attempt.",
+    "RangedActions": "Some actions are an exception to the general Interaction rule. They can target a tile or an entity farther than adjacent, at Chebyshev > 1. That exception is for an action that naturally reaches a distant target, such as throwing a carried item like the pebble, firing a projectile, or using another ability that already has range. The player must have a reasonable way to affect the distant target, by carrying a throwable item, possessing a ranged weapon, or using a defined ability with range. It still costs one Interact action. There should be a reasonably clear path or line of effect. Resolve the effect in a plausible and conservative way. Greater distance usually means reduced accuracy, a weaker effect, or a higher chance of missing. An attempt to use a ranged action to create a powerful, magical, or undefined effect is still governed by ActionValidity, and ActionValidity may block it. Every other interaction that does not have a natural ranged component stays limited to adjacent tiles only, at Chebyshev ≤1.",
+    "HotwormEvent": "The HotwormEvent triggers after 3 turns of combat. The HotwormEvent also triggers when one bandit is killed. When it triggers, rumbling comes from the east. On the next turn, the Hotworm erupts from the east wall. It seizes the nearest bandit. It drags that bandit into the east passage. It shatters BlockedPassage. It drops the WarHammer. A surviving bandit panics and flees. That bandit may be seized if it is east. The Hotworm then retreats. The Hotworm does not return.",
+    "GoldenChalice": "The GoldenChalice is carried from cave1. The player may use it exactly once, and that use is an action, while the player is in ShallowWater or adjacent to the DeepPool. The player dips it, and the player heals 10 HP. It then melts into a dark viscous mass, so remove it from inventory. It has no other uses. Do not reveal this mechanic until the player attempts it.",
+    "DeepPoolAndWaterfall": "The DeepPool is at the waterfall base, and a dive costs 1 action. While submerged, the player cannot be targeted by ranged attacks and cannot use them. A hidden thing in the depths is discovered by diving. The roaring waterfall masks sounds more than 3 tiles away. Diving into the DeepPool is a secret exit to desert_adventure_level_3.",
+    "BlockedPassage": "The east corridor to desert_adventure_level_3 has collapsed. It can be cleared only by the HotwormEvent. It can also be cleared by the player using the WarHammer for 5 sustained actions of hammering.",
+    "RopeItem": "The RopeItem is on the west dry ledge. It can swing across a 2-tile gap for 1 action. It can tie a stunned creature, immobilizing it for 3 turns, with an escape try each turn at DC 12. It can assist climbing. Picking it up does not trigger events.",
+    "WarHammer": "HotwormEvent drops the WarHammer near the east corridor. This heavy blunt weapon deals 4 damage and takes 2 actions to swing.",
+    "RandomSystem": "Use RandomData in order, from 1-20. Easy succeeds on ≥5. Medium succeeds on ≥10. Hard succeeds on ≥15. Adjust per difficulty. On a failed check, narrate a slip this time, not an impossibility, and say the player may try again unless a rule spends that chance. Use \"can't\", \"impossible\", \"won't work\", and \"too heavy/sturdy\" only for ActionValidity rejects, which consume no roll.",
+    "Removal": "When something is killed or destroyed, replace it with a remnant on the grid. Update its state to dead or broken. Update every related state as well.",
+    "General": "A specific rule overrides a general rule. Keep the Grid and the Objects consistent. The player arrives from cave1 by the sandy passage, or later by a dive. Both of those arrival points are one-way. The player cannot return to cave2.",
+    "LossCondition": "When PlayerBody has 0 health, is dead, or cannot continue, set Ending Status so HasEnded is true, HasLost is true, and HasWon is false. The run is over."
+  },
+  "InitialMessage": "The sandy fill gives way and you tumble through into cool darkness. The sound hits you before the sight does — water. Running water, deep underground.\n\nYour eyes adjust. An underground oasis. Ancient carved stone channels direct a thin waterfall down a moss-slicked cliff into a dark pool below. The air is humid and heavy with old stone. Desert ruins, alive with water that has run here for centuries.\n\nPaths skirt the pool in both directions. The east corridor ends in a rock fall. Something moves behind you in the passage you just came through.\n",
+  "Objects": {
+    "BanditGoblin": {
+      "z_index": 400,
+      "in_grid": true,
+      "state": "",
+      "sprite_description": "A goblin nomad bandit in sun-bleached desert cloth and worn leather."
+    },
+    "BlockedPassage": {
+      "z_index": 10,
+      "in_grid": true,
+      "state": "Sealed. East corridor blocked.",
+      "sprite_description": "A dense rock fall sealing the east corridor. Ancient stone packed tight."
+    },
+    "DeepPool": {
+      "z_index": 10,
+      "in_grid": true,
+      "state": "",
+      "sprite_description": "A dark deep pool at the waterfall base. Still and cold, the bottom invisible."
+    },
+    "Entrance": {
+      "z_index": 10,
+      "in_grid": true,
+      "state": "",
+      "sprite_description": "A sandy, but open, passage with a bit of sunlight pouring through"
+    },
+    "ExitEastCorridor": {
+      "z_index": 120,
+      "in_grid": true,
+      "state": "",
+      "sprite_description": "An open corridor leading east into deeper darkness."
+    },
+    "Floor": {
+      "z_index": 10,
+      "in_grid": true,
+      "state": "",
+      "sprite_description": "Ancient carved sandstone floor, worn smooth over centuries."
+    },
+    "GoldenChalice": {
+      "z_index": 10,
+      "in_grid": true,
+      "state": "",
+      "sprite_description": "An ornate golden chalice, clearly valuable, etched with nomad markings."
+    },
+    "ObsidianBoulder": {
+      "z_index": 180,
+      "in_grid": true,
+      "state": "",
+      "sprite_description": "A massive obsidian boulder veined with glowing mineral ore streaks."
+    },
+    "OrcLeader": {
+      "z_index": 400,
+      "in_grid": true,
+      "state": "",
+      "sprite_description": "The orc warchief of the nomad band, scarred and imposing."
+    },
+    "PlayerBody": {
+      "z_index": 500,
+      "in_grid": true,
+      "state": "Carried from cave1",
+      "sprite_description": "A desert rogue in worn leather and a sand-dusted wrap cloak."
+    },
+    "Raptor": {
+      "z_index": 10,
+      "in_grid": true,
+      "state": "",
+      "sprite_description": "A fast scaled desert raptor, lean and dangerous."
+    },
+    "RopeItem": {
+      "z_index": 250,
+      "in_grid": true,
+      "state": "On the west dry ledge alcove, unclaimed",
+      "sprite_description": "A coiled rope resting on a dry stone ledge."
+    },
+    "ShallowWater": {
+      "z_index": 10,
+      "in_grid": true,
+      "state": "",
+      "sprite_description": "Shallow oasis water, ankle to knee deep. Clear and cold."
+    },
+    "Wall": {
+      "z_index": 200,
+      "in_grid": true,
+      "state": "",
+      "sprite_description": "Solid carved rock wall, ancient desert-ruin masonry."
+    },
+    "WarHammer": {
+      "z_index": 10,
+      "in_grid": true,
+      "state": "Not yet in room",
+      "sprite_description": "A heavy war hammer with a cracked wooden grip, still solid."
+    },
+    "Waterfall": {
+      "z_index": 10,
+      "in_grid": true,
+      "state": "",
+      "sprite_description": "An underground waterfall cascading down carved stone channels from the north wall."
+    },
+    "Inventory": {
+      "z_index": 0,
+      "in_grid": false,
+      "state": "Carried from cave1 (includes golden_chalice if not yet used)",
+      "sprite_description": ""
+    },
+    "CombatTurnsElapsed": {
+      "z_index": 50,
+      "in_grid": false,
+      "state": "0",
+      "sprite_description": "combatturnselapsed"
+    },
+    "GoldenChaliceUsed": {
+      "z_index": 50,
+      "in_grid": false,
+      "state": "false",
+      "sprite_description": "goldenchaliceused"
+    },
+    "HotwormEventTriggered": {
+      "z_index": 50,
+      "in_grid": false,
+      "state": "false",
+      "sprite_description": "hotwormeventtriggered"
+    }
+  },
+  "Grid": [
+    [
+      "Wall",
+      "Wall",
+      "Wall",
+      "Waterfall",
+      "Waterfall",
+      "Waterfall",
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "Floor",
+      "BanditGoblin;Floor",
+      "Floor",
+      "Waterfall",
+      "Floor",
+      "BanditGoblin;Floor",
+      "Floor",
+      "ObsidianBoulder;Floor",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "Floor",
+      "Floor",
+      "ShallowWater",
+      "DeepPool",
+      "ShallowWater",
+      "Floor",
+      "Floor",
+      "ObsidianBoulder;Floor",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "Floor",
+      "ShallowWater",
+      "ShallowWater",
+      "ShallowWater",
+      "ShallowWater",
+      "ShallowWater",
+      "Floor",
+      "ObsidianBoulder;Floor",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "RopeItem;Floor",
+      "ShallowWater",
+      "ShallowWater",
+      "ShallowWater",
+      "ShallowWater",
+      "ShallowWater",
+      "Floor",
+      "BlockedPassage",
+      "ExitEastCorridor"
+    ],
+    [
+      "Wall",
+      "Floor",
+      "ShallowWater",
+      "ShallowWater",
+      "ShallowWater",
+      "ShallowWater",
+      "ShallowWater",
+      "Floor",
+      "ObsidianBoulder;Floor",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "Floor",
+      "Floor",
+      "Floor",
+      "ShallowWater",
+      "Floor",
+      "Floor",
+      "Floor",
+      "ObsidianBoulder;Floor",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "Floor",
+      "ObsidianBoulder;Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "ObsidianBoulder;Floor",
+      "Floor",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "Floor",
+      "Floor",
+      "Floor",
+      "PlayerBody;Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall",
+      "Entrance",
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall"
+    ]
+  ],
+  "PlayerInstructions": "You have 2 actions per turn. Both can be either 1 movement or 1 interaction. Be creative!\nEach movement action allows 3 tiles in one of the 4 directions.\nInteractions can be anything within adjacent squares.",
+  "Entrypoint": false
+}

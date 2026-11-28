@@ -1,0 +1,128 @@
+{
+  "Entrypoint": false,
+  "InitialMessage": "You step into a final antechamber, the prison's surface gate. An elevated stone platform rises toward a high archway, sealed by a heavy iron grate. A guard sits beside an iron winch, the chain running up to the grate. Two other watchmen are nearby: one dozing on a bench, one playing cards. They look bored.",
+  "PlayerInstructions": "You have 2 actions per turn. Each action is either a Move or an Interact. Each Move action lets you travel up to 3 squares (Manhattan).",
+  "Objects": {
+    "PlayerBody": {
+      "z_index": 500,
+      "in_grid": true,
+      "state": "Healthy warrior (15 health)",
+      "sprite_description": "armored adventurer with flowing red cape. Their armor is dark."
+    },
+    "Inventory": {
+      "z_index": 0,
+      "in_grid": false,
+      "state": "[]",
+      "sprite_description": ""
+    },
+    "Floor": {
+      "z_index": 10,
+      "in_grid": true,
+      "state": "sturdy stone",
+      "sprite_description": "gray stone dungeon floor"
+    },
+    "Wall": {
+      "z_index": 200,
+      "in_grid": true,
+      "state": "impenetrable",
+      "sprite_description": "Solid stone wall blocking the way."
+    },
+    "Guard": {
+      "z_index": 350,
+      "in_grid": true,
+      "state": "watch sentry on duty, 10 health, complacent about non-Medusa threats, not immediately hostile, sitting by the winch",
+      "sprite_description": "weary armored guard sitting on a wooden stool beside an iron winch"
+    },
+    "RaisedPlatform": {
+      "z_index": 150,
+      "in_grid": true,
+      "state": "elevated stone platform several feet high, steep smooth sides",
+      "sprite_description": "raised stone platform with steep edges"
+    },
+    "ElevatedExit": {
+      "z_index": 300,
+      "in_grid": true,
+      "state": "high archway sealed by a heavy iron grate; passing through wins once the grate is open",
+      "sprite_description": "high elevated stone archway blocked by a heavy iron grate"
+    },
+    "SouthExit": {
+      "z_index": 20,
+      "in_grid": true,
+      "state": "passage south back to the medusa chamber",
+      "sprite_description": "stone archway"
+    },
+    "Stool": {
+      "z_index": 100,
+      "in_grid": true,
+      "state": "simple wooden stool",
+      "sprite_description": "wooden stool"
+    },
+    "Winch": {
+      "z_index": 120,
+      "in_grid": true,
+      "state": "iron winch and chain that raises the exit grate, currently locked; the Guard keeps the release",
+      "sprite_description": "iron winch with a heavy chain running up toward a high grate"
+    },
+    "DozingGuard": {
+      "z_index": 400,
+      "in_grid": true,
+      "state": "watchman dozing, 10 health, complacent, not immediately hostile",
+      "sprite_description": "armored guard slumped asleep on a wooden bench"
+    },
+    "CardGuard": {
+      "z_index": 400,
+      "in_grid": true,
+      "state": "watchman at cards, 10 health, complacent, bored, not immediately hostile",
+      "sprite_description": "armored guard sitting at a small table, playing cards"
+    },
+    "Bench": {
+      "z_index": 80,
+      "in_grid": true,
+      "state": "plain wooden bench",
+      "sprite_description": "plain wooden bench along the wall"
+    },
+    "CardTable": {
+      "z_index": 90,
+      "in_grid": true,
+      "state": "small wooden table with a half-played game of cards",
+      "sprite_description": "small wooden table with a scatter of playing cards"
+    }
+  },
+  "Behaviors": {
+    "General": "When a specific rule and a general rule disagree, follow the specific rule.",
+    "CoreSystems": "PlayerBody and the three guards are RigidBodies and cannot share tiles. Up to 2 actions per turn (Move or Interact). If the command states one goal and no other action, spend both actions on it as needed, such as two Moves toward a far door, even if it stays out of reach. A guard acts if the watch intervenes or is hostile.",
+    "ActionValidity": "Allow plausible actions. Creative mundane solutions are valid. Apply checks for risky attempts. This room's intended path is roleplay with the watch; other means exist and are less effective.",
+    "Movement": "Manhattan, max 3 tiles. Cannot pass through RigidBodies.",
+    "Guard": "A small watch of three holds this gate: the Guard at the Winch, a DozingGuard, and a CardGuard. Their order is that nothing contained in this prison leaves. They believe only the Medusa is a real threat and underestimate the player, a contained alchemist, and a restless spirit. They will say this if asked. They are not immediately hostile. Roleplay is the intended path, with several ways in. A truthful account that the Medusa is dead or petrified and those leaving are not a danger is a Medium check, easier with evidence, a witness, or a fitting object. A bluff that uses their complacency is also Medium. If Maren is present, she can witness or be recognized as the alchemist they should have feared, which makes a check easier. A possessed statue walking up is something they did not plan for: comic, and it can help convince them or rattle them. Success: they operate the Winch, raise the grate, and stand aside. A fitting gift can help a social check and is not enough by itself to open the way. A failed check leaves them unconvinced this time; a clear lie hardens the one on duty. If anyone tries to climb to the exit, force the grate, or use the Winch without leave while any guard is able, they warn once, then the watch fights if they persist. Combat is worse: each has 10 health, deals 1-3, and they aid each other. Once all are down, the Winch is Hard to operate (Medium with a fitting tool), and they will not help. Each talking character keeps a 'Remembers:' note in its state: the last 3 exchanges, one line each, plus anything the player promised or revealed; drop older lines.",
+    "Platform": "Climbing RaisedPlatform is Hard unaided (1-2 fall damage, can retry), Medium or Easy with a ladder, rope, or plank. Reaching the platform does not win. ElevatedExit is sealed by an iron grate until the Winch raises it, or the grate is forced (Hard; the Guard intervenes if able). Once the grate is open, passing through ElevatedExit from the platform wins: HasEnded true, HasWon true, HasLost false.",
+    "WinCondition": "Passing through ElevatedExit while its grate is open wins. Set HasEnded true, HasWon true, HasLost false.",
+    "Exits": "SouthExit leads back to 'insp_one_tool_medusa'. On any transition, persist PlayerBody, Inventory, HeroicInspiration and the CharacterSentences behavior (plus Spellbook, its rule and its listed spells' behaviors, if carried); if a stone-to-flesh serum is carried, also persist the Serum behavior; persist any allied creatures traveling with the player (including an allied poltergeist or a possessed statue).",
+    "UnusedAction": "The player has up to 2 actions on a turn. Each is a Move or an Interact, never both. If the command used only one action, end the Player View with this exact line, after the inventory line if there is one: 'Tip: you spent only one of your 2 actions last turn'. If both actions were used, do not add that line.",
+    "RigidBody": "A rigid body cannot share a tile with another rigid body, and movement cannot pass through one. PlayerBody, the Guard, the DozingGuard, the CardGuard, walls, and other solid objects are rigid bodies.",
+    "RandomSystem": "Consume RandomData sequentially. Easy 5+, Medium 10+, Hard 15+. On a failed check, narrate a slip this time, not an impossibility, and say the player may try again unless a rule spends that chance. Use \"can't\", \"impossible\", \"won't work\", and \"too heavy/sturdy\" only for ActionValidity rejects, which consume no roll.",
+    "Serum": "A carried stone-to-flesh serum is one dose. On the player, it clears petrifying. On StoneStatue, Maren returns: living, grateful, sharp, a non-hostile ally — not meek. If a ghost was possessing that statue, evict it (it may take a petrified Medusa instead). Remove the serum from Inventory. The ghost is never Maren.",
+    "Possession": "If an allied poltergeist is present, it will possess a stone statue when asked or when one is at hand: a petrified Medusa, or Maren's StoneStatue if she is still stone. A statue needs no life to be possessed; a petrified Medusa is a statue, not a dead remnant. Only a Medusa slain by damage is a remnant and cannot be possessed. Update the possessed object's state and sprite: the statue moves and talks as the ghost, a clumsy comic impression, non-hostile to the player, an ally. This is the ghost, not the original person. The ally may travel with the player. While still a spirit, keep its z_index below the Floor so it stays invisible.",
+    "Sprites": "Sprite descriptions stay mild: never blood, gore, wounds, corpses, or body parts; show the dead or hurt as fallen, still, or cracked stone. Rust, stone, and fantasy danger are fine. Never mention wounds, blood or injuries in sprite descriptions.",
+    "PlayerHealth": "PlayerBody's maximum health is 15. Read current health from its state; never raise it above 15.",
+    "SplitObjects": "Objects are shared definitions: every grid cell that lists an object name uses that same object, so changing the object changes every cell that lists it. When an action changes only one tile of a shared object, such as breaking one RaisedPlatform tile, do not change the shared object. In Optional Object Updates, create a new object for that tile, named after the original plus a short change and its row and column, such as RaisedPlatform_broken_3_4, with its own z_index, in_grid, state, and sprite_description. Then, in Grid Delta, swap the name in that cell only. Change the shared object only when the change really applies to every tile that uses it.",
+    "HiddenStaysHidden": "A hidden object, creature, or item stays hidden until the player discovers it through an action, such as searching, opening, or moving its cover, or until a rule reveals it. While it is hidden, keep its z_index at 1-9, below Floor, so it does not show on the screen, and Player View must not describe it. On discovery, raise its z_index to the normal range, 100-500, and remove hidden from its state in Optional Object Updates on that same turn.",
+    "Inventory": "Inventory.state is a JSON list of strings. Add or remove an item by parsing that list and writing it back. Do not duplicate an item. Only an item listed in Inventory.state can be used, thrown, or given; an item the player does not carry cannot be used. Picking something up moves it from the grid into the inventory: remove it from its grid cell in Grid Delta and add it to Inventory.state on the same turn. Dropping or giving an item removes it from Inventory.state.",
+    "RangedActions": "Exception to the adjacency rule: an action that naturally reaches far (throwing a carried item, firing a projectile, a defined ability with range) may target beyond Chebyshev distance 1. It needs a carried throwable, a ranged weapon or a ranged ability, plus a reasonably clear line of effect, and costs one Interact. Resolve conservatively: more distance means less accuracy, a weaker effect or a higher miss chance. ActionValidity still governs powerful, magical or undefined effects. All other interactions stay adjacent (Chebyshev 1 or less).",
+    "OtherCharacters": "Other characters act for themselves. Every creature, every monster, and every mob must make decisions proactively on every turn. A narrator-controlled character reacts according to its own state, goals, and personality, and does not simply obey the player. A companion or pet may willingly follow or help the player when its state and goals make that plausible, for example when it is friendly, tamed, or allied.",
+    "Combat": "An entity generally has between 5 and 15 health. An attack usually deals 1 to 3 damage. At 0 health, the entity is dead. Update its state.",
+    "Removal": "When something is destroyed, replace it with a remnant rather than deleting it entirely.",
+    "LossCondition": "When PlayerBody reaches 0 health, set HasEnded true, HasLost true."
+  },
+  "Grid": [
+    ["Wall", "Wall", "Wall", "Wall", "RaisedPlatform;ElevatedExit", "Wall", "Wall", "Wall", "Wall", "Wall"],
+    ["Wall", "Floor", "Floor", "RaisedPlatform", "RaisedPlatform", "RaisedPlatform", "Floor", "Floor", "Floor", "Wall"],
+    ["Wall", "Floor", "Floor", "RaisedPlatform", "RaisedPlatform", "RaisedPlatform", "Floor", "Floor", "Floor", "Wall"],
+    ["Wall", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Wall"],
+    ["Wall", "Floor", "Floor", "Floor;Guard;Stool", "Floor;Winch", "Floor", "Floor", "Floor", "Floor", "Wall"],
+    ["Wall", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Wall"],
+    ["Wall", "Floor", "Floor;DozingGuard;Bench", "Floor", "Floor;PlayerBody", "Floor", "Floor;CardGuard;CardTable", "Floor", "Floor", "Wall"],
+    ["Wall", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Wall"],
+    ["Wall", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Wall"],
+    ["Wall", "Wall", "Wall", "Wall", "SouthExit", "Wall", "Wall", "Wall", "Wall", "Wall"]
+  ]
+}

@@ -1,0 +1,233 @@
+{
+  "Behaviors": {
+    "General": "When a specific rule and a general rule disagree, follow the specific rule. Keep the grid, the states, and ObjectKey consistent.",
+    "CoreSystems": "PlayerBody is a RigidBody. The player gets up to 2 actions on a turn. Each action allows 3 Manhattan movements. The simulator may run a creature phase after the player when that is appropriate. Each action is either a Move or an Interact. An action is never both. If the command states one goal and no other action, spend both actions on it as needed, such as two Moves toward a far door, even if it stays out of reach.",
+    "ActionValidity": "Allow any player-described action that is physically or logically plausible in a fantasy dungeon, given the visible properties of objects, entities, and the environment. Do not reject an action simply because it would create new effects, change state, or alter the grid. Resolve it with the existing rule systems, including RandomData checks, damage, state updates, Grid Delta, Optional Object Updates, Removal for remnants, and the rest. Do not simulate an action that is physically impossible without means or capabilities the player does not possess, such as walking through solid walls, lifting an entire building alone, or phasing through floors. Do not simulate an action that directly contradicts a specific, established behavior rule. Do not simulate an attempt to invent new undefined magical powers, to create items from nothing, or to bypass core mechanics without justification. Do not simulate a clear exploit attempt, such as an infinite loop, uncontrolled duplication, breaking the game state, or a similar exploit. Allow and simulate, with a challenge, a creative but grounded use of the environment, carried items, or existing objects, such as an improvised tool, striking something with a weapon, pushing a heavy object, or prying at a mechanism. Allow and simulate, with a challenge, a novel interaction with a substantial object or structure, such as damaging it, moving it, clogging it, toppling it, or significantly altering it. It should feel difficult and consequential. Apply a difficulty check from 5 to 20, require multiple actions or appropriate tools, and/or produce an interesting side effect or a partial result. Success must be earned. On success, make logical updates to the grid and the state. When a success destroys or significantly alters an object, follow Removal and replace it with a remnant rather than deleting it. Prefer an interesting partial outcome over instant total success or total failure. When in doubt, bias toward disallowing the attempt. A rejected action uses no roll. If every action in the command is rejected, nothing happens this turn: no creature or mob acts, nothing changes, no Tip line, and Player View only says why it can't be done, followed by the usual Health and inventory lines. This overrides rules that make others act every turn.",
+    "RangedActions": "This is an exception to the general Interaction rule. Some actions may target a tile or an entity at a Chebyshev distance greater than 1. Use that exception for an action that naturally reaches a distant target, such as throwing a carried item, for example the pebble, firing a projectile, or using another ability that already has range. The player must have a reasonable way to affect that distant target, by carrying a throwable item, by possessing a ranged weapon, or by using a defined ability that has range. The attempt still costs one Interact action. There should be a reasonably clear path or line of effect. Resolve the effect in a plausible and conservative way. A greater distance usually means reduced accuracy, a weaker effect, or a higher chance of missing. If someone uses a ranged action to create a powerful, magical, or undefined effect, ActionValidity still governs it, and ActionValidity may block it. Every other interaction that does not naturally work at range stays limited to adjacent tiles only, at a Chebyshev distance of 1 or less.",
+    "Movement": "Use Manhattan paths only. A movement action covers at most 3 tiles. In Grid Delta, the value for a cell is the full contents of that cell after the turn. Write the moving RigidBody only on the cell where it stops. Restore the floor on the cell it left. The base tile you put back may be Floor, Debris, or another of that kind. Do not list that body on cells it only walked through. Never list PlayerBody on two coordinates. Movement cannot pass through another RigidBody.",
+    "Interaction": "An interaction generally affects adjacent tiles, at a Chebyshev distance of 1 or less. The exception is a ranged action that RangedActions explicitly allows.",
+    "RigidBody": "A rigid body cannot share a tile with another rigid body. That includes PlayerBody, Slimes, and other rigid bodies of that kind.",
+    "Combat": "Every hit deals damage from one bracket, chosen by the source's force, not by how well it was described:\n- Light, 1: unarmed blows, kicks, small thrown objects (pebble, cup).\n- Weapon, 2-3: one-handed weapons and natural weapons (sword, dagger, club, bite, claw).\n- Heavy, 3-5: two-handed weapons, large beasts, falls, crushing objects.\n- Devastating, 5-8: explosions, collapses, fire or acid floods.\nA level rule that gives an exact damage overrides the bracket. An attack hits on a d20 roll of 8 or more, 12 or more if the target's state says armored or agile. A sleeping, distracted or surprised target is hit automatically. Player View always says plainly whether each attack hit or missed, never rolls or numbers needed. Most creatures have 5-10 health, a boss up to 20. Write health and traits in state, e.g. \"health 8/8; armored\". At 0 health a creature is defeated. A badly hurt creature may flee or surrender first.",
+    "AreaEffects": "Some effects strike an area instead of one target: explosions, collapses, spreading fire, gas, floods. Judge the area from the source and the room: a burst of gunpowder covers a few tiles, a collapsing ceiling its span, gas fills what it can reach. Everything in the area, the attacker included, is hit with no attack roll. Those at the edge or in cover take the low end of the bracket or nothing.",
+    "RandomSystem": "Consume RandomData sequentially. A success check is a hit, a DC, or a skill. Easy succeeds on 5 or higher. Medium succeeds on 10 or higher. Hard succeeds on 15 or higher. A roll strictly below the threshold is a failure. Do not succeed on a roll of 1. Do not label a roll Medium unless the check uses the Medium DC. BloodAttraction uses a fixed DC 8. On a failed check, narrate a slip this time, not an impossibility, and say the player may try again unless a rule spends that chance. Use \"can't\", \"impossible\", \"won't work\", and \"too heavy/sturdy\" only for ActionValidity rejects, which consume no roll.",
+    "StatePersistence": "At the start of every turn, read each entity's current numeric stats only from its object state string, for example 'WaterSlime; health 3/5; alive'. A default written in a behavior rule, for example '5 hp', applies only when you are spawning a new entity. Never reset an existing entity to template values.",
+    "Removal": "When a creature or an object is killed or destroyed, do not take it off the grid entirely. Replace it with a remnant, such as a corpse, ruins, or another remnant of that kind. Update the States object so that it shows what happened. Also update the state of every destroyed or killed entity, and mark it broken, or dead, or with another mark of that kind. A remnant or a corpse is not a rigid body. PlayerBody may occupy the same tile as a corpse.",
+    "LossCondition": "When PlayerBody has 0 health, or is dead, or cannot continue, set Ending Status so that HasEnded is true, HasLost is true, and HasWon is false. The run is over.",
+    "PlayerView": "Before the inventory line, add \"Health: You <cur>/<max>, <creature> <cur>/<max>, …\" for PlayerBody and every living creature with health that is not hidden or invisible. End every Player View with a final line \"Your inventory now has: <items>\". That line lists the current Inventory.state, with the items separated by commas. Print it even when the list did not change this turn. If the list is empty, use \"Your inventory now has: nothing\" instead. HP belongs on the Health line, not on this line. When Grid Delta is empty and the turn was Interact only, do not use movement verbs in the narrative.",
+    "CreatureAction": "When the simulator runs a creature phase, each living creature should act according to its behavior rules. Creatures act after the player finishes their action. Among themselves, the creatures act in a random order.",
+    "HiddenStaysHidden": "Hiding is possible only behind cover that hides, such as Debris or the Chest's lid. A hidden object, creature, or item stays hidden until the player discovers it through an action, such as searching, opening, or moving its cover, or until a rule reveals it. While it is hidden, keep its z_index at 1-9, below Floor, so it does not show on the screen, and Player View must not describe it. On discovery, raise its z_index to the normal range, 100-500, and remove hidden from its state in Optional Object Updates on that same turn.",
+    "Goblins": "When the creature phase runs, each living goblin among Goblin1, Goblin2, and Goblin3 may take up to 2 actions. Each of those actions is either a move of up to 2 Manhattan tiles, or an interact or an attack. The goblins are aggressive and tactical. Hidden goblins ambush from Debris. When the player is visible and reachable, the goblins close the distance or they attack. They retreat only if the player is behind blocking terrain. The Player View compass must match the grid. If the narrative says a goblin comes from the east, that goblin must actually be east of PlayerBody, in a higher column. On death, the goblin drops a knife. It becomes a corpse remnant.",
+    "GoblinCreaturePhase": "The simulator must always run a creature phase in this level. The goblins are vicious, aggressive creatures.",
+    "Torch": "Torch_1 and Torch_2 are wall torches, and they start on the grid. Pick one up with an adjacent Interact. Add 'torch_1' or 'torch_2' to Inventory. When the player burns webs, one Interact clears one SpiderWebCoveredExit. PlayerBody must be at a Chebyshev distance of 1 or less from that exit tile. Either hold a torch in Inventory and use Interact on the adjacent webs, or be adjacent to a wall torch and explicitly command the use of that torch on adjacent webs only. The player cannot burn a distant exit. A torch at a Chebyshev distance greater than 1 from PlayerBody cannot be used.",
+    "GoblinIdentity": "Goblin1, Goblin2, and Goblin3 are permanent instance IDs. Never duplicate those keys across turns. Never reassign those keys across turns.",
+    "Chest": "The chest is a RigidBody. Its contents stay hidden until it is opened. If the chest is added to inventory, the contents are also added to inventory. The chest can be moved. If the player takes the chest itself, remove the chest from the grid. If the player takes only the contents, keep the chest on the grid.",
+    "Debris": "Debris is an excellent hiding spot.",
+    "Spiderwebs": "SpiderWebCoveredExit is a RigidBody stack on the exit tile. PlayerBody cannot move onto a SpiderWebCoveredExit cell until the webs are cleared. The webs can be cleared by adjacent torch fire, or by a successful attack at DC 10. The webs initally have 2 hp. It is forbidden to claim that the webs are not a rigid body. It is forbidden to place PlayerBody on the webs without clearing them. Fire on adjacent webs replaces those webs with FloorExit instantly. Attack damage reduces the web hp. At 0 hp, the webs become FloorExit.",
+    "FloorExit": "After the webs are cleared, FloorExit leads to \"treasure_dungeon_level_3\". If the spiderwebs are still there, the exits are blocked.",
+    "SplitObjects": "Objects are shared definitions: every grid cell that lists an object name uses that same object, so changing the object changes every cell that lists it. When an action changes only one tile of a shared object, such as clearing a single Debris tile, do not change the shared object. In Optional Object Updates, create a new object for that tile, named after the original plus a short change and its row and column, such as Debris_cleared_3_4, with its own z_index, in_grid, state, and sprite_description. Then, in Grid Delta, swap the name in that cell only. Change the shared object only when the change really applies to every tile that uses it.",
+    "Inventory": "Inventory.state is a JSON list of strings. Add or remove an item by parsing that list and writing it back. Do not duplicate an item. Only an item listed in Inventory.state can be used, thrown, or given; an item the player does not carry cannot be used. Picking something up moves it from the grid into the inventory: remove it from its grid cell in Grid Delta and add it to Inventory.state on the same turn. Dropping or giving an item removes it from Inventory.state.",
+    "OtherCharacters": "Other characters act for themselves. Every creature, every monster, and every mob must make decisions proactively on every turn. A narrator-controlled character reacts according to its own state, goals, and personality, and does not simply obey the player. A companion or pet may willingly follow or help the player when its state and goals make that plausible, for example when it is friendly, tamed, or allied. Each talking character keeps a 'Remembers:' note in its state: the last 3 exchanges, one line each, plus anything the player promised or revealed; drop older lines.",
+    "Sprites": "Sprite descriptions stay mild: never blood, gore, wounds, corpses, or body parts; show the dead or hurt as fallen, still, or cracked stone. Rust, stone, and fantasy danger are fine. Never mention wounds, blood or injuries in sprite descriptions.",
+    "UnusedAction": "The player has up to 2 actions on a turn. Each is a Move or an Interact, never both. If the command used only one action, end the Player View with this exact line, after the inventory line if there is one: 'Tip: you spent only one of your 2 actions last turn'. If both actions were used, do not add that line.",
+    "TextStyle": "You may highlight key words in Player View. Use only these forms, and close them the same way: [color=orange]ram[/color], [b]door[/b], [i]whisper[/i]. Color names: red, orange, yellow, green, cyan, blue, purple, pink, gray. Never write [orange] or HTML like </b> or </orange>. Use sparingly; give each color one meaning."
+  },
+  "InitialMessage": "You drop from the ceiling onto this room.\n",
+  "Objects": {
+    "Floor": {
+      "z_index": 10,
+      "in_grid": true,
+      "state": "",
+      "sprite_description": "gray stone dungeon floor"
+    },
+    "FloorExit": {
+      "z_index": 10,
+      "in_grid": false,
+      "state": "",
+      "sprite_description": "gray stone dungeon floor"
+    },
+    "Wall": {
+      "z_index": 200,
+      "in_grid": true,
+      "state": "",
+      "sprite_description": "Solid stone wall blocking the way."
+    },
+    "SpiderWebCoveredExit": {
+      "z_index": 100,
+      "in_grid": true,
+      "state": "",
+      "sprite_description": "thick intricate dense white spiderwebs obstructing a passageway."
+    },
+    "Debris": {
+      "z_index": 450,
+      "in_grid": true,
+      "state": "a hiding place for small creatures",
+      "sprite_description": "large pile of gray rubble, broken stones and debris"
+    },
+    "Torch_1": {
+      "z_index": 100,
+      "in_grid": true,
+      "state": "",
+      "sprite_description": "bright flaming torch with orange flame"
+    },
+    "Torch_2": {
+      "z_index": 100,
+      "in_grid": true,
+      "state": "",
+      "sprite_description": "bright flaming torch with orange flame"
+    },
+    "Chest": {
+      "z_index": 300,
+      "in_grid": true,
+      "state": "closed. contains a shovel made of gold",
+      "sprite_description": "closed wooden treasure chest"
+    },
+    "PlayerBody": {
+      "z_index": 500,
+      "in_grid": true,
+      "state": "healthy (health 15/15)",
+      "sprite_description": "armored adventurer with flowing red cape. Their armor is dark."
+    },
+    "Goblin1": {
+      "z_index": 1,
+      "in_grid": true,
+      "state": "hidden among the debris, health 3/3, alive",
+      "sprite_description": "large green goblin"
+    },
+    "Goblin2": {
+      "z_index": 1,
+      "in_grid": true,
+      "state": "hidden among the debris, health 3/3, alive",
+      "sprite_description": "large green goblin"
+    },
+    "Goblin3": {
+      "z_index": 1,
+      "in_grid": true,
+      "state": "hidden among the debris, health 3/3, alive",
+      "sprite_description": "large green goblin"
+    }
+  },
+  "Grid": [
+    [
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall",
+      "Floor;SpiderWebCoveredExit",
+      "Floor;SpiderWebCoveredExit",
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "Floor",
+      "Floor",
+      "Floor;Torch_1",
+      "Floor",
+      "Floor",
+      "Floor;Torch_2",
+      "Floor",
+      "Floor",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor;Debris;Goblin1",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "Floor",
+      "Floor;Debris",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor;Debris;Goblin2",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor;Debris",
+      "Floor",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "Floor",
+      "Floor",
+      "Floor;Debris;Goblin3",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "Floor;Chest",
+      "Floor;PlayerBody",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall"
+    ]
+  ],
+  "PlayerInstructions": "You have 2 actions per turn. Both can be either 1 movement or 1 interaction. Be creative!\nEach movement action allows 3 tiles in one of the 4 directions.\nInteractions can be anything within adjacent squares.",
+  "Entrypoint": false
+}

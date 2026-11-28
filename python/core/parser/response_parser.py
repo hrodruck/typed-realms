@@ -1,0 +1,239 @@
+"""
+ResponseParser (v2 only) - Ported from legacy Godot ResponseParser.gd
+
+Focuses exclusively on the modern Objects + Grid format.
+Removes all v1 / legacy 4-digit code / LegendMd paths.
+"""
+
+import json
+import re
+from typing import Any
+
+from core.parser.rich_text import strip_markup
+
+
+class ResponseParser:
+    """Parses LLM responses for the v2 (Objects + Grid) game format."""
+
+    RESPONSE_BEGIN = "<response>"
+    RESPONSE_END = "</response>"
+
+    # Section headers (exact match to what the prompts ask for)
+    SECTION_DATA_INTERPRETATION = "Data Interpretation"
+    SECTION_REASONING = "Reasoning"
+    SECTION_PLAYER_VIEW = "Player View"
+    SECTION_SPRITE_APPEARANCE_CHECK = "Sprite Appearance Check"
+    SECTION_OPTIONAL_OBJECT_UPDATES = "Optional Object Updates"
+    SECTION_GRID_REASONING = "Grid Reasoning"
+    SECTION_GRID_DELTA = "Grid Delta"
+    SECTION_ENDING_STATUS = "Ending Status"
+
+    def parse_response_sections(self, response_text: str) -> dict[str, Any]:
+        """
+        Split the response into named sections.
+        Only handles v2 sections.
+        """
+        begin_idx = response_text.find(self.RESPONSE_BEGIN)
+        end_idx = response_text.find(self.RESPONSE_END)
+
+        if begin_idx == -1:
+            begin_idx = 0
+        if end_idx == -1:
+            end_idx = len(response_text)
+
+        content = response_text[begin_idx : end_idx]
+
+        sections: dict[str, Any] = {
+            "player_view": "",
+            "object_updates": {},
+            "grid_delta": {},
+            "ending_status": {},
+            "parse_failed": False,
+            "raw_reasoning": "",
+        }
+
+        # Split on ### headers
+        parts = re.split(r"\n###\s*", content)
+
+        for part in parts:
+            part = part.strip()
+            if not part:
+                continue
+
+            lower = part.lower()
+
+            if lower.startswith("player view"):
+                sections["player_view"] = part.split("\n", 1)[-1].strip() if "\n" in part else ""
+            elif lower.startswith("optional object updates"):
+                json_text = self._clean_json_section(part)
+                sections["object_updates"] = self._safe_parse_json_object(json_text)
+            elif lower.startswith("grid delta"):
+                json_text = self._clean_json_section(part)
+                sections["grid_delta"] = self._safe_parse_json_object(json_text)
+            elif lower.startswith("ending status"):
+                json_text = self._clean_json_section(part)
+                sections["ending_status"] = self._safe_parse_json_object(json_text)
+            elif lower.startswith("reasoning") or lower.startswith("data interpretation"):
+                sections["raw_reasoning"] = part.split("\n", 1)[-1].strip() if "\n" in part else part
+
+        return sections
+
+    def extract_response_body(self, response_text: str) -> str:
+        """Return inner simulator text between <response> and </response> tags (tags omitted)."""
+        if not response_text:
+            return ""
+        begin_idx = response_text.find(self.RESPONSE_BEGIN)
+        end_idx = response_text.find(self.RESPONSE_END)
+        if begin_idx == -1 and end_idx == -1:
+            return response_text.strip()
+        start = begin_idx + len(self.RESPONSE_BEGIN) if begin_idx != -1 else 0
+        stop = end_idx if end_idx != -1 else len(response_text)
+        return response_text[start:stop].strip()
+
+    def extract_player_view(self, response_text: str) -> str:
+        """Extract just the human-visible 'Player View' narrative from a raw Mercury response.
+
+        This is what a human player should see after loading a snapshot,
+        rather than the full internal simulator trace.
+        """
+        if not response_text:
+            return ""
+        sections = self.parse_response_sections(response_text)
+        return sections.get("player_view", "")
+
+    def process_response_data(
+        self, level_data: dict, sections: dict
+    ) -> dict[str, Any]:
+        """
+        Apply parsed sections to the current level state (v2 path only).
+        """
+        # Start from current objects and states
+        current_objects: dict = level_data.get("objects", {}).copy()
+        if isinstance(current_objects, str):
+            try:
+                current_objects = json.loads(current_objects) if current_objects.strip() else {}
+            except json.JSONDecodeError:
+                current_objects = {}
+
+        # Extract states if present (some levels keep a flat states dict)
+        current_states: dict = level_data.get("states", {}).copy()
+        if isinstance(current_states, str):
+            try:
+                current_states = json.loads(current_states) if current_states.strip() else {}
+            except json.JSONDecodeError:
+                current_states = {}
+
+        # === Apply Optional Object Updates ===
+        # LLM patches are partial: merge into the existing object so omitted
+        # fields (z_index, sprite_description, in_grid, …) are preserved.
+        object_updates = sections.get("object_updates", {})
+        for obj_name, update in object_updates.items():
+            if isinstance(update, dict):
+                # Narrative markup belongs in the Player View only.
+                for field in ("state", "sprite_description"):
+                    if field in update:
+                        update[field] = strip_markup(update[field])
+                existing = current_objects.get(obj_name)
+                if isinstance(existing, dict):
+                    current_objects[obj_name] = {**existing, **update}
+                else:
+                    current_objects[obj_name] = update
+                # Critical: sync state for next turn's prompt
+                if "state" in update:
+                    current_states[obj_name] = update["state"]
+
+        # === Apply Grid Delta ===
+        grid = level_data.get("grid", level_data.get("keyed_level", []))
+        if isinstance(grid, str):
+            try:
+                grid = json.loads(grid) if grid.strip() else []
+            except json.JSONDecodeError:
+                grid = []
+
+        grid_delta = sections.get("grid_delta", {})
+        if isinstance(grid_delta, dict):
+            for pos, new_value in grid_delta.items():
+                try:
+                    y, x = map(int, pos.split(","))
+                    if 0 <= y < 10 and 0 <= x < 10:
+                        if isinstance(grid, list) and len(grid) > y:
+                            if isinstance(grid[y], list) and len(grid[y]) > x:
+                                grid[y][x] = new_value
+                except (ValueError, IndexError):
+                    pass
+
+        # === Ending Status ===
+        ending = sections.get("ending_status", {})
+        has_ended = ending.get("HasEnded", False)
+        has_won = ending.get("HasWon", False)
+        has_lost = ending.get("HasLost", False)
+        new_level = ending.get("NewLevel", "") or ""
+        if new_level:
+            # Normalize: level files are keyed by stem (no .json). Behavior rules
+            # sometimes emit the full filename; strip it so load always succeeds.
+            new_level = new_level.replace(".json", "").replace(".JSON", "").strip()
+        persistency_keys = ending.get("PersistencyKeys", []) or []
+        message_to_new_level = strip_markup(ending.get("MessageToNewLevel", "") or "")
+
+        return {
+            "current_grid": grid,
+            "current_objects": current_objects,
+            "current_states": current_states,
+            "player_view": sections.get("player_view", ""),
+            "has_ended": has_ended,
+            "has_won": has_won,
+            "has_lost": has_lost,
+            "new_level": new_level,
+            "persistency_keys": persistency_keys,
+            "message_to_new_level": message_to_new_level,
+            "raw_reasoning": sections.get("raw_reasoning", ""),
+        }
+
+    # --- Helper methods ---
+
+    def _clean_json_section(self, raw: str) -> str:
+        """Remove the header and clean the JSON block."""
+        # Remove the section title line
+        lines = raw.split("\n", 1)
+        if len(lines) > 1:
+            cleaned = lines[1].strip()
+        else:
+            cleaned = raw.strip()
+
+        # ```json ... ``` — drop the fence and the language tag, or loads fails.
+        fenced = re.search(
+            r"```(?:\s*json)?\s*([\s\S]*?)```",
+            cleaned,
+            flags=re.IGNORECASE,
+        )
+        if fenced:
+            cleaned = fenced.group(1).strip()
+        elif cleaned.startswith("```"):
+            cleaned = re.sub(
+                r"^```(?:\s*json)?\s*", "", cleaned, count=1, flags=re.IGNORECASE
+            ).strip()
+
+        # A leftover "json" line in front of the object, with no fence.
+        tagged = re.match(r"^json\s*([{\[])", cleaned, flags=re.IGNORECASE)
+        if tagged:
+            cleaned = cleaned[tagged.start(1) :]
+
+        return cleaned.strip()
+
+    def _safe_parse_json_object(self, raw: str) -> dict:
+        if not raw or not raw.strip():
+            return {}
+        try:
+            parsed = json.loads(raw)
+            return parsed if isinstance(parsed, dict) else {}
+        except (json.JSONDecodeError, TypeError):
+            return {}
+
+    def _safe_parse_json_array(self, raw: str) -> list:
+        if not raw or not raw.strip():
+            return []
+        try:
+            parsed = json.loads(raw)
+            return parsed if isinstance(parsed, list) else []
+        except (json.JSONDecodeError, TypeError):
+            return []

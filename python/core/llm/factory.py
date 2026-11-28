@@ -1,0 +1,49 @@
+"""Pick the game-simulator LLM client from LLM_PROVIDER.
+
+Shared by the FastAPI core and the headless scripts so both follow the same setting.
+"""
+
+from __future__ import annotations
+
+import os
+
+from .anthropic_client import AnthropicClient
+from .base import BaseLLMClient
+from .celeris_client import CelerisClient
+from .mercury_client import MercuryClient
+from .openrouter_client import OpenRouterClient
+from .xai_client import XAIClient
+
+# The web core keeps its historical default; headless runs default to Celeris Magnus.
+SERVER_DEFAULT_PROVIDER = "anthropic"
+HEADLESS_DEFAULT_PROVIDER = "celeris"
+
+_PROVIDERS: dict[str, tuple[type[BaseLLMClient], str]] = {
+    "anthropic": (AnthropicClient, "ANTHROPIC_API_KEY"),
+    "xai": (XAIClient, "XAI_API_KEY"),
+    "mercury": (MercuryClient, "MERCURY_API_KEY"),
+    "openrouter": (OpenRouterClient, "OPEN_ROUTER_API_KEY"),
+    "celeris": (CelerisClient, "CELERIS_API_KEY"),
+}
+
+
+def llm_provider(default: str = SERVER_DEFAULT_PROVIDER) -> str:
+    """LLM_PROVIDER from the environment, lower-cased, or the given default."""
+    return (os.getenv("LLM_PROVIDER", "").strip() or default).lower()
+
+
+def llm_key_env_for_provider(provider: str) -> str:
+    """Name of the env var holding the API key for a provider (anthropic for unknown names)."""
+    return _PROVIDERS.get(provider, _PROVIDERS["anthropic"])[1]
+
+
+def create_llm_client(
+    provider: str | None = None,
+    default_provider: str = SERVER_DEFAULT_PROVIDER,
+) -> BaseLLMClient:
+    """Build the client for a provider (or LLM_PROVIDER). Raises ValueError when it cannot."""
+    name = (provider or llm_provider(default_provider)).strip().lower()
+    entry = _PROVIDERS.get(name)
+    if entry is None:
+        raise ValueError(f"Unsupported LLM_PROVIDER: {name}")
+    return entry[0]()

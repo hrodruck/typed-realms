@@ -1,0 +1,133 @@
+# =============================================================================
+# OS / Editor generated files
+# =============================================================================
+.DS_Store
+Thumbs.db
+*.swp
+*~
+.idea/
+.vscode/
+*.sublime-*
+*.code-workspace
+
+# =============================================================================
+# Godot
+# =============================================================================
+# Godot 4+ cache and build artifacts (supports multiple Godot projects in subfolders)
+**/.godot/
+
+# Generated import metadata (very noisy and machine-specific)
+*.import
+
+# Godot 4+ UID files (auto-generated resource identifiers, machine + version specific)
+*.uid
+
+# Export presets are usually user-specific
+export_presets.cfg
+
+# Export folders
+android/
+ios/
+web/
+
+# =============================================================================
+# Python
+# =============================================================================
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+
+# Virtual environments
+.venv/
+venv/
+ENV/
+env/
+VENV/
+
+# uv (Python package manager)
+# We commit uv.lock, but ignore local uv state
+.uv/
+.python-version
+
+# Environment variables (keep .env.example)
+.env
+.env.local
+.env.*.local
+
+# Testing, coverage, and tooling caches
+.coverage
+htmlcov/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.pytype/
+
+# =============================================================================
+# Project-specific
+# =============================================================================
+# Add any additional ignores for this project below
+
+# Grok Build session artifacts
+agent-tools/
+
+
+# Grok Build Tester (companion + autonomous agent testing)
+# These directories contain live run state, full prompts/responses, and bug reports.
+python/grok_tester_control/
+python/agent_runs/
+
+# Raw incoming/outgoing interactions with the game simulator LLM (mercury-2).
+# These are large internal prompts + full responses; never shown to players.
+# Per-session files under llm_logs/<session_id>/ for debugging and repros.
+python/llm_logs/
+
+# Generated runtime artifacts (repros for debugging, scratch data)
+python/repros/
+repros/
+
+# Runtime auto-saves created by the game engine (not part of source levels)
+python/levels/auto_saved_level*.json
+
+# Scratch / generated data (the real committed source is agent_goals.txt)
+python/data/agent_goals_recompute.txt
+python/data/ag_*.txt
+python/data/*.tmp/
+
+# Python-owned sprite / image cache (description-hashed permanent PNGs, large over time, never committed)
+python/sprites/
+
+# Extra reinforcement for Python bytecode (some were accidentally committed earlier)
+__pycache__/
+*.pyc
+*.py[cod]
+
+# Local run output and private notes (not part of the public tree)
+python/ai_runs/
+python/sessions/
+python/obs/
+python/metrics_judge/old_reports/
+python/metrics_judge/bug_reports/
+python/metrics_judge/game_reports/
+python/metrics_judge/aggregate_bug_reports_summary*.json
+notes from playtesting.txt
+
+# Extra env leftovers (python/.env.example is not matched by *.env)
+*.env
+!python/.env.example

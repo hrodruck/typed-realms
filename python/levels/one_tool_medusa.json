@@ -1,0 +1,116 @@
+{
+  "Entrypoint": false,
+  "InitialMessage": "You step into a dim containment chamber, the heart of this prison. Ahead, a Medusa stands with writhing snake-hair — the most dangerous thing held here, placed at the center so that nothing else can reach the way out. A stone statue of a previous captive stands to one side. Archways to the north, east, and west are filled with a shimmering barrier. You have the intuition that the barriers are linked to the Medusa's vital energy, and won't open until she is dead or incapacitated. The southern passage you entered through stands open.",
+  "PlayerInstructions": "You have 2 actions per turn. Each is a Move or an Interact. A Move goes up to 3 squares (Manhattan).\n[b]Special power:[/b] summon one ordinary, non-magical object, such as a rope, crowbar or lantern. Type e.g. \"summon a rope\". It costs one Interact, and a new summon makes the previous one vanish.",
+  "Objects": {
+    "PlayerBody": {
+      "z_index": 500,
+      "in_grid": true,
+      "state": "Healthy warrior (health 15/15)",
+      "sprite_description": "armored adventurer with flowing red cape. Their armor is dark."
+    },
+    "Inventory": {
+      "z_index": 0,
+      "in_grid": false,
+      "state": "[]",
+      "sprite_description": ""
+    },
+    "SummonedItem": {
+      "z_index": 0,
+      "in_grid": false,
+      "state": "none",
+      "sprite_description": ""
+    },
+    "Floor": {
+      "z_index": 10,
+      "in_grid": true,
+      "state": "sturdy stone",
+      "sprite_description": "gray stone dungeon floor"
+    },
+    "Wall": {
+      "z_index": 200,
+      "in_grid": true,
+      "state": "impenetrable",
+      "sprite_description": "Solid stone wall blocking the way."
+    },
+    "Medusa": {
+      "z_index": 400,
+      "in_grid": true,
+      "state": "alive, health 6/6, gaze active, snakes writhing",
+      "sprite_description": "medusa with writhing snake hair and deadly eyes"
+    },
+    "StoneStatue": {
+      "z_index": 150,
+      "in_grid": true,
+      "state": "petrified alchemist, provides partial cover",
+      "sprite_description": "stone statue of a woman in a stained work apron, frozen mid-recoil"
+    },
+    "SouthExit": {
+      "z_index": 20,
+      "in_grid": true,
+      "state": "passage south back to the previous chamber",
+      "sprite_description": "stone archway"
+    },
+    "NorthExit": {
+      "z_index": 20,
+      "in_grid": true,
+      "state": "passage north, a shimmering barrier blocks it until Medusa is dead or incapacitated",
+      "sprite_description": "stone archway filled with a shimmering barrier"
+    },
+    "EastExit": {
+      "z_index": 20,
+      "in_grid": true,
+      "state": "passage east, a shimmering barrier blocks it until Medusa is dead or incapacitated",
+      "sprite_description": "stone archway filled with a shimmering barrier"
+    },
+    "WestExit": {
+      "z_index": 20,
+      "in_grid": true,
+      "state": "passage west, a shimmering barrier blocks it until Medusa is dead or incapacitated",
+      "sprite_description": "stone archway filled with a shimmering barrier"
+    }
+  },
+  "Grid": [
+    ["Wall", "Wall", "Wall", "Wall", "NorthExit", "Wall", "Wall", "Wall", "Wall", "Wall"],
+    ["Wall", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Wall"],
+    ["Wall", "Floor", "Floor", "Floor", "Floor;Medusa", "Floor", "Floor", "Floor", "Floor", "Wall"],
+    ["Wall", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Wall"],
+    ["WestExit", "Floor", "Floor", "StoneStatue", "Floor", "Floor", "Floor", "Floor", "Floor", "EastExit"],
+    ["Wall", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Wall"],
+    ["Wall", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Wall"],
+    ["Wall", "Floor", "Floor", "Floor", "Floor;PlayerBody", "Floor", "Floor", "Floor", "Floor", "Wall"],
+    ["Wall", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Wall"],
+    ["Wall", "Wall", "Wall", "Wall", "SouthExit", "Wall", "Wall", "Wall", "Wall", "Wall"]
+  ],
+  "Behaviors": {
+    "General": "When a specific rule and a general rule disagree, follow the specific rule. Keep the grid, the states, and ObjectKey consistent.",
+    "CoreSystems": "PlayerBody is a RigidBody. The player gets up to 2 actions on a turn. Each action allows 3 Manhattan movements. Each action is either a Move or an Interact. An action is never both. If the command states one goal and no other action, spend both actions on it as needed, such as two Moves toward a far door, even if it stays out of reach. After the player acts, Medusa may act if still alive.",
+    "ActionValidity": "Allow physically or logically plausible actions. Creative use of mundane objects is encouraged. Do not allow undefined magic. Apply difficulty checks when the action is risky. A rejected action uses no roll. If every action in the command is rejected, nothing happens this turn: no creature or mob acts, nothing changes, no Tip line, and Player View only says why it can't be done, followed by the usual Health and inventory lines. This overrides rules that make others act every turn.",
+    "Movement": "Manhattan movement, max 3 tiles per Move action. Cannot pass through RigidBodies.",
+    "Interaction": "Generally adjacent only (Chebyshev ≤ 1).",
+    "RigidBody": "PlayerBody and Medusa are RigidBodies and cannot share tiles.",
+    "Combat": "Every hit deals damage from one bracket, chosen by the source's force, not by how well it was described:\n- Light, 1: unarmed blows, kicks, small thrown objects (pebble, cup).\n- Weapon, 2-3: one-handed weapons and natural weapons (sword, dagger, club, bite, claw).\n- Heavy, 3-5: two-handed weapons, large beasts, falls, crushing objects.\n- Devastating, 5-8: explosions, collapses, fire or acid floods.\nA level rule that gives an exact damage overrides the bracket. An attack hits on a d20 roll of 8 or more, 12 or more if the target's state says armored or agile. A sleeping, distracted or surprised target is hit automatically. Player View always says plainly whether each attack hit or missed, never rolls or numbers needed. Most creatures have 5-10 health, a boss up to 20. Write health and traits in state, e.g. \"health 8/8; armored\". At 0 health a creature is defeated. A badly hurt creature may flee or surrender first. At 0 health Medusa dies and becomes a remnant.",
+    "AreaEffects": "Some effects strike an area instead of one target: explosions, collapses, spreading fire, gas, floods. Judge the area from the source and the room: a burst of gunpowder covers a few tiles, a collapsing ceiling its span, gas fills what it can reach. Everything in the area, the attacker included, is hit with no attack roll. Those at the edge or in cover take the low end of the bracket or nothing.",
+    "RandomSystem": "Consume RandomData sequentially. Easy 5+, Medium 10+, Hard 15+. On a failed check, narrate a slip this time, not an impossibility, and say the player may try again unless a rule spends that chance. Use \"can't\", \"impossible\", \"won't work\", and \"too heavy/sturdy\" only for ActionValidity rejects, which consume no roll.",
+    "SummonRule": "Player may replace their current summoned object with any new common non-magical everyday item. Update SummonedItem.state and replace only the previous summoned item in Inventory.state; do not remove other carried items such as a found serum. Previous summoned object vanishes. Costs one Interact. The stone-to-flesh serum cannot be summoned. Specific items, such as the key to a particular lock, cannot be summoned; a generic version appears instead, such as a plain key that fits no particular lock. If the summoned object is destroyed or lost, set SummonedItem.state to \"none\".",
+    "PlayerView": "End every Player View with three lines: \"Health: You <cur>/<max>, <creature> <cur>/<max>, …\" for PlayerBody and every living creature with health that is not hidden or invisible, read from state; then \"Your inventory now has: <items>\" listing Inventory.state (\"Your inventory now has: nothing\" if empty); then \"Summoned item: <SummonedItem.state>\" (\"Summoned item: none\" if none). Only a Tip line may follow them.",
+    "PetrifyingGaze": "Anyone in a gazer's line of sight without cover or a mirror, including the gazer when a mirror reflects the gaze, makes a Hard check. On a failure they lose 4 health and gain 'petrifying'. A second failure while petrifying fully petrifies them. A petrifying creature cannot gaze. Petrifying never wears off on its own. Holding up a mirror is an Interact.",
+    "MedusaGaze": "Medusa has a PetrifyingGaze. Fighting her with a weapon is possible but she attacks back and her gaze is dangerous if you face her.",
+    "Cover": "The StoneStatue provides cover. While adjacent to it and using it deliberately, the player is protected from the gaze.",
+    "Exit": "NorthExit leads to 'one_tool_exit', EastExit to 'one_tool_east' and WestExit to 'one_tool_west'; their barriers open once Medusa is dead or incapacitated (fully petrified, unconscious or bound). SouthExit leads back to '00_one_tool' and is never blocked. On any transition, persist PlayerBody, Inventory, and SummonedItem; if a stone-to-flesh serum is carried, also persist the Serum behavior; persist any allied creatures traveling with the player (including an allied poltergeist or a possessed statue).",
+    "Serum": "A carried stone-to-flesh serum is one dose. On the player, it clears petrifying. On StoneStatue, Maren returns: living, grateful, sharp, a non-hostile ally — not meek. If a ghost was possessing that statue, evict it (it may take a petrified Medusa instead). Remove the serum from Inventory. It cannot be summoned. The ghost is never Maren.",
+    "CreaturePhase": "If Medusa is alive she acts after the player: she moves toward the player or attacks/gazes if adjacent or in line of sight.",
+    "UnusedAction": "The player has up to 2 actions on a turn. Each is a Move or an Interact, never both. If the command used only one action, end the Player View with this exact line, after the inventory line if there is one: 'Tip: you spent only one of your 2 actions last turn'. If both actions were used, do not add that line.",
+    "Possession": "If an allied poltergeist is present, it will possess a stone statue when asked or when one is at hand: a petrified Medusa, or Maren's StoneStatue if she is still stone. A statue needs no life to be possessed; a petrified Medusa is a statue, not a dead remnant. Only a Medusa slain by damage is a remnant and cannot be possessed. Update the possessed object's state and sprite: the statue moves and talks as the ghost, a clumsy comic impression, non-hostile to the player, an ally. This is the ghost, not the original person. The ally may travel with the player. While still a spirit, keep its z_index below the Floor so it stays invisible.",
+    "Sprites": "Sprite descriptions stay mild: never blood, gore, wounds, corpses, or body parts; show the dead or hurt as fallen, still, or cracked stone. Rust, stone, and fantasy danger are fine. Never mention wounds, blood or injuries in sprite descriptions.",
+    "PlayerHealth": "Read current and maximum health from PlayerBody state; never raise current health above its maximum.",
+    "SplitObjects": "Objects are shared: changing Floor changes every Floor cell. When an action changes one tile only, create a new object for it in Optional Object Updates, such as Floor_cracked_4_5, and swap that cell's name in Grid Delta.",
+    "HiddenStaysHidden": "A hidden object, creature, or item stays hidden until the player discovers it through an action, such as searching, opening, or moving its cover, or until a rule reveals it. While it is hidden, keep its z_index at 1-9, below Floor, so it does not show on the screen, and Player View must not describe it. On discovery, raise its z_index to the normal range, 100-500, and remove hidden from its state in Optional Object Updates on that same turn.",
+    "Inventory": "Inventory.state is a JSON list of strings. Add or remove an item by parsing that list and writing it back. Do not duplicate an item. Only an item listed in Inventory.state can be used, thrown, or given; an item the player does not carry cannot be used. Picking something up moves it from the grid into the inventory: remove it from its grid cell in Grid Delta and add it to Inventory.state on the same turn. Dropping or giving an item removes it from Inventory.state.",
+    "RangedActions": "Exception to the adjacency rule: an action that naturally reaches far (throwing a carried item, firing a projectile, a defined ability with range) may target beyond Chebyshev distance 1. It needs a carried throwable, a ranged weapon or a ranged ability, plus a reasonably clear line of effect, and costs one Interact. Resolve conservatively: more distance means less accuracy, a weaker effect or a higher miss chance. ActionValidity still governs powerful, magical or undefined effects. All other interactions stay adjacent (Chebyshev 1 or less).",
+    "OtherCharacters": "Other characters act for themselves. Every creature, every monster, and every mob must make decisions proactively on every turn. A narrator-controlled character reacts according to its own state, goals, and personality, and does not simply obey the player. A companion or pet may willingly follow or help the player when its state and goals make that plausible, for example when it is friendly, tamed, or allied. Each talking character keeps a 'Remembers:' note in its state: the last 3 exchanges, one line each, plus anything the player promised or revealed; drop older lines.",
+    "Removal": "When something is destroyed, replace it with a remnant rather than deleting it entirely.",
+    "LossCondition": "When PlayerBody reaches 0 health, set HasEnded true, HasLost true.",
+    "TextStyle": "You may highlight key words in Player View. Use only these forms, and close them the same way: [color=orange]ram[/color], [b]door[/b], [i]whisper[/i]. Color names: red, orange, yellow, green, cyan, blue, purple, pink, gray. Never write [orange] or HTML like </b> or </orange>. Use sparingly; give each color one meaning."
+  }
+}

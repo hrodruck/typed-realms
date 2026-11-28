@@ -1,0 +1,11 @@
+[gd_scene load_steps=2 format=3 uid="uid://narrativepanel001"]
+
+[ext_resource type="Script" path="res://scripts/typewriter_label.gd" id="1"]
+[ext_resource type="Script" path="res://scenes/panels/narrative_panel.gd" id="2"]
+
+[node name="NarrativePanel" type="RichTextLabel"]
+custom_minimum_size = Vector2(420, 255)
+bbcode_enabled = true
+focus_mode = 2
+selection_enabled = true
+script = ExtResource("2")

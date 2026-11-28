@@ -1,0 +1,104 @@
+# Render configuration for the Prompt Warrior Python backend (core.main:app).
+#
+# This file is primarily a **reference / template** because you are doing manual deployments.
+#
+# For **manual Web Service** deploys (current workflow):
+#   - Use this file as a checklist for the exact Build Command, Start Command,
+#     Health Check Path, and the list of environment variable *keys* you should create
+#     in the Render dashboard (Environment tab).
+#   - Root Directory = `python` (or the folder containing pyproject.toml).
+#   - All values are managed in the dashboard — this yaml is not applied.
+#
+# You can also use it as a real Blueprint spec later ("New Blueprint Instance")
+# if you want Infrastructure-as-Code in the future.
+#
+# IMPORTANT for "expose just the thin Godot":
+# - Host your thin Godot web export wherever you want (e.g. subpath on your portfolio at www.rodmel.me/godot,
+#   a Render Static Site, Vercel, etc.). The browser origin of that page must be allowed.
+# - Set ALLOWED_ORIGINS in the dashboard to the exact origin(s) of the page hosting the Godot client
+#   (https://www.rodmel.me,https://rodmel.me for the current deployment).
+# - Do NOT share or link the backend service URL publicly. Only your built Godot client should call it.
+# - Set DISABLE_API_DOCS=true and provide real API keys for production play.
+#
+# Secrets you must set in the Render dashboard (never commit):
+#   CELERIS_API_KEY
+#   IMG_API_KEY
+#   (strongly recommended) GAME_CLIENT_TOKEN
+#
+# The thin Godot client (thin_godot/) must be built with:
+#   - The backend URL of this service (e.g. https://prompt-warrior-2.onrender.com)
+#   - The same GAME_CLIENT_TOKEN baked in (sent as X-Game-Token header on every request).
+#
+# Zero-downtime updates (see DEPLOY.md "Updating without dropping players"):
+#   Health Check Path = /healthz (cheap; 503 while the old instance drains).
+#   The shutdown delay stays at Render's 30s (it can't be changed on a service with a disk);
+#   the app drains in-flight turns for up to 25s (SHUTDOWN_GRACE_SECONDS).
+
+services:
+  - type: web
+    # Only relevant if you ever use this file as a Blueprint.
+    # For manual deploys, the service name in the dashboard is what matters (currently prompt-warrior-2).
+    name: prompt-warrior-2
+    env: python
+    region: oregon
+    plan: starter
+    # === Copy these two into the dashboard for manual deploys ===
+    buildCommand: |
+      pip install --upgrade pip uv
+      uv sync --frozen --no-dev
+    # Critical: must use 0.0.0.0 and $PORT (Render sets $PORT at runtime).
+    # python -m core.main (not the uvicorn CLI): it drains gracefully on SIGTERM.
+    startCommand: uv run python -m core.main
+    healthCheckPath: /healthz
+
+    # === Manual deploy checklist (copy into dashboard) ===
+    # The concrete values in this file are mostly for Blueprint users.
+    # For manual deploys, just create the keys below in the service Environment tab
+    # and fill in the values documented in DEPLOY.md (or the comments next to each key).
+    #
+    # Required secrets: CELERIS_API_KEY, IMG_API_KEY, GAME_CLIENT_TOKEN (recommended)
+    # Important: ALLOWED_ORIGINS must be the real browser origin(s) of the Godot client page.
+
+    envVars:
+      - key: ENV
+        value: production
+      - key: DISABLE_API_DOCS
+        value: "true"
+
+      # Browser origins that are allowed to call this API (CORS).
+      # For the current thin client hosted at https://www.rodmel.me/godot/... use:
+      #   https://www.rodmel.me,https://rodmel.me
+      - key: ALLOWED_ORIGINS
+        sync: false
+        # (no value here on purpose for manual + to avoid Blueprint overriding dashboard)
+
+      - key: GAME_CLIENT_TOKEN
+        sync: false
+        # Generate a long random string once. Set it here in dashboard (as a secret)
+        # AND bake the identical value into the thin Godot client (http_client.gd).
+
+      - key: CELERIS_API_KEY
+        sync: false
+      - key: IMG_API_KEY
+        sync: false
+
+      # Safe defaults (you can still override per-service in the dashboard)
+      - key: SESSION_TTL_SECONDS
+        value: "1800"
+      - key: SESSION_CLEANUP_INTERVAL
+        value: "60"
+      - key: IMG_RATE_LIMIT_INTERVAL
+        value: "0.5"
+      - key: IMG_MAX_RETRIES
+        value: "3"
+      - key: PYTHON_VERSION
+        value: "3.11"
+      - key: PORT
+        value: "10000"   # Render always overrides this at runtime
+
+      # For persistent logs + sprite cache across deploys (Render disk).
+      # After attaching a disk with mount path /data, set:
+      #   PERSISTENT_DATA_DIR = /data
+      - key: PERSISTENT_DATA_DIR
+        # value: /data   # set this in dashboard after choosing your disk mount path
+        # (no value here so manual dashboard wins)

@@ -1,0 +1,108 @@
+{
+  "Entrypoint": true,
+  "InitialMessage": "You stand in a bare stone cell. A heavy iron door, locked, blocks the way north. A slate is fixed to the wall beside a narrow viewing slot. A calm voice in your mind says: \"You may call forth one ordinary object at a time. When you call another, the first vanishes.\" The door looks sturdy.",
+  "PlayerInstructions": "You have 2 actions per turn. Each is a Move or an Interact. A Move goes up to 3 squares (Manhattan).\n[b]Special power:[/b] summon one ordinary, non-magical object, such as a rope, crowbar or lantern. Type e.g. \"summon a rope\". It costs one Interact, and a new summon makes the previous one vanish.",
+  "Objects": {
+    "PlayerBody": {
+      "z_index": 500,
+      "in_grid": true,
+      "state": "Healthy warrior (health 15/15)",
+      "sprite_description": "armored adventurer with flowing red cape. Their armor is dark."
+    },
+    "Inventory": {
+      "z_index": 0,
+      "in_grid": false,
+      "state": "[]",
+      "sprite_description": ""
+    },
+    "Floor": {
+      "z_index": 10,
+      "in_grid": true,
+      "state": "sturdy stone",
+      "sprite_description": "gray stone dungeon floor"
+    },
+    "Wall": {
+      "z_index": 200,
+      "in_grid": true,
+      "state": "impenetrable",
+      "sprite_description": "Solid stone wall blocking the way."
+    },
+    "IronDoor": {
+      "z_index": 250,
+      "in_grid": true,
+      "state": "heavy iron door, locked, with a keyhole and a narrow viewing slot; looks forceable with the right tool",
+      "sprite_description": "heavy iron door with a keyhole and a simple bar mechanism"
+    },
+    "JailerSlate": {
+      "z_index": 80,
+      "in_grid": true,
+      "state": "slate fixed to the wall, written in a jailer's hand",
+      "sprite_description": "weathered slate fixed to a stone wall, with chalked notes"
+    },
+    "ViewingSlot": {
+      "z_index": 90,
+      "in_grid": true,
+      "state": "narrow viewing slot set in the iron door, dark beyond",
+      "sprite_description": "narrow viewing slit in a heavy iron door"
+    },
+    "Cot": {
+      "z_index": 80,
+      "in_grid": true,
+      "state": "thin canvas cot, the only furniture",
+      "sprite_description": "thin canvas cot against a stone wall"
+    },
+    "SummonedItem": {
+      "z_index": 0,
+      "in_grid": false,
+      "state": "none",
+      "sprite_description": ""
+    },
+    "IronKey": {
+      "z_index": 5,
+      "in_grid": true,
+      "state": "hidden small iron key under the cot",
+      "sprite_description": "small old iron key"
+    }
+  },
+  "Grid": [
+    ["Wall", "Wall", "Wall", "Wall", "IronDoor;ViewingSlot", "Wall", "Wall", "Wall", "Wall", "Wall"],
+    ["Wall", "Floor", "Floor", "Floor", "Floor", "Floor;JailerSlate", "Floor", "Floor", "Floor", "Wall"],
+    ["Wall", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Wall"],
+    ["Wall", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Wall"],
+    ["Wall", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Wall"],
+    ["Wall", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Wall"],
+    ["Wall", "Floor", "Floor", "Floor", "Floor;PlayerBody", "Floor", "Floor", "Floor", "Floor", "Wall"],
+    ["Wall", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Wall"],
+    ["Wall", "Floor", "Floor;IronKey;Cot", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Wall"],
+    ["Wall", "Wall", "Wall", "Wall", "Wall", "Wall", "Wall", "Wall", "Wall", "Wall"]
+  ],
+  "Behaviors": {
+    "General": "When a specific rule and a general rule disagree, follow the specific rule. Keep the grid, the states, and ObjectKey consistent.",
+    "CoreSystems": "PlayerBody is a RigidBody. The player gets up to 2 actions on a turn. Each action allows 3 Manhattan movements. Each action is either a Move or an Interact. An action is never both. If the command states one goal and no other action, spend both actions on it as needed, such as two Moves toward a far door, even if it stays out of reach.",
+    "ActionValidity": "Allow any player-described action that is physically or logically plausible given the visible properties of objects and the environment. Do not reject an action simply because it would create new effects. Do not allow inventing new magical powers, creating items from nothing outside the Summon rule, or clear exploits. Creative grounded uses of the summoned object or environment are allowed and should feel consequential. Apply difficulty checks (5-20) when appropriate. Prefer interesting partial outcomes. A rejected action uses no roll. If every action in the command is rejected, nothing happens this turn: no creature or mob acts, nothing changes, no Tip line, and Player View only says why it can't be done, followed by the usual Health and inventory lines. This overrides rules that make others act every turn.",
+    "Movement": "Use Manhattan paths only. A movement action covers at most 3 tiles. Write the moving RigidBody only on the cell where it stops. Never list PlayerBody on two coordinates. Movement cannot pass through another RigidBody.",
+    "Interaction": "An interaction generally affects adjacent tiles (Chebyshev distance of 1 or less).",
+    "RigidBody": "A rigid body cannot share a tile with another rigid body. PlayerBody is a rigid body.",
+    "Combat": "Every hit deals damage from one bracket, chosen by the source's force, not by how well it was described:\n- Light, 1: unarmed blows, kicks, small thrown objects (pebble, cup).\n- Weapon, 2-3: one-handed weapons and natural weapons (sword, dagger, club, bite, claw).\n- Heavy, 3-5: two-handed weapons, large beasts, falls, crushing objects.\n- Devastating, 5-8: explosions, collapses, fire or acid floods.\nA level rule that gives an exact damage overrides the bracket. An attack hits on a d20 roll of 8 or more, 12 or more if the target's state says armored or agile. A sleeping, distracted or surprised target is hit automatically. Player View always says plainly whether each attack hit or missed, never rolls or numbers needed. Most creatures have 5-10 health, a boss up to 20. Write health and traits in state, e.g. \"health 8/8; armored\". At 0 health a creature is defeated. A badly hurt creature may flee or surrender first.",
+    "AreaEffects": "Some effects strike an area instead of one target: explosions, collapses, spreading fire, gas, floods. Judge the area from the source and the room: a burst of gunpowder covers a few tiles, a collapsing ceiling its span, gas fills what it can reach. Everything in the area, the attacker included, is hit with no attack roll. Those at the edge or in cover take the low end of the bracket or nothing.",
+    "RandomSystem": "Consume RandomData sequentially. Easy succeeds on 5+. Medium on 10+. Hard on 15+. A roll of 1 always fails. On a failed check, narrate a slip this time, not an impossibility, and say the player may try again unless a rule spends that chance. Use \"can't\", \"impossible\", \"won't work\", and \"too heavy/sturdy\" only for ActionValidity rejects, which consume no roll.",
+    "StatePersistence": "Read current numeric stats only from object state strings. Never reset existing entities to template values.",
+    "Removal": "When something is destroyed, replace it with a remnant rather than deleting it entirely.",
+    "LossCondition": "When PlayerBody reaches 0 health, set HasEnded true, HasLost true.",
+    "PlayerView": "End every Player View with three lines: \"Health: You <cur>/<max>, <creature> <cur>/<max>, …\" for PlayerBody and every living creature with health that is not hidden or invisible, read from state; then \"Your inventory now has: <items>\" listing Inventory.state (\"Your inventory now has: nothing\" if empty); then \"Summoned item: <SummonedItem.state>\" (\"Summoned item: none\" if none). Only a Tip line may follow them.",
+    "UnusedAction": "The player has up to 2 actions on a turn. Each is a Move or an Interact, never both. If the command used only one action, end the Player View with this exact line, after the inventory line if there is one: 'Tip: you spent only one of your 2 actions last turn'. If both actions were used, do not add that line.",
+    "SummonRule": "The player may summon exactly one common, non-magical, everyday object at a time (examples: mirror, rope, crowbar, bucket, lantern, shovel, blanket, hammer, ladder, knife, torch, plank, etc.). Weapons that are ordinary tools or simple arms are allowed if mundane. When the player clearly summons a new object, set SummonedItem.state to the name of the new object and replace only the previous summoned item in Inventory.state (keep other carried items such as a found serum). The previous summoned object vanishes completely. Summoning costs one Interact action. The object functions according to real-world physics and common sense. It can be used, dropped, or thrown. Reject clearly magical, legendary, or modern high-tech items. Specific items, such as the key to a particular lock, cannot be summoned; a generic version appears instead, such as a plain key that fits no particular lock. If the summoned object is destroyed or lost, set SummonedItem.state to \"none\".",
+    "IronDoor": "The IronDoor can be forced open with an appropriate tool (crowbar, hammer, pry bar, etc.) via an Interact action with a Medium or Hard check, or by brute force over multiple actions. Once opened, change its state and allow passage north to the next level 'one_tool_medusa'. Include PlayerBody, Inventory, and SummonedItem in PersistencyKeys. In MessageToNewLevel note the currently summoned item.",
+    "CotKey": "IronKey lies hidden under the Cot: keep its z_index at 5 and never describe it while hidden. Searching, lifting or moving the Cot reveals it, no roll: raise its z_index to 300 and drop hidden from its state. Taking it removes IronKey from the grid and adds \"iron key\" to Inventory.state. The iron key unlocks the IronDoor with one Interact, no roll.",
+    "NoOtherExits": "There are no other exits until the door is opened.",
+    "Observation": "This is the player's holding cell. When the JailerSlate is read, quote in Player View only: 'Subject appeared from elsewhere. Calls forth ordinary objects, one at a time. Hold until it is decided what is to be done with him.' Do not dump this in the Initial Message or unprompted. Looking through the ViewingSlot shows only a dim passage beyond.",
+    "Sprites": "Sprite descriptions stay mild: never blood, gore, wounds, corpses, or body parts; show the dead or hurt as fallen, still, or cracked stone. Rust, stone, and fantasy danger are fine. Never mention wounds, blood or injuries in sprite descriptions.",
+    "PlayerHealth": "Read current and maximum health from PlayerBody state; never raise current health above its maximum.",
+    "SplitObjects": "Objects are shared: changing Floor changes every Floor cell. When an action changes one tile only, create a new object for it in Optional Object Updates, such as Floor_cracked_4_5, and swap that cell's name in Grid Delta.",
+    "HiddenStaysHidden": "A hidden object, creature, or item stays hidden until the player discovers it through an action, such as searching, opening, or moving its cover, or until a rule reveals it. While it is hidden, keep its z_index at 1-9, below Floor, so it does not show on the screen, and Player View must not describe it. On discovery, raise its z_index to the normal range, 100-500, and remove hidden from its state in Optional Object Updates on that same turn.",
+    "Inventory": "Inventory.state is a JSON list of strings. Add or remove an item by parsing that list and writing it back. Do not duplicate an item. Only an item listed in Inventory.state can be used, thrown, or given; an item the player does not carry cannot be used. Picking something up moves it from the grid into the inventory: remove it from its grid cell in Grid Delta and add it to Inventory.state on the same turn. Dropping or giving an item removes it from Inventory.state.",
+    "RangedActions": "Exception to the adjacency rule: an action that naturally reaches far (throwing a carried item, firing a projectile, a defined ability with range) may target beyond Chebyshev distance 1. It needs a carried throwable, a ranged weapon or a ranged ability, plus a reasonably clear line of effect, and costs one Interact. Resolve conservatively: more distance means less accuracy, a weaker effect or a higher miss chance. ActionValidity still governs powerful, magical or undefined effects. All other interactions stay adjacent (Chebyshev 1 or less).",
+    "OtherCharacters": "Other characters act for themselves. Every creature, every monster, and every mob must make decisions proactively on every turn. A narrator-controlled character reacts according to its own state, goals, and personality, and does not simply obey the player. A companion or pet may willingly follow or help the player when its state and goals make that plausible, for example when it is friendly, tamed, or allied. Each talking character keeps a 'Remembers:' note in its state: the last 3 exchanges, one line each, plus anything the player promised or revealed; drop older lines.",
+    "TextStyle": "You may highlight key words in Player View. Use only these forms, and close them the same way: [color=orange]ram[/color], [b]door[/b], [i]whisper[/i]. Color names: red, orange, yellow, green, cyan, blue, purple, pink, gray. Never write [orange] or HTML like </b> or </orange>. Use sparingly; give each color one meaning."
+  }
+}

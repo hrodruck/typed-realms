@@ -1,0 +1,107 @@
+extends SceneTree
+
+## Headless test for the Objects tab: create, rename, delete, the off-map section, the
+## usage counts, and fields the editor does not show surviving a round trip.
+##   godot --headless --path thin_godot --script res://tests/test_objects_tab.gd
+
+const LevelObjects := preload("res://scripts/level_objects.gd")
+const LevelData := preload("res://scripts/level_data.gd")
+
+var _failures := 0
+
+
+func _check(cond: bool, what: String) -> void:
+	if not cond:
+		_failures += 1
+		printerr("FAIL: " + what)
+
+
+func _initialize() -> void:
+	_test_helpers()
+	await _test_editor()
+	print("objects tab test: %d failures" % _failures)
+	quit(1 if _failures > 0 else 0)
+
+
+func _test_helpers() -> void:
+	var grid := [["Wall", "Floor;Chest"], ["Floor", "Floor;PlayerBody"]]
+	_check(LevelObjects.count_usage(grid, "Floor") == 3, "floor used on 3 tiles")
+	_check(LevelObjects.usage_counts(grid).get("Chest") == 1, "usage counts")
+	_check(LevelObjects.rename_in_grid(grid, "Chest", "Crate")[0][1] == "Floor;Crate", "rename in grid")
+	_check(LevelObjects.remove_from_grid(grid, "Floor")[1][1] == "PlayerBody", "remove keeps other names")
+	_check(LevelObjects.unique_name("NewObject", ["NewObject", "NewObject2"]) == "NewObject3", "unique name")
+	_check(LevelObjects.usage_text(0, false) == "Not drawn on the map", "off-map usage text")
+
+
+func _card_named(editor, obj_name: String) -> VBoxContainer:
+	for card in editor._object_cards():
+		if card.get_child(0).get_node("NameEdit").text == obj_name:
+			return card
+	return null
+
+
+func _test_editor() -> void:
+	var editor = load("res://scenes/panels/LevelEditorScreen.tscn").instantiate()
+	root.add_child(editor)
+	await process_frame
+	editor.show()
+	var tpl := LevelData.load_template()
+	tpl["Objects"]["Floor"]["sprite_id"] = "pick_abc"
+	editor._populate_from_level(tpl)
+
+	var help_text := ""
+	for l in editor._tab_pages[editor.Tab.OBJECTS].get_node("Help").find_children("*", "Label", true, false):
+		help_text += l.text + "\n"
+	_check(help_text.contains("State and Looks (sprite_description) take free text") and help_text.contains("try to follow it"), "Objects help explains free-text State and Looks")
+	var inv := _card_named(editor, "Inventory")
+	_check(inv != null and inv.get_parent() == editor.offmap_container, "Inventory sits in the off-map section")
+	_check(_card_named(editor, "Floor").get_parent() == editor.objects_container, "Floor sits on the map section")
+	var floor_usage: Label = _card_named(editor, "Floor").get_child(0).get_node("UsageLabel")
+	_check(floor_usage.text == "Used on 64 tiles", "Floor usage shown (got %s)" % floor_usage.text)
+
+	# Toggle in_grid moves the card both ways.
+	var inv_check: CheckBox = inv.find_child("InGridCheck", true, false)
+	inv_check.button_pressed = true
+	_check(inv.get_parent() == editor.objects_container, "ticking On the map moves it up")
+	inv_check.button_pressed = false
+	_check(inv.get_parent() == editor.offmap_container, "unticking moves it back")
+
+	# Create.
+	editor.tabs.current_tab = 0
+	var card: VBoxContainer = editor.add_object_at_top()
+	await process_frame
+	_check(editor.objects_container.get_child(0) == card, "new object at the top")
+	_check(editor.tabs.current_tab == 1, "switches to the Objects tab")
+	var state_edit: TextEdit = card.get_node("StateEdit")
+	var looks_edit: TextEdit = card.get_node("SpriteEdit")
+	_check(state_edit.text == "" and state_edit.placeholder_text == "e.g. locked, opens with the brass key", "State example is a placeholder, not text")
+	_check(looks_edit.text == "" and looks_edit.placeholder_text == "e.g. a moss-covered stone frog", "Looks example is a placeholder, not text")
+	var door := _card_named(editor, "TalkingDoor")
+	_check(door != null and door.get_parent() == editor.objects_container, "template's TalkingDoor is on the map list")
+	_check((door.get_child(0).get_node("UsageLabel") as Label).text == "Not placed on the grid yet", "TalkingDoor is not placed")
+	_check(not editor._assemble_objects().has("_error") and LevelData.structural_validate(editor._assemble_level_dict()).get("ok", false), "an unplaced on-map object passes validation")
+	_check(card.get_child(0).get_node("NameEdit").text == "NewObject", "default name")
+	_check(editor.add_object_at_top().get_child(0).get_node("NameEdit").text == "NewObject2", "second name unique")
+
+	# Rename follows on the grid.
+	var wall: VBoxContainer = _card_named(editor, "Wall")
+	var wall_name: LineEdit = wall.get_child(0).get_node("NameEdit")
+	wall_name.text = "StoneWall"
+	editor._commit_object_rename(wall)
+	var grid: Array = editor._grid_get()
+	_check(grid[0][0] == "StoneWall", "rename updates the grid")
+	_check(LevelObjects.count_usage(grid, "Wall") == 0, "old name gone from grid")
+
+	# Delete takes it off every tile.
+	editor.delete_object_card(_card_named(editor, "StoneWall"))
+	grid = editor._grid_get()
+	_check(LevelObjects.count_usage(grid, "StoneWall") == 0 and grid[0][0] == "", "delete clears the tiles")
+	_check(_card_named(editor, "StoneWall") == null, "card gone")
+
+	# Assemble keeps hidden fields and both sections.
+	var result: Dictionary = editor._assemble_objects()
+	_check(not result.has("_error"), "assemble ok")
+	var objects: Dictionary = result.get("Objects", {})
+	_check(objects.has("Inventory") and objects["Inventory"]["in_grid"] == false, "off-map object assembled")
+	_check(objects.get("Floor", {}).get("sprite_id", "") == "pick_abc", "sprite_id survives")
+	editor.queue_free()

@@ -1,0 +1,498 @@
+"""
+GameSession - Core game state container and orchestrator for the Python backend.
+
+This is the heart of Phase 2. It manages:
+- Current level state
+- Persistence across levels (carried player data)
+- Recompute / backup support
+- Integration with PromptBuilder and ResponseParser (via orchestrator later)
+"""
+
+import copy
+from typing import Any, Dict, List, Optional
+
+from ..levels import LevelRepository
+from ..prompts import build_initial_level_prompt_v2, build_turn_prompt_v2
+from ..parser import ResponseParser
+
+
+class GameSession:
+    """Represents one active game run/session."""
+
+    def __init__(self, level_repo: LevelRepository):
+        self.level_repo = level_repo
+        self.parser = ResponseParser()
+
+        # Current state
+        self.current_level_name: Optional[str] = None
+        self.current_objects: Dict[str, Any] = {}
+        self.current_grid: List[List[str]] = []
+        self.current_behaviors: Dict[str, str] = {}
+        self._initial_behaviors: Dict[str, str] = {}
+        self.current_states: Dict[str, Any] = {}
+
+        # Persistence across levels
+        self.persistent_player_data: Dict[str, Any] = {}
+        self.persistent_player_behaviors: Dict[str, str] = {}
+
+        # Saved full state per room, so returning to a previously visited room
+        # (e.g. stones <-> goblins) restores the room as left instead of resetting from template.
+        # Stores non-player world content; player is re-placed on entry via transition.
+        self._saved_room_states: Dict[str, Dict[str, Any]] = {}
+
+        # Recompute support
+        self._recompute_backup: Optional[Dict[str, Any]] = None
+        self.last_player_input: str = ""
+
+        # Initial message handling (like the original)
+        self._initial_message_cache: Dict[str, str] = {}
+        # Non-clearing copy for level-editor snapshot (get_and_clear wipes the cache at start)
+        self._level_initial_message: str = ""
+        self._level_player_instructions: str = ""
+        self._level_entrypoint: bool = False
+
+        # Session-scoped overlay: editor/library levels registered by the thin client.
+        self._registered_levels: Dict[str, Dict[str, Any]] = {}
+
+    # ------------------------------------------------------------------
+    # Level Loading & Reset
+    # ------------------------------------------------------------------
+
+    @staticmethod
+    def normalize_level_stem(level_name: str) -> str:
+        return (level_name or "").replace(".json", "").replace(".JSON", "").strip()
+
+    def _template_from_level_payload(self, data: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        """Build a disk-shaped level template from an apply/register payload."""
+        grid = data.get("Grid", data.get("grid"))
+        objects = data.get("Objects", data.get("objects"))
+        behaviors = data.get("Behaviors", data.get("behaviors"))
+        if not grid or not objects or not behaviors:
+            return None
+        template: Dict[str, Any] = {
+            "Objects": copy.deepcopy(objects),
+            "Grid": copy.deepcopy(grid),
+            "Behaviors": copy.deepcopy(behaviors),
+            "InitialMessage": str(data.get("InitialMessage", data.get("initial_message", "")))[:2048],
+            "PlayerInstructions": str(
+                data.get("PlayerInstructions", data.get("player_instructions", ""))
+            )[:2048],
+        }
+        if "Entrypoint" in data:
+            template["Entrypoint"] = bool(data.get("Entrypoint"))
+        return template
+
+    def register_level(self, level_name: str, data: Dict[str, Any]) -> bool:
+        """Store a level template in the session overlay (no live swap)."""
+        normalized = self.normalize_level_stem(level_name)
+        if not normalized:
+            return False
+        template = self._template_from_level_payload(data)
+        if not template:
+            return False
+        self._registered_levels[normalized] = template
+        print(f"GameSession: Registered level '{normalized}' in session overlay")
+        return True
+
+    def list_registered_level_names(self) -> List[str]:
+        return sorted(self._registered_levels.keys())
+
+    def get_registered_levels(self) -> Dict[str, Dict[str, Any]]:
+        """Copy of the session overlay (levels synced from the designer's library)."""
+        return copy.deepcopy(self._registered_levels)
+
+    def _resolve_level_template(self, level_name: str) -> Optional[Dict[str, Any]]:
+        normalized = self.normalize_level_stem(level_name)
+        if not normalized:
+            return None
+        if normalized in self._registered_levels:
+            return self._registered_levels[normalized]
+        return self.level_repo.get_level(normalized)
+
+    def load_level(self, level_name: str) -> bool:
+        """Load a level into the session (session overlay first, then disk)."""
+        normalized = self.normalize_level_stem(level_name)
+        level_data = self._resolve_level_template(level_name)
+        if not level_data:
+            print(f"GameSession: Level not found: {level_name} (normalized: {normalized})")
+            return False
+
+        self.current_level_name = normalized
+        self.current_objects = copy.deepcopy(level_data.get("Objects", {}))
+        self.current_grid = copy.deepcopy(level_data.get("Grid", []))
+        self._initial_behaviors = copy.deepcopy(level_data.get("Behaviors", {}))
+        self.current_behaviors = copy.deepcopy(self._initial_behaviors)
+        self.current_states = self._extract_states_from_objects(self.current_objects)
+
+        initial_msg = level_data.get("InitialMessage", "") or ""
+        self._initial_message_cache[normalized] = initial_msg
+        self._level_initial_message = initial_msg
+        self._level_player_instructions = level_data.get("PlayerInstructions", "") or ""
+        self._level_entrypoint = bool(level_data.get("Entrypoint", False))
+
+        print(f"GameSession: Loaded level '{normalized}'")
+        return True
+
+    def get_level_editor_snapshot(self) -> Dict[str, Any]:
+        """Return live session state shaped like a level JSON file (read-only)."""
+        return {
+            "level_name": self.current_level_name or "",
+            "Behaviors": copy.deepcopy(self.current_behaviors),
+            "Objects": copy.deepcopy(self.current_objects),
+            "Grid": copy.deepcopy(self.current_grid),
+            "InitialMessage": self._level_initial_message,
+            "PlayerInstructions": self._level_player_instructions,
+            "Entrypoint": self._level_entrypoint,
+        }
+
+    def _extract_states_from_objects(self, objects: Dict[str, Any]) -> Dict[str, Any]:
+        states = {}
+        for name, obj in objects.items():
+            if isinstance(obj, dict) and "state" in obj:
+                states[name] = obj["state"]
+        return states
+
+    # ------------------------------------------------------------------
+    # Persistence (ported/adapted from legacy)
+    # ------------------------------------------------------------------
+
+    def extract_persistent_data(self, persistency_keys: List[str]) -> None:
+        """Extract data that should carry over to the next level.
+        PersistencyKeys may name objects (carried via persistent_player_data) or
+        behavior rules (e.g. "Blessing") whose full rule text must be injected
+        into the target level so the next simulator knows the mechanic.
+        """
+        self.persistent_player_data.clear()
+        self.persistent_player_behaviors.clear()
+
+        for key in persistency_keys:
+            if key in self.current_objects:
+                self.persistent_player_data[key] = copy.deepcopy(self.current_objects[key])
+            if key in self.current_states:
+                self.persistent_player_data.setdefault(key, {})["state"] = self.current_states[key]
+            if key in self.current_behaviors:
+                self.persistent_player_behaviors[key] = self.current_behaviors[key]
+
+    def apply_persistent_data(self) -> None:
+        """Apply previously extracted persistent data into the current level.
+        This merges carried objects/states AND any behavior rule texts named
+        by PersistencyKeys (so mechanics like Blessing survive the transition).
+        """
+        for key, data in self.persistent_player_data.items():
+            if key in self.current_objects and isinstance(data, dict):
+                self.current_objects[key].update(data)
+            else:
+                self.current_objects[key] = copy.deepcopy(data)
+
+            if "state" in data:
+                self.current_states[key] = data["state"]
+
+        for key, rule in self.persistent_player_behaviors.items():
+            self.current_behaviors[key] = rule
+
+    # ------------------------------------------------------------------
+    # Multi-room persistence (return visits preserve room state)
+    # ------------------------------------------------------------------
+
+    def save_current_room_state(self) -> None:
+        """Save the full current state of this room (grid, objects, etc., including
+        the player object's current grid position) so that returning later restores
+        the room exactly as left (at the exit used).
+        Player object key is dynamic per level (from PersistencyKeys); do not assume "PlayerBody".
+        """
+        if not self.current_level_name:
+            return
+        self._saved_room_states[self.current_level_name] = {
+            "objects": copy.deepcopy(self.current_objects),
+            "grid": copy.deepcopy(self.current_grid),
+            "behaviors": copy.deepcopy(self.current_behaviors),
+            "states": copy.deepcopy(self.current_states),
+            "player_instructions": self._level_player_instructions,
+        }
+
+    def _copy_grid_without_player(self, grid: List[List[str]], player_key: str = "PlayerBody") -> List[List[str]]:
+        """Deprecated for main save path (we now save full state including player position).
+        Kept for backward/legacy use. Now accepts optional player_key for agnosticism.
+        """
+        new_grid = copy.deepcopy(grid)
+        for y, row in enumerate(new_grid):
+            for x, cell in enumerate(row):
+                if isinstance(cell, str) and player_key in cell:
+                    parts = [p.strip() for p in cell.split(";") if p.strip() and p.strip() != player_key]
+                    new_grid[y][x] = ";".join(parts) if parts else ""
+        return new_grid
+
+    def _restore_room_state(self, level_name: str) -> bool:
+        """Restore previously saved full state for a room if present.
+        The saved state includes the player object's grid position at time of leave (typically the exit).
+        Returns True on success.
+        """
+        if level_name not in self._saved_room_states:
+            return False
+        saved = self._saved_room_states[level_name]
+        self.current_objects = copy.deepcopy(saved.get("objects", {}))
+        self.current_grid = copy.deepcopy(saved.get("grid", []))
+        if "behaviors" in saved:
+            self.current_behaviors = copy.deepcopy(saved["behaviors"])
+        self.current_states = copy.deepcopy(saved.get("states", {}))
+        if "player_instructions" in saved:
+            self._level_player_instructions = saved["player_instructions"]
+        else:
+            template = self.level_repo.get_level(level_name)
+            self._level_player_instructions = (template or {}).get("PlayerInstructions", "") or ""
+        self.current_level_name = level_name
+        print(f"GameSession: Restored previous state for returning to '{level_name}'")
+        return True
+
+    def _place_player_at_level_entry(self, level_name: str, player_key: str = "PlayerBody") -> None:
+        """Legacy helper. For first visits we now rely on load_level (which places the player
+        per the template using whatever key the level defines).
+        Kept for compatibility; made slightly more generic via player_key.
+        """
+        template = self.level_repo.get_level(level_name)
+        if not template:
+            return
+        template_grid = template.get("Grid", [])
+        if not isinstance(template_grid, list) or not template_grid:
+            return
+
+        self.current_grid = self._copy_grid_without_player(self.current_grid, player_key)
+
+        for y, trow in enumerate(template_grid):
+            if not isinstance(trow, list):
+                continue
+            for x, tcell in enumerate(trow):
+                if isinstance(tcell, str) and player_key in tcell:
+                    if 0 <= y < len(self.current_grid) and 0 <= x < len(self.current_grid[y]):
+                        self.current_grid[y][x] = tcell
+                    if player_key in self.current_objects:
+                        self.current_objects[player_key]["in_grid"] = True
+                    return
+
+    # ------------------------------------------------------------------
+    # Recompute / Backup
+    # ------------------------------------------------------------------
+
+    def backup_for_recompute(self, player_input: str) -> None:
+        self._recompute_backup = {
+            "objects": copy.deepcopy(self.current_objects),
+            "grid": copy.deepcopy(self.current_grid),
+            "behaviors": copy.deepcopy(self.current_behaviors),
+            "states": copy.deepcopy(self.current_states),
+            "level_name": self.current_level_name,
+            "initial_behaviors": copy.deepcopy(self._initial_behaviors),
+            "player_instructions": self._level_player_instructions,
+            "level_initial_message": self._level_initial_message,
+            "entrypoint": self._level_entrypoint,
+            "saved_room_states": copy.deepcopy(self._saved_room_states),
+            "persistent_player_data": copy.deepcopy(self.persistent_player_data),
+            "persistent_player_behaviors": copy.deepcopy(self.persistent_player_behaviors),
+            "initial_message_cache": copy.deepcopy(self._initial_message_cache),
+        }
+        self.last_player_input = player_input
+
+    def restore_from_backup(self) -> bool:
+        if not self._recompute_backup:
+            return False
+
+        backup = self._recompute_backup
+        self.current_objects = backup["objects"]
+        self.current_grid = backup["grid"]
+        if "behaviors" in backup:
+            self.current_behaviors = backup["behaviors"]
+        self.current_states = backup["states"]
+        # Room identity must rewind with the Markov snapshot. Otherwise a
+        # recompute right after a door writes the old room's grid into the new
+        # room's name (and can save that mashup as the destination).
+        if "level_name" in backup:
+            self.current_level_name = backup["level_name"]
+        if "initial_behaviors" in backup:
+            self._initial_behaviors = backup["initial_behaviors"]
+        if "player_instructions" in backup:
+            self._level_player_instructions = backup["player_instructions"]
+        if "level_initial_message" in backup:
+            self._level_initial_message = backup["level_initial_message"]
+        if "entrypoint" in backup:
+            self._level_entrypoint = backup["entrypoint"]
+        if "saved_room_states" in backup:
+            self._saved_room_states = backup["saved_room_states"]
+        if "persistent_player_data" in backup:
+            self.persistent_player_data = backup["persistent_player_data"]
+        if "persistent_player_behaviors" in backup:
+            self.persistent_player_behaviors = backup["persistent_player_behaviors"]
+        if "initial_message_cache" in backup:
+            self._initial_message_cache = backup["initial_message_cache"]
+        self._recompute_backup = None
+        return True
+
+    def get_recompute_backup(self) -> Optional[Dict[str, Any]]:
+        """Return a deep copy of the recompute backup (pre-state for last command, now includes behaviors), or None."""
+        if not self._recompute_backup:
+            return None
+        return copy.deepcopy(self._recompute_backup)
+
+    def clear_recompute_backup(self) -> None:
+        """Clear the recompute backup (e.g. after manually loading a snapshot state)."""
+        self._recompute_backup = None
+        self.last_player_input = ""
+
+    # ------------------------------------------------------------------
+    # Repro Snapshot Restore (new in Turn Repro Snapshots feature)
+    # ------------------------------------------------------------------
+
+    def restore_markov_state(self, state: Dict[str, Any]) -> None:
+        """
+        Restore the core Markov state (objects, grid, behaviors, states)
+        from a repro snapshot. This is the canonical (and only) restore path.
+
+        Expects the *inner* state dict (the value under snapshot["state"], or
+        an equivalent dict containing objects/grid/behaviors/states directly).
+
+        This function is strict: missing required keys cause immediate failure
+        (no defensive fallbacks, no silent partial restores).
+
+        Does not touch persistent_player_data / persistent_player_behaviors or the recompute backup.
+        """
+        required = ("objects", "grid", "behaviors", "states")
+        missing = [k for k in required if k not in state]
+        if missing:
+            raise ValueError(
+                f"Snapshot state is missing required key(s): {missing}. "
+                "Pass the inner state dict (snapshot.get('state') or equivalent)."
+            )
+
+        self.current_objects = {k: dict(v) for k, v in state["objects"].items()}
+        self.current_grid = [list(row) for row in state["grid"]]
+        self.current_behaviors = dict(state["behaviors"])
+        self.current_states = dict(state["states"])
+
+    # ------------------------------------------------------------------
+    # Prompt Generation (convenience methods)
+    # ------------------------------------------------------------------
+
+    def build_initial_prompt(self, carried_message: str = "") -> str:
+        level_data = self._build_level_data_for_prompt(carried_message=carried_message)
+        return build_initial_level_prompt_v2(level_data)
+
+    def build_turn_prompt(self, player_input: str) -> str:
+        level_data = self._build_level_data_for_prompt()
+        return build_turn_prompt_v2(level_data, player_input)
+
+    def _build_level_data_for_prompt(self, carried_message: str = "") -> Dict[str, Any]:
+        return {
+            "objects": self.current_objects,
+            "grid": self.current_grid,
+            "behaviors": self.current_behaviors,
+            "states": self.current_states,
+            "carried_message_to_new_level": carried_message,
+        }
+
+    # ------------------------------------------------------------------
+    # Cheat mode — behaviors editing (session-only, no disk writes)
+    # ------------------------------------------------------------------
+
+    def update_behaviors(self, behaviors: Dict[str, str]) -> None:
+        """Replace current_behaviors with a validated copy (caller validates first)."""
+        self.current_behaviors = copy.deepcopy(behaviors)
+
+    def reset_behaviors_to_initial(self) -> None:
+        """Restore behaviors to the snapshot taken when the current level was loaded."""
+        self.current_behaviors = copy.deepcopy(self._initial_behaviors)
+
+    def apply_level_data(self, data: Dict[str, Any]) -> None:
+        """Replace live level data from the level editor Save (or external).
+
+        The caller (apply endpoint) is responsible for full validation + moderation.
+        Here we still apply basic sanitization and hard limits as defense-in-depth.
+        """
+        grid = data.get("Grid", data.get("grid"))
+        objects = data.get("Objects", data.get("objects"))
+        behaviors = data.get("Behaviors", data.get("behaviors"))
+        initial_msg = data.get("InitialMessage", data.get("initial_message"))
+        player_instructions = data.get("PlayerInstructions", data.get("player_instructions"))
+        level_name = data.get("level_name", data.get("LevelName"))
+
+        if grid is not None:
+            self.current_grid = copy.deepcopy(grid)
+
+        if objects is not None:
+            self.current_objects = copy.deepcopy(objects)
+            self.current_states = self._extract_states_from_objects(self.current_objects)
+
+        if behaviors is not None:
+            self.current_behaviors = copy.deepcopy(behaviors)
+            self._initial_behaviors = copy.deepcopy(behaviors)
+
+        if initial_msg is not None:
+            self._level_initial_message = str(initial_msg)[:2048]
+
+        if player_instructions is not None:
+            self._level_player_instructions = str(player_instructions)[:2048]
+
+        # Sanitize and apply level name (alphanumeric + underscore, max 64)
+        if level_name:
+            name = str(level_name).strip()
+            # keep only ASCII alnum + _
+            name = "".join(c for c in name if (c.isalnum() and c.isascii()) or c == "_")[:64]
+            if name:
+                self.current_level_name = name
+            elif not self.current_level_name:
+                self.current_level_name = "custom_edited"
+        elif not self.current_level_name:
+            self.current_level_name = "custom_edited"
+
+        if "Entrypoint" in data:
+            self._level_entrypoint = bool(data.get("Entrypoint"))
+
+        if self.current_level_name:
+            self.register_level(self.current_level_name, data)
+            if initial_msg is not None:
+                self._initial_message_cache[self.current_level_name] = self._level_initial_message
+
+        # Defense-in-depth log (real enforcement is in the apply route)
+        if not self.current_grid or len(self.current_grid) == 0 or not self.current_objects:
+            print("GameSession: Warning - applied level data looks incomplete (empty grid or no objects). "
+                  "This may have come from a custom level edit.")
+
+    def get_behaviors_snapshot(self) -> Dict[str, Any]:
+        """Return current + initial behaviors and level name for the cheat-mode API."""
+        return {
+            "level_name": self.current_level_name or "",
+            "behaviors": copy.deepcopy(self.current_behaviors),
+            "initial_behaviors": copy.deepcopy(self._initial_behaviors),
+        }
+
+    # ------------------------------------------------------------------
+    # State Access
+    # ------------------------------------------------------------------
+
+    def get_render_data(self) -> Dict[str, Any]:
+        """Return current state in a shape suitable for rendering / API."""
+        return {
+            "level_name": self.current_level_name,
+            "objects": self.current_objects,
+            "grid": self.current_grid,
+            "states": self.current_states,
+            "player_instructions": self._level_player_instructions,
+        }
+
+    def start_run(self, starting_level: Optional[str] = None) -> str:
+        """Initialize a new run on the default (or caller-specified) starting level."""
+        initial_level = starting_level or "01_treasure_dungeon"
+        self.load_level(initial_level)
+        self.persistent_player_data.clear()
+        self.persistent_player_behaviors.clear()
+        self._saved_room_states.clear()
+        self.last_player_input = ""
+
+        # Return the initial prompt for this run
+        return self.build_initial_prompt()
+
+    def get_and_clear_initial_message(self) -> str:
+        """Mimic original behavior for showing intro text on level load."""
+        if not self.current_level_name:
+            return ""
+        msg = self._initial_message_cache.get(self.current_level_name, "")
+        if msg:
+            self._initial_message_cache[self.current_level_name] = ""
+        return msg

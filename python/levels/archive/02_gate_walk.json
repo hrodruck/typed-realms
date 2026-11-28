@@ -1,0 +1,115 @@
+{
+  "Behaviors": {
+    "General": "When a specific rule and a general rule disagree, follow the specific rule. Keep the grid, the states, and ObjectKey consistent.",
+    "CoreSystems": "PlayerBody is a RigidBody. The player gets up to 2 actions on a turn. Each action is either a Move of up to 3 Manhattan tiles or an Interact, never both. Run the ceiling drop after the player's actions.",
+    "ActionValidity": "Allow opening the portcullis by the key, by a squeeze, or by the wheel. Allow clearing a stone. Do not let the player stop the ceiling, fly over it, or duplicate the winch key.",
+    "Movement": "Paths are Manhattan. Write the body only where it stops. Restore the floor behind it. Never list PlayerBody on two coordinates. A living body cannot pass through a RigidBody. Rubble is a RigidBody once it has fallen. The north rows 1 and 2 never receive rubble.",
+    "Interaction": "An interaction affects an adjacent tile, at a Chebyshev distance of 1 or less.",
+    "RigidBody": "PlayerBody and any fallen Rubble cannot share a tile. Portcullis, GateWheel, and WestDoor are not rigid.",
+    "Inventory": "Inventory.state is a JSON list of strings. Add or remove an item by parsing that list and writing it back.",
+    "RandomSystem": "Consume RandomData sequentially. Medium succeeds on 10 or higher. A roll of 1 fails. A roll strictly below 10 fails a Medium check. On a failed check, narrate a slip this time, not an impossibility, and say the player may try again unless a rule spends that chance. Use \"can't\", \"impossible\", \"won't work\", and \"too heavy/sturdy\" only for ActionValidity rejects, which consume no roll.",
+    "LossCondition": "When PlayerBody has 0 health or is dead, set HasEnded true, HasLost true, and HasWon false.",
+    "PlayerView": "End every Player View with \"You now have: <items>\", listing Inventory.state, or \"You now have: nothing\". Mention new HP when the player is wounded. When a stone is about to matter, say which row and column it will hit.",
+    "Sprites": "Do not change a sprite_description unless this room gives the exact replacement sentence.",
+    "Walk": "This is a short collapsing passage. The safe path is the north ledge, rows 1 and 2. Stones fall on row 3 only, in a fixed order. The street gate is the portcullis on row 3, column 9.",
+    "Ceiling": "Ceiling starts off the grid, state waiting. The first turn in this visit only changes that state to armed. Do not drop a stone on that turn. On every later turn, drop the next stone in this order onto row 3: column 3 is Rubble1, column 4 is Rubble2, column 5 is Rubble3, column 6 is Rubble4, column 7 is Rubble5. Set that rubble in_grid true and stack it on the cell. Advance Ceiling.state to the next number. If PlayerBody is on the impact cell, deal 3 damage and move PlayerBody to row 1 of that same column. After Rubble5, the ceiling is spent and no further stones fall.",
+    "Rubble": "A fallen rubble pile is a RigidBody. One adjacent Interact moves one fallen rubble pile onto GateWheel at row 3 column 7, if that cell does not already contain a Rubble. Leave Floor on the pile's old cell, or Floor;GateWheel if the pile was on the wheel. If a rubble pile is already on the wheel, an adjacent Interact on the wheel clears that pile first. Set the cleared pile in_grid false and remove its name from the cell.",
+    "Portcullis": "Portcullis is on row 3, column 9. It starts shut. If PlayerBody.state contains cracked bell rung and the portcullis state is still shut, set the state to half open and set sprite_description to exactly \"iron portcullis raised halfway\". A winch key in Inventory opens it with one Interact while PlayerBody is on or adjacent to the portcullis. Remove winch key from Inventory. Set the state to open and sprite_description to exactly \"iron portcullis raised\". Pushing a rubble pile onto the wheel also sets the portcullis open and uses that same raised sprite. While the state is half open, a squeeze from on or adjacent is a Medium check, DC 10. Success sets the portcullis open. Failure spends the action and deals 2 damage. When the state is open, a second such Interact leaves to the street. Set HasEnded true, HasWon true, and HasLost false. Do not set NewLevel.",
+    "WestDoor": "WestDoor is on row 3, column 0. An Interact while PlayerBody is on or adjacent to that cell returns to the nave. Set NewLevel to 02_bell_nave. Set PersistencyKeys to PlayerBody and Inventory. Set MessageToNewLevel to the player's health and the Inventory.state list. Do not set HasEnded."
+  },
+  "InitialMessage": "The chapel gate opens onto a covered walk, and the ceiling is already cracking. The north ledge is still whole. The floor straight ahead is not. An iron portcullis blocks the street.\n",
+  "PlayerInstructions": "You have 2 actions per turn. Each is a move of up to 3 tiles, or one interaction.\nAfter the first turn, one ceiling stone falls each turn onto row 3, from column 3 toward the gate wheel at column 7.\nRows 1 and 2 stay safe. The west arch goes back to the chapel.",
+  "Entrypoint": false,
+  "Objects": {
+    "PlayerBody": {
+      "z_index": 500,
+      "in_grid": true,
+      "state": "Healthy warrior (20 health)",
+      "sprite_description": "armored adventurer with flowing red cape. Their armor is dark."
+    },
+    "Floor": {
+      "z_index": 10,
+      "in_grid": true,
+      "state": "paved walk",
+      "sprite_description": "gray stone dungeon floor"
+    },
+    "Wall": {
+      "z_index": 200,
+      "in_grid": true,
+      "state": "impenetrable",
+      "sprite_description": "Solid stone wall blocking the way."
+    },
+    "Ceiling": {
+      "z_index": 0,
+      "in_grid": false,
+      "state": "waiting",
+      "sprite_description": ""
+    },
+    "Rubble1": {
+      "z_index": 340,
+      "in_grid": false,
+      "state": "unfallen",
+      "sprite_description": "fallen ceiling stone"
+    },
+    "Rubble2": {
+      "z_index": 340,
+      "in_grid": false,
+      "state": "unfallen",
+      "sprite_description": "fallen ceiling stone"
+    },
+    "Rubble3": {
+      "z_index": 340,
+      "in_grid": false,
+      "state": "unfallen",
+      "sprite_description": "fallen ceiling stone"
+    },
+    "Rubble4": {
+      "z_index": 340,
+      "in_grid": false,
+      "state": "unfallen",
+      "sprite_description": "fallen ceiling stone"
+    },
+    "Rubble5": {
+      "z_index": 340,
+      "in_grid": false,
+      "state": "unfallen",
+      "sprite_description": "fallen ceiling stone"
+    },
+    "GateWheel": {
+      "z_index": 40,
+      "in_grid": true,
+      "state": "empty wheel",
+      "sprite_description": "iron wheel set in the floor beside the gate"
+    },
+    "Portcullis": {
+      "z_index": 270,
+      "in_grid": true,
+      "state": "shut",
+      "sprite_description": "iron portcullis lowered across a street gate"
+    },
+    "WestDoor": {
+      "z_index": 250,
+      "in_grid": true,
+      "state": "arch back to the chapel",
+      "sprite_description": "stone arch back to the chapel"
+    },
+    "Inventory": {
+      "z_index": 0,
+      "in_grid": false,
+      "state": "[\"pebble\"]",
+      "sprite_description": ""
+    }
+  },
+  "Grid": [
+    ["Wall", "Wall", "Wall", "Wall", "Wall", "Wall", "Wall", "Wall", "Wall", "Wall"],
+    ["Wall", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Wall"],
+    ["Wall", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Wall"],
+    ["Floor;WestDoor", "Floor;PlayerBody", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor;GateWheel", "Floor", "Floor;Portcullis"],
+    ["Wall", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Wall"],
+    ["Wall", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Wall"],
+    ["Wall", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Wall"],
+    ["Wall", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Wall"],
+    ["Wall", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Wall"],
+    ["Wall", "Wall", "Wall", "Wall", "Wall", "Wall", "Wall", "Wall", "Wall", "Wall"]
+  ]
+}

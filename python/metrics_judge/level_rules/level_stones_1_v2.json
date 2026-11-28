@@ -1,0 +1,193 @@
+{
+  "Behaviors": {
+    "ActionSystem": "An agent has multiple actions each turn, usually 2. Each of those actions is either movement or interaction. An agent can move twice if it wants to. An agent can interact twice if it wants to.",
+    "CombatSystem": "An object starts with 5 health, with 10 health, or with 15 health. A hostile action deals up to 5+ damage. A sword deals 2 damage. Water on a fire elemental deals 4 damage. Death comes at 0 health.",
+    "ElevatedExit": "ElevatedExit is 1 square wide. This dungeon exit sits several feet above the ground. If the player manages to go through this exit, the player wins the game. ElevatedExit shares the RaisedFloorTiles platform. When PlayerBody is on any adjacent RaisedFloorTiles cell, moving onto ElevatedExit is a normal move of 1 tile.",
+    "RaisedFloorTiles": "RaisedFloorTiles is an elevated platform of 2 rows × 3 cols around the exit arch. From ground level it cannot be reached by walking, bare-hand climbing, or a regular jump, and it requires a successful climb action. Once the player occupies any RaisedFloorTiles cell, normal movement applies, and the player may walk to an adjacent ElevatedExit without another climb check.",
+    "StatePersistence": "At the start of every turn, read each entity's current numeric stats only from its object state string, for example 'WaterSlime; 3 health; alive'. A behavior-rule default, for example '5 hp', applies only when you spawn a new entity. Never reset an existing entity to template values.",
+    "GeneralRule": "A specific statement overrides a general one.",
+    "PlayerView": "End every Player View with a final line \"You now have: <items>\". That line lists the current Inventory.state, comma-separated, even if nothing changed this turn. If the inventory is empty, use \"You now have: nothing\". Put HP in the narrative body, not on this line.",
+    "Removal": "When a creature or object is killed or destroyed, do not remove it entirely from the grid. Replace it with a remnant such as a corpse or ruins. Update the States object so it reflects what happened. Also update the state of every destroyed or killed entity so it is marked broken, or dead, or the like.",
+    "GroundLevelExit": "GroundLevelExit is an exit in the south wall that links to \"level_goblin_v2\". Color this object the same as a common floor tile.",
+    "InteractionSystem": "An interaction typically affects an adjacent square, and that includes a diagonal square. A long-range interaction, such as a gust or a bow shot, follows its own specific rule.",
+    "Inventory": "Inventory is the set of possessions the player has. Do not remove an item from inventory after it is used. The inventory state should be a JSON array of the keys of the objects inside it. For example, use [\"Bread\", \"Sausage\"].",
+    "LossCondition": "LossCondition is an abstract entity that tracks whether the player has lost. The player loses if they are too injured to continue.",
+    "MovementSystem": "Each object has a Manhattan Distance speed limit. A slug moves 1 tile per action. A human moves 3 tiles. An eagle moves 5 tiles. An immobile object moves 0 tiles.",
+    "PlayerCharacteristics": "The player has 3 movement tiles and up to 2 actions per turn.",
+    "AutoRefusal": "If the player does not have the dungeon treasure with them, and that treasure is a golden shovel, the player character refuses to leave by the elevated exit. The player character will not leave empty-handed.",
+    "RandomData": "RandomData is merely a container for random numbers. An external script will supply the state of RandomData to you. Every time RandomSystem needs to consider an uncertain outcome, it consults the numbers in RandomData. It uses one number at a time. Use one number for each uncertain outcome. Do not change the contents of RandomData.",
+    "RandomSystem": "Whenever the outcome of a situation is uncertain, use the numbers in RandomData to decide success or failure. Consider how hard the uncertain action is, and set a Difficulty Class for that action. An easy task should need a random number >= 5 to succeed. A medium difficulty task should need a number >=10 to succeed. A hard task should need a number >=15 to succeed. These numbers are guidelines. You should adjust that difficulty from 1 to 20 according to your judgement. As a rule of thumb, the Difficulty Class to land an attack should be between 7 and 13.",
+    "RenderingSystem": "An object with a higher \"Object Key \" has less priority to be rendered, so it is less likely to show up in the screen. A background object should therefore have a higher object key.",
+    "RigidBodySystem": "A rigid body cannot share a space, and it cannot pass a narrow gap.",
+    "Torch": "The Torch is a light in the room. It can be removed from its position next to the wall. If it touches anything similar to water, or any other liquid, it is snuffed. A snuffed torch plunges the room into darkness.",
+    "Wall": "Walls are foreground objects. They are cobblestone walls surrounding the whole level of the game. They are sturdy and impenetrable, except for the exit. The walls are contiguous. They surround the entire room on the top, on the left, on the right, and on the bottom.",
+    "WinCondition": "WinCondition is an abstract entity that represents the win condition. Unless a rule explicitly says otherwise, the player cannot win in this room. The player can only go on to the next room."
+  },
+  "InitialMessage": "It looks like the exit to this room is elevated...\nHow could you climb to freedom?!",
+  "Objects": {
+    "Floor": {
+      "z_index": 10,
+      "in_grid": true,
+      "state": "sturdy, made of stone",
+      "sprite_description": "gray stone dungeon floor"
+    },
+    "Wall": {
+      "z_index": 200,
+      "in_grid": true,
+      "state": "sturdy, made of stone",
+      "sprite_description": "Solid stone wall blocking the way."
+    },
+    "RaisedFloorTiles": {
+      "z_index": 150,
+      "in_grid": true,
+      "state": "raised rocky stone platform",
+      "sprite_description": "raised rocky stone platform with steep jagged brown cliff edges and clear height drop, flat gray stone top surface with sparse grass tufts"
+    },
+    "ElevatedExit": {
+      "z_index": 350,
+      "in_grid": true,
+      "state": "elevated exit; passing through wins the game",
+      "sprite_description": "high elevated stone archway exit several feet above the floor"
+    },
+    "GroundLevelExit": {
+      "z_index": 250,
+      "in_grid": true,
+      "state": "passage to the goblin room",
+      "sprite_description": "stone floor junction in the south wall, looks identical to regular floor"
+    },
+    "Torch": {
+      "z_index": 100,
+      "in_grid": true,
+      "state": "A regular torch",
+      "sprite_description": "bright flaming torch with orange flame"
+    },
+    "PlayerBody": {
+      "z_index": 500,
+      "in_grid": true,
+      "state": "Starts near the bottom exit",
+      "sprite_description": "armored adventurer with flowing red cape. Their armor is dark."
+    }
+  },
+  "Grid": [
+    [
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall",
+      "RaisedFloorTiles;ElevatedExit",
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "Floor;Torch",
+      "Floor",
+      "RaisedFloorTiles",
+      "RaisedFloorTiles",
+      "RaisedFloorTiles",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "Floor",
+      "Floor",
+      "RaisedFloorTiles",
+      "RaisedFloorTiles",
+      "RaisedFloorTiles",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor;PlayerBody",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall",
+      "Floor;GroundLevelExit",
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall"
+    ]
+  ]
+}

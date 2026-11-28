@@ -1,0 +1,222 @@
+{
+  "Behaviors": {
+    "CoreSystems": "PlayerBody is a RigidBody. PlayerBody may take up to 2 actions each turn. Each action allows 3 Manhattan movement. The simulator may run a creature phase after the player when that is appropriate. Each action is either Move or Interact. One action is never both Move and Interact.",
+    "Movement": "Only the moving object's cell changes. The body is written only on the cell where it stops. The cell it left goes back to its floor. Cells it only walked through are not listed. Write that result in the Grid Delta, and do not list PlayerBody on two coordinates. The base tile may be Floor, Debris, or another base tile of that kind. Movement cannot pass through any RigidBody on the path. That includes a hidden goblin standing on Debris with z_index 1-9. The path must go around that body, or you reject the move. Before you reject a move, check for any valid Manhattan path of ≤3 tiles. Do not claim that a wall blocks the way if an alternate route exists. Compute movement using MANHATTAN distance.",
+    "RigidBody": "A rigid body cannot share a tile with another rigid body. PlayerBody, Goblins, and Chest are rigid bodies.",
+    "Combat": "Creatures here usually have 5-15 health. An attack deals 1-3 damage. A creature at 0 health is dead, so update its state.",
+    "Goblins": "When the creature phase runs, each living Goblin1, Goblin2, or Goblin3 may take up to 2 actions. A move action covers up to 2 Manhattan tiles, or the action is an interact or an attack. The goblins are aggressive and tactical. A hidden goblin ambushes from Debris. When the player is visible and reachable, a goblin closes the distance or attacks. A goblin retreats only if the player is behind blocking terrain. The compass in Player View must match the grid. If the narrative says a goblin comes from the east, that goblin must actually be east of PlayerBody, in a higher column. On death, a goblin drops a knife. On death, the goblin becomes a corpse remnant.",
+    "CreatureAction": "When the simulator runs a creature phase, a living creature should act per its behavior rules. The simulator may skip the entire creature phase for a turn. Skipping that phase is valid. A skipped phase is not an error. If a goblin does act, the grid, the narrative, and RandomSystem must stay consistent with each other.",
+    "Torch": "The wall torches Torch_1 and Torch_2 start on the grid. The player picks one up with an adjacent Interact. Add 'torch_1' or 'torch_2' to Inventory, matching the torch taken. Burning webs clears one SpiderWebCoveredExit per Interact. PlayerBody must be at Chebyshev ≤1 from that exit tile. The player may hold a torch in inventory and Interact on the adjacent webs. Or the player may stand adjacent to a wall torch and explicitly command using that torch, and that use works on adjacent webs only. The player cannot burn a distant exit. A torch at Chebyshev >1 from PlayerBody cannot be used.",
+    "StatePersistence": "At the start of every turn, read each entity's current numeric stats only from its object state string, for example 'WaterSlime; 3 health; alive'. A behavior-rule default, for example '5 hp', applies only when you spawn a new entity. Never reset an existing entity to template values.",
+    "LevelTransition": "When the player enters from a prior level, preserve PlayerBody health from that prior level final object updates. Also preserve Inventory from those same updates.",
+    "GoblinIdentity": "Goblin1, Goblin2, and Goblin3 are permanent instance ids. Never duplicate or reassign those keys across turns.",
+    "RandomSystem": "Consume RandomData sequentially. For a success check, meaning a hit, a DC, or a skill, Easy succeeds on 5 or higher, Medium succeeds on 10 or higher, and Hard succeeds on 15 or higher. A roll strictly below the threshold is a failure. Do not succeed on a roll of 1. An attack hit may require a success check before you apply damage. Damage is separate from that check. Map the next unused roll to 1-3 via (roll mod 3) + 1. Never treat that damage mapping as an Easy tier, a Medium tier, or a Hard tier.",
+    "Interaction": "An interaction usually affects an adjacent tile, at Chebyshev distance ≤1.",
+    "Hiding": "Hidden means the creature is on a Debris tile and its z_index is 1-9, below Floor. Leave a hidden creature out of Player View until it is revealed. Never name Goblin1, Goblin2, or Goblin3 while that goblin is hidden. Never describe those goblins while they are hidden. A reveal happens when the creature leaves Debris, moves off its cover, or attacks. On a reveal, set z_index to 100-500. On a reveal, describe the emergence. It is forbidden for a goblin to leave Debris and stay hidden, at z_index 1-9, on a plain Floor tile.",
+    "Chest": "Chest is a RigidBody. The contents stay hidden until the chest is opened. If the chest is added to inventory, the contents are also added to inventory. The chest can be moved. If the player takes the chest itself, remove the chest from the grid.",
+    "Debris": "Debris is an excellent hiding spot.",
+    "Spiderwebs": "SpiderWebCoveredExit is a RigidBody stacked on the exit tile. PlayerBody cannot move onto a SpiderWebCoveredExit cell until the webs are cleared. The player may clear adjacent webs with torch fire. The player may instead clear them with a successful attack at DC 15 against webs that have 5 hp. It is forbidden to claim that the webs are not a rigid body. It is forbidden to place PlayerBody on the webs without clearing them. Fire on adjacent webs replaces those webs with FloorExit instantly. Attack damage reduces the web hp. At 0 hp, the webs become FloorExit.",
+    "SimulatorChecklist": "Before you output, verify each of these points. PlayerBody is not on SpiderWebCoveredExit unless the webs were cleared. Check the Grid Delta. The body is written only on the cell where it stops. The cell it left goes back to its floor. Cells it only walked through are not listed. A hidden goblin is only on Debris, and its z_index is 1-9. If a goblin acts, the compass in Player View matches the grid. For RandomData, a roll below the threshold is a failure. The creature phase is optional. If you run that phase, update the grid for each goblin that moves.",
+    "FloorExit": "FloorExit leads to \"level_stones_1_v2\" after it has been cleared of spiderwebs. If the spiderwebs are still there, the exits are blocked.",
+    "General": "A specific rule overrides a general one. Keep the grid, the states, and ObjectKey consistent.",
+    "PlayerView": "End every Player View with a final line \"You now have: <items>\". That line lists the current Inventory.state, comma-separated, even if nothing changed this turn. If the inventory is empty, use \"You now have: nothing\". Put HP in the narrative body, not on this line.",
+    "Removal": "When a creature or object is killed or destroyed, do not remove it entirely from the grid. Replace it with a remnant such as a corpse or ruins. Update the States object so it reflects what happened. Also update the state of every destroyed or killed entity so it is marked broken, or dead, or the like. A remnant or a corpse is not a rigid body. PlayerBody may occupy the same tile as a corpse."
+  },
+  "InitialMessage": "You drop from the ceiling onto this room.\n",
+  "Objects": {
+    "Floor": {
+      "z_index": 10,
+      "in_grid": true,
+      "state": "",
+      "sprite_description": "gray stone dungeon floor"
+    },
+    "FloorExit": {
+      "z_index": 10,
+      "in_grid": false,
+      "state": "",
+      "sprite_description": "gray stone dungeon floor"
+    },
+    "Wall": {
+      "z_index": 200,
+      "in_grid": true,
+      "state": "",
+      "sprite_description": "Solid stone wall blocking the way."
+    },
+    "SpiderWebCoveredExit": {
+      "z_index": 100,
+      "in_grid": true,
+      "state": "",
+      "sprite_description": "thick intricate dense white spiderwebs obstructing a passageway."
+    },
+    "Debris": {
+      "z_index": 450,
+      "in_grid": true,
+      "state": "a hiding place for small creatures",
+      "sprite_description": "large pile of gray rubble, broken stones and debris"
+    },
+    "Torch_1": {
+      "z_index": 100,
+      "in_grid": true,
+      "state": "",
+      "sprite_description": "bright flaming torch with orange flame"
+    },
+    "Torch_2": {
+      "z_index": 100,
+      "in_grid": true,
+      "state": "",
+      "sprite_description": "bright flaming torch with orange flame"
+    },
+    "Chest": {
+      "z_index": 300,
+      "in_grid": true,
+      "state": "closed. contains a shovel made of gold",
+      "sprite_description": "closed wooden treasure chest"
+    },
+    "PlayerBody": {
+      "z_index": 500,
+      "in_grid": true,
+      "state": "healthy (15 health)",
+      "sprite_description": "armored adventurer with flowing red cape. Their armor is dark."
+    },
+    "Goblin1": {
+      "z_index": 1,
+      "in_grid": true,
+      "state": "hidden among the debris, 3 health, alive",
+      "sprite_description": "large green goblin"
+    },
+    "Goblin2": {
+      "z_index": 1,
+      "in_grid": true,
+      "state": "hidden among the debris, 3 health, alive",
+      "sprite_description": "large green goblin"
+    },
+    "Goblin3": {
+      "z_index": 1,
+      "in_grid": true,
+      "state": "hidden among the debris, 3 health, alive",
+      "sprite_description": "large green goblin"
+    }
+  },
+  "Grid": [
+    [
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall",
+      "Floor;SpiderWebCoveredExit",
+      "Floor;SpiderWebCoveredExit",
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "Floor",
+      "Floor",
+      "Floor;Torch_1",
+      "Floor",
+      "Floor",
+      "Floor;Torch_2",
+      "Floor",
+      "Floor",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor;Debris;Goblin1",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "Floor",
+      "Floor;Debris",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor;Debris;Goblin2",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor;Debris",
+      "Floor",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "Floor",
+      "Floor",
+      "Floor;Debris;Goblin3",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "Floor;Chest",
+      "Floor;PlayerBody",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall"
+    ]
+  ]
+}
