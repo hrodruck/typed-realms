@@ -135,6 +135,30 @@ var _grid_text_toggle: CheckButton
 var _grid_template_button: Button
 var _grid_refresh_queued := false
 var _thumb_textures: Dictionary = {}
+## Grid tools (built in code, same set as the native client): what a tile click does, the rect
+## drag anchor, and undo/redo of grid edits.
+const GridTools := preload("res://scripts/grid_tools.gd")
+enum GridTool { INSPECT, BRUSH, REPLACE, RECT, FILL, PICK }
+const GRID_TOOL_INFO := [
+	["Inspect", "Click a tile to inspect or edit its layers"],
+	["Brush", "Click or drag to add selected object to tiles"],
+	["Replace", "Replace entire cell content with selected object"],
+	["Rect", "Drag across a rectangle to add selected object (hold Shift to replace tile contents)"],
+	["Fill", "Flood-fill contiguous matching tiles"],
+	["Pick", "Pick top layer from a tile (or Alt+Click anytime)"],
+]
+const REMOVE_OPTION := "(remove)"
+var grid_tool: int = GridTool.BRUSH
+var _stroke_recorded := false
+var grid_history := GridTools.History.new()
+var _rect_anchor := Vector2i(-1, -1)
+var _tool_buttons: Array[Button] = []
+var _undo_button: Button
+var _redo_button: Button
+var _rows_spin: SpinBox
+var _cols_spin: SpinBox
+var _replace_from: OptionButton
+var _replace_to: OptionButton
 
 
 func _ready() -> void:
@@ -630,6 +654,8 @@ func _assemble_level_dict() -> Dictionary:
 
 func _populate_from_level(data: Dictionary) -> void:
 	_clear_all_sections()
+	grid_history.clear()
+	_rect_anchor = Vector2i(-1, -1)
 	_level_name = str(data.get("level_name", ""))
 	level_name_edit.text = _level_name
 	if _level_name != "":
@@ -671,6 +697,7 @@ func _populate_grid(grid: Array) -> void:
 			if row is Array and col_idx < row.size():
 				cell_text = str(row[col_idx])
 			_add_grid_cell(row_idx, col_idx, cell_text)
+	_sync_resize_spins()
 
 
 func _add_grid_cell(row_idx: int, col_idx: int, cell_text: String) -> void:
@@ -2015,6 +2042,10 @@ func _build_grid_ui() -> void:
 	page.add_child(to_levels)
 	page.move_child(to_levels, section.get_index())
 
+	var tools_row := _build_grid_tools()
+	page.add_child(tools_row)
+	page.move_child(tools_row, section.get_index())
+
 	var body := HBoxContainer.new()
 	body.name = "GridBody"
 	body.add_theme_constant_override("separation", 16)
@@ -2024,7 +2055,7 @@ func _build_grid_ui() -> void:
 	var left := VBoxContainer.new()
 	left.name = "RoomColumn"
 	body.add_child(left)
-	left.add_child(_section_heading("Scene"))
+	left.add_child(_section_heading("Scene (right-click erases top, Alt+click picks)"))
 	grid_view = EditorGridView.new()
 	grid_view.name = "GridView"
 	grid_view.max_width = 640.0
@@ -2032,6 +2063,9 @@ func _build_grid_ui() -> void:
 	grid_view.tooltip_text = " "
 	grid_view.cell_clicked.connect(_on_grid_cell_clicked)
 	grid_view.object_dropped.connect(_on_grid_object_dropped)
+	grid_view.cell_dragged.connect(_on_grid_cell_dragged)
+	grid_view.drag_released.connect(_on_grid_drag_released)
+	grid_view.cell_right_clicked.connect(_on_grid_cell_right_clicked)
 	left.add_child(grid_view)
 
 	var right := VBoxContainer.new()
@@ -2133,6 +2167,8 @@ func refresh_grid_tab() -> void:
 	grid_view.set_data(grid, objects, textures)
 	_refresh_palette(objects)
 	_refresh_tile_inspector(objects)
+	_refresh_replace_options(grid, objects)
+	_update_history_buttons()
 
 
 func _refresh_palette(objects: Dictionary) -> void:
@@ -2183,7 +2219,23 @@ func clear_palette_brush() -> void:
 func _update_placing_label() -> void:
 	if _placing_label == null:
 		return
-	if palette_brush != "":
+	var what := palette_brush if palette_brush != "" else "the palette object"
+	if grid_tool == GridTool.PICK:
+		_placing_label.text = "Pick: click a tile to use its top object."
+		_placing_label.add_theme_color_override("font_color", Color(1.0, 0.85, 0.35))
+	elif grid_tool == GridTool.RECT:
+		_placing_label.text = "Rect: drag across tiles to add %s (Shift replaces their contents; Esc to stop)." % what
+		_placing_label.add_theme_color_override("font_color", Color(1.0, 0.85, 0.35))
+	elif grid_tool == GridTool.FILL:
+		_placing_label.text = "Fill: click a tile to turn its matching area into %s (Esc to stop)." % what
+		_placing_label.add_theme_color_override("font_color", Color(1.0, 0.85, 0.35))
+	elif grid_tool == GridTool.REPLACE:
+		_placing_label.text = "Replace: click or drag to make tiles just %s (Esc to stop)." % what
+		_placing_label.add_theme_color_override("font_color", Color(1.0, 0.85, 0.35))
+	elif grid_tool == GridTool.INSPECT:
+		_placing_label.text = "Inspect: click a tile to see and edit its layers."
+		_placing_label.remove_theme_color_override("font_color")
+	elif palette_brush != "":
 		_placing_label.text = "Placing: %s (click empty palette space or Esc to stop)" % palette_brush
 		_placing_label.add_theme_color_override("font_color", Color(1.0, 0.85, 0.35))
 	else:
@@ -2198,13 +2250,26 @@ func _on_palette_gui_input(ev: InputEvent) -> void:
 			palette_container.accept_event()
 
 
+## Grid tab keys. Text fields handle their own Ctrl+Z first, so these only fire elsewhere.
 func _unhandled_key_input(ev: InputEvent) -> void:
-	if not visible or palette_brush == "" or tabs == null or tabs.current_tab != Tab.GRID:
+	if not visible or tabs == null or tabs.current_tab != Tab.GRID:
 		return
-	if ev is InputEventKey and ev.pressed and not ev.echo and ev.keycode == KEY_ESCAPE:
+	if not (ev is InputEventKey and ev.pressed):
+		return
+	var key := ev as InputEventKey
+	if key.is_command_or_control_pressed() and not key.alt_pressed and (key.keycode == KEY_Z or key.keycode == KEY_Y):
+		if key.keycode == KEY_Y or key.shift_pressed:
+			grid_redo()
+		else:
+			grid_undo()
+		get_viewport().set_input_as_handled()
+		return
+	if key.echo or key.keycode != KEY_ESCAPE:
+		return
+	if palette_brush != "" or _rect_anchor.x >= 0:
+		_cancel_rect()
 		clear_palette_brush()
 		get_viewport().set_input_as_handled()
-
 
 func _refresh_tile_inspector(objects: Dictionary) -> void:
 	for child in tile_inspector.get_children():
@@ -2250,6 +2315,308 @@ func _refresh_tile_inspector(objects: Dictionary) -> void:
 		tile_inspector.add_child(row)
 
 
+# --- Grid tools: Inspect / Brush / Replace / Rect / Fill / Pick, Undo/Redo, Resize, Wall border ---
+
+func _build_grid_tools() -> Control:
+	var box := VBoxContainer.new()
+	box.name = "GridTools"
+	box.add_theme_constant_override("separation", 6)
+
+	var tools := HFlowContainer.new()
+	tools.name = "GridToolButtons"
+	var tools_label := Label.new()
+	tools_label.text = "Tools:"
+	tools.add_child(tools_label)
+	var group := ButtonGroup.new()
+	_tool_buttons.clear()
+	for i in GRID_TOOL_INFO.size():
+		var b := Button.new()
+		b.name = "Tool_" + str(GRID_TOOL_INFO[i][0])
+		b.text = GRID_TOOL_INFO[i][0]
+		b.tooltip_text = GRID_TOOL_INFO[i][1]
+		b.toggle_mode = true
+		b.button_group = group
+		b.button_pressed = i == grid_tool
+		b.pressed.connect(set_grid_tool.bind(i))
+		tools.add_child(b)
+		_tool_buttons.append(b)
+	tools.add_child(VSeparator.new())
+	_undo_button = Button.new()
+	_undo_button.name = "GridUndoButton"
+	_undo_button.tooltip_text = "Ctrl+Z (up to %d steps)" % GridTools.HISTORY_LIMIT
+	_undo_button.pressed.connect(grid_undo)
+	tools.add_child(_undo_button)
+	_redo_button = Button.new()
+	_redo_button.name = "GridRedoButton"
+	_redo_button.tooltip_text = "Ctrl+Y / Ctrl+Shift+Z"
+	_redo_button.pressed.connect(grid_redo)
+	tools.add_child(_redo_button)
+	tools.add_child(VSeparator.new())
+	var rows_label := Label.new()
+	rows_label.text = "Rows:"
+	tools.add_child(rows_label)
+	_rows_spin = _make_size_spin("GridRowsSpin")
+	tools.add_child(_rows_spin)
+	var cols_label := Label.new()
+	cols_label.text = "Cols:"
+	tools.add_child(cols_label)
+	_cols_spin = _make_size_spin("GridColsSpin")
+	tools.add_child(_cols_spin)
+	var resize_btn := Button.new()
+	resize_btn.name = "GridResizeButton"
+	resize_btn.text = "Resize"
+	resize_btn.tooltip_text = "Resize grid (1 to %d per side; tiles that fit are kept; new tiles use the palette object or Floor)" % GridTools.MAX_SIZE
+	resize_btn.pressed.connect(func() -> void: resize_grid(int(_rows_spin.value), int(_cols_spin.value)))
+	tools.add_child(resize_btn)
+	var border := Button.new()
+	border.name = "AddWallBorderButton"
+	border.text = "Add Wall Border"
+	border.tooltip_text = "Fill outer perimeter cells with Wall"
+	border.pressed.connect(add_wall_border)
+	tools.add_child(border)
+	box.add_child(tools)
+
+	var replace := HFlowContainer.new()
+	replace.name = "GridReplaceRow"
+	var replace_label := Label.new()
+	replace_label.text = "Replace everywhere:"
+	replace.add_child(replace_label)
+	_replace_from = OptionButton.new()
+	_replace_from.name = "ReplaceFrom"
+	_replace_from.tooltip_text = "Object to swap out on every tile of this scene."
+	replace.add_child(_replace_from)
+	var with_label := Label.new()
+	with_label.text = "with"
+	replace.add_child(with_label)
+	_replace_to = OptionButton.new()
+	_replace_to.name = "ReplaceTo"
+	_replace_to.tooltip_text = "Object to put in its place (or remove it)."
+	replace.add_child(_replace_to)
+	var replace_btn := Button.new()
+	replace_btn.name = "ReplaceAllButton"
+	replace_btn.text = "Replace all"
+	replace_btn.pressed.connect(func() -> void: replace_all(_option_text(_replace_from), _option_text(_replace_to)))
+	replace.add_child(replace_btn)
+	box.add_child(replace)
+	_sync_resize_spins()
+	_update_history_buttons()
+	return box
+
+
+func _make_size_spin(spin_name: String) -> SpinBox:
+	var spin := SpinBox.new()
+	spin.name = spin_name
+	spin.min_value = GridTools.MIN_SIZE
+	spin.max_value = GridTools.MAX_SIZE
+	spin.step = 1
+	spin.rounded = true
+	spin.value = 10
+	return spin
+
+
+func _sync_resize_spins() -> void:
+	if _rows_spin == null or _cols_spin == null:
+		return
+	var dims := GridTools.size_of(_grid_get())
+	if dims.x > 0 and dims.y > 0:
+		_rows_spin.set_value_no_signal(dims.x)
+		_cols_spin.set_value_no_signal(dims.y)
+
+
+func _option_text(opt: OptionButton) -> String:
+	if opt == null or opt.item_count == 0 or opt.selected < 0:
+		return ""
+	return opt.get_item_text(opt.selected)
+
+
+func _refresh_replace_options(grid: Array, objects: Dictionary) -> void:
+	if _replace_from == null or _replace_to == null:
+		return
+	var prev_from := _option_text(_replace_from)
+	var prev_to := _option_text(_replace_to)
+	var used := LevelObjects.usage_counts(grid).keys()
+	used.sort()
+	var targets: Array = []
+	for obj_name in objects.keys():
+		if bool(objects[obj_name]["in_grid"]):
+			targets.append(obj_name)
+	targets.sort()
+	_fill_option(_replace_from, used, prev_from)
+	targets.append(REMOVE_OPTION)
+	_fill_option(_replace_to, targets, prev_to)
+
+
+func _fill_option(opt: OptionButton, names: Array, keep: String) -> void:
+	opt.clear()
+	for n in names:
+		opt.add_item(str(n))
+		if str(n) == keep:
+			opt.select(opt.item_count - 1)
+
+
+func set_grid_tool(tool: int) -> void:
+	grid_tool = tool
+	_cancel_rect()
+	for i in _tool_buttons.size():
+		_tool_buttons[i].set_pressed_no_signal(i == tool)
+	_update_placing_label()
+
+
+func _cancel_rect() -> void:
+	_rect_anchor = Vector2i(-1, -1)
+	if grid_view:
+		grid_view.set_rect_preview(Vector2i(-1, -1), Vector2i(-1, -1))
+
+
+## Every grid change made by a tool goes through here, so it can be undone.
+func apply_grid_edit(new_grid: Array, note: String = "") -> bool:
+	var before := _grid_get()
+	if GridTools.same_grid(before, new_grid):
+		return false
+	grid_history.record(before)
+	_show_grid(new_grid)
+	if note != "":
+		_set_status(note)
+	return true
+
+
+## Puts `grid` in the editor, rebuilding the cells when the size changed.
+func _show_grid(grid: Array) -> void:
+	var dims := GridTools.size_of(grid)
+	if dims.x != _grid_rows or dims.y != _grid_cols:
+		_populate_grid(grid)
+		if focused_cell.x >= dims.x or focused_cell.y >= dims.y:
+			focused_cell = Vector2i(-1, -1)
+	else:
+		_grid_set(grid)
+	_refresh_object_usage()
+	_update_history_buttons()
+
+
+## One brush/replace stroke (press plus drag) is a single undo step.
+func _paint_tile(row: int, col: int, text: String) -> void:
+	var grid := _grid_get()
+	if row < 0 or row >= grid.size() or col < 0 or col >= (grid[row] as Array).size() or str(grid[row][col]) == text:
+		return
+	if not _stroke_recorded:
+		grid_history.record(GridTools.copy_grid(grid))
+		_stroke_recorded = true
+	grid[row][col] = text
+	_grid_set(grid)
+	_refresh_object_usage()
+	_update_history_buttons()
+
+
+func _on_grid_cell_dragged(row: int, col: int) -> void:
+	if grid_view != null and grid_view.alt_held:
+		return
+	match grid_tool:
+		GridTool.BRUSH:
+			if palette_brush != "":
+				_paint_tile(row, col, GridTools.add_to_cell(_tile_text(Vector2i(row, col)), palette_brush))
+				focus_tile(row, col)
+		GridTool.REPLACE:
+			if palette_brush != "":
+				_paint_tile(row, col, palette_brush)
+				focus_tile(row, col)
+		GridTool.RECT:
+			if _rect_anchor.x >= 0 and grid_view:
+				grid_view.set_rect_preview(_rect_anchor, Vector2i(row, col))
+
+
+func _on_grid_drag_released(row: int, col: int) -> void:
+	_stroke_recorded = false
+	if grid_tool != GridTool.RECT or _rect_anchor.x < 0:
+		return
+	var a := _rect_anchor
+	var shift: bool = grid_view != null and grid_view.shift_held
+	_cancel_rect()
+	if row < 0 or col < 0:
+		_update_placing_label()
+		return
+	if palette_brush == "":
+		_set_status("Rect: pick an object in the palette first.")
+	else:
+		var verb := "Replaced" if shift else "Filled"
+		apply_grid_edit(GridTools.rect_fill(_grid_get(), a, Vector2i(row, col), palette_brush, shift), "%s a rectangle with %s." % [verb, palette_brush])
+	focus_tile(row, col)
+	_update_placing_label()
+
+
+## Right-click erases the top layer of a tile (any tool).
+func _on_grid_cell_right_clicked(row: int, col: int) -> void:
+	var layers := GridRenderer.sorted_layers(_tile_text(Vector2i(row, col)), _objects_snapshot())
+	if not layers.is_empty():
+		remove_from_tile(row, col, str(layers[layers.size() - 1]))
+	focus_tile(row, col)
+
+
+func grid_undo() -> void:
+	var prev = grid_history.undo(_grid_get())
+	if prev == null:
+		_set_status("Nothing to undo.")
+		return
+	_show_grid(prev)
+	_set_status("Undid the last grid change.")
+
+
+func grid_redo() -> void:
+	var next = grid_history.redo(_grid_get())
+	if next == null:
+		_set_status("Nothing to redo.")
+		return
+	_show_grid(next)
+	_set_status("Redid the grid change.")
+
+
+func _update_history_buttons() -> void:
+	if _undo_button:
+		_undo_button.text = "Undo (%d)" % grid_history.undo_count()
+		_undo_button.disabled = not grid_history.can_undo()
+	if _redo_button:
+		_redo_button.text = "Redo (%d)" % grid_history.redo_count()
+		_redo_button.disabled = not grid_history.can_redo()
+
+
+## Eyedropper: the tile's top object becomes the palette object; the Pick tool hands over to Brush.
+func pick_tile(row: int, col: int) -> void:
+	var picked := GridTools.pick(_grid_get(), Vector2i(row, col), _objects_snapshot())
+	if picked.is_empty():
+		return
+	_set_palette_brush(picked)
+	if grid_tool == GridTool.PICK:
+		set_grid_tool(GridTool.BRUSH)
+	_set_status("Picked %s." % picked)
+
+
+func replace_all(from_name: String, to_name: String) -> void:
+	if from_name.is_empty():
+		_set_status("Replace: choose an object that is in the scene.")
+		return
+	var target := "" if to_name == REMOVE_OPTION else to_name
+	var n := GridTools.count_object(_grid_get(), from_name)
+	var note := "Removed %s from %d tiles." % [from_name, n] if target.is_empty() else "Replaced %s with %s on %d tiles." % [from_name, target, n]
+	apply_grid_edit(GridTools.replace_object(_grid_get(), from_name, target), note)
+
+
+## New tiles use the palette object, else Floor (if the scene has one), else stay empty.
+func resize_grid(rows: int, cols: int) -> void:
+	rows = clampi(rows, GridTools.MIN_SIZE, GridTools.MAX_SIZE)
+	cols = clampi(cols, GridTools.MIN_SIZE, GridTools.MAX_SIZE)
+	var fill := palette_brush
+	if fill.is_empty() and _objects_snapshot().has("Floor"):
+		fill = "Floor"
+	if apply_grid_edit(GridTools.resize(_grid_get(), rows, cols, fill), "Resized the scene to %d × %d." % [rows, cols]):
+		refresh_grid_tab()
+	_sync_resize_spins()
+
+
+func add_wall_border() -> void:
+	apply_grid_edit(GridTools.add_wall_border(_grid_get(), "Wall"), "Added a Wall border.")
+	if not _objects_snapshot().has("Wall"):
+		_set_status("Added a Wall border. This scene has no Wall object yet; add one in the Objects tab.")
+
+
 func _tile_text(cell: Vector2i) -> String:
 	var grid := _grid_get()
 	if cell.x < 0 or cell.x >= grid.size() or cell.y >= (grid[cell.x] as Array).size():
@@ -2261,9 +2628,13 @@ func _set_tile_text(row: int, col: int, text: String) -> void:
 	var grid := _grid_get()
 	if row < 0 or row >= grid.size() or col < 0 or col >= (grid[row] as Array).size():
 		return
+	if str(grid[row][col]) == text:
+		return
+	grid_history.record(GridTools.copy_grid(grid))
 	grid[row][col] = text
 	_grid_set(grid)
 	_refresh_object_usage()
+	_update_history_buttons()
 
 
 func focus_tile(row: int, col: int) -> void:
@@ -2272,10 +2643,29 @@ func focus_tile(row: int, col: int) -> void:
 
 
 func _on_grid_cell_clicked(row: int, col: int) -> void:
-	if palette_brush != "":
-		add_to_tile(row, col, palette_brush)
+	_stroke_recorded = false
+	if grid_tool == GridTool.PICK or (grid_view != null and grid_view.alt_held):
+		pick_tile(row, col)
+		focus_tile(row, col)
+		return
+	match grid_tool:
+		GridTool.BRUSH:
+			if palette_brush != "":
+				_paint_tile(row, col, GridTools.add_to_cell(_tile_text(Vector2i(row, col)), palette_brush))
+		GridTool.REPLACE:
+			if palette_brush != "":
+				_paint_tile(row, col, palette_brush)
+		GridTool.RECT:
+			_rect_anchor = Vector2i(row, col)
+			if grid_view:
+				grid_view.set_rect_preview(_rect_anchor, _rect_anchor)
+			_update_placing_label()
+		GridTool.FILL:
+			if palette_brush == "":
+				_set_status("Fill: pick an object in the palette first.")
+			else:
+				apply_grid_edit(GridTools.flood_fill(_grid_get(), Vector2i(row, col), palette_brush), "Filled with %s." % palette_brush)
 	focus_tile(row, col)
-
 
 func _on_grid_object_dropped(row: int, col: int, obj_name: String) -> void:
 	add_to_tile(row, col, obj_name)

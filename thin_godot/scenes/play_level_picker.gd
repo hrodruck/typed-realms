@@ -9,6 +9,26 @@ signal continue_requested()
 
 const DEFAULT_LEVEL := "00_one_tool"
 
+# Start-screen layout and palette (the card and patch notes share one look).
+const CARD_WIDTH := 400.0
+const MIN_CARD_WIDTH := 280.0
+const NOTES_MIN_WIDTH := 260.0
+const NOTES_MAX_WIDTH := 380.0
+const NOTES_MIN_HEIGHT := 340.0
+const GAP := 24
+const SIDE_MARGIN := 24.0
+const PANEL_BG := Color(0.1, 0.105, 0.14, 1)
+const PANEL_BORDER := Color(0.26, 0.28, 0.36, 1)
+const BUTTON_BG := Color(0.17, 0.18, 0.24, 1)
+const BUTTON_BORDER := Color(0.34, 0.37, 0.48, 1)
+const PLAY_BG := Color(0.2, 0.3, 0.48, 1)
+const PLAY_BORDER := Color(0.55, 0.66, 0.88, 1)
+const ACCENT_GOLD := Color(1, 0.84, 0.35, 1)
+const ACCENT_BLUE := Color(0.69, 0.76, 0.88, 1)
+const BODY_TEXT := Color(0.8, 0.82, 0.86, 1)
+const MUTED_TEXT := Color(0.73, 0.75, 0.8, 1)
+const FAINT_TEXT := Color(0.53, 0.55, 0.6, 1)
+
 ## Player-friendly names for the published entrypoints. Anything else gets a tidied-up file name.
 const DISPLAY_NAMES := {
 	"00_one_tool": "The One Tool",
@@ -65,6 +85,7 @@ var quick_play_button: Button
 var continue_button: Button
 var status_label: Label
 var patch_notes_panel: Control
+var start_card: PanelContainer
 var client_version_label: Label
 
 ## The realm the saved run started in ("" = unknown, e.g. a run saved by an older build).
@@ -95,6 +116,7 @@ func open_picker() -> void:
 	if _backend and _backend.has_method("fetch_levels_catalog"):
 		_backend.fetch_levels_catalog()
 	show()
+	_apply_layout()
 
 
 func _build_start_view() -> void:
@@ -105,61 +127,63 @@ func _build_start_view() -> void:
 
 	var row := HBoxContainer.new()
 	row.name = "StartRow"
-	row.add_theme_constant_override("separation", 24)
+	row.add_theme_constant_override("separation", GAP)
 	_start_view.add_child(row)
 
-	var panel := PanelContainer.new()
-	panel.name = "StartCard"
-	panel.custom_minimum_size = Vector2(520, 0)
-	row.add_child(panel)
+	# Patch notes on the left, the start card on the right; both are as tall as the row.
+	row.add_child(_build_patch_notes_panel())
+
+	start_card = PanelContainer.new()
+	start_card.name = "StartCard"
+	start_card.custom_minimum_size = Vector2(CARD_WIDTH, 0)
+	start_card.add_theme_stylebox_override("panel", _panel_style())
+	row.add_child(start_card)
 
 	var margin := MarginContainer.new()
 	for side in ["left", "right"]:
-		margin.add_theme_constant_override("margin_" + side, 32)
-	for side in ["top", "bottom"]:
 		margin.add_theme_constant_override("margin_" + side, 28)
-	panel.add_child(margin)
+	for side in ["top", "bottom"]:
+		margin.add_theme_constant_override("margin_" + side, 24)
+	start_card.add_child(margin)
 
 	var vbox := VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 16)
+	vbox.alignment = BoxContainer.ALIGNMENT_CENTER
+	vbox.add_theme_constant_override("separation", 12)
 	margin.add_child(vbox)
 
 	var title := Label.new()
 	title.text = "Prompt Warrior"
-	title.add_theme_font_size_override("font_size", 44)
+	title.add_theme_font_size_override("font_size", 38)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	vbox.add_child(title)
 
 	var tagline := Label.new()
 	tagline.text = "A realm that listens."
-	tagline.add_theme_font_size_override("font_size", 18)
+	tagline.add_theme_font_size_override("font_size", 16)
+	tagline.add_theme_color_override("font_color", MUTED_TEXT)
 	tagline.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	vbox.add_child(tagline)
 
-	client_version_label = Label.new()
-	client_version_label.name = "ClientVersionLabel"
-	client_version_label.add_theme_font_size_override("font_size", 14)
-	client_version_label.add_theme_color_override("font_color", Color(0.75, 0.75, 0.8, 1))
-	client_version_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	vbox.add_child(client_version_label)
-
-	var realm_label := Label.new()
-	realm_label.text = "Starting realm"
-	realm_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	vbox.add_child(realm_label)
+	var gap := Control.new()
+	gap.custom_minimum_size = Vector2(0, 4)
+	vbox.add_child(gap)
 
 	level_option = OptionButton.new()
 	level_option.name = "LevelOption"
-	level_option.custom_minimum_size = Vector2(0, 40)
+	level_option.custom_minimum_size = Vector2(0, 44)
 	level_option.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	level_option.add_theme_font_size_override("font_size", 17)
+	level_option.fit_to_longest_item = false
+	_style_button(level_option, BUTTON_BG, BUTTON_BORDER)
 	level_option.item_selected.connect(func(_index: int) -> void: _update_continue())
 	vbox.add_child(level_option)
 
 	continue_button = Button.new()
 	continue_button.name = "ContinueButton"
 	continue_button.text = "Continue"
-	continue_button.custom_minimum_size = Vector2(0, 56)
-	continue_button.add_theme_font_size_override("font_size", 26)
+	continue_button.custom_minimum_size = Vector2(0, 48)
+	continue_button.add_theme_font_size_override("font_size", 20)
+	_style_button(continue_button, BUTTON_BG, BUTTON_BORDER)
 	continue_button.visible = false  # shown once the server confirms the saved run exists
 	continue_button.pressed.connect(_on_continue_pressed)
 	vbox.add_child(continue_button)
@@ -167,33 +191,86 @@ func _build_start_view() -> void:
 	quick_play_button = Button.new()
 	quick_play_button.name = "QuickPlayButton"
 	quick_play_button.text = "Play"
-	quick_play_button.custom_minimum_size = Vector2(0, 80)
-	quick_play_button.add_theme_font_size_override("font_size", 36)
+	quick_play_button.custom_minimum_size = Vector2(0, 60)
+	quick_play_button.add_theme_font_size_override("font_size", 28)
+	_style_button(quick_play_button, PLAY_BG, PLAY_BORDER)
 	quick_play_button.pressed.connect(_on_play_pressed)
 	vbox.add_child(quick_play_button)
 
 	status_label = Label.new()
-	status_label.add_theme_color_override("font_color", Color(1, 0.84, 0.35, 1))
+	status_label.add_theme_font_size_override("font_size", 14)
+	status_label.add_theme_color_override("font_color", ACCENT_GOLD)
 	status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	status_label.custom_minimum_size = Vector2(CARD_WIDTH - 56, 0)
 	vbox.add_child(status_label)
 
-	row.add_child(_build_patch_notes_panel())
+	client_version_label = Label.new()
+	client_version_label.name = "ClientVersionLabel"
+	client_version_label.add_theme_font_size_override("font_size", 12)
+	client_version_label.add_theme_color_override("font_color", FAINT_TEXT)
+	client_version_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	vbox.add_child(client_version_label)
+
 	_populate_patch_notes()
+	resized.connect(_apply_layout)
+	_apply_layout()
 	quick_play_button.grab_focus.call_deferred()
+
+
+## Narrow windows: the notes shrink first, then disappear, so they never sit over the card.
+func _apply_layout() -> void:
+	if start_card == null or patch_notes_panel == null:
+		return
+	var avail := size.x - 2.0 * SIDE_MARGIN
+	start_card.custom_minimum_size.x = clampf(avail, MIN_CARD_WIDTH, CARD_WIDTH)
+	var notes_w := avail - CARD_WIDTH - GAP
+	patch_notes_panel.visible = notes_w >= NOTES_MIN_WIDTH
+	patch_notes_panel.custom_minimum_size.x = clampf(notes_w, NOTES_MIN_WIDTH, NOTES_MAX_WIDTH)
+
+
+func _panel_style() -> StyleBoxFlat:
+	var box := StyleBoxFlat.new()
+	box.bg_color = PANEL_BG
+	box.border_color = PANEL_BORDER
+	box.set_border_width_all(1)
+	box.set_corner_radius_all(10)
+	return box
+
+
+func _button_style(bg: Color, border: Color, border_width := 1) -> StyleBoxFlat:
+	var box := StyleBoxFlat.new()
+	box.bg_color = bg
+	box.border_color = border
+	box.set_border_width_all(border_width)
+	box.set_corner_radius_all(6)
+	box.content_margin_left = 14
+	box.content_margin_right = 14
+	box.content_margin_top = 6
+	box.content_margin_bottom = 6
+	return box
+
+
+func _style_button(button: Button, bg: Color, border: Color) -> void:
+	button.add_theme_stylebox_override("normal", _button_style(bg, border))
+	button.add_theme_stylebox_override("hover", _button_style(bg.lightened(0.12), border.lightened(0.2)))
+	button.add_theme_stylebox_override("pressed", _button_style(bg.darkened(0.15), border))
+	button.add_theme_stylebox_override("disabled", _button_style(bg.darkened(0.3), border.darkened(0.4)))
+	var focus := _button_style(Color(0, 0, 0, 0), Color(0.92, 0.94, 1.0, 0.9), 2)
+	button.add_theme_stylebox_override("focus", focus)
 
 
 func _build_patch_notes_panel() -> Control:
 	patch_notes_panel = PanelContainer.new()
 	patch_notes_panel.name = "PatchNotesPanel"
-	patch_notes_panel.custom_minimum_size = Vector2(380, 0)
-	patch_notes_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	patch_notes_panel.custom_minimum_size = Vector2(NOTES_MAX_WIDTH, 0)
+	patch_notes_panel.add_theme_stylebox_override("panel", _panel_style())
 
 	var margin := MarginContainer.new()
 	for side in ["left", "right"]:
 		margin.add_theme_constant_override("margin_" + side, 20)
 	for side in ["top", "bottom"]:
-		margin.add_theme_constant_override("margin_" + side, 16)
+		margin.add_theme_constant_override("margin_" + side, 18)
 	patch_notes_panel.add_child(margin)
 
 	var vbox := VBoxContainer.new()
@@ -204,19 +281,20 @@ func _build_patch_notes_panel() -> Control:
 	title.text = "Patch notes"
 	title.add_theme_font_size_override("font_size", 22)
 	vbox.add_child(title)
+	vbox.add_child(HSeparator.new())
 
 	var scroll := ScrollContainer.new()
 	scroll.name = "NotesScroll"
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	scroll.custom_minimum_size = Vector2(0, 360)
+	scroll.custom_minimum_size = Vector2(0, NOTES_MIN_HEIGHT)
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	vbox.add_child(scroll)
 
 	var notes := VBoxContainer.new()
 	notes.name = "NotesList"
 	notes.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	notes.add_theme_constant_override("separation", 12)
+	notes.add_theme_constant_override("separation", 6)
 	scroll.add_child(notes)
 	return patch_notes_panel
 
@@ -225,17 +303,21 @@ func _populate_patch_notes() -> void:
 	var data := PatchNotes.load_data()
 	var ver := str(data.get("client_version", "")).strip_edges()
 	if client_version_label:
-		client_version_label.text = "Version %s" % ver if not ver.is_empty() else ""
+		client_version_label.text = "v%s" % ver if not ver.is_empty() else ""
 		client_version_label.visible = not ver.is_empty()
 	var list := patch_notes_panel.find_child("NotesList", true, false) if patch_notes_panel else null
 	if list == null:
 		return
 	for child in list.get_children():
 		child.queue_free()
+	var index := 0
 	for entry in data.get("entries", []):
+		if index > 0:
+			list.add_child(HSeparator.new())
 		var head := Label.new()
 		head.text = PatchNotes.heading(entry)
 		head.add_theme_font_size_override("font_size", 16)
+		head.add_theme_color_override("font_color", ACCENT_GOLD if index == 0 else ACCENT_BLUE)
 		list.add_child(head)
 		var body := RichTextLabel.new()
 		body.bbcode_enabled = true
@@ -243,11 +325,15 @@ func _populate_patch_notes() -> void:
 		body.scroll_active = false
 		body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		body.add_theme_font_size_override("normal_font_size", 14)
+		body.add_theme_font_size_override("bold_font_size", 14)
+		body.add_theme_color_override("default_color", BODY_TEXT)
 		var lines: PackedStringArray = []
 		for item in entry.get("items", []):
-			lines.append("• " + RichText.sanitize(str(item)))
-		body.text = "\n".join(lines)
+			lines.append(RichText.sanitize(str(item)))
+		body.text = "[ul]" + "\n".join(lines) + "[/ul]"
 		list.add_child(body)
+		index += 1
 
 
 ## The realm picked in the dropdown ("" when there is none).
