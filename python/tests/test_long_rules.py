@@ -26,19 +26,18 @@ LONG = "x" * (VALUE_MAX_LEN + 223)
 
 def test_long_rule_keys_lists_rules_over_the_limit():
     assert long_rule_keys({"A": "short", "B": LONG, "C": "y" * VALUE_MAX_LEN}) == ["B"]
-    assert "ActionValidity" in long_rule_keys(CHESS["Behaviors"])
+    assert long_rule_keys(CHESS["Behaviors"]) == []  # published rules now fit under VALUE_MAX_LEN
 
 
 def test_validate_behaviors_dict_stays_strict_by_default():
-    with pytest.raises(BehaviorsValidationError, match="exceeds maximum length of 2000 characters"):
+    with pytest.raises(BehaviorsValidationError, match=f"exceeds maximum length of {VALUE_MAX_LEN} characters"):
         validate_behaviors_dict({"A": LONG})
 
 
-def test_published_long_rules_are_accepted_unchanged_only():
+def test_published_rules_validate_under_the_new_limit():
     published = CHESS["Behaviors"]["ActionValidity"]
+    assert len(published.strip()) <= VALUE_MAX_LEN
     assert validate_behaviors_dict({"ActionValidity": published})["ActionValidity"] == published.strip()
-    with pytest.raises(BehaviorsValidationError, match="exceeds maximum length"):
-        validate_behaviors_dict({"ActionValidity": published + " Extra."})
 
 
 def test_validate_behaviors_dict_opt_outs_are_narrow():
@@ -61,7 +60,7 @@ async def test_assistant_patch_on_a_level_with_long_rules_passes_but_caps_new_te
 
     with pytest.raises(LevelStructureError, match="ActionValidity.*exceeds maximum length"):
         await apply_and_check_patch(level, {"ops": [
-            {"op": "set_behavior", "key": "ActionValidity", "value": CHESS["Behaviors"]["ActionValidity"] + " More."},
+            {"op": "set_behavior", "key": "ActionValidity", "value": CHESS["Behaviors"]["ActionValidity"] + "x" * VALUE_MAX_LEN},
         ]}, moderate=False)
     with pytest.raises(LevelStructureError, match="NewRule.*exceeds maximum length"):
         await apply_and_check_patch(level, {"ops": [
@@ -92,7 +91,7 @@ async def test_endpoint_opens_long_rules_but_apply_still_rejects(monkeypatch):
         body["Behaviors"]["Combat"] = LONG
         r = await client.post(f"/sessions/{sid}/level/apply", json=body)
         assert r.status_code == 400
-        assert "exceeds maximum length of 2000 characters" in r.json()["detail"]
+        assert f"exceeds maximum length of {VALUE_MAX_LEN} characters" in r.json()["detail"]
 
 
 def _room(player_in_grid: bool, player_cells: int) -> dict:

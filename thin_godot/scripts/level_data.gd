@@ -42,7 +42,7 @@ static func is_valid_name(value: String) -> bool:
 ## The server caps each rule at this many characters when a level is saved or applied (a cost
 ## guard; python/core/api/behaviors_validation.py VALUE_MAX_LEN). Longer rules are never blocked
 ## from opening, only warned about.
-const RULE_MAX_CHARS := 2000
+const RULE_MAX_CHARS := 4000
 
 
 ## Names of the rules over RULE_MAX_CHARS (trimmed length, like the server).
