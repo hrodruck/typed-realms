@@ -19,7 +19,7 @@ NEXT = "01_treasure_dungeon"
 TEMPLATE = Path(__file__).resolve().parents[1] / "levels" / "99_level_template.json"
 
 SENTENCES = {
-    "Warrior": ("I never back down from a challenge.", "Anything I can lift becomes a weapon in my hands."),
+    "Warrior": ("I never back down from a challenge.", "Anything I hold becomes a weapon in the Heavy damage bracket."),
     "Mage": ("I can only cast spells written in my spellbook, which begins empty. Each spell fades from the page once cast.",
              "I instantly copy into my spellbook any spell or magical effect I witness."),
     "Druid": ("I am never cruel to any living being.", "I can take the shape and properties of any modern-day animal."),
