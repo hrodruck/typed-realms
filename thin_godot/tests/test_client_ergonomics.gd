@@ -44,15 +44,16 @@ func _initialize() -> void:
 
 	# --- Long rules
 	var long_text := "x".repeat(LevelData.RULE_MAX_CHARS + 1)
-	_check(LevelData.long_rules({"A": "short", "B": long_text, "C": "y".repeat(LevelData.RULE_MAX_CHARS)}) == ["B"], "only rules over 2000 characters are listed")
+	_check(LevelData.long_rules({"A": "short", "B": long_text, "C": "y".repeat(LevelData.RULE_MAX_CHARS)}) == ["B"], "only rules over the limit are listed")
 	_check(LevelData.long_rules_warning({"A": "short"}) == "", "no warning when every rule fits")
 	var warning := LevelData.long_rules_warning({"A": "short", "B": long_text})
-	_check(warning.contains("rules over 2000 characters") and warning.contains("B") and not warning.contains("A,"), "warning names the long rules: %s" % warning)
+	var over := "rules over %d characters" % LevelData.RULE_MAX_CHARS
+	_check(warning.contains(over) and warning.contains("B") and not warning.contains("A,"), "warning names the long rules: %s" % warning)
 	_check(LevelData.long_rules("not a dictionary").is_empty(), "non-dictionary behaviors are ignored")
 	# A long rule never fails the client's structural check (opening and saving to the library work).
 	var level := {"level_name": "chessy", "Behaviors": {"B": long_text}, "Objects": {"PlayerBody": {"z_index": 0, "in_grid": false, "state": "", "sprite_description": ""}}, "Grid": [["PlayerBody"]]}
 	_check(LevelData.structural_validate(level).get("ok", false), "client structural check does not block long rules: %s" % [LevelData.structural_validate(level)])
-	_check(LevelData.apply_rejection_message("Rule 'B' value exceeds maximum length of 2000 characters.").begins_with("Saved to your library, but not applied: rules over 2000 characters."), "length rejection is explained")
+	_check(LevelData.apply_rejection_message("Rule 'B' value exceeds maximum length of %d characters." % LevelData.RULE_MAX_CHARS).begins_with("Saved to your library, but not applied: rules over %d characters." % LevelData.RULE_MAX_CHARS), "length rejection is explained")
 	_check(LevelData.apply_rejection_message("Too many rules").begins_with("Apply rejected:"), "other rejections keep their wording")
 
 	quit(1 if _failures > 0 else 0)

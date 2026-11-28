@@ -4,38 +4,14 @@ from __future__ import annotations
 
 import json
 import re
-from functools import lru_cache
-from pathlib import Path
 from typing import Dict, Mapping
 
 MAX_RULE_COUNT = 40
 KEY_MAX_LEN = 64
-VALUE_MAX_LEN = 2000
+VALUE_MAX_LEN = 4000
 MAX_PAYLOAD_BYTES = 32 * 1024
 
 _KEY_PATTERN = re.compile(r"^[A-Za-z][A-Za-z0-9_]*$")
-
-_PUBLISHED_LEVELS_DIR = Path(__file__).resolve().parents[2] / "levels"
-
-
-@lru_cache(maxsize=1)
-def published_long_rule_texts() -> frozenset[str]:
-    """Rule texts over VALUE_MAX_LEN that ship in the repo's published levels.
-
-    Those texts were reviewed with the code, so a level that carries one of them unchanged
-    (a snapshot of a published level, a library copy) is not refused for its length.
-    """
-    texts: set[str] = set()
-    for path in sorted(_PUBLISHED_LEVELS_DIR.glob("*.json")):
-        try:
-            rules = json.loads(path.read_text(encoding="utf-8")).get("Behaviors", {})
-        except (OSError, ValueError, AttributeError):
-            continue
-        if isinstance(rules, dict):
-            texts.update(
-                v.strip() for v in rules.values() if isinstance(v, str) and len(v.strip()) > VALUE_MAX_LEN
-            )
-    return frozenset(texts)
 
 
 class BehaviorsValidationError(ValueError):
@@ -60,8 +36,7 @@ def validate_behaviors_dict(
     """Validate and return a normalized copy of the behaviors dict.
 
     The per-rule length limit (VALUE_MAX_LEN) is a cost guard and stays enforced by default.
-    Long text that ships unchanged in a published level (published_long_rule_texts) is
-    accepted, so published levels stay usable. Two opt-outs exist besides that:
+    Two opt-outs exist for read-only or already-saved text, never for a new or edited rule:
 
     - ``allow_long_rules``: skip the limit (opening/viewing a level; the rule count and the
       total payload size caps still apply).
@@ -112,7 +87,6 @@ def validate_behaviors_dict(
         if (
             len(value) > VALUE_MAX_LEN
             and not allow_long_rules
-            and value not in published_long_rule_texts()
             and not _same_as_baseline(key, value, unchanged_from)
         ):
             raise BehaviorsValidationError(
