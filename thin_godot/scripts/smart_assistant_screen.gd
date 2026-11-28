@@ -597,6 +597,10 @@ func _on_level_validate_approved() -> void:
 		set_level(data)
 	else:
 		_trigger_download(data)
+	var long_warning := LevelData.long_rules_warning(data.get("Behaviors", {}))
+	if long_warning != "" and status_label:
+		status_label.text = long_warning
+		status_label.visible = true
 
 
 func _on_level_validate_rejected(detail: String) -> void:
@@ -853,7 +857,7 @@ func _on_level_apply_rejected(detail: String) -> void:
 	_pending = Pending.NONE
 	_pending_level = {}
 	_set_busy(false)
-	_show_error("Apply rejected: %s" % detail)
+	_show_error(LevelData.apply_rejection_message(detail))
 
 
 func _set_start_options(result: Dictionary, for_level: String) -> void:

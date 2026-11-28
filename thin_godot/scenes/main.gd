@@ -3,6 +3,8 @@ extends Node2D
 ## Main coordinator for the Thin Godot client (Phase 3 / Tier 1).
 ## Mirrors the legacy layout structure as closely as possible.
 
+const CommandHistory := preload("res://scripts/command_history.gd")
+
 @onready var grid_panel: GridPanel = $GridPanel
 @onready var narrative_panel: NarrativePanel = $NarrativePanel
 @onready var input_buffer: TextEdit = $InputBuffer
@@ -42,6 +44,7 @@ var _last_hovered_cell := Vector2i(-1, -1)
 var _selected_cell := Vector2i(-1, -1)
 var _selection_overlay: Control
 var _input_focused_at_press := false  # command box focus just before the latest click
+var _command_history := CommandHistory.new()  # Up/Down in the command box: prompts sent this session
 var _original_action_rules_text: String = ""  # level PlayerInstructions, shown in the help popup
 var help_button: Button
 var main_menu_button: Button
@@ -488,8 +491,25 @@ func _submit_command() -> void:
 	if _backend and _backend.has_method("is_turn_busy") and _backend.is_turn_busy():
 		status_label.text = "Please wait — request in progress..."
 		return
+	_command_history.push(cmd)
 	status_label.text = "Sending: " + cmd
 	_backend.send_player_command(cmd)
+
+
+## Up (older) / Down (newer) in the command box. Only on the first / last line, so a multi-line
+## command can still be edited with the arrow keys. Down past the newest restores what was being typed.
+func _recall_command(older: bool) -> bool:
+	var edge_line := 0 if older else input_buffer.get_line_count() - 1
+	if input_buffer.get_caret_line() != edge_line:
+		return false
+	var recalled = _command_history.previous(input_buffer.text) if older else _command_history.next()
+	if recalled == null:
+		return false
+	input_buffer.text = str(recalled)
+	var last_line := input_buffer.get_line_count() - 1
+	input_buffer.set_caret_line(last_line)
+	input_buffer.set_caret_column(input_buffer.get_line(last_line).length())
+	return true
 
 
 func _on_recompute() -> void:
@@ -580,6 +600,11 @@ func _input(event: InputEvent) -> void:
 					input_buffer.insert_text_at_caret("\n")
 				else:
 					_submit_command()
+				get_viewport().set_input_as_handled()
+				return
+		if (event.keycode == KEY_UP or event.keycode == KEY_DOWN) and input_buffer.has_focus() \
+				and not (event.shift_pressed or event.alt_pressed or event.ctrl_pressed or event.meta_pressed):
+			if _recall_command(event.keycode == KEY_UP):
 				get_viewport().set_input_as_handled()
 				return
 		if event.keycode == KEY_ESCAPE and _selected_cell.x >= 0 and grid_panel.is_visible_in_tree() \

@@ -1,6 +1,6 @@
 extends SceneTree
 
-## Headless test: one-click Play, "More levels" display names, help popup text.
+## Headless test: the start card (realm dropdown, Play, Continue), display names, help popup text.
 ##   godot --headless --path thin_godot --script res://tests/test_start_screen_and_help.gd
 
 const Picker := preload("res://scenes/play_level_picker.gd")
@@ -37,6 +37,8 @@ func _initialize() -> void:
 	picker.open_picker()
 	_check(picker.visible, "picker visible after open")
 	_check(picker.quick_play_button.is_visible_in_tree(), "Play button visible first")
+	_check(picker.level_option.is_visible_in_tree(), "realm dropdown is on the start card")
+	_check(picker.get("more_levels_button") == null, "no More realms screen any more")
 	_check(not picker.continue_button.is_visible_in_tree(), "no Continue without a saved run")
 	var continued: Array = []
 	picker.continue_requested.connect(func(): continued.append(true))
@@ -47,15 +49,12 @@ func _initialize() -> void:
 	picker.open_picker()
 	picker.set_continue_available(false)
 	_check(not picker.continue_button.is_visible_in_tree(), "Continue hidden once the run is gone")
-	_check(not picker.level_option.is_visible_in_tree(), "dropdown hidden on first screen")
 	picker._on_catalog_received([
 		{"name": "99_level_template", "entrypoint": true},
 		{"name": "00_one_tool", "entrypoint": true},
 		{"name": "01_treasure_dungeon", "entrypoint": true},
 		{"name": "02_gate_walk", "entrypoint": false},
 	])
-	picker.more_levels_button.pressed.emit()
-	_check(picker.level_option.is_visible_in_tree(), "dropdown shown behind More realms")
 	var labels: Array = []
 	for i in range(picker.level_option.item_count):
 		labels.append(picker.level_option.get_item_text(i))
@@ -72,9 +71,26 @@ func _initialize() -> void:
 	picker._on_play_pressed()
 	_check(requested == ["01_treasure_dungeon"], "picker emits real file name, got %s" % [requested])
 
+	# Continue only shows when the saved run belongs to the selected realm.
+	picker._backend = null  # keep the real saved-run file out of this check
 	picker.open_picker()
+	picker.level_option.select(labels.find("The One Tool"))
+	picker.set_saved_realm("01_treasure_dungeon")
+	picker.set_continue_available(true)
+	_check(not picker.continue_button.is_visible_in_tree(), "no Continue for another realm's saved run")
+	picker.level_option.item_selected.emit(labels.find("Treasure Realm"))
+	picker.level_option.select(labels.find("Treasure Realm"))
+	picker.level_option.item_selected.emit(labels.find("Treasure Realm"))
+	_check(picker.continue_button.is_visible_in_tree(), "Continue shown once the saved run's realm is selected")
+	picker.level_option.select(labels.find("The One Tool"))
+	picker.level_option.item_selected.emit(labels.find("The One Tool"))
+	_check(not picker.continue_button.is_visible_in_tree(), "Continue hides again when another realm is selected")
+	picker.set_saved_realm("")
+	_check(picker.continue_button.is_visible_in_tree(), "a saved run of unknown realm continues from any selection")
+
+	# Play starts the selected realm.
 	picker.quick_play_button.pressed.emit()
-	_check(requested.size() == 2 and requested[1] == "00_one_tool", "Play starts 00_one_tool")
+	_check(requested.size() == 2 and requested[1] == "00_one_tool", "Play starts the selected realm (00_one_tool), got %s" % [requested])
 
 	# Help popup
 	var popup = HelpPopup.new()

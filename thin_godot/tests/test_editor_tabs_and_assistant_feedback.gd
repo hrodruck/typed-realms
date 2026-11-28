@@ -136,11 +136,11 @@ func _test_assistant_feedback() -> void:
 	_check(panel._status.text.begins_with("The assistant is thinking"), "prominent thinking message")
 	_check(panel._pulse != null, "thinking message pulses")
 
-	# The model claims a change without a patch: say the level is unchanged.
+	# The model claims a change without a patch: say the scene is unchanged.
 	fake.assistant_replied.emit({"reply": "Done! The room is now a meadow.", "patch": null, "level": null, "summary": "", "patch_error": ""})
 	_check(panel._send_button.text == "Send" and not panel._send_button.disabled, "Send restored")
 	_check(panel._pulse == null and panel._status.text.is_empty(), "thinking cleared")
-	_check(panel.log_text().contains("level is unchanged"), "unbacked claim flagged")
+	_check(panel.log_text().contains("scene is unchanged"), "unbacked claim flagged")
 
 	# A real proposal: Apply is refused until Accept; Accept points at Apply & Play Room.
 	panel.send("Make the floor grass")

@@ -39,6 +39,39 @@ static func is_valid_name(value: String) -> bool:
 	return true
 
 
+## The server caps each rule at this many characters when a level is saved or applied (a cost
+## guard; python/core/api/behaviors_validation.py VALUE_MAX_LEN). Longer rules are never blocked
+## from opening, only warned about.
+const RULE_MAX_CHARS := 2000
+
+
+## Names of the rules over RULE_MAX_CHARS (trimmed length, like the server).
+static func long_rules(behaviors: Variant) -> Array[String]:
+	var out: Array[String] = []
+	if not (behaviors is Dictionary):
+		return out
+	for key in (behaviors as Dictionary).keys():
+		var value = (behaviors as Dictionary)[key]
+		if value is String and (value as String).strip_edges().length() > RULE_MAX_CHARS:
+			out.append(str(key).strip_edges())
+	return out
+
+
+## "" when every rule fits, else a clear warning naming the rules over the limit.
+static func long_rules_warning(behaviors: Variant) -> String:
+	var names := long_rules(behaviors)
+	if names.is_empty():
+		return ""
+	return "Warning: rules over %d characters: %s. The scene opens and can be edited, but the server only saves a rule of %d characters or fewer when you change it." % [RULE_MAX_CHARS, ", ".join(names), RULE_MAX_CHARS]
+
+
+## Text for a refused apply. A level that is already in the library stays saved there.
+static func apply_rejection_message(detail: String) -> String:
+	if detail.contains("exceeds maximum length"):
+		return "Saved to your library, but not applied: rules over %d characters. %s Shorten that rule to apply it." % [RULE_MAX_CHARS, detail]
+	return "Apply rejected: %s" % detail
+
+
 ## The client's cheap structural checks (the server repeats them and adds moderation).
 static func structural_validate(data: Dictionary) -> Dictionary:
 	var level_name: String = str(data.get("level_name", "")).strip_edges()

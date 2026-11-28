@@ -1,10 +1,10 @@
 extends Control
 
-## First screen: one big Play button (starts the default dungeon), with the level picker
-## behind "More levels". Everything new is built in code; PlayLevelPicker.tscn is unchanged.
+## Start card: title, the realm dropdown, Continue (only when the selected realm has a saved run)
+## and Play. Everything is built in code; PlayLevelPicker.tscn only holds the dimmer.
 
 signal play_requested(level_name: String)
-## "Continue run" pressed: the saved run should be loaded.
+## "Continue" pressed: the saved run should be loaded.
 signal continue_requested()
 
 const DEFAULT_LEVEL := "00_one_tool"
@@ -21,24 +21,6 @@ const DISPLAY_NAMES := {
 
 ## Order of the published entrypoints in the picker; any other entrypoint follows, alphabetically.
 const PICKER_ORDER := ["00_one_tool", "07_hall_of_inspiration", "05_poem", "03_chess", "99_level_template"]
-
-@onready var level_option: OptionButton = $Panel/Margin/VBox/LevelOption
-@onready var play_button: Button = $Panel/Margin/VBox/PlayButton
-@onready var status_label: Label = $Panel/Margin/VBox/StatusLabel
-@onready var _picker_panel: PanelContainer = $Panel
-@onready var _picker_title: Label = $Panel/Margin/VBox/TitleLabel
-
-var _backend
-var _catalog_entrypoints: Array[String] = []
-
-# Start view, built in code.
-var _start_view: CenterContainer
-var quick_play_button: Button
-var continue_button: Button
-var more_levels_button: Button
-var _start_status_label: Label
-var _back_button: Button
-
 
 ## Sort for the picker: PICKER_ORDER first, then the rest by name.
 static func picker_before(a: String, b: String) -> bool:
@@ -75,27 +57,36 @@ static func display_name(level_name: String) -> String:
 	return pretty + suffix
 
 
+var level_option: OptionButton
+var quick_play_button: Button
+var continue_button: Button
+var status_label: Label
+
+## The realm the saved run started in ("" = unknown, e.g. a run saved by an older build).
+var saved_realm := ""
+
+var _backend
+var _catalog_entrypoints: Array[String] = []
+var _continue_available := false
+var _start_view: CenterContainer
+
+
 func _ready() -> void:
 	_backend = get_node_or_null("/root/BackendClient")  # autoload; null-safe for headless tests
-	play_button.pressed.connect(_on_play_pressed)
 	if _backend and _backend.has_signal("catalog_received"):
 		if not _backend.catalog_received.is_connected(_on_catalog_received):
 			_backend.catalog_received.connect(_on_catalog_received)
-	_picker_title.text = "More realms"
 	_build_start_view()
-	_build_back_button()
 	hide()
 	LevelLibrary.migrate_from_legacy_draft()
 	_refresh_options()
-	_show_start_view()
 
 
 func open_picker() -> void:
-	status_label.text = ""
-	continue_button.visible = false  # until check_saved_session answers
-	_start_status_label.text = ""
+	_continue_available = false  # until check_saved_session answers
+	_update_continue()
+	set_status("")
 	_refresh_options()
-	_show_start_view()
 	if _backend and _backend.has_method("fetch_levels_catalog"):
 		_backend.fetch_levels_catalog()
 	show()
@@ -134,9 +125,21 @@ func _build_start_view() -> void:
 	tagline.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	vbox.add_child(tagline)
 
+	var realm_label := Label.new()
+	realm_label.text = "Starting realm"
+	realm_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	vbox.add_child(realm_label)
+
+	level_option = OptionButton.new()
+	level_option.name = "LevelOption"
+	level_option.custom_minimum_size = Vector2(0, 40)
+	level_option.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	level_option.item_selected.connect(func(_index: int) -> void: _update_continue())
+	vbox.add_child(level_option)
+
 	continue_button = Button.new()
 	continue_button.name = "ContinueButton"
-	continue_button.text = "Continue run"
+	continue_button.text = "Continue"
 	continue_button.custom_minimum_size = Vector2(0, 56)
 	continue_button.add_theme_font_size_override("font_size", 26)
 	continue_button.visible = false  # shown once the server confirms the saved run exists
@@ -148,63 +151,49 @@ func _build_start_view() -> void:
 	quick_play_button.text = "Play"
 	quick_play_button.custom_minimum_size = Vector2(0, 80)
 	quick_play_button.add_theme_font_size_override("font_size", 36)
-	quick_play_button.pressed.connect(_on_quick_play_pressed)
+	quick_play_button.pressed.connect(_on_play_pressed)
 	vbox.add_child(quick_play_button)
 
-	more_levels_button = Button.new()
-	more_levels_button.name = "MoreLevelsButton"
-	more_levels_button.text = "More realms"
-	more_levels_button.custom_minimum_size = Vector2(0, 40)
-	more_levels_button.add_theme_font_size_override("font_size", 18)
-	more_levels_button.pressed.connect(_on_more_levels_pressed)
-	vbox.add_child(more_levels_button)
-
-	_start_status_label = Label.new()
-	_start_status_label.add_theme_color_override("font_color", Color(1, 0.84, 0.35, 1))
-	_start_status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_start_status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	vbox.add_child(_start_status_label)
+	status_label = Label.new()
+	status_label.add_theme_color_override("font_color", Color(1, 0.84, 0.35, 1))
+	status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	vbox.add_child(status_label)
 
 	quick_play_button.grab_focus.call_deferred()
 
 
-func _build_back_button() -> void:
-	_back_button = Button.new()
-	_back_button.name = "BackButton"
-	_back_button.text = "Back"
-	_back_button.custom_minimum_size = Vector2(0, 36)
-	_back_button.pressed.connect(_show_start_view)
-	$Panel/Margin/VBox.add_child(_back_button)
+## The realm picked in the dropdown ("" when there is none).
+func selected_realm() -> String:
+	if level_option.item_count == 0 or level_option.selected < 0:
+		return ""
+	var meta = level_option.get_item_metadata(level_option.selected)
+	return "" if meta == null else str(meta)
 
 
-func _show_start_view() -> void:
-	_start_view.visible = true
-	_picker_panel.visible = false
+## Continue shows only when a saved run is still valid on the server AND it belongs to the
+## selected realm (a run of unknown realm counts for every realm).
+func _update_continue() -> void:
+	if continue_button:
+		continue_button.visible = _continue_available and (saved_realm.is_empty() or saved_realm == selected_realm())
 
 
-func _show_picker_view() -> void:
-	_start_view.visible = false
-	_picker_panel.visible = true
-
-
-func _on_quick_play_pressed() -> void:
-	hide()
-	play_requested.emit(DEFAULT_LEVEL)
-
-
-## Shows "Continue run" only while a saved run is still valid on the server.
+## Called when the server answers whether the saved run can still be continued.
 func set_continue_available(available: bool) -> void:
-	continue_button.visible = available
+	_continue_available = available
+	if _backend and _backend.has_method("saved_session_realm"):
+		saved_realm = _backend.saved_session_realm()
+	_update_continue()
+
+
+func set_saved_realm(realm: String) -> void:
+	saved_realm = realm
+	_update_continue()
 
 
 func _on_continue_pressed() -> void:
 	hide()
 	continue_requested.emit()
-
-
-func _on_more_levels_pressed() -> void:
-	_refresh_options()
-	_show_picker_view()
 
 
 func _refresh_options() -> void:
@@ -237,10 +226,11 @@ func _refresh_options() -> void:
 	names.sort_custom(picker_before)
 	if names.is_empty():
 		level_option.add_item("(no entrypoint levels — mark one in the editor)")
-		play_button.disabled = true
+		quick_play_button.disabled = true
+		_update_continue()
 		return
 
-	play_button.disabled = false
+	quick_play_button.disabled = false
 	var shown: Dictionary = {}
 	for entry_name in names:
 		var label := display_name(entry_name)
@@ -256,6 +246,7 @@ func _refresh_options() -> void:
 		if names[i] == last:
 			select_idx = i
 	level_option.select(select_idx)
+	_update_continue()
 
 
 func _on_catalog_received(catalog: Array) -> void:
@@ -266,11 +257,12 @@ func _on_catalog_received(catalog: Array) -> void:
 	_refresh_options()
 
 
+## Play starts the realm selected in the dropdown (a new run; it replaces any saved one).
 func _on_play_pressed() -> void:
-	if level_option.item_count == 0 or play_button.disabled:
+	if quick_play_button.disabled:
 		return
-	var level_name := str(level_option.get_item_metadata(level_option.selected))
-	if level_name.is_empty() or level_name == "<null>":
+	var level_name := selected_realm()
+	if level_name.is_empty():
 		return
 	LevelLibrary.set_last_entrypoint(level_name)
 	hide()
@@ -278,6 +270,5 @@ func _on_play_pressed() -> void:
 
 
 func set_status(message: String) -> void:
-	status_label.text = message
-	if _start_status_label:
-		_start_status_label.text = message
+	if status_label:
+		status_label.text = message

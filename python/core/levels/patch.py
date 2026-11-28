@@ -267,8 +267,46 @@ def check_grid_references(level: Dict[str, Any]) -> None:
                     )
 
 
-def validate_level_dict(level: Dict[str, Any], *, require_name: bool = False) -> Dict[str, str]:
+def _player_is_on_grid_object(level: Dict[str, Any]) -> bool:
+    """False when PlayerBody is declared with ``in_grid: false`` (e.g. 03_chess keeps it off the grid)."""
+    objects = level.get("Objects")
+    player = objects.get("PlayerBody") if isinstance(objects, dict) else None
+    return not (isinstance(player, dict) and player.get("in_grid") is False)
+
+
+def _player_cell_count(level: Dict[str, Any]) -> int:
+    return sum(
+        1
+        for row in (level.get("Grid") or [])
+        if isinstance(row, list)
+        for cell in row
+        if isinstance(cell, str) and "PlayerBody" in split_cell(cell)
+    )
+
+
+def player_left_grid(before: Dict[str, Any], after: Dict[str, Any]) -> bool:
+    """True when a patch took a level's one on-grid PlayerBody off the grid (or duplicated it).
+
+    Only applies to levels that keep PlayerBody on the grid: a PlayerBody declared with
+    ``in_grid: false`` (before or after the patch) is not expected on the grid, so it never
+    trips this check.
+    """
+    if not (_player_is_on_grid_object(before) and _player_is_on_grid_object(after)):
+        return False
+    return _player_cell_count(before) == 1 and _player_cell_count(after) != 1
+
+
+def validate_level_dict(
+    level: Dict[str, Any],
+    *,
+    require_name: bool = False,
+    unchanged_rules_from: Dict[str, Any] | None = None,
+) -> Dict[str, str]:
     """Run the Level Editor structural checks on a level dict (no moderation).
+
+    ``unchanged_rules_from`` is the level's Behaviors before a patch: rules the patch left
+    alone may stay over the length limit (so a level with long rules can still be edited);
+    new or edited rules are held to it.
 
     Returns the normalized Behaviors. Raises ``LevelStructureError``.
     """
@@ -278,10 +316,14 @@ def validate_level_dict(level: Dict[str, Any], *, require_name: bool = False) ->
         first = e.errors()[0] if e.errors() else {}
         where = ".".join(str(part) for part in first.get("loc", ())) or "level"
         raise LevelStructureError(f"{where}: {first.get('msg', 'invalid value')}.") from e
-    validate_level_structure(body, require_name=require_name)
+    validate_level_structure(
+        body, require_name=require_name, unchanged_rules_from=unchanged_rules_from
+    )
     check_grid_references(level)
     try:
-        return validate_behaviors_dict(body.Behaviors or {})
+        return validate_behaviors_dict(
+            body.Behaviors or {}, unchanged_from=unchanged_rules_from
+        )
     except BehaviorsValidationError as e:  # pragma: no cover - covered by the structural check
         raise LevelStructureError(str(e)) from e
 
@@ -307,7 +349,8 @@ async def apply_and_check_patch(
         ModerationUnavailableError: the safety check could not run (fail closed).
     """
     patched = apply_level_patch(level, patch)
-    normalized = validate_level_dict(patched)
+    before_rules = level.get("Behaviors") if isinstance(level.get("Behaviors"), dict) else None
+    normalized = validate_level_dict(patched, unchanged_rules_from=before_rules)
     if not moderate:
         patched["Behaviors"] = normalized
         return patched
