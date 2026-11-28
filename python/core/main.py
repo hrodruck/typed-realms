@@ -178,13 +178,13 @@ async def lifespan(app: FastAPI):
     global _CLEANUP_TASK
     _CLEANUP_TASK = asyncio.create_task(_session_cleanup_loop())
     try:
-        # One-time magenta fringe re-clean of cached sprites; background thread, never blocks startup.
+        # One-time cache migrations (magenta fringe re-clean, then crop-to-fill); never blocks startup.
         from core.headless.paths import SPRITE_CACHE_DIR
-        from core.sprites.rekey import start_magenta_rekey_in_background
+        from core.sprites.rekey import start_sprite_cache_jobs_in_background
 
-        start_magenta_rekey_in_background(SPRITE_CACHE_DIR)
+        start_sprite_cache_jobs_in_background(SPRITE_CACHE_DIR)
     except Exception as exc:
-        print(f'[SpriteManager] magenta re-key not started: {exc!r}')
+        print(f'[SpriteManager] sprite cache jobs not started: {exc!r}')
     try:
         # The MCP endpoint's session manager needs its task group for the app's lifetime.
         # A manager runs only once, so each app start gets a fresh one (tests start the app often).

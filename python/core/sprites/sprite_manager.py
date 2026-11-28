@@ -23,11 +23,13 @@ Resilience (final phase):
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import asyncio
 import base64
 import random
 import time
+from collections import deque
 from dataclasses import dataclass
 from io import BytesIO
 from pathlib import Path
@@ -575,7 +577,7 @@ class SpriteManager:
                 else:
                     high_img = img.convert("RGBA")
             else:
-                img = self._process_image(img)
+                img = self._process_image(img, object_name=object_name, description=description)
                 low_img = self._force_resize(img.copy(), 64)
                 high_img = self._force_resize(img.copy(), 256)
 
@@ -815,20 +817,194 @@ class SpriteManager:
             img = img.convert("RGBA")
         return img
 
+    # After chroma-key, scale opaque content to fill the cell. 6% is in the 4-8% range.
+    PROP_FILL_PAD = 0.06
+    _TERRAIN_NAME_WORDS = frozenset({
+        "floor", "floors", "wall", "walls", "ground", "grounds",
+        "terrain", "tile", "tiles", "ceiling", "pavement",
+        "dirt", "grass", "lava", "water", "waters",
+        "path", "moss", "pool", "river", "lake",
+    })
+
     @staticmethod
-    def _process_image(img: Image.Image) -> Image.Image:
-        """Remove a magenta chroma-key background and despill anti-aliased edges.
+    def _is_terrain(
+        object_name: str = "",
+        description: str = "",
+        img: Optional[Image.Image] = None,
+    ) -> bool:
+        """True for floor/wall/ground-type art that should fill a cell with no padding.
+
+        Prefers the object name (Floor, SluiceWall, CisternWater, GildedTile). When the
+        name is missing, a nearly full-frame opaque bounding box is treated as terrain.
+        """
+        tokens: list[str] = []
+        for part in re.findall(r"[A-Za-z]+", object_name or ""):
+            bits = re.findall(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+", part)
+            tokens.extend(b.lower() for b in bits if b)
+            tokens.append(part.lower())
+        if any(t in SpriteManager._TERRAIN_NAME_WORDS for t in tokens):
+            return True
+        if img is not None:
+            bbox = SpriteManager._opaque_bbox(img)
+            if bbox is not None:
+                left, top, right, bottom = bbox
+                width, height = img.size
+                if (right - left) >= 0.90 * width and (bottom - top) >= 0.90 * height:
+                    return True
+        return False
+
+    @staticmethod
+    def _opaque_bbox(img: Image.Image, min_alpha: int = 16) -> Optional[tuple[int, int, int, int]]:
+        """Bounding box of pixels with alpha at or above min_alpha (right/bottom exclusive)."""
+        alpha = img.getchannel("A")
+        if min_alpha <= 1:
+            return alpha.getbbox()
+        mask = alpha.point(lambda p, m=min_alpha: 255 if p >= m else 0)
+        return mask.getbbox()
+
+    @staticmethod
+    def _key_uniform_corner(img: Image.Image) -> Image.Image:
+        """Key a solid backdrop when the corners agree on a non-transparent color.
+
+        Some Imagine results use black or off-magenta instead of exact #FF00FF.
+        Flood-fill from matching border pixels so interior colors stay intact.
+        A nearly uniform image (a solid floor tile) is left alone.
+        """
+        img = img.convert("RGBA")
+        width, height = img.size
+        if width < 8 or height < 8:
+            return img
+        pixels = img.load()
+
+        def corner_samples(x0: int, y0: int) -> list[tuple[int, int, int, int]]:
+            colors = []
+            for y in range(y0, y0 + 2):
+                for x in range(x0, x0 + 2):
+                    if 0 <= x < width and 0 <= y < height:
+                        colors.append(pixels[x, y])
+            return colors
+
+        samples = (
+            corner_samples(0, 0)
+            + corner_samples(width - 2, 0)
+            + corner_samples(0, height - 2)
+            + corner_samples(width - 2, height - 2)
+        )
+        opaque = [c for c in samples if c[3] > 0]
+        if len(opaque) < 3:
+            return img
+
+        ref = opaque[len(opaque) // 2]
+        tol = 16
+
+        def matches(c: tuple[int, int, int, int]) -> bool:
+            return c[3] > 0 and all(abs(c[i] - ref[i]) <= tol for i in range(3))
+
+        if not all(matches(c) for c in opaque):
+            return img
+
+        total = width * height
+        match_count = 0
+        for y in range(height):
+            for x in range(width):
+                if matches(pixels[x, y]):
+                    match_count += 1
+        # Uniform (or nearly uniform) content is a tile, not a backdrop.
+        if match_count * 20 >= total * 19:  # >= 95%
+            return img
+
+        seeds: list[tuple[int, int]] = []
+        for x in range(width):
+            if matches(pixels[x, 0]):
+                seeds.append((x, 0))
+            if matches(pixels[x, height - 1]):
+                seeds.append((x, height - 1))
+        for y in range(height):
+            if matches(pixels[0, y]):
+                seeds.append((0, y))
+            if matches(pixels[width - 1, y]):
+                seeds.append((width - 1, y))
+        if not seeds:
+            return img
+
+        seen = bytearray(total)
+        queue = deque()
+        filled: list[tuple[int, int]] = []
+        for x, y in seeds:
+            i = y * width + x
+            if seen[i]:
+                continue
+            seen[i] = 1
+            queue.append((x, y))
+        while queue:
+            x, y = queue.popleft()
+            filled.append((x, y))
+            for dx, dy in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+                nx, ny = x + dx, y + dy
+                if 0 <= nx < width and 0 <= ny < height:
+                    i = ny * width + nx
+                    if not seen[i] and matches(pixels[nx, ny]):
+                        seen[i] = 1
+                        queue.append((nx, ny))
+
+        for x, y in filled:
+            r, g, b, _a = pixels[x, y]
+            pixels[x, y] = (r, g, b, 0)
+        return img
+
+    @staticmethod
+    def _crop_to_fill(img: Image.Image, terrain: bool, target: Optional[int] = None) -> Image.Image:
+        """Crop to the opaque bounding box and scale to fill a square cell."""
+        img = img.convert("RGBA")
+        width, height = img.size
+        if target is None:
+            target = width if width == height else max(width, height)
+        if target < 1:
+            return img
+
+        bbox = SpriteManager._opaque_bbox(img)
+        if bbox is None:
+            if width == target and height == target:
+                return img
+            return Image.new("RGBA", (target, target), (0, 0, 0, 0))
+
+        crop = img.crop(bbox)
+        cw, ch = crop.size
+        if terrain:
+            return crop.resize((target, target), Image.NEAREST)
+
+        inner = max(1, int(round(target * (1.0 - 2 * SpriteManager.PROP_FILL_PAD))))
+        scale = min(inner / cw, inner / ch)
+        nw = max(1, min(inner, int(round(cw * scale))))
+        nh = max(1, min(inner, int(round(ch * scale))))
+        resized = crop.resize((nw, nh), Image.NEAREST)
+        canvas = Image.new("RGBA", (target, target), (0, 0, 0, 0))
+        canvas.paste(resized, ((target - nw) // 2, (target - nh) // 2), resized)
+        return canvas
+
+    @staticmethod
+    def _process_image(
+        img: Image.Image,
+        object_name: str = "",
+        description: str = "",
+    ) -> Image.Image:
+        """Remove the backdrop, then crop and scale the sprite to fill the cell.
 
         Stage 1 keys out pixels within Euclidean distance 0.70 of #FF00FF in
         normalized RGB, the same metric as the legacy Godot client. The global
         threshold is left at 0.70 because a higher value punches holes in
-        legitimate purple and pink interiors.
+        legitimate purple and pink interiors. If the corners agree on a different
+        uniform color, that backdrop is flood-filled out too.
 
         Stage 2 looks at leftover pixels within 2px of a transparent neighbor.
         If a pixel is more magenta than the median of its opaque neighbors, it
         is treated as fringe: hard-keyed up to distance 0.85, otherwise R and B
         are pulled down toward G and alpha is faded. Interior purple and pink
         stay intact because their neighbors are similarly colored.
+
+        Stage 3 crops to the opaque bounding box and scales to the original size
+        with nearest-neighbour sampling: terrain fills the cell with no padding,
+        characters and props keep 6% padding and their aspect ratio.
         """
         img = img.convert("RGBA")
         if img.width < 8 or img.height < 8:
@@ -845,6 +1021,10 @@ class SpriteManager:
                 if (r / 255.0 - 1.0) ** 2 + (g / 255.0) ** 2 + (b / 255.0 - 1.0) ** 2 < hard_sq:
                     pixels[x, y] = (r, g, b, 0)
 
+        img = SpriteManager._key_uniform_corner(img)
+        img = SpriteManager._clean_edges(img)
+        terrain = SpriteManager._is_terrain(object_name, description, img)
+        img = SpriteManager._crop_to_fill(img, terrain)
         return SpriteManager._clean_edges(img)
 
     @staticmethod
