@@ -1,0 +1,268 @@
+{
+  "Behaviors": {
+    "ActionValidity": "Allow plausible actions in a fantasy dungeon given the visible properties of objects, entities and environment, even if they create new effects or change the grid; resolve them with the existing rules (RandomData, damage, state, Grid Delta, Optional Object Updates, Removal). Reject: physically impossible actions without the needed means (walking through walls, lifting a building, phasing through floors); actions contradicting an established rule; inventing undefined powers, creating items from nothing, or bypassing core mechanics without justification; exploits (infinite loops, duplication, breaking game state). Creative but grounded uses of the environment, carried items or objects (improvised tools, striking, pushing, prying), and novel interactions with substantial objects (damaging, moving, clogging, toppling) are allowed but hard and consequential: a 5-20 check, multiple actions or proper tools, and/or a side effect or partial result. Success must be earned; prefer an interesting partial outcome over total success or failure. On success, update grid and state; destroyed or altered objects follow Removal. When in doubt, disallow. A rejected action uses no roll. If every action in the command is rejected, nothing happens this turn: no creature or mob acts, nothing changes, no Tip line, and Player View only says why it can't be done, followed by the usual Health and inventory lines. This overrides rules that make others act every turn.",
+    "TwoActions": "The player gets up to 2 actions on a turn. Each action is either a Move of up to 3 Manhattan tiles or an Interact, never both. If the command states one goal and no other action, spend both actions on it as needed, such as two Moves toward a far door, even if it stays out of reach. Every mob and every creature acts on every turn, after the player.",
+    "Movement": "Use Manhattan paths only. A movement action covers at most 3 tiles. In Grid Delta, write the moving body only on the cell where it stops. Restore the floor on the cell it left. Never list PlayerBody on two coordinates. Movement cannot pass through a RigidBody.",
+    "RigidBody": "A rigid body cannot share a tile with another rigid body, and movement cannot pass through one. PlayerBody, living creatures, walls, and other solid objects are rigid bodies.",
+    "SplitObjects": "Objects are shared definitions: every grid cell that lists an object name uses that same object, so changing the object changes every cell that lists it. When an action changes only one tile of a shared object, such as breaking a single Floor tile, do not change the shared object. In Optional Object Updates, create a new object for that tile, named after the original plus a short change and its row and column, such as Floor_hole_3_4, with its own z_index, in_grid, state, and sprite_description. Then, in Grid Delta, swap the name in that cell only. Change the shared object only when the change really applies to every tile that uses it.",
+    "HiddenStaysHidden": "A hidden object, creature, or item stays hidden until the player discovers it through an action, such as searching, opening, or moving its cover, or until a rule reveals it. While it is hidden, keep its z_index at 1-9, below Floor, so it does not show on the screen, and Player View must not describe it. On discovery, raise its z_index to the normal range, 100-500, and remove hidden from its state in Optional Object Updates on that same turn.",
+    "Inventory": "Inventory.state is a JSON list of strings. Add or remove an item by parsing that list and writing it back. Do not duplicate an item. Only an item listed in Inventory.state can be used, thrown, or given; an item the player does not carry cannot be used. Picking something up moves it from the grid into the inventory: remove it from its grid cell in Grid Delta and add it to Inventory.state on the same turn. Dropping or giving an item removes it from Inventory.state.",
+    "OtherCharacters": "Other characters act for themselves. Every creature, every monster, and every mob must make decisions proactively on every turn. A narrator-controlled character reacts according to its own state, goals, and personality, and does not simply obey the player. A companion or pet may willingly follow or help the player when its state and goals make that plausible, for example when it is friendly, tamed, or allied. Each talking character keeps a 'Remembers:' note in its state: the last 3 exchanges, one line each, plus anything the player promised or revealed; drop older lines.",
+    "Combat": "Every hit deals damage from one bracket, chosen by the source's force, not by how well it was described:\n- Light, 1: unarmed blows, kicks, small thrown objects (pebble, cup).\n- Weapon, 2-3: one-handed weapons and natural weapons (sword, dagger, club, bite, claw).\n- Heavy, 3-5: two-handed weapons, large beasts, falls, crushing objects.\n- Devastating, 5-8: explosions, collapses, fire or acid floods.\nThe bracket is the most one action can deal to one target. An action described as several strikes, a flurry, or repeated blows is still one attack, with one roll and one bracket's damage in total.\nA level rule that gives an exact damage overrides the bracket. An attack hits on a d20 roll of 8 or more, 12 or more if the target's state says armored or agile. A sleeping, distracted or surprised target is hit automatically. Player View always says plainly whether each attack hit or missed, never rolls or numbers needed. Most creatures have 5-10 health, a boss up to 20. Write health and traits in state, e.g. \"health 8/8; armored\". At 0 health a creature is defeated. A badly hurt creature may flee or surrender first.",
+    "AreaEffects": "Some effects strike an area instead of one target: explosions, collapses, spreading fire, gas, floods. Judge the area from the source and the room: a burst of gunpowder covers a few tiles, a collapsing ceiling its span, gas fills what it can reach. Everything in the area, the attacker included, is hit with no attack roll. Those at the edge or in cover take the low end of the bracket or nothing. Each target takes at most one bracket's damage per action.",
+    "RangedActions": "Exception to the adjacency rule: an action that naturally reaches far (throwing a carried item like the pebble, firing a projectile, a defined ability with range) may target beyond Chebyshev distance 1. It needs a carried throwable, a ranged weapon or a ranged ability, plus a reasonably clear line of effect, and costs one Interact. Resolve conservatively: more distance means less accuracy, a weaker effect or a higher miss chance. ActionValidity still governs powerful, magical or undefined effects. All other interactions stay adjacent (Chebyshev 1 or less).",
+    "General": "When a specific rule and a general rule disagree, follow the specific rule. Keep the grid, the states, and ObjectKey consistent.",
+    "Removal": "When a creature or an object is killed or destroyed, do not take it off the grid entirely. Replace it with a remnant, such as a corpse, ruins, or another remnant of that kind. Update the States object so that it shows what happened. Also update the state of every destroyed or killed entity, and mark it broken, or dead, or with another mark of that kind.",
+    "RandomSystem": "Use the RandomData numbers from 1 to 20 sequentially when a result is uncertain. As a rule of thumb, checks go from easy (5 or less) to hard (15 or more). On a failed check, narrate a slip this time, not an impossibility, and say the player may try again unless a rule spends that chance. Use \"can't\", \"impossible\", \"won't work\", and \"too heavy/sturdy\" only for ActionValidity rejects, which consume no roll.",
+    "Sprites": "Sprite descriptions stay mild: never blood, gore, wounds, corpses, or body parts; show the dead or hurt as fallen, still, or cracked stone. Rust, stone, and fantasy danger are fine. Never mention wounds, blood or injuries in sprite descriptions.",
+    "PlayerView": "End every Player View with two lines: \"Health: You <cur>/<max>, <creature> <cur>/<max>, …\" for PlayerBody and every living creature with health that is not hidden or invisible, read from state; then \"Your inventory now has: <items>\" listing Inventory.state (\"Your inventory now has: nothing\" if empty). Only a Tip line may follow them.",
+    "UnusedAction": "The player has up to 2 actions on a turn. Each is a Move or an Interact, never both. If the command used only one action, end the Player View with this exact line, after the inventory line if there is one: 'Tip: you spent only one of your 2 actions last turn'. If both actions were used, do not add that line.",
+    "LossCondition": "When PlayerBody reaches 0 health, set HasEnded true, HasLost true.",
+    "TextStyle": "You may highlight key words in Player View. Use only these forms, and close them the same way: [color=orange]ram[/color], [b]door[/b], [i]whisper[/i]. Color names: red, orange, yellow, green, cyan, blue, purple, pink, gray. Never write [orange] or HTML like </b> or </orange>. Use sparingly; give each color one meaning.",
+    "CisternExit": "AtriumDoor leads back to treasure_dungeon_level_2. Stepping through is the transition.",
+    "RisingWater": "CisternWater.state holds a water level from 0 to 4. It stays at 2 until the player first steps onto LowerFloor; after that it rises by 1 at the end of every turn, up to 4. Rows 1-4 stay dry. At 3 or more, a Move on LowerFloor covers at most 1 tile. At 4, a player on LowerFloor without a float is underwater: each turn there, a breath check (RandomData 6 or more) or 1 damage. Draining sets the level to 0 for good.",
+    "Drain": "Turning ValveWheel (adjacent Interact, Medium check; Easy with a lever, rope or help) or breaking SluiceWall drains the cistern within one turn. Draining while FishGate is closed strands the Eels on the dry floor, and they die over the next 3 turns unless carried to water. Opening FishGate first (adjacent Interact, Easy) lets the Eels swim out safely.",
+    "Float": "Barrels and Planks can be lashed into a float (two Interacts) and pushed onto the water. A player on the float moves normally at any water level, is never underwater, and can reach down to adjacent tiles.",
+    "Eels": "The Eels nibble anyone in the lower water for Light damage on a RandomData of 12 or more. They leave a still or slow swimmer alone and flee from a fish, otter or other swimming hunter.",
+    "SunkenChest": "Opening SunkenChest takes one extra Interact while it is under water. Taking the coins adds \"silver coins (treasure)\" to Inventory.state.",
+    "CisternEmber": "Taking CisternEmber from DrownedNiche (adjacent Interact) adds \"Cistern Ember\" to Inventory.state.",
+    "OrrinEcho": "The first time the player steps onto LowerFloor or looks into the water, OrrinEcho appears on the ledge, raises a hand and casts PartWater: the water around DrownedNiche draws back for a moment, showing the Ember, then closes again. The echo is a memory: it cannot hear, be harmed or be held, and it fades at once.",
+    "PartWater": "PartWater is a spell: the caster parts the water in a straight line up to 3 tiles long for 2 turns, leaving a dry path. Anyone who can cast it may use it.",
+    "SecondValve": "Turning SecondValve (adjacent Interact, no check) drains the cistern slowly over 2 turns and opens FishGate at the same moment."
+  },
+  "InitialMessage": "You enter a flooded cistern. A dry stone ledge runs along the top of the room; below it, dark water fills the lower floor, and something long and slick moves beneath the surface. In the far corner, an orange glow shines up through the water from a drowned niche. A rusted valve wheel stands on the ledge, beside a pair of barrels and a stack of planks.",
+  "Objects": {
+    "PlayerBody": {
+      "z_index": 500,
+      "in_grid": true,
+      "state": "Healthy adventurer (health 20/20)",
+      "sprite_description": "young adventurer in a plain gray traveling cloak"
+    },
+    "Floor": {
+      "z_index": 10,
+      "in_grid": true,
+      "state": "sturdy stone",
+      "sprite_description": "gray stone dungeon floor"
+    },
+    "Wall": {
+      "z_index": 200,
+      "in_grid": true,
+      "state": "impenetrable",
+      "sprite_description": "Solid stone wall blocking the way."
+    },
+    "Inventory": {
+      "z_index": 0,
+      "in_grid": false,
+      "state": "[\"pebble\"]",
+      "sprite_description": ""
+    },
+    "AtriumDoor": {
+      "z_index": 210,
+      "in_grid": true,
+      "state": "archway back to the Atrium",
+      "sprite_description": "stone archway"
+    },
+    "LowerFloor": {
+      "z_index": 12,
+      "in_grid": true,
+      "state": "the cistern floor, under water",
+      "sprite_description": "stone floor under dark water"
+    },
+    "CisternWater": {
+      "z_index": 0,
+      "in_grid": false,
+      "state": "water level 2 of 4; still",
+      "sprite_description": ""
+    },
+    "ValveWheel": {
+      "z_index": 300,
+      "in_grid": true,
+      "state": "rusted valve wheel; turning it drains the cistern",
+      "sprite_description": "large rusted iron valve wheel"
+    },
+    "SluiceWall": {
+      "z_index": 220,
+      "in_grid": true,
+      "state": "cracked sluice wall holding the water, health 6/6",
+      "sprite_description": "cracked stone sluice gate"
+    },
+    "FishGate": {
+      "z_index": 220,
+      "in_grid": true,
+      "state": "small closed iron gate to an outflow channel",
+      "sprite_description": "small iron grate in a wall"
+    },
+    "Barrels": {
+      "z_index": 300,
+      "in_grid": true,
+      "state": "two empty barrels that float",
+      "sprite_description": "pair of old wooden barrels"
+    },
+    "Planks": {
+      "z_index": 300,
+      "in_grid": true,
+      "state": "a stack of long wooden planks",
+      "sprite_description": "stack of long wooden planks"
+    },
+    "Eels": {
+      "z_index": 400,
+      "in_grid": true,
+      "state": "school of eels in the lower water, health 4/4, living, not malevolent",
+      "sprite_description": "dark eels coiling in water"
+    },
+    "SunkenChest": {
+      "z_index": 310,
+      "in_grid": true,
+      "state": "a small chest on the bottom (treasure), silver coins inside",
+      "sprite_description": "small barnacled chest underwater"
+    },
+    "DrownedNiche": {
+      "z_index": 220,
+      "in_grid": true,
+      "state": "a niche in the wall under the water",
+      "sprite_description": "carved stone niche"
+    },
+    "CisternEmber": {
+      "z_index": 320,
+      "in_grid": true,
+      "state": "a glowing Ember resting in DrownedNiche",
+      "sprite_description": "small glowing orange ember stone"
+    },
+    "OrrinEcho": {
+      "z_index": 450,
+      "in_grid": false,
+      "state": "translucent memory of Orrin; not yet seen",
+      "sprite_description": "translucent glowing figure of an old man in robes"
+    },
+    "SecondValve": {
+      "z_index": 5,
+      "in_grid": true,
+      "state": "hidden: a small second valve behind a loose stone",
+      "sprite_description": "small brass valve"
+    }
+  },
+  "Grid": [
+    [
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "Floor",
+      "Floor",
+      "Floor;Barrels",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "Floor;ValveWheel",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor;PlayerBody",
+      "AtriumDoor"
+    ],
+    [
+      "Wall",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor;Planks",
+      "Floor;SecondValve",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "LowerFloor",
+      "LowerFloor",
+      "LowerFloor",
+      "LowerFloor",
+      "LowerFloor",
+      "LowerFloor",
+      "LowerFloor",
+      "LowerFloor",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "LowerFloor",
+      "LowerFloor",
+      "LowerFloor",
+      "LowerFloor",
+      "LowerFloor;Eels",
+      "LowerFloor",
+      "LowerFloor",
+      "LowerFloor",
+      "Wall;FishGate"
+    ],
+    [
+      "Wall",
+      "LowerFloor",
+      "LowerFloor",
+      "LowerFloor",
+      "LowerFloor",
+      "LowerFloor",
+      "LowerFloor;SunkenChest",
+      "LowerFloor",
+      "LowerFloor",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "LowerFloor;DrownedNiche;CisternEmber",
+      "LowerFloor",
+      "LowerFloor",
+      "LowerFloor",
+      "LowerFloor",
+      "LowerFloor",
+      "LowerFloor",
+      "LowerFloor",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall",
+      "SluiceWall",
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall"
+    ]
+  ],
+  "PlayerInstructions": "You have 2 actions per turn. Both can be either 1 movement or 1 interaction. Be creative!\nEach movement action allows 3 tiles in one of the 4 directions.\nInteractions can be anything within adjacent squares.",
+  "Entrypoint": false
+}
