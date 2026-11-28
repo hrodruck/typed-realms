@@ -25,7 +25,7 @@
     "PlayerBody": {
       "z_index": 500,
       "in_grid": true,
-      "state": "Healthy warrior (health 20/20)",
+      "state": "Healthy warrior (health 20/20); armored",
       "sprite_description": "armored adventurer with flowing red cape. Their armor is dark."
     },
     "Floor": {
