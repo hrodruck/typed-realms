@@ -178,7 +178,7 @@
     "PlayerBody": {
       "in_grid": true,
       "sprite_description": "armored adventurer with flowing red cape. Their armor is dark.",
-      "state": "Healthy warrior (health 20/20)",
+      "state": "Healthy warrior (health 20/20); armored",
       "z_index": 100
     },
     "Poem": {
