@@ -1,8 +1,8 @@
-# Prompt Warrior
+# Typed Realms
 
-An LLM-narrated grid dungeon game. Players type natural-language commands; a FastAPI server asks a language model to advance the world, then a thin Godot 4 client renders the grid, the narrative, and generated sprites.
+Typed Realms is an engine for LLM-driven persistent text-and-grid worlds, authored by typing.
 
-Play it at [https://www.rodmel.me/godot/index.html](https://www.rodmel.me/godot/index.html).
+**Prompt Warrior** is the game built on it — a playable demo at [https://www.rodmel.me/godot/](https://www.rodmel.me/godot/). You type natural-language commands; a FastAPI server asks a language model to advance the world; a thin Godot 4 client renders the grid, the narrative, and generated sprites.
 
 ## Local setup
 
