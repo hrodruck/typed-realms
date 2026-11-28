@@ -4,11 +4,11 @@ from __future__ import annotations
 
 import json
 import re
-from typing import Dict
+from typing import Dict, Mapping
 
 MAX_RULE_COUNT = 40
 KEY_MAX_LEN = 64
-VALUE_MAX_LEN = 2000
+VALUE_MAX_LEN = 4000
 MAX_PAYLOAD_BYTES = 32 * 1024
 
 _KEY_PATTERN = re.compile(r"^[A-Za-z][A-Za-z0-9_]*$")
@@ -18,8 +18,31 @@ class BehaviorsValidationError(ValueError):
     """Raised when a behaviors dict fails structural validation."""
 
 
-def validate_behaviors_dict(behaviors: Dict[str, str]) -> Dict[str, str]:
+def long_rule_keys(behaviors: Mapping[str, str]) -> list[str]:
+    """Names of the rules whose text is over VALUE_MAX_LEN characters (after trimming)."""
+    return [
+        str(k).strip()
+        for k, v in behaviors.items()
+        if isinstance(v, str) and len(v.strip()) > VALUE_MAX_LEN
+    ]
+
+
+def validate_behaviors_dict(
+    behaviors: Dict[str, str],
+    *,
+    allow_long_rules: bool = False,
+    unchanged_from: Mapping[str, str] | None = None,
+) -> Dict[str, str]:
     """Validate and return a normalized copy of the behaviors dict.
+
+    The per-rule length limit (VALUE_MAX_LEN) is a cost guard and stays enforced by default.
+    Two opt-outs exist for read-only or already-saved text, never for a new or edited rule:
+
+    - ``allow_long_rules``: skip the limit (opening/viewing a level; the rule count and the
+      total payload size caps still apply).
+    - ``unchanged_from``: skip the limit only for a rule whose trimmed text is identical to
+      the same rule in this baseline (a patch that leaves an existing long rule alone). New
+      or edited rules are still held to the limit.
 
     Raises BehaviorsValidationError with a user-facing message on failure.
     """
@@ -61,7 +84,11 @@ def validate_behaviors_dict(behaviors: Dict[str, str]) -> Dict[str, str]:
             raise BehaviorsValidationError(
                 f"Rule key '{key[:20]}…' exceeds maximum length of {KEY_MAX_LEN}."
             )
-        if len(value) > VALUE_MAX_LEN:
+        if (
+            len(value) > VALUE_MAX_LEN
+            and not allow_long_rules
+            and not _same_as_baseline(key, value, unchanged_from)
+        ):
             raise BehaviorsValidationError(
                 f"Rule '{key}' value exceeds maximum length of {VALUE_MAX_LEN} characters."
             )
@@ -78,3 +105,11 @@ def validate_behaviors_dict(behaviors: Dict[str, str]) -> Dict[str, str]:
         normalized[key] = value
 
     return normalized
+
+def _same_as_baseline(key: str, value: str, baseline: Mapping[str, str] | None) -> bool:
+    if not baseline:
+        return False
+    for base_key, base_value in baseline.items():
+        if isinstance(base_key, str) and base_key.strip() == key and isinstance(base_value, str):
+            return base_value.strip() == value
+    return False

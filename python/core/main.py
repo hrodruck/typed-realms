@@ -1250,7 +1250,10 @@ async def validate_level_behaviors(
     entry["last_activity"] = time.time()
 
     try:
-        normalized = validate_behaviors_dict(body.behaviors)
+        # Opening a level must not be blocked by long rules (the client shows a warning).
+        # The length limit is still enforced by every save path (apply, register, sync,
+        # cheat mode, patches); count and payload-size caps and moderation still apply here.
+        normalized = validate_behaviors_dict(body.behaviors, allow_long_rules=True)
     except BehaviorsValidationError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
 

@@ -141,7 +141,7 @@ async def test_tenth_level_ok_eleventh_rejected(quota):
     client = FakeClient(eleventh, eleventh)
     out = await ask(client, quota, level=level, library=library, published={"99_level_template": TEMPLATE})
     assert out.changes == []
-    assert f"at most {DUNGEON_MAX_LEVELS} levels" in out.patch_error and "11 levels" in out.patch_error
+    assert f"at most {DUNGEON_MAX_LEVELS} scenes" in out.patch_error and "11 scenes" in out.patch_error
 
 
 async def test_read_round_sends_full_levels(quota):
