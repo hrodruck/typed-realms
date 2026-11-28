@@ -742,9 +742,17 @@ def test_process_image_keys_near_magenta():
     img.putpixel((8, 8), (250, 10, 250, 255))
     img.putpixel((16, 16), (40, 180, 50, 255))
     out = SpriteManager._process_image(img)
+    assert out.size == (32, 32)
     assert out.getpixel((0, 0))[3] == 0
-    assert out.getpixel((8, 8))[3] == 0
-    assert out.getpixel((16, 16)) == (40, 180, 50, 255)
+    assert out.getpixel((31, 31))[3] == 0
+    # The remaining green pixel is cropped and scaled to fill the cell (with padding).
+    assert out.getpixel((16, 16))[:3] == (40, 180, 50)
+    # Near-magenta must not survive as an opaque pixel.
+    for y in range(32):
+        for x in range(32):
+            r, g, b, a = out.getpixel((x, y))
+            if a > 0:
+                assert not (r > 200 and b > 200 and g < 30)
 
 
 def test_process_image_despills_antialiased_fringe():
@@ -779,10 +787,18 @@ def test_process_image_despills_antialiased_fringe():
             r, g, b, a = pixels[x, y]
             if (r, g, b) == (255, 0, 255):
                 pixels[x, y] = (r, g, b, 0)
-    assert _count_edge_spill(img) > 80
+    before = _count_edge_spill(img)
+    assert before > 80
     out = SpriteManager._process_image(img)
     assert out.getpixel((32, 32)) == (130, 130, 130, 255)
-    assert _count_edge_spill(out) <= 40
+    assert out.getpixel((0, 0))[3] == 0
+    # Crop-to-fill can enlarge leftover fringe, so the old 40-pixel cap no longer holds.
+    # The halo must still shrink, and the interior of the disc must stay clean gray.
+    assert _count_edge_spill(out) < before
+    # A box well inside the disc; the bounding box itself is square around a circle.
+    for y in range(24, 41):
+        for x in range(24, 41):
+            assert out.getpixel((x, y)) == (130, 130, 130, 255)
 
 
 def test_process_image_preserves_purple_and_pink_content():
@@ -805,3 +821,61 @@ def test_process_image_preserves_purple_and_pink_content():
     assert out_pink.getpixel((32, 32)) == (255, 200, 210, 255)
     assert out_pink.getpixel((16, 16)) == (255, 200, 210, 255)
     assert out_pink.getpixel((0, 0))[3] == 0
+
+def _opaque_bbox(img: Image.Image, min_alpha: int = 16):
+    return SpriteManager._opaque_bbox(img, min_alpha=min_alpha)
+
+
+def test_process_image_crops_props_with_padding():
+    img = Image.new("RGBA", (64, 64), (255, 0, 255, 255))
+    ImageDraw.Draw(img).rectangle([16, 20, 31, 51], fill=(40, 180, 50, 255))
+    out = SpriteManager._process_image(img, object_name="Hero", description="a goblin")
+    assert out.size == (64, 64)
+    assert out.getpixel((0, 0))[3] == 0
+    assert out.getpixel((63, 63))[3] == 0
+    bbox = _opaque_bbox(out)
+    assert bbox is not None
+    left, top, right, bottom = bbox
+    # Tall 1:2 content fits the inner 88% on the long side; the short side stays centered.
+    assert 2 <= top <= 6
+    assert 58 <= bottom <= 62
+    assert abs(left - (64 - right)) <= 1
+    assert (bottom - top) - (right - left) >= 8
+    assert out.getpixel((32, 32))[:3] == (40, 180, 50)
+
+
+def test_process_image_fills_terrain_with_no_padding():
+    img = Image.new("RGBA", (64, 64), (255, 0, 255, 255))
+    ImageDraw.Draw(img).rectangle([8, 8, 55, 55], fill=(110, 110, 120, 255))
+    out = SpriteManager._process_image(img, object_name="Floor", description="gray stone dungeon floor")
+    assert out.size == (64, 64)
+    opaque = [
+        out.getpixel((x, y))
+        for y in range(64)
+        for x in range(64)
+        if out.getpixel((x, y))[3] > 0
+    ]
+    assert len(opaque) == 64 * 64
+    assert all(px == (110, 110, 120, 255) for px in opaque)
+    assert SpriteManager._is_terrain("Wall", "Solid stone wall blocking the way.")
+    assert SpriteManager._is_terrain("CisternWater", "")
+    assert SpriteManager._is_terrain("GildedTile", "")
+    assert SpriteManager._is_terrain("SluiceWall", "")
+    assert not SpriteManager._is_terrain("Hero", "a goblin")
+    assert not SpriteManager._is_terrain("Chest", "a wooden chest")
+
+
+def test_process_image_keys_uniform_corner_color():
+    img = Image.new("RGBA", (64, 64), (20, 20, 20, 255))
+    ImageDraw.Draw(img).rectangle([16, 16, 47, 47], fill=(200, 40, 40, 255))
+    out = SpriteManager._process_image(img, object_name="Torch", description="a red banner")
+    assert out.getpixel((0, 0))[3] == 0
+    assert out.getpixel((63, 0))[3] == 0
+    assert out.getpixel((32, 32))[:3] == (200, 40, 40)
+    # The dark backdrop must not remain as a gutter around the banner.
+    for y in range(64):
+        for x in range(64):
+            r, g, b, a = out.getpixel((x, y))
+            if a > 0:
+                assert (r, g, b) == (200, 40, 40)
+

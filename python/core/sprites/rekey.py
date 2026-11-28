@@ -151,3 +151,27 @@ def start_magenta_rekey_in_background(cache_dir: Path) -> Optional[threading.Thr
     )
     thread.start()
     return thread
+
+
+def run_sprite_cache_jobs_once(cache_dir: Path) -> None:
+    """Run pending one-time cache migrations in order (magenta re-key, then crop-to-fill)."""
+    from core.sprites.crop_fill import run_crop_fill_once
+
+    run_magenta_rekey_once(cache_dir)
+    run_crop_fill_once(cache_dir)
+
+
+def start_sprite_cache_jobs_in_background(cache_dir: Path) -> Optional[threading.Thread]:
+    """Start pending cache migrations on one daemon thread so the two passes never overlap."""
+    if os.getenv("SPRITE_REKEY_ON_STARTUP", "1").strip().lower() in ("0", "false", "no", "off"):
+        return None
+    from core.sprites.crop_fill import MARKER_NAME as CROP_MARKER
+
+    cache_dir = Path(cache_dir)
+    if (cache_dir / MARKER_NAME).exists() and (cache_dir / CROP_MARKER).exists():
+        return None
+    thread = threading.Thread(
+        target=run_sprite_cache_jobs_once, args=(cache_dir,), name="sprite-cache-jobs", daemon=True
+    )
+    thread.start()
+    return thread
