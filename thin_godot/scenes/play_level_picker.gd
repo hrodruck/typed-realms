@@ -12,11 +12,11 @@ const DEFAULT_LEVEL := "00_one_tool"
 ## Player-friendly names for the published entrypoints. Anything else gets a tidied-up file name.
 const DISPLAY_NAMES := {
 	"00_one_tool": "The One Tool",
-	"01_treasure_dungeon": "Treasure Dungeon",
+	"01_treasure_dungeon": "Treasure Realm",
 	"03_chess": "Chess",
 	"05_poem": "Poems",
 	"07_hall_of_inspiration": "Hall of Inspiration",
-	"99_level_template": "Level Template",
+	"99_level_template": "Scene Template",
 }
 
 ## Order of the published entrypoints in the picker; any other entrypoint follows, alphabetically.
@@ -81,7 +81,7 @@ func _ready() -> void:
 	if _backend and _backend.has_signal("catalog_received"):
 		if not _backend.catalog_received.is_connected(_on_catalog_received):
 			_backend.catalog_received.connect(_on_catalog_received)
-	_picker_title.text = "More levels"
+	_picker_title.text = "More realms"
 	_build_start_view()
 	_build_back_button()
 	hide()
@@ -129,7 +129,7 @@ func _build_start_view() -> void:
 	vbox.add_child(title)
 
 	var tagline := Label.new()
-	tagline.text = "A dungeon that listens."
+	tagline.text = "A realm that listens."
 	tagline.add_theme_font_size_override("font_size", 18)
 	tagline.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	vbox.add_child(tagline)
@@ -153,7 +153,7 @@ func _build_start_view() -> void:
 
 	more_levels_button = Button.new()
 	more_levels_button.name = "MoreLevelsButton"
-	more_levels_button.text = "More levels"
+	more_levels_button.text = "More realms"
 	more_levels_button.custom_minimum_size = Vector2(0, 40)
 	more_levels_button.add_theme_font_size_override("font_size", 18)
 	more_levels_button.pressed.connect(_on_more_levels_pressed)

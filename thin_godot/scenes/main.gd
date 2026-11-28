@@ -194,7 +194,7 @@ func _check_level_sanity(grid: Array, objects: Dictionary) -> void:
 		looks_bad = true
 
 	if looks_bad and status_label:
-		status_label.text = "Warning: level data may be invalid (possibly from a custom edit in the Level Editor). The game may not behave correctly."
+		status_label.text = "Warning: scene data may be invalid (possibly from a custom edit in the Scene Editor). The game may not behave correctly."
 		# Keep the message visible for a bit; normal status updates will overwrite on next turn
 
 
@@ -318,7 +318,7 @@ func _setup_smart_assistant() -> void:
 		smart_assistant_button = Button.new()
 		smart_assistant_button.name = "SmartAssistantButton"
 		smart_assistant_button.text = "Smart Assistant"
-		smart_assistant_button.tooltip_text = "Edit this level with the AI assistant."
+		smart_assistant_button.tooltip_text = "Edit this scene with the AI assistant."
 		smart_assistant_button.anchor_left = 1.0
 		smart_assistant_button.anchor_right = 1.0
 		smart_assistant_button.offset_left = -150.0

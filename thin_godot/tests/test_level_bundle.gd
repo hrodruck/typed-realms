@@ -101,7 +101,7 @@ func _test_conflict_plan_and_apply() -> void:
 	var result := Bundle.apply_import(levels, existing, {"old_one": Bundle.DECISION_OVERWRITE}, save_fn)
 	_check(saved == ["old_one", "new_one"], "overwrite + new saved, undecided conflict skipped (got %s)" % str(saved))
 	_check(Array(result["skipped"]) == ["old_two"], "skip reported")
-	_check(Bundle.import_summary(result, []).begins_with("Imported 2 levels"), "summary text")
+	_check(Bundle.import_summary(result, []).begins_with("Imported 2 scenes"), "summary text")
 
 
 func _test_editor_import_asks_on_conflict() -> void:

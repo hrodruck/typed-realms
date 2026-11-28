@@ -80,22 +80,22 @@ var _pending_zip_bytes := PackedByteArray()
 
 # Tabs (Levels, Grid, Objects, Behaviors), built in code from the scene's sections.
 enum Tab { GRID, OBJECTS, BEHAVIORS, LEVELS }
-const TAB_TITLES := ["Grid", "Objects", "Behaviors", "Levels"]
+const TAB_TITLES := ["Grid", "Objects", "Behaviors", "Scenes"]
 ## One line at the top of every tab.
 const PLAIN_WORDS_BANNER := "Describe anything in plain words. The game will try to make it real."
 const TAB_HELP := {
 	Tab.LEVELS: [
-		"This level: give it a name, tick Entrypoint if it is the first room of a dungeon, and write what the player reads on arrival.",
-		"Load Current takes the room you are playing; Load Template starts from the standard rules.",
-		"Save (bottom) stores the level in your library and applies it to the room you are playing.",
-		"Your library (further down) keeps every saved level with its last 30 versions. Import or download whole dungeons there.",
+		"This scene: give it a name, tick Entrypoint if it is the first scene of a realm, and write what the player reads on arrival.",
+		"Load Current takes the scene you are playing; Load Template starts from the standard rules.",
+		"Save (bottom) stores the scene in your library and applies it to the scene you are playing.",
+		"Your library (further down) keeps every saved scene with its last 30 versions. Import or download whole realms there.",
 	],
 	Tab.GRID: [
-		"The room is drawn like the game. Click a tile to see what is on it and remove things.",
+		"The scene is drawn like the game. Click a tile to see what is on it and remove things.",
 		"Drag an object from the palette onto a tile to add it. Or click an object in the palette, then click tiles.",
 		"Click the selected object again, empty palette space, or press Esc to stop placing; then clicking a tile only shows what is on it.",
 		"The palette lists objects with 'On the map' ticked. Create or edit objects in the Objects tab.",
-		"The grid size is fixed per level. 'Edit as text' shows each tile as names separated by ';' (e.g. Floor;Chest).",
+		"The grid size is fixed per scene. 'Edit as text' shows each tile as names separated by ';' (e.g. Floor;Chest).",
 	],
 	Tab.OBJECTS: [
 		"Objects are shared definitions: every tile that uses a name uses the same object, so editing it changes every tile.",
@@ -196,7 +196,7 @@ func open(reopen_level: String = "") -> void:
 	_clear_error()
 	_set_busy(false)
 	_level_name = ""
-	title_label.text = "Level Editor"
+	title_label.text = "Scene Editor"
 	_clear_all_sections()
 	move_to_front()
 	show()
@@ -238,7 +238,7 @@ func close() -> void:
 func _clear_all_sections() -> void:
 	_level_name = ""
 	level_name_edit.text = ""
-	title_label.text = "Level Editor"
+	title_label.text = "Scene Editor"
 	initial_message_edit.text = ""
 	player_instructions_edit.text = ""
 	entrypoint_check.set_pressed_no_signal(false)
@@ -259,7 +259,7 @@ func _on_load_current_pressed() -> void:
 	if _backend.has_method("fetch_level_snapshot"):
 		_backend.fetch_level_snapshot()
 	else:
-		_show_error("Backend does not support level snapshot.")
+		_show_error("Backend does not support scene snapshot.")
 		_set_busy(false)
 
 
@@ -269,9 +269,9 @@ func _on_level_snapshot_received(data: Dictionary) -> void:
 	_level_name = str(data.get("level_name", ""))
 	level_name_edit.text = _level_name
 	if _level_name != "":
-		title_label.text = "Level Editor — %s" % _level_name
+		title_label.text = "Scene Editor — %s" % _level_name
 	else:
-		title_label.text = "Level Editor"
+		title_label.text = "Scene Editor"
 	var level_data := _normalize_level_dict(data)
 	_begin_validation(level_data, PendingAction.LOAD)
 
@@ -293,7 +293,7 @@ func _on_load_template_pressed() -> void:
 		return
 	_level_name = "level_template"
 	level_name_edit.text = _level_name
-	title_label.text = "Level Editor — Template"
+	title_label.text = "Scene Editor — Template"
 	var normalized := _normalize_level_dict(parsed)
 	normalized["level_name"] = _level_name
 	_begin_validation(normalized, PendingAction.LOAD)
@@ -345,7 +345,7 @@ func _load_from_json_text(text: String, filename: String = "") -> void:
 		return
 	_level_name = _level_name_for_upload(parsed, filename)
 	level_name_edit.text = _level_name
-	title_label.text = "Level Editor — %s" % _level_name
+	title_label.text = "Scene Editor — %s" % _level_name
 	var normalized := _normalize_level_dict(parsed)
 	normalized["level_name"] = _level_name
 	_begin_validation(normalized, PendingAction.LOAD)
@@ -363,7 +363,7 @@ func _on_download_pressed() -> void:
 ## Two more save buttons next to Save (built in code, so LevelEditorScreen.tscn is unchanged).
 func _build_partial_save_buttons() -> void:
 	save_button.text = "Save grid and behaviors"
-	save_button.tooltip_text = "Save the whole level as a new library version and apply it to the room."
+	save_button.tooltip_text = "Save the whole scene as a new library version and apply it to the scene."
 	save_grid_button = Button.new()
 	save_grid_button.name = "SaveGridButton"
 	save_grid_button.text = "Save grid only"
@@ -407,7 +407,7 @@ func _on_save_pressed(part: String = LevelData.PART_ALL) -> void:
 	var save_name := str(assembled.get("level_name", "")).strip_edges()
 	var note := Versions.MANUAL_SAVE if part == LevelData.PART_ALL else "manual save (%s)" % LevelData.part_label(part)
 	if not LevelLibrary.save_level(save_name, assembled, note):
-		_show_error("Failed to save level to local library.")
+		_show_error("Failed to save scene to local library.")
 		return
 
 	_refresh_library_list(save_name)
@@ -439,7 +439,7 @@ func _on_cancel_pressed() -> void:
 
 func _on_level_name_changed(new_text: String) -> void:
 	var title_name := new_text.strip_edges()
-	title_label.text = "Level Editor — %s" % title_name if title_name != "" else "Level Editor"
+	title_label.text = "Scene Editor — %s" % title_name if title_name != "" else "Scene Editor"
 
 
 func _sanitize_level_or_object_name(raw: String) -> String:
@@ -464,7 +464,7 @@ func _begin_validation(level_data: Dictionary, action: PendingAction) -> void:
 	if _backend and _backend.has_method("validate_level_behaviors"):
 		_backend.validate_level_behaviors(level_data.get("Behaviors", {}))
 	else:
-		_show_error("Backend does not support level validation.")
+		_show_error("Backend does not support scene validation.")
 		_set_busy(false)
 
 
@@ -606,10 +606,10 @@ func _assemble_level_dict() -> Dictionary:
 
 	var raw_level_name := _sanitize_level_or_object_name(level_name_edit.text)
 	if not raw_level_name.is_empty() and not _is_valid_name(raw_level_name):
-		_show_error("Level name must contain only letters, numbers and underscores.")
+		_show_error("Scene name must contain only letters, numbers and underscores.")
 		return {"_error": true}
 	if raw_level_name.length() > 64:
-		_show_error("Level name is too long (max 64 characters).")
+		_show_error("Scene name is too long (max 64 characters).")
 		return {"_error": true}
 
 	return {
@@ -628,7 +628,7 @@ func _populate_from_level(data: Dictionary) -> void:
 	_level_name = str(data.get("level_name", ""))
 	level_name_edit.text = _level_name
 	if _level_name != "":
-		title_label.text = "Level Editor — %s" % _level_name
+		title_label.text = "Scene Editor — %s" % _level_name
 	initial_message_edit.text = str(data.get("InitialMessage", ""))
 	player_instructions_edit.text = str(data.get("PlayerInstructions", ""))
 	entrypoint_check.set_pressed_no_signal(bool(data.get("Entrypoint", false)))
@@ -697,7 +697,7 @@ func _grid_cells_to_array() -> Array:
 
 func _assemble_grid() -> Dictionary:
 	if _grid_rows == 0 or _grid_cols == 0:
-		_show_error("Grid is empty. Load a level (grid size is fixed from loaded data).")
+		_show_error("Grid is empty. Load a scene (grid size is fixed from loaded data).")
 		return {"_error": true}
 	return {"Grid": _grid_cells_to_array()}
 
@@ -1121,7 +1121,7 @@ func _build_tabs() -> void:
 	title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 
 	var levels := _tab_pages[Tab.LEVELS]
-	levels.add_child(_section_heading("This level"))
+	levels.add_child(_section_heading("This scene"))
 	for node_name in ["HintLabel", "LevelNameLabel", "LevelNameEdit", "EntrypointCheck", "Toolbar"]:
 		var n := general.get_node_or_null(node_name)
 		if n:
@@ -1131,7 +1131,7 @@ func _build_tabs() -> void:
 	gap.custom_minimum_size = Vector2(0, 28)
 	levels.add_child(gap)
 	levels.add_child(HSeparator.new())
-	levels.add_child(_section_heading("Your library (all saved levels)"))
+	levels.add_child(_section_heading("Your library (all saved scenes)"))
 	_reparent(general.get_node("LibrarySection"), levels)
 
 	_reparent(content.get_node("GridSection"), _tab_pages[Tab.GRID])
@@ -1247,11 +1247,11 @@ func _build_play_from_start_ui() -> void:
 	toolbar.add_child(VSeparator.new())
 	_play_from_start_button = Button.new()
 	_play_from_start_button.text = "Play from start"
-	_play_from_start_button.tooltip_text = "Saves this level to the library and plays its dungeon from the first room."
+	_play_from_start_button.tooltip_text = "Saves this scene to the library and plays its realm from the first scene."
 	_play_from_start_button.pressed.connect(_on_play_from_start_pressed)
 	toolbar.add_child(_play_from_start_button)
 	_start_option = OptionButton.new()
-	_start_option.tooltip_text = "First room of the dungeon"
+	_start_option.tooltip_text = "First scene of the realm"
 	_start_option.custom_minimum_size = Vector2(180, 0)
 	toolbar.add_child(_start_option)
 	_set_start_options({}, "")
@@ -1326,12 +1326,12 @@ func _on_play_from_start_pressed() -> void:
 		_show_error(str(structural.get("error", "Validation failed.")))
 		return
 	if _start_option == null or _start_option.item_count == 0 or _start_option.selected < 0:
-		_show_error("No entrypoint level to start from. Mark a first room as Entrypoint and save it.")
+		_show_error("No entrypoint scene to start from. Mark a first scene as Entrypoint and save it.")
 		return
 	var level_name := str(assembled.get("level_name", "")).strip_edges()
 	# Unchanged levels add no version (see LevelLibrary.save_level).
 	if not LevelLibrary.save_level(level_name, assembled, "saved before play from start"):
-		_show_error("Failed to save level to local library.")
+		_show_error("Failed to save scene to local library.")
 		return
 	var entrypoint := _start_option.get_item_text(_start_option.selected)
 	LevelLibrary.set_last_entrypoint(entrypoint)
@@ -1447,14 +1447,14 @@ func _build_bundle_ui() -> void:
 		return
 	_import_button = Button.new()
 	_import_button.name = "ImportLevelsButton"
-	_import_button.text = "Import levels (.json / .zip)"
-	_import_button.tooltip_text = "Add one or more level files, or a dungeon .zip, to your library. You choose what happens when a name already exists."
+	_import_button.text = "Import scenes (.json / .zip)"
+	_import_button.tooltip_text = "Add one or more scene files, or a realm .zip, to your library. You choose what happens when a name already exists."
 	_import_button.pressed.connect(_on_import_levels_pressed)
 	buttons.add_child(_import_button)
 	_download_dungeon_button = Button.new()
 	_download_dungeon_button.name = "DownloadDungeonButton"
-	_download_dungeon_button.text = "Download dungeon (.zip)"
-	_download_dungeon_button.tooltip_text = "Downloads the selected library level and every level linked to it by exits, as one .zip to share."
+	_download_dungeon_button.text = "Download realm (.zip)"
+	_download_dungeon_button.tooltip_text = "Downloads the selected library scene and every scene linked to it by exits, as one .zip to share."
 	_download_dungeon_button.pressed.connect(_on_download_dungeon_pressed)
 	buttons.add_child(_download_dungeon_button)
 
@@ -1462,8 +1462,8 @@ func _build_bundle_ui() -> void:
 	_import_dialog.name = "ImportLevelsDialog"
 	_import_dialog.file_mode = FileDialog.FILE_MODE_OPEN_FILES
 	_import_dialog.access = FileDialog.ACCESS_FILESYSTEM
-	_import_dialog.filters = PackedStringArray(["*.json, *.zip ; Levels and dungeon zips"])
-	_import_dialog.title = "Import levels"
+	_import_dialog.filters = PackedStringArray(["*.json, *.zip ; Scenes and realm zips"])
+	_import_dialog.title = "Import scenes"
 	_import_dialog.files_selected.connect(_on_import_files_selected)
 	add_child(_import_dialog)
 
@@ -1471,8 +1471,8 @@ func _build_bundle_ui() -> void:
 	_dungeon_dialog.name = "DownloadDungeonDialog"
 	_dungeon_dialog.file_mode = FileDialog.FILE_MODE_SAVE_FILE
 	_dungeon_dialog.access = FileDialog.ACCESS_FILESYSTEM
-	_dungeon_dialog.filters = PackedStringArray(["*.zip ; Dungeon zip"])
-	_dungeon_dialog.title = "Download dungeon"
+	_dungeon_dialog.filters = PackedStringArray(["*.zip ; Realm zip"])
+	_dungeon_dialog.title = "Download realm"
 	_dungeon_dialog.file_selected.connect(_on_dungeon_file_selected)
 	add_child(_dungeon_dialog)
 
@@ -1523,13 +1523,13 @@ func _ask_import_conflicts(clashes: Array[String]) -> void:
 	_pending_import_choices = {}
 	_conflict_dialog = ConfirmationDialog.new()
 	_conflict_dialog.name = "ImportConflictDialog"
-	_conflict_dialog.title = "Some levels already exist"
+	_conflict_dialog.title = "Some scenes already exist"
 	_conflict_dialog.ok_button_text = "Import"
 	_conflict_dialog.cancel_button_text = "Cancel import"
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 6)
 	var intro := Label.new()
-	intro.text = "These levels are already in your library. Choose what to do with each one.\nOverwrite keeps the old copy in the level's version history. New levels are always added."
+	intro.text = "These scenes are already in your library. Choose what to do with each one.\nOverwrite keeps the old copy in the scene's version history. New scenes are always added."
 	intro.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	intro.custom_minimum_size = Vector2(460, 0)
 	box.add_child(intro)
@@ -1615,7 +1615,7 @@ func _on_download_dungeon_pressed() -> void:
 		if not LevelLibrary.get_level(current).is_empty():
 			start = current
 	if start.is_empty():
-		_show_error("Select a level from the library first (save this level to add it).")
+		_show_error("Select a scene from the library first (save this scene to add it).")
 		return
 	var levels := {}
 	for n in LevelLibrary.list_level_names():
@@ -1626,11 +1626,11 @@ func _on_download_dungeon_pressed() -> void:
 		picked[n] = levels[n]
 	var bytes := Bundle.zip_bytes(picked)
 	if bytes.is_empty():
-		_show_error("Could not build the dungeon zip.")
+		_show_error("Could not build the realm zip.")
 		return
 	var file_name := Bundle.dungeon_zip_name(start)
 	if status_label:
-		status_label.text = "Dungeon zip: %d level%s (%s)." % [names.size(), "" if names.size() == 1 else "s", ", ".join(names)]
+		status_label.text = "Realm zip: %d scene%s (%s)." % [names.size(), "" if names.size() == 1 else "s", ", ".join(names)]
 		status_label.visible = true
 	if OS.has_feature("web"):
 		Bundle.web_download_bytes(file_name, bytes)
@@ -2004,7 +2004,7 @@ func _build_grid_ui() -> void:
 	page.move_child(top, section.get_index())
 	var to_levels := LinkButton.new()
 	to_levels.name = "GoToLevelsLink"
-	to_levels.text = "Save, upload, download and manage levels in the Levels tab →"
+	to_levels.text = "Save, upload, download and manage scenes in the Scenes tab →"
 	to_levels.underline = LinkButton.UNDERLINE_MODE_ALWAYS
 	to_levels.pressed.connect(func() -> void: tabs.current_tab = Tab.LEVELS)
 	page.add_child(to_levels)
@@ -2019,7 +2019,7 @@ func _build_grid_ui() -> void:
 	var left := VBoxContainer.new()
 	left.name = "RoomColumn"
 	body.add_child(left)
-	left.add_child(_section_heading("Room"))
+	left.add_child(_section_heading("Scene"))
 	grid_view = EditorGridView.new()
 	grid_view.name = "GridView"
 	grid_view.max_width = 640.0
@@ -2208,7 +2208,7 @@ func _refresh_tile_inspector(objects: Dictionary) -> void:
 	if focused_cell.x < 0:
 		var hint := Label.new()
 		hint.name = "TileHint"
-		hint.text = "Click a tile in the room to see what is on it."
+		hint.text = "Click a tile in the scene to see what is on it."
 		tile_inspector.add_child(hint)
 		return
 	var where := Label.new()

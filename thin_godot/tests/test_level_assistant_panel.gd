@@ -226,7 +226,7 @@ func _test_panel_flow() -> void:
 			{"level_name": "vault2", "level": vault, "before": null, "summary": "New level", "new": true}],
 		"dungeon": ["chat_room", "cellar", "vault2"], "dungeon_max_levels": 10})
 	panel._on_accept_pressed(LD.PART_GRID)
-	_check(not panel.pending.is_empty() and Library.get_level("vault2").is_empty() and panel._status.text.contains("new levels"), "grid only refused with new levels")
+	_check(not panel.pending.is_empty() and Library.get_level("vault2").is_empty() and panel._status.text.contains("new scenes"), "grid only refused with new levels")
 	var split: Dictionary = panel.proposal_part(panel.pending, LD.PART_BEHAVIORS)
 	_check(split["changes"].size() == 2 and split["level"].is_empty(), "behaviors only keeps both levels (new one whole)")
 	panel._on_undo_pressed()

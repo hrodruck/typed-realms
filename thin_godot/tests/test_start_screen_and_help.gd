@@ -18,8 +18,8 @@ func _check(cond: bool, what: String) -> void:
 func _initialize() -> void:
 	# Display names
 	_check(Picker.display_name("00_one_tool") == "The One Tool", "one_tool name")
-	_check(Picker.display_name("01_treasure_dungeon") == "Treasure Dungeon", "treasure name")
-	_check(Picker.display_name("99_level_template") == "Level Template", "template name")
+	_check(Picker.display_name("01_treasure_dungeon") == "Treasure Realm", "treasure name")
+	_check(Picker.display_name("99_level_template") == "Scene Template", "template name")
 	_check(Picker.display_name("03_chess") == "Chess", "chess name")
 	_check(Picker.display_name("05_poem") == "Poems", "poem name")
 	_check(Picker.display_name("my_cool_level") == "My Cool Level", "fallback prettify")
@@ -55,20 +55,20 @@ func _initialize() -> void:
 		{"name": "02_gate_walk", "entrypoint": false},
 	])
 	picker.more_levels_button.pressed.emit()
-	_check(picker.level_option.is_visible_in_tree(), "dropdown shown behind More levels")
+	_check(picker.level_option.is_visible_in_tree(), "dropdown shown behind More realms")
 	var labels: Array = []
 	for i in range(picker.level_option.item_count):
 		labels.append(picker.level_option.get_item_text(i))
 	print("picker labels: ", labels)
 	_check("The One Tool" in labels, "picker lists The One Tool")
-	_check("Treasure Dungeon" in labels, "picker lists Treasure Dungeon")
-	_check("Level Template" in labels, "picker keeps Level Template")
+	_check("Treasure Realm" in labels, "picker lists Treasure Realm")
+	_check("Scene Template" in labels, "picker keeps Scene Template")
 	_check(not ("00_one_tool" in labels), "no raw file names")
 	var order: Array[String] = ["01_treasure_dungeon", "03_chess", "99_level_template", "05_poem", "my_room", "07_hall_of_inspiration", "00_one_tool"]
 	order.sort_custom(Picker.picker_before)
 	_check(order == ["00_one_tool", "07_hall_of_inspiration", "05_poem", "03_chess", "99_level_template", "01_treasure_dungeon", "my_room"], "picker order: %s" % [order])
-	_check(labels.find("The One Tool") < labels.find("Level Template") and labels.find("Level Template") < labels.find("Treasure Dungeon"), "dropdown follows the picker order: %s" % [labels])
-	picker.level_option.select(labels.find("Treasure Dungeon"))
+	_check(labels.find("The One Tool") < labels.find("Scene Template") and labels.find("Scene Template") < labels.find("Treasure Realm"), "dropdown follows the picker order: %s" % [labels])
+	picker.level_option.select(labels.find("Treasure Realm"))
 	picker._on_play_pressed()
 	_check(requested == ["01_treasure_dungeon"], "picker emits real file name, got %s" % [requested])
 
