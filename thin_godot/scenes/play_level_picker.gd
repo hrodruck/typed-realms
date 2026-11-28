@@ -1,7 +1,7 @@
 extends Control
 
 ## Start card: title, the realm dropdown, Continue (only when the selected realm has a saved run)
-## and Play. Everything is built in code; PlayLevelPicker.tscn only holds the dimmer.
+## and Play, with versioned patch notes beside it. Everything is built in code; PlayLevelPicker.tscn only holds the dimmer.
 
 signal play_requested(level_name: String)
 ## "Continue" pressed: the saved run should be loaded.
@@ -57,10 +57,15 @@ static func display_name(level_name: String) -> String:
 	return pretty + suffix
 
 
+const PatchNotes := preload("res://scripts/patch_notes.gd")
+const RichText := preload("res://scripts/rich_text.gd")
+
 var level_option: OptionButton
 var quick_play_button: Button
 var continue_button: Button
 var status_label: Label
+var patch_notes_panel: Control
+var client_version_label: Label
 
 ## The realm the saved run started in ("" = unknown, e.g. a run saved by an older build).
 var saved_realm := ""
@@ -98,9 +103,15 @@ func _build_start_view() -> void:
 	_start_view.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(_start_view)
 
+	var row := HBoxContainer.new()
+	row.name = "StartRow"
+	row.add_theme_constant_override("separation", 24)
+	_start_view.add_child(row)
+
 	var panel := PanelContainer.new()
+	panel.name = "StartCard"
 	panel.custom_minimum_size = Vector2(520, 0)
-	_start_view.add_child(panel)
+	row.add_child(panel)
 
 	var margin := MarginContainer.new()
 	for side in ["left", "right"]:
@@ -124,6 +135,13 @@ func _build_start_view() -> void:
 	tagline.add_theme_font_size_override("font_size", 18)
 	tagline.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	vbox.add_child(tagline)
+
+	client_version_label = Label.new()
+	client_version_label.name = "ClientVersionLabel"
+	client_version_label.add_theme_font_size_override("font_size", 14)
+	client_version_label.add_theme_color_override("font_color", Color(0.75, 0.75, 0.8, 1))
+	client_version_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	vbox.add_child(client_version_label)
 
 	var realm_label := Label.new()
 	realm_label.text = "Starting realm"
@@ -160,7 +178,76 @@ func _build_start_view() -> void:
 	status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	vbox.add_child(status_label)
 
+	row.add_child(_build_patch_notes_panel())
+	_populate_patch_notes()
 	quick_play_button.grab_focus.call_deferred()
+
+
+func _build_patch_notes_panel() -> Control:
+	patch_notes_panel = PanelContainer.new()
+	patch_notes_panel.name = "PatchNotesPanel"
+	patch_notes_panel.custom_minimum_size = Vector2(380, 0)
+	patch_notes_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+
+	var margin := MarginContainer.new()
+	for side in ["left", "right"]:
+		margin.add_theme_constant_override("margin_" + side, 20)
+	for side in ["top", "bottom"]:
+		margin.add_theme_constant_override("margin_" + side, 16)
+	patch_notes_panel.add_child(margin)
+
+	var vbox := VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 8)
+	margin.add_child(vbox)
+
+	var title := Label.new()
+	title.text = "Patch notes"
+	title.add_theme_font_size_override("font_size", 22)
+	vbox.add_child(title)
+
+	var scroll := ScrollContainer.new()
+	scroll.name = "NotesScroll"
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.custom_minimum_size = Vector2(0, 360)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	vbox.add_child(scroll)
+
+	var notes := VBoxContainer.new()
+	notes.name = "NotesList"
+	notes.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	notes.add_theme_constant_override("separation", 12)
+	scroll.add_child(notes)
+	return patch_notes_panel
+
+
+func _populate_patch_notes() -> void:
+	var data := PatchNotes.load_data()
+	var ver := str(data.get("client_version", "")).strip_edges()
+	if client_version_label:
+		client_version_label.text = "Version %s" % ver if not ver.is_empty() else ""
+		client_version_label.visible = not ver.is_empty()
+	var list := patch_notes_panel.find_child("NotesList", true, false) if patch_notes_panel else null
+	if list == null:
+		return
+	for child in list.get_children():
+		child.queue_free()
+	for entry in data.get("entries", []):
+		var head := Label.new()
+		head.text = PatchNotes.heading(entry)
+		head.add_theme_font_size_override("font_size", 16)
+		list.add_child(head)
+		var body := RichTextLabel.new()
+		body.bbcode_enabled = true
+		body.fit_content = true
+		body.scroll_active = false
+		body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var lines: PackedStringArray = []
+		for item in entry.get("items", []):
+			lines.append("• " + RichText.sanitize(str(item)))
+		body.text = "\n".join(lines)
+		list.add_child(body)
 
 
 ## The realm picked in the dropdown ("" when there is none).

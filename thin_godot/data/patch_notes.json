@@ -1,0 +1,30 @@
+{
+	"client_version": "0.3.0",
+	"entries": [
+		{
+			"version": "0.3.0",
+			"date": "2026-11-28",
+			"items": [
+				"Command history: Up and Down in the command box cycle through the prompts you sent this session. Down past the newest restores what you were typing.",
+				"Start-card realm picker: choose a realm on the start card. Continue appears when that realm has a saved run.",
+				"Long-rule levels: scenes with a rule over 2000 characters now open in the Scene Editor and the assistant, with a warning. Saving a new or edited long rule is still capped."
+			]
+		},
+		{
+			"version": "0.2.0",
+			"date": "2026-11-28",
+			"items": [
+				"Player-facing wording now uses realm for a connected series of scenes, and scene for one room.",
+				"Combat damage is capped at one bracket per action."
+			]
+		},
+		{
+			"version": "0.1.0",
+			"date": "2026-11-28",
+			"items": [
+				"First public release of Prompt Warrior.",
+				"The player view renders **bold** text (and a small set of rich-text tags) in the narrative."
+			]
+		}
+	]
+}
