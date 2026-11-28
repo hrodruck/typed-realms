@@ -1,7 +1,7 @@
 extends RefCounted
 
 ## Pure Grid tab tools: replace, rect fill, flood fill, pick, resize, wall border, and a
-## bounded undo/redo history. A grid is an Array of rows; a cell is object names joined by ";"
+## bounded undo/redo history. Behavior matches the native (Rust) client's grid editor. A grid is an Array of rows; a cell is object names joined by ";"
 ## (bottom to top). Every edit returns a new grid and never changes its input.
 
 const LevelObjects := preload("res://scripts/level_objects.gd")
@@ -67,10 +67,11 @@ static func count_object(grid: Array, obj_name: String) -> int:
 
 
 ## Adds `obj_name` to every tile of the rectangle with corners `a` and `b` (clamped to the grid).
-static func rect_fill(grid: Array, a: Vector2i, b: Vector2i, obj_name: String) -> Array:
+## With `replace`, each tile's whole content becomes `obj_name` instead.
+static func rect_fill(grid: Array, a: Vector2i, b: Vector2i, obj_name: String, replace := false) -> Array:
 	var out := copy_grid(grid)
 	var dims := size_of(out)
-	if obj_name.is_empty() or dims.x == 0 or dims.y == 0:
+	if (obj_name.is_empty() and not replace) or dims.x == 0 or dims.y == 0:
 		return out
 	var r0 := clampi(mini(a.x, b.x), 0, dims.x - 1)
 	var r1 := clampi(maxi(a.x, b.x), 0, dims.x - 1)
@@ -78,55 +79,41 @@ static func rect_fill(grid: Array, a: Vector2i, b: Vector2i, obj_name: String) -
 	var c1 := clampi(maxi(a.y, b.y), 0, dims.y - 1)
 	for r in range(r0, r1 + 1):
 		for c in range(c0, c1 + 1):
-			out[r][c] = add_to_cell(str(out[r][c]), obj_name)
+			out[r][c] = obj_name.strip_edges() if replace else add_to_cell(str(out[r][c]), obj_name)
 	return out
 
 
-## The set of names in a cell, order-independent (so "Floor;Rug" matches "Rug;Floor").
-static func _cell_key(cell: String) -> String:
-	var parts := LevelObjects.split_cell(cell)
-	parts.sort()
-	return ";".join(parts)
-
-
-## Flood fill: adds `obj_name` to the 4-connected region of tiles whose contents match `start`.
+## Flood fill: the 4-connected area of tiles whose content is exactly the start tile's
+## becomes `obj_name` (whole content, like the native client).
 static func flood_fill(grid: Array, start: Vector2i, obj_name: String) -> Array:
 	var out := copy_grid(grid)
-	if obj_name.is_empty() or not in_bounds(out, start):
+	var repl := obj_name.strip_edges()
+	if not in_bounds(out, start):
 		return out
-	var target := _cell_key(str(out[start.x][start.y]))
-	if LevelObjects.split_cell(str(out[start.x][start.y])).has(obj_name):
+	var target := str(out[start.x][start.y])
+	if target == repl:
 		return out
-	var seen := {}
-	var stack: Array[Vector2i] = [start]
-	while not stack.is_empty():
-		var cell: Vector2i = stack.pop_back()
-		if seen.has(cell) or not in_bounds(out, cell):
+	var seen := {start: true}
+	var queue: Array[Vector2i] = [start]
+	while not queue.is_empty():
+		var cell: Vector2i = queue.pop_front()
+		if str(out[cell.x][cell.y]) != target:
 			continue
-		seen[cell] = true
-		if _cell_key(str(out[cell.x][cell.y])) != target:
-			continue
-		out[cell.x][cell.y] = add_to_cell(str(out[cell.x][cell.y]), obj_name)
-		for d in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
-			stack.append(cell + d)
+		out[cell.x][cell.y] = repl
+		for d in [Vector2i(-1, 0), Vector2i(1, 0), Vector2i(0, -1), Vector2i(0, 1)]:
+			var n: Vector2i = cell + d
+			if in_bounds(out, n) and not seen.has(n) and str(out[n.x][n.y]) == target:
+				seen[n] = true
+				queue.append(n)
 	return out
 
 
-## Eyedropper: the top object of a tile (highest z_index; on a tie, the later one). "" if empty.
+## Eyedropper: the top object of a tile in draw order (GridRenderer.sorted_layers). "" if empty.
 static func pick(grid: Array, cell: Vector2i, objects: Dictionary) -> String:
 	if not in_bounds(grid, cell):
 		return ""
-	var parts := LevelObjects.split_cell(str(grid[cell.x][cell.y]))
-	var best := ""
-	var best_z := -2147483648
-	for nm in parts:
-		var z := 0
-		if objects.has(nm) and objects[nm] is Dictionary:
-			z = int((objects[nm] as Dictionary).get("z_index", 0))
-		if best.is_empty() or z >= best_z:
-			best = nm
-			best_z = z
-	return best
+	var layers := GridRenderer.sorted_layers(str(grid[cell.x][cell.y]), objects)
+	return "" if layers.is_empty() else str(layers[layers.size() - 1])
 
 
 ## A rows x cols grid (clamped to 1..30) keeping every tile that still fits; new tiles get `fill`.
@@ -145,16 +132,19 @@ static func resize(grid: Array, rows: int, cols: int, fill: String = "") -> Arra
 	return out
 
 
-## Adds `wall_name` to every tile on the outer edge (once per tile).
+## Every tile on the outer edge becomes `wall_name` ("Wall" if empty), like the native client.
 static func add_wall_border(grid: Array, wall_name: String) -> Array:
 	var out := copy_grid(grid)
 	var dims := size_of(out)
-	if wall_name.is_empty() or dims.x == 0 or dims.y == 0:
+	if dims.x == 0 or dims.y == 0:
 		return out
+	var wall := wall_name.strip_edges()
+	if wall.is_empty():
+		wall = "Wall"
 	for r in range(dims.x):
 		for c in range(dims.y):
 			if r == 0 or c == 0 or r == dims.x - 1 or c == dims.y - 1:
-				out[r][c] = add_to_cell(str(out[r][c]), wall_name)
+				out[r][c] = wall
 	return out
 
 
@@ -199,6 +189,9 @@ class History:
 
 	func undo_count() -> int:
 		return _undo.size()
+
+	func redo_count() -> int:
+		return _redo.size()
 
 	func clear() -> void:
 		_undo.clear()

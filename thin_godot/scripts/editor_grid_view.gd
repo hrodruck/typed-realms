@@ -2,10 +2,15 @@ extends Control
 
 ## The Level Editor's mini-grid: the room drawn like the game (same layer order and placeholder
 ## colors as grid_renderer.gd), at a size that fits the tab. Click a tile to focus it; drop a
-## palette object on a tile to add it there.
+## palette object on a tile to add it there. Drag, release and right-click feed the Grid tools.
 
 signal cell_clicked(row: int, col: int)
 signal object_dropped(row: int, col: int, obj_name: String)
+## Left button held and moved onto another tile (paint strokes, rect drag).
+signal cell_dragged(row: int, col: int)
+## Left button released; (-1, -1) when outside the scene.
+signal drag_released(row: int, col: int)
+signal cell_right_clicked(row: int, col: int)
 
 const DRAG_TYPE := "pw_editor_object"
 const MAX_CELL_PX := 56
@@ -17,6 +22,14 @@ var textures: Dictionary = {}  # object name -> Texture2D
 var selected := Vector2i(-1, -1)
 var max_width := 600.0
 var cell_px := 48
+## Modifiers of the last mouse event, read by the editor's tools (Alt = pick, Shift = rect replace).
+var alt_held := false
+var shift_held := false
+## Rect tool preview, corners as (row, col); x < 0 hides it.
+var rect_from := Vector2i(-1, -1)
+var rect_to := Vector2i(-1, -1)
+var _pressing := false
+var _last_drag_cell := Vector2i(-1, -1)
 
 
 func set_data(new_grid: Array, new_objects: Dictionary, new_textures: Dictionary) -> void:
@@ -64,16 +77,53 @@ func _draw() -> void:
 					if cell_px >= 24 and font:
 						draw_string(font, rect.position + Vector2(3, cell_px * 0.62), layer.substr(0, 2), HORIZONTAL_ALIGNMENT_LEFT, cell_px - 4, maxi(9, cell_px / 3), Color(0, 0, 0, 0.75))
 			draw_rect(rect, Color(0, 0, 0, 0.35), false, 1.0)
+	if rect_from.x >= 0 and rect_to.x >= 0:
+		var r0 := mini(rect_from.x, rect_to.x)
+		var c0 := mini(rect_from.y, rect_to.y)
+		var pr := Rect2(c0 * cell_px, r0 * cell_px, (absi(rect_to.y - rect_from.y) + 1) * cell_px, (absi(rect_to.x - rect_from.x) + 1) * cell_px)
+		draw_rect(pr, Color(0.35, 0.8, 1.0, 0.18))
+		draw_rect(pr, Color(0.35, 0.8, 1.0), false, 2.0)
 	if selected.x >= 0 and selected.x < rows() and selected.y < cols():
 		var sel := Rect2(selected.y * cell_px, selected.x * cell_px, cell_px, cell_px)
 		draw_rect(sel, Color(1.0, 0.85, 0.2), false, 3.0)
 
 
+func set_rect_preview(from_cell: Vector2i, to_cell: Vector2i) -> void:
+	rect_from = from_cell
+	rect_to = to_cell
+	queue_redraw()
+
+
 func _gui_input(event: InputEvent) -> void:
-	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+	if event is InputEventWithModifiers:
+		alt_held = event.alt_pressed
+		shift_held = event.shift_pressed
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+		var cell := cell_at(event.position)
+		if event.pressed:
+			if cell.x >= 0:
+				_pressing = true
+				_last_drag_cell = cell
+				cell_clicked.emit(cell.x, cell.y)
+				accept_event()
+		elif _pressing:
+			_pressing = false
+			drag_released.emit(cell.x, cell.y)
+			accept_event()
+	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_RIGHT:
 		var cell := cell_at(event.position)
 		if cell.x >= 0:
-			cell_clicked.emit(cell.x, cell.y)
+			cell_right_clicked.emit(cell.x, cell.y)
+			accept_event()
+	elif event is InputEventMouseMotion and _pressing:
+		if not (event.button_mask & MOUSE_BUTTON_MASK_LEFT):
+			_pressing = false
+			drag_released.emit(-1, -1)
+			return
+		var cell := cell_at(event.position)
+		if cell.x >= 0 and cell != _last_drag_cell:
+			_last_drag_cell = cell
+			cell_dragged.emit(cell.x, cell.y)
 			accept_event()
 
 
