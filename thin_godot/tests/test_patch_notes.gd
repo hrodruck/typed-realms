@@ -61,6 +61,9 @@ func _initialize() -> void:
 	_check(scene != null, "picker scene loads")
 	var picker = scene.instantiate()
 	root.add_child(picker)
+	# A headless window is only 64x64, so give the picker the web export's default size by hand.
+	picker.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	picker.size = Vector2(1600, 700)
 	await process_frame
 	picker.open_picker()
 	_check(picker.visible and picker.patch_notes_panel != null and picker.patch_notes_panel.is_visible_in_tree(), "patch notes panel is on the start card")
@@ -72,7 +75,19 @@ func _initialize() -> void:
 	# The notes sit beside the start card, not stacked over it.
 	var card := picker.find_child("StartCard", true, false)
 	_check(card != null and picker.patch_notes_panel.get_parent() == card.get_parent(), "notes sit beside the start card")
-	_check(card.get_index() < picker.patch_notes_panel.get_index(), "notes are to the right of the start card")
+	_check(picker.patch_notes_panel.get_index() < card.get_index(), "notes are to the left of the start card")
+
+	# Wide window: notes and card side by side without overlap.
+	await process_frame
+	var notes_rect: Rect2 = picker.patch_notes_panel.get_global_rect()
+	var card_rect: Rect2 = card.get_global_rect()
+	_check(notes_rect.end.x <= card_rect.position.x, "notes do not overlap the card")
+	# Narrow window: the notes give way and the card stays whole.
+	picker.size = Vector2(600, 600)
+	await process_frame
+	await process_frame
+	_check(not picker.patch_notes_panel.visible, "notes hide in a narrow window")
+	_check(card.get_global_rect().position.x >= 0.0 and card.get_global_rect().end.x <= 600.0, "card fits a narrow window")
 
 	print("patch notes test failures: %d" % _failures)
 	quit(1 if _failures > 0 else 0)
