@@ -137,7 +137,7 @@ static func import_summary(result: Dictionary, errors: Array) -> String:
 	var imported: Array = result.get("imported", [])
 	var skipped: Array = result.get("skipped", [])
 	var failed: Array = result.get("failed", [])
-	parts.append("Imported %d level%s%s." % [imported.size(), "" if imported.size() == 1 else "s",
+	parts.append("Imported %d scene%s%s." % [imported.size(), "" if imported.size() == 1 else "s",
 		(": " + ", ".join(imported)) if not imported.is_empty() else ""])
 	if not skipped.is_empty():
 		parts.append("Skipped: %s." % ", ".join(skipped))

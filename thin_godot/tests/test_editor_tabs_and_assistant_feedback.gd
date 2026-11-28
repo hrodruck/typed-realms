@@ -75,7 +75,7 @@ func _test_editor_tabs() -> void:
 	var titles: Array = []
 	for i in tabs.get_tab_count():
 		titles.append(tabs.get_tab_title(i))
-	_check(titles == ["Grid", "Objects", "Behaviors", "Levels"], "tab titles (got %s)" % str(titles))
+	_check(titles == ["Grid", "Objects", "Behaviors", "Scenes"], "tab titles (got %s)" % str(titles))
 	_check(tabs.current_tab == 0, "opens on the Grid tab")
 	for i in 4:
 		var page: Node = editor._tab_pages[i]
@@ -91,7 +91,7 @@ func _test_editor_tabs() -> void:
 	var grid_page: Node = editor._tab_pages[0]
 	_check(grid_page.find_child("GridLoadTemplateButton", true, false) != null, "Load template on the Grid tab")
 	var link: LinkButton = grid_page.find_child("GoToLevelsLink", true, false)
-	_check(link != null and link.text.begins_with("Save, upload, download and manage levels in the Levels tab"), "pointer to the Levels tab")
+	_check(link != null and link.text.begins_with("Save, upload, download and manage scenes in the Scenes tab"), "pointer to the Scenes tab")
 	if link:
 		link.pressed.emit()
 		_check(tabs.current_tab == 3, "the pointer switches to Levels")
@@ -154,7 +154,7 @@ func _test_assistant_feedback() -> void:
 	_check(fake.calls.filter(func(c): return c[0] == "apply").size() == applies_before, "apply blocked while a proposal waits")
 	_check(screen.error_label.text.contains("not applied yet"), "explains why apply did nothing")
 	panel._on_accept_pressed()
-	_check(screen.next_step_label.text.contains("Apply & Play Room"), "next step after accept")
+	_check(screen.next_step_label.text.contains("Apply & Play Scene"), "next step after accept")
 	_check(str(screen.current_level()["Objects"]["Floor"]["sprite_description"]) == "lush meadow grass", "accepted change is the working level")
 	screen._on_apply_pressed()
 	_check(fake.calls[-1][0] == "apply", "apply goes through after accept")

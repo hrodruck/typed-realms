@@ -64,7 +64,7 @@ theme_override_constants/separation = 8
 [node name="TitleLabel" type="Label" parent="Panel/Margin/VBox/Scroll/ContentVBox/GeneralSection/GeneralVBox"]
 layout_mode = 2
 theme_override_font_sizes/font_size = 26
-text = "Level Editor"
+text = "Scene Editor"
 horizontal_alignment = 1
 
 [node name="HintLabel" type="Label" parent="Panel/Margin/VBox/Scroll/ContentVBox/GeneralSection/GeneralVBox"]
@@ -75,7 +75,7 @@ autowrap_mode = 2
 
 [node name="LevelNameLabel" type="Label" parent="Panel/Margin/VBox/Scroll/ContentVBox/GeneralSection/GeneralVBox"]
 layout_mode = 2
-text = "Level Name (alphanumeric + underscore, max 64 chars)"
+text = "Scene name (letters, numbers and underscores, max 64 characters)"
 
 [node name="LevelNameEdit" type="LineEdit" parent="Panel/Margin/VBox/Scroll/ContentVBox/GeneralSection/GeneralVBox"]
 layout_mode = 2
@@ -84,7 +84,7 @@ placeholder_text = "my_custom_level (alphanumeric + underscore, max 64 chars)"
 
 [node name="EntrypointCheck" type="CheckBox" parent="Panel/Margin/VBox/Scroll/ContentVBox/GeneralSection/GeneralVBox"]
 layout_mode = 2
-text = "Entrypoint level (show in Play picker)"
+text = "Entrypoint scene (show in Play picker)"
 
 [node name="LibrarySection" type="HBoxContainer" parent="Panel/Margin/VBox/Scroll/ContentVBox/GeneralSection/GeneralVBox"]
 layout_mode = 2
@@ -134,7 +134,7 @@ layout_mode = 2
 layout_mode = 2
 theme_override_font_sizes/font_size = 18
 theme_override_colors/font_color = Color(0.75, 0.78, 0.85, 1)
-text = "Level content"
+text = "Scene content"
 
 [node name="LevelContentPanel" type="PanelContainer" parent="Panel/Margin/VBox/Scroll/ContentVBox"]
 layout_mode = 2
@@ -156,7 +156,7 @@ text = "Initial Message"
 custom_minimum_size = Vector2(0, 64)
 layout_mode = 2
 wrap_mode = 1
-placeholder_text = "Intro text shown when the level loads..."
+placeholder_text = "Intro text shown when the scene loads..."
 
 [node name="PlayerInstructionsLabel" type="Label" parent="Panel/Margin/VBox/Scroll/ContentVBox/LevelContentPanel/LevelContentVBox/MessagesSection"]
 layout_mode = 2
