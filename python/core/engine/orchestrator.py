@@ -20,6 +20,27 @@ SAFETY_PLAYER_VIEW = (
     "Please rephrase it and try again."
 )
 
+# Godot's narrative panel is a RichTextLabel with a whitelist of [b]/[i]/[u]/[color]
+# only, so [hr] would show as literal text. U+2500 is in the UI font's Symbols 2 fallback.
+LEVEL_INTRO_RULE = "─" * 28
+
+
+def append_level_initial_message(player_view: str, initial_message: str) -> str:
+    """Glue the destination scene's opening text under a horizontal rule.
+
+    Used only on mid-run level transitions, never on game start.
+    """
+    intro = (initial_message or "").strip()
+    view = player_view or ""
+    if not intro:
+        return view
+    if intro in view:
+        return view
+    view = view.rstrip()
+    if not view:
+        return intro
+    return f"{view}\n\n{LEVEL_INTRO_RULE}\n\n{intro}"
+
 _log_failure_warned = False
 
 
@@ -154,6 +175,12 @@ class TurnOrchestrator:
             #   apply carried persist data.
             # - We still do not use the processed post-state as the live world for the *target* room.
             self._handle_level_transition(processed)
+            dest = self.session.normalize_level_stem(processed["new_level"])
+            if self.session.current_level_name == dest:
+                result["player_view"] = append_level_initial_message(
+                    result["player_view"],
+                    self.session.get_level_initial_message(dest),
+                )
         else:
             # Normal turn: apply the simulator's object/grid/state updates
             self.session.current_objects = processed["current_objects"]

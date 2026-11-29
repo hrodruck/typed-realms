@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 
 from core.engine import TurnOrchestrator
-from core.engine.orchestrator import SAFETY_PLAYER_VIEW
+from core.engine.orchestrator import LEVEL_INTRO_RULE, SAFETY_PLAYER_VIEW
 from core.llm.mercury_client import SafetyGuardrailError, is_content_filter_response
 
 
@@ -156,6 +156,52 @@ You push through the iron door into a cold room.
     assert orchestrator.session.current_level_name == "one_tool_east"
     assert "Poltergeist" in orchestrator.session.current_objects
     assert "IronDoor" not in orchestrator.session.current_objects
+
+
+@pytest.mark.asyncio
+async def test_level_transition_appends_destination_initial_message(orchestrator):
+    """Mid-run transitions append the new scene's InitialMessage under a rule."""
+    east_turn = """
+<response>
+### Player View
+You push through the iron door into a cold room.
+
+### Optional Object Updates
+{}
+
+### Grid Delta
+{}
+
+### Ending Status
+{
+  "HasEnded": false,
+  "HasWon": false,
+  "HasLost": false,
+  "NewLevel": "one_tool_east",
+  "PersistencyKeys": ["PlayerBody", "Inventory"],
+  "MessageToNewLevel": "The player is PlayerBody. The player came from the cell."
+}
+</response>
+"""
+    orchestrator._get_mock_turn_response = lambda _cmd: east_turn
+
+    start = await orchestrator.start_run(use_mock=True, starting_level="00_one_tool")
+    start_intro = (orchestrator.session._resolve_level_template("00_one_tool") or {}).get(
+        "InitialMessage", ""
+    ).strip()
+    assert start_intro
+    assert start_intro in start["player_view"]
+    assert LEVEL_INTRO_RULE not in start["player_view"]
+
+    result = await orchestrator.process_command("go through the iron door", use_mock=True)
+    dest_intro = (orchestrator.session._resolve_level_template("one_tool_east") or {}).get(
+        "InitialMessage", ""
+    ).strip()
+    transition = "You push through the iron door into a cold room."
+    assert result["new_level"] == "one_tool_east"
+    assert dest_intro
+    assert result["player_view"] == f"{transition}\n\n{LEVEL_INTRO_RULE}\n\n{dest_intro}"
+    assert "The player came from the cell." not in result["player_view"]
 
 
 @pytest.mark.asyncio
