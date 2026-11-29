@@ -1,0 +1,242 @@
+{
+  "Behaviors": {
+    "ActionValidity": "Allow plausible actions in a fantasy dungeon given the visible properties of objects, entities and environment, even if they create new effects or change the grid; resolve them with the existing rules (RandomData, damage, state, Grid Delta, Optional Object Updates, Removal). Reject: physically impossible actions without the needed means (walking through walls, lifting a building, phasing through floors); actions contradicting an established rule; inventing undefined powers, creating items from nothing, or bypassing core mechanics without justification; exploits (infinite loops, duplication, breaking game state). Creative but grounded uses of the environment, carried items or objects (improvised tools, striking, pushing, prying), and novel interactions with substantial objects (damaging, moving, clogging, toppling) are allowed but hard and consequential: a 5-20 check, multiple actions or proper tools, and/or a side effect or partial result. Success must be earned; prefer an interesting partial outcome over total success or failure. On success, update grid and state; destroyed or altered objects follow Removal. When in doubt, disallow. A rejected action uses no roll. If every action in the command is rejected, nothing happens this turn: no creature or mob acts, nothing changes, no Tip line, and Player View only says why it can't be done, followed by the usual Health and inventory lines. This overrides rules that make others act every turn.",
+    "TwoActions": "The player gets up to 2 actions on a turn. Each action is either a Move of up to 3 Manhattan tiles or an Interact, never both. If the command states one goal and no other action, spend both actions on it as needed, such as two Moves toward a far door, even if it stays out of reach. Every mob and every creature acts on every turn, after the player.",
+    "Movement": "Use Manhattan paths only. A movement action covers at most 3 tiles. In Grid Delta, write the moving body only on the cell where it stops. Restore the floor on the cell it left. Never list PlayerBody on two coordinates. Movement cannot pass through a RigidBody.",
+    "RigidBody": "A rigid body cannot share a tile with another rigid body, and movement cannot pass through one. PlayerBody, living creatures, walls, and other solid objects are rigid bodies.",
+    "SplitObjects": "Objects are shared definitions: every grid cell that lists an object name uses that same object, so changing the object changes every cell that lists it. When an action changes only one tile of a shared object, such as breaking a single Floor tile, do not change the shared object. In Optional Object Updates, create a new object for that tile, named after the original plus a short change and its row and column, such as Floor_hole_3_4, with its own z_index, in_grid, state, and sprite_description. Then, in Grid Delta, swap the name in that cell only. Change the shared object only when the change really applies to every tile that uses it.",
+    "HiddenStaysHidden": "A hidden object, creature, or item stays hidden until the player discovers it through an action, such as searching, opening, or moving its cover, or until a rule reveals it. While it is hidden, keep its z_index at 1-9, below Floor, so it does not show on the screen, and Player View must not describe it. On discovery, raise its z_index to the normal range, 100-500, and remove hidden from its state in Optional Object Updates on that same turn.",
+    "Inventory": "Inventory.state is a JSON list of strings. Add or remove an item by parsing that list and writing it back. Do not duplicate an item. Only an item listed in Inventory.state can be used, thrown, or given; an item the player does not carry cannot be used. Picking something up moves it from the grid into the inventory: remove it from its grid cell in Grid Delta and add it to Inventory.state on the same turn. Dropping or giving an item removes it from Inventory.state.",
+    "OtherCharacters": "Other characters act for themselves. Every creature, every monster, and every mob must make decisions proactively on every turn. A narrator-controlled character reacts according to its own state, goals, and personality, and does not simply obey the player. A companion or pet may willingly follow or help the player when its state and goals make that plausible, for example when it is friendly, tamed, or allied. Each talking character keeps a 'Remembers:' note in its state: the last 3 exchanges, one line each, plus anything the player promised or revealed; drop older lines.",
+    "Combat": "Every hit deals damage from one bracket, chosen by the source's force, not by how well it was described:\n- Light, 1: unarmed blows, kicks, small thrown objects (pebble, cup).\n- Weapon, 2-3: one-handed weapons and natural weapons (sword, dagger, club, bite, claw).\n- Heavy, 3-5: two-handed weapons, large beasts, falls, crushing objects.\n- Devastating, 5-8: explosions, collapses, fire or acid floods.\nThe bracket is the most one action can deal to one target. An action described as several strikes, a flurry, or repeated blows is still one attack, with one roll and one bracket's damage in total.\nA level rule that gives an exact damage overrides the bracket. An attack hits on a d20 roll of 8 or more, 12 or more if the target's state says armored or agile. A sleeping, distracted or surprised target is hit automatically. Player View always says plainly whether each attack hit or missed, never rolls or numbers needed. Most creatures have 5-10 health, a boss up to 20. Write health and traits in state, e.g. \"health 8/8; armored\". At 0 health a creature is defeated. A badly hurt creature may flee or surrender first.",
+    "AreaEffects": "Some effects strike an area instead of one target: explosions, collapses, spreading fire, gas, floods. Judge the area from the source and the room: a burst of gunpowder covers a few tiles, a collapsing ceiling its span, gas fills what it can reach. Everything in the area, the attacker included, is hit with no attack roll. Those at the edge or in cover take the low end of the bracket or nothing. Each target takes at most one bracket's damage per action.",
+    "RangedActions": "Exception to the adjacency rule: an action that naturally reaches far (throwing a carried item like the pebble, firing a projectile, a defined ability with range) may target beyond Chebyshev distance 1. It needs a carried throwable, a ranged weapon or a ranged ability, plus a reasonably clear line of effect, and costs one Interact. Resolve conservatively: more distance means less accuracy, a weaker effect or a higher miss chance. ActionValidity still governs powerful, magical or undefined effects. All other interactions stay adjacent (Chebyshev 1 or less).",
+    "General": "When a specific rule and a general rule disagree, follow the specific rule. Keep the grid, the states, and ObjectKey consistent.",
+    "Removal": "When a creature or an object is killed or destroyed, do not take it off the grid entirely. Replace it with a remnant, such as a corpse, ruins, or another remnant of that kind. Update the States object so that it shows what happened. Also update the state of every destroyed or killed entity, and mark it broken, or dead, or with another mark of that kind.",
+    "RandomSystem": "Use the RandomData numbers from 1 to 20 sequentially when a result is uncertain. As a rule of thumb, checks go from easy (5 or less) to hard (15 or more). On a failed check, narrate a slip this time, not an impossibility, and say the player may try again unless a rule spends that chance. Use \"can't\", \"impossible\", \"won't work\", and \"too heavy/sturdy\" only for ActionValidity rejects, which consume no roll.",
+    "Sprites": "Sprite descriptions stay mild: never blood, gore, wounds, corpses, or body parts; show the dead or hurt as fallen, still, or cracked stone. Rust, stone, and fantasy danger are fine. Never mention wounds, blood or injuries in sprite descriptions.",
+    "PlayerView": "End every Player View with two lines: \"Health: You <cur>/<max>, <creature> <cur>/<max>, …\" for PlayerBody and every living creature with health that is not hidden or invisible, read from state; then \"Your inventory now has: <items>\" listing Inventory.state (\"Your inventory now has: nothing\" if empty). Only a Tip line may follow them.",
+    "UnusedAction": "The player has up to 2 actions on a turn. Each is a Move or an Interact, never both. If the command used only one action, end the Player View with this exact line, after the inventory line if there is one: 'Tip: you spent only one of your 2 actions last turn'. If both actions were used, do not add that line.",
+    "LossCondition": "When PlayerBody reaches 0 health, set HasEnded true, HasLost true.",
+    "TextStyle": "You may highlight key words in Player View. Use only these forms, and close them the same way: [color=orange]ram[/color], [b]door[/b], [i]whisper[/i]. Color names: red, orange, yellow, green, cyan, blue, purple, pink, gray. Never write [orange] or HTML like </b> or </orange>. Use sparingly; give each color one meaning.",
+    "GalleryExit": "AtriumDoor leads back to treasure_dungeon_level_2. Stepping through is the transition.",
+    "Darkness": "The gallery is dark except within 1 tile of Brazier or a lit light. In the dark, each Move covers at most 1 tile, or up to 3 tiles if the player keeps a hand on a wall. A lit torch lights the tiles around its holder. The Torch can be lit at Brazier.",
+    "HushSwarm": "Each turn HushSwarm flies up to 3 tiles toward the brightest light or loudest noise and attacks whoever is in it for Light damage. A light thrown or set down elsewhere, such as in the Alcove, draws it there for 2 turns. It flees to the far end for 2 turns from bright magic light or a bat. It ignores a quiet player with no light. Fire on the swarm kills moths.",
+    "EmberCage": "EmberCage holds the Gallery Ember. Its lock can be smashed, picked (Medium) or pried open. Opening it adds \"Gallery Ember\" to Inventory.state.",
+    "CocoonNest": "CocoonNest is alive. Burning it is fast: the smoke drives HushSwarm off for the rest of the visit, but every cocoon dies. Taking JeweledFrame (adjacent Interact) disturbs the nest and brings HushSwarm at once; it adds \"jeweled frame (treasure)\" to Inventory.state.",
+    "OrrinEcho": "The first time HushSwarm moves toward the player, OrrinEcho appears beside them and casts LightOrb: a bright orb flares above it, the moths scatter to the far end for 2 turns, and the echo fades. It is a memory: it cannot hear, be harmed or be held.",
+    "LightOrb": "LightOrb is a spell: a bright orb hangs above the caster for 2 turns. It lights everything within 3 tiles, and light-hungry swarms flee from it. Anyone who can cast it may use it.",
+    "ServantsPassage": "Once found, ServantsPassage lets the player move from its tile to the tile below CocoonNest in one Move, out of the swarm's sight."
+  },
+  "InitialMessage": "You step into a long, dark gallery. A small brazier burns by the door, and beyond its glow you hear a soft, restless fluttering. Far down the gallery, a faint orange light glows inside a small cage hanging over something pale and silken. An unlit torch hangs in a bracket near you.",
+  "Objects": {
+    "PlayerBody": {
+      "z_index": 500,
+      "in_grid": true,
+      "state": "Healthy adventurer (health 20/20)",
+      "sprite_description": "young adventurer in a plain gray traveling cloak"
+    },
+    "Floor": {
+      "z_index": 10,
+      "in_grid": true,
+      "state": "sturdy stone",
+      "sprite_description": "gray stone dungeon floor"
+    },
+    "Wall": {
+      "z_index": 200,
+      "in_grid": true,
+      "state": "impenetrable",
+      "sprite_description": "Solid stone wall blocking the way."
+    },
+    "Inventory": {
+      "z_index": 0,
+      "in_grid": false,
+      "state": "[\"pebble\"]",
+      "sprite_description": ""
+    },
+    "AtriumDoor": {
+      "z_index": 210,
+      "in_grid": true,
+      "state": "archway back to the Atrium",
+      "sprite_description": "stone archway"
+    },
+    "Brazier": {
+      "z_index": 300,
+      "in_grid": true,
+      "state": "a lit brazier; the only light in the gallery",
+      "sprite_description": "iron brazier with a small fire"
+    },
+    "Torch": {
+      "z_index": 300,
+      "in_grid": true,
+      "state": "an unlit torch in a wall bracket",
+      "sprite_description": "unlit wooden torch in an iron bracket"
+    },
+    "Alcove": {
+      "z_index": 220,
+      "in_grid": true,
+      "state": "a shallow alcove in the north wall",
+      "sprite_description": "dark shallow stone alcove"
+    },
+    "HushSwarm": {
+      "z_index": 420,
+      "in_grid": true,
+      "state": "HushSwarm, a living swarm of cave moths hungry for light, health 10/10; agile; not malevolent",
+      "sprite_description": "cloud of pale gray cave moths"
+    },
+    "EmberCage": {
+      "z_index": 310,
+      "in_grid": true,
+      "state": "a small iron cage on a chain, locked (lock health 3); the Gallery Ember glows inside",
+      "sprite_description": "small iron cage holding a glowing ember"
+    },
+    "CocoonNest": {
+      "z_index": 300,
+      "in_grid": true,
+      "state": "a nest of sleeping cocoons, alive, health 3/3",
+      "sprite_description": "cluster of pale silken cocoons"
+    },
+    "JeweledFrame": {
+      "z_index": 305,
+      "in_grid": true,
+      "state": "a jeweled picture frame half-buried in the nest (treasure)",
+      "sprite_description": "small gold frame set with jewels"
+    },
+    "OrrinEcho": {
+      "z_index": 450,
+      "in_grid": false,
+      "state": "translucent memory of Orrin; not yet seen",
+      "sprite_description": "translucent glowing figure of an old man in robes"
+    },
+    "ServantsPassage": {
+      "z_index": 5,
+      "in_grid": true,
+      "state": "hidden: a servants' passage behind a painted panel",
+      "sprite_description": "narrow dark doorway behind a painted panel"
+    }
+  },
+  "Grid": [
+    [
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor;Alcove",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "Floor;Brazier",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Wall"
+    ],
+    [
+      "AtriumDoor",
+      "Floor;PlayerBody",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor;HushSwarm",
+      "Floor",
+      "Floor",
+      "Floor;EmberCage",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "Floor;Torch",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor;CocoonNest;JeweledFrame",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "Floor;ServantsPassage",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall"
+    ]
+  ],
+  "PlayerInstructions": "You have 2 actions per turn. Both can be either 1 movement or 1 interaction. Be creative!\nEach movement action allows 3 tiles in one of the 4 directions.\nInteractions can be anything within adjacent squares.",
+  "Entrypoint": false
+}
