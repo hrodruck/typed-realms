@@ -496,3 +496,15 @@ class GameSession:
         if msg:
             self._initial_message_cache[self.current_level_name] = ""
         return msg
+
+    def get_level_initial_message(self, level_name: Optional[str] = None) -> str:
+        """Return the designed intro for a level from its template.
+
+        This is the room's InitialMessage, not MessageToNewLevel (the transition
+        handoff). Used when appending the new room's opening text after a move.
+        """
+        name = self.normalize_level_stem(level_name or self.current_level_name)
+        template = self._resolve_level_template(name)
+        if not template:
+            return ""
+        return str(template.get("InitialMessage", "") or "").strip()
