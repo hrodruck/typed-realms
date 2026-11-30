@@ -30,7 +30,7 @@ var rect_from := Vector2i(-1, -1)
 var rect_to := Vector2i(-1, -1)
 var _pressing := false
 var _last_drag_cell := Vector2i(-1, -1)
-var _art_rects: Dictionary = {}  # texture instance id -> Rect2 of its drawn pixels
+var _filled: Dictionary = {}  # texture instance id -> its fill_cell version (GridRenderer.fill_image)
 
 
 func set_data(new_grid: Array, new_objects: Dictionary, new_textures: Dictionary) -> void:
@@ -44,13 +44,13 @@ func set_data(new_grid: Array, new_objects: Dictionary, new_textures: Dictionary
 	queue_redraw()
 
 
-## Drawn part of a texture, cached per texture (fill_cell objects are stretched from it).
-func _art_rect(tex: Texture2D) -> Rect2:
+## A texture's fill_cell version (stretched and opaque edge to edge), cached per texture.
+func _filled_texture(tex: Texture2D) -> Texture2D:
 	var id := tex.get_instance_id()
-	if not _art_rects.has(id):
+	if not _filled.has(id):
 		var img := tex.get_image()
-		_art_rects[id] = Rect2(GridRenderer.art_rect(img)) if img else Rect2(Vector2.ZERO, tex.get_size())
-	return _art_rects[id]
+		_filled[id] = ImageTexture.create_from_image(GridRenderer.fill_image(img, maxi(img.get_width(), img.get_height()))) if img else tex
+	return _filled[id]
 
 
 func rows() -> int:
@@ -81,7 +81,7 @@ func _draw() -> void:
 			for layer in GridRenderer.sorted_layers(str(row[c]), objects):
 				var tex: Texture2D = textures.get(layer)
 				if tex and GridRenderer.fills_cell(objects.get(layer)):
-					draw_texture_rect_region(tex, rect, _art_rect(tex))
+					draw_texture_rect(_filled_texture(tex), rect, false)
 				elif tex:
 					draw_texture_rect(tex, rect, false)
 				else:

@@ -122,4 +122,32 @@ func _test_editor() -> void:
 	var filled := GridRenderer.fill_image(blob, 64)
 	_check(filled.get_size() == Vector2i(64, 64) and filled.get_pixel(0, 0).a > 0.99 and filled.get_pixel(63, 63).a > 0.99, "fill_image covers the cell")
 	_check(GridRenderer.fills_cell({"fill_cell": true}) and not GridRenderer.fills_cell({}), "fills_cell reads the flag")
+	# Edge to edge with no see-through gaps: a round blob with a keyed-out hole and faint fringe.
+	var ring := Image.create(64, 64, false, Image.FORMAT_RGBA8)
+	ring.fill_rect(Rect2i(8, 8, 1, 48), Color(1, 1, 1, 0.03))  # faint chroma-key fringe
+	for y in 64:
+		for x in 64:
+			var d := Vector2(x - 32, y - 32).length()
+			if d <= 20 and d >= 6:
+				ring.set_pixel(x, y, Color(0.4, 0.2, 0.0, 1))
+	_check(GridRenderer.solid_rect(ring) == Rect2i(12, 12, 41, 41), "solid rect ignores faint fringe")
+	var tile := GridRenderer.fill_image(ring, 64)
+	var opaque := true
+	for y in 64:
+		for x in 64:
+			if tile.get_pixel(x, y).a < 0.99:
+				opaque = false
+	_check(opaque, "fill_image leaves no transparent pixel (corners, hole, fringe)")
+	_check(tile.get_pixel(32, 32).is_equal_approx(Color(0.4, 0.2, 0.0, 1)), "gaps take the art's color")
+	_check(GridRenderer.fill_image(ring, 256).get_size() == Vector2i(256, 256), "fill_image works at preview size")
+
+	# The large sprite view follows the fill_cell box.
+	var floor_card := _card_named(editor, "Floor")
+	var thumb: TextureRect = floor_card.find_child("SpriteThumb", true, false)
+	if thumb:
+		thumb.texture = ImageTexture.create_from_image(ring)
+		_check(editor._big_texture(floor_card, thumb.texture).get_image().get_pixel(0, 0).a > 0.99, "large view shows the filled sprite")
+		floor_fill.button_pressed = false
+		_check(editor._big_texture(floor_card, thumb.texture) == thumb.texture, "large view shows the raw sprite when unticked")
+		floor_fill.button_pressed = true
 	editor.queue_free()

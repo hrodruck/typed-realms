@@ -924,7 +924,9 @@ func _add_object_card(
 	fill_check.text = "Fill whole cell (fill_cell)"
 	fill_check.tooltip_text = "Stretch the picture over the whole tile, ignoring its shape. For floors, walls, water and overlays like darkness."
 	fill_check.button_pressed = GridRenderer.fills_cell(extra)
-	fill_check.toggled.connect(func(_on: bool) -> void: _queue_grid_refresh())
+	fill_check.toggled.connect(func(_on: bool) -> void:
+		_queue_grid_refresh()
+		_refresh_big_sprite_texture(card))
 
 	z_row.add_child(z_lbl)
 	z_row.add_child(z_spin)
@@ -1976,7 +1978,7 @@ func _show_big_sprite(card: VBoxContainer) -> void:
 	big.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	big.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	big.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-	big.texture = thumb.texture
+	big.texture = _big_texture(card, thumb.texture)
 	frame.add_child(big)
 	box.add_child(frame)
 	var note := Label.new()
@@ -2011,10 +2013,32 @@ func _update_big_sprite(card: VBoxContainer, note_text: String = "") -> void:
 	var big: TextureRect = dialog.find_child("BigSprite", true, false)
 	var thumb: TextureRect = card.find_child("SpriteThumb", true, false)
 	if big and thumb:
-		big.texture = thumb.texture
+		big.texture = _big_texture(card, thumb.texture)
 	var note: Label = dialog.find_child("BigSpriteNote", true, false)
 	if note:
 		note.text = note_text
+
+
+## What the large view shows: the sprite as the map draws it (stretched and opaque when fill_cell is ticked).
+func _big_texture(card: VBoxContainer, tex: Texture2D) -> Texture2D:
+	var fill_check: CheckBox = card.find_child("FillCellCheck", true, false)
+	if tex == null or fill_check == null or not fill_check.button_pressed:
+		return tex
+	var img := tex.get_image()
+	if img == null:
+		return tex
+	return ImageTexture.create_from_image(GridRenderer.fill_image(img, maxi(img.get_width(), img.get_height())))
+
+
+## Redraws an open large view after the fill_cell box is toggled (its note stays).
+func _refresh_big_sprite_texture(card: VBoxContainer) -> void:
+	var dialog = card.get_meta("big_dialog") if card.has_meta("big_dialog") else null
+	if dialog == null or not is_instance_valid(dialog):
+		return
+	var big: TextureRect = dialog.find_child("BigSprite", true, false)
+	var thumb: TextureRect = card.find_child("SpriteThumb", true, false)
+	if big and thumb:
+		big.texture = _big_texture(card, thumb.texture)
 
 
 # --- Grid tab: drawn room, tile inspector, palette ---

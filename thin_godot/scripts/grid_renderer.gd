@@ -201,14 +201,89 @@ static func art_rect(img: Image) -> Rect2i:
 	return r
 
 
-## Crops a sprite to its drawn part and stretches it to size x size, ignoring aspect ratio.
+## Pixels at or above this alpha count as the sprite's solid art when filling a cell.
+const FILL_MIN_ALPHA := 128
+
+
+## Bounding box of the solid art (alpha >= FILL_MIN_ALPHA), so faint chroma-key fringe does
+## not leave a see-through border after stretching. Falls back to art_rect.
+static func solid_rect(img: Image) -> Rect2i:
+	var w := img.get_width()
+	var h := img.get_height()
+	var data := img.get_data()
+	var x0 := w
+	var y0 := h
+	var x1 := -1
+	var y1 := -1
+	for y in h:
+		var row := y * w * 4
+		for x in w:
+			if data[row + x * 4 + 3] >= FILL_MIN_ALPHA:
+				x0 = mini(x0, x)
+				x1 = maxi(x1, x)
+				y0 = mini(y0, y)
+				y1 = maxi(y1, y)
+	if x1 < 0:
+		return art_rect(img)
+	return Rect2i(x0, y0, x1 - x0 + 1, y1 - y0 + 1)
+
+
+## A fill_cell sprite: cropped to its solid art, stretched to size x size ignoring aspect, and
+## made fully opaque edge to edge. See-through pixels (chroma-keyed backdrop inside the art,
+## rounded corners, fringe) take the color of the nearest solid pixel, so the tile has no gaps.
 ## Works on any cached sprite, padded or not, so toggling fill_cell never needs a new image.
 static func fill_image(img: Image, size: int) -> Image:
-	var out := img.get_region(art_rect(img))
-	if out.get_format() != Image.FORMAT_RGBA8:
-		out.convert(Image.FORMAT_RGBA8)
+	var src := img
+	if src.is_compressed() or src.get_format() != Image.FORMAT_RGBA8:
+		src = img.duplicate() as Image
+		if src.is_compressed():
+			src.decompress()
+		src.convert(Image.FORMAT_RGBA8)
+	var out := src.get_region(solid_rect(src))
+	out.clear_mipmaps()
 	out.resize(size, size, Image.INTERPOLATE_NEAREST)
+	_fill_gaps(out)
 	return out
+
+
+## Makes an RGBA8 image fully opaque: each pixel below FILL_MIN_ALPHA takes the color of the
+## nearest solid pixel (breadth-first from all solid pixels). Images with no solid pixel are left alone.
+static func _fill_gaps(img: Image) -> void:
+	var w := img.get_width()
+	var h := img.get_height()
+	var n := w * h
+	var data := img.get_data()
+	var queue := PackedInt32Array()
+	queue.resize(n)
+	var tail := 0
+	var done := PackedByteArray()
+	done.resize(n)
+	for i in n:
+		if data[i * 4 + 3] >= FILL_MIN_ALPHA:
+			data[i * 4 + 3] = 255
+			done[i] = 1
+			queue[tail] = i
+			tail += 1
+	if tail == 0 or tail == n:
+		if tail == n:
+			img.set_data(w, h, false, Image.FORMAT_RGBA8, data)
+		return
+	var head := 0
+	while head < tail:
+		var i := queue[head]
+		head += 1
+		var x := i % w
+		var y := i / w
+		for j in [i - 1 if x > 0 else -1, i + 1 if x < w - 1 else -1, i - w if y > 0 else -1, i + w if y < h - 1 else -1]:
+			if j >= 0 and done[j] == 0:
+				done[j] = 1
+				data[j * 4] = data[i * 4]
+				data[j * 4 + 1] = data[i * 4 + 1]
+				data[j * 4 + 2] = data[i * 4 + 2]
+				data[j * 4 + 3] = 255
+				queue[tail] = j
+				tail += 1
+	img.set_data(w, h, false, Image.FORMAT_RGBA8, data)
 
 
 ## Placeholder color for an object whose sprite is not loaded yet. Shared with the editor's grid.
