@@ -153,6 +153,7 @@
   "Objects": {
     "Chasm": {
       "in_grid": true,
+      "fill_cell": true,
       "sprite_description": "deep yawning chasm, dark and foreboding",
       "state": "open chasm",
       "z_index": 100
@@ -165,6 +166,7 @@
     },
     "Floor": {
       "in_grid": true,
+      "fill_cell": true,
       "sprite_description": "gray stone dungeon floor",
       "state": "sturdy stone",
       "z_index": 100
@@ -189,6 +191,7 @@
     },
     "Wall": {
       "in_grid": true,
+      "fill_cell": true,
       "sprite_description": "Solid stone wall blocking the way.",
       "state": "impenetrable",
       "z_index": 100

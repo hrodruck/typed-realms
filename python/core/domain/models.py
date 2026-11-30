@@ -18,6 +18,8 @@ class GameObject(BaseModel):
     in_grid: bool = True
     state: str = ""
     sprite_description: str = ""
+    # Draw the sprite over the whole cell (cropped to its art, aspect ignored): floors, walls, overlays.
+    fill_cell: bool = False
 
     model_config = {"extra": "allow"}  # Allow additional fields if needed later
 

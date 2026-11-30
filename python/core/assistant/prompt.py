@@ -31,6 +31,7 @@ A level is one JSON room. An LLM game engine reads it every turn and updates the
 - Grid: a list of rows. Grid[y][x]: y is the row counted from the top, x the column, both zero-based. Max 30x30; most levels are 10x10. Each cell is a string of object names joined by ";" from bottom to top, e.g. "Floor;PlayerBody". Every name in the Grid must exist in Objects. Walls usually border the room, and exit objects sit in the border.
 - Objects: name -> {"z_index": int, "in_grid": bool, "state": str, "sprite_description": str}.
   - z_index sets draw order, higher on top: Floor 10, exits and doors about 20-250, items 50-100, creatures 100-300, PlayerBody 500. An object with a z_index below the Floor (e.g. 5) is hidden under it; that is how invisible things work.
+  - Optional "fill_cell": true stretches the sprite over the whole tile (floors, walls, water, darkness overlays); omit it for creatures and props.
   - in_grid false marks an abstract object that is not on the map (Inventory, counters, flags). Inventory's state is a list written as a string, e.g. "[]".
   - state is short live text the engine updates (health, mood, locked or open). Keep it under about 200 characters.
   - sprite_description is a short visual description used to draw the sprite. Keep it mild: no blood, gore, wounds, corpses or body parts.

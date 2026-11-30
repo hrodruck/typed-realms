@@ -137,6 +137,10 @@ class ResponseParser:
                 if isinstance(existing, dict):
                     current_objects[obj_name] = {**existing, **update}
                 else:
+                    # A split copy (Floor_hole_3_4) keeps its original's fill_cell.
+                    base = current_objects.get(str(obj_name).split("_", 1)[0])
+                    if "fill_cell" not in update and isinstance(base, dict) and "fill_cell" in base:
+                        update = {**update, "fill_cell": base["fill_cell"]}
                     current_objects[obj_name] = update
                 # Critical: sync state for next turn's prompt
                 if "state" in update:

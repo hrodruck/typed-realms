@@ -2,8 +2,9 @@
 
 Sprites cached before this pass sit inset on a transparent backdrop, so the
 nearly-black grid cell shows through as a gutter. This pass crops each PNG to
-its opaque bounding box and scales it to fill the cell: no padding for terrain,
-6% padding (aspect preserved) for characters and props. It never calls Imagine
+its opaque bounding box and scales it to fill the cell: no padding for full-frame
+art, 6% padding (aspect preserved) otherwise. Objects with fill_cell are stretched
+to the whole cell by the client, so the cache never depends on that flag. It never calls Imagine
 and never applies the global magenta hard key. A marker file makes it
 idempotent. File names, and therefore the description-hash keys, never change.
 """
@@ -76,8 +77,7 @@ def _refit_one(img: Image.Image, object_name: str = "", description: str = "") -
     img = img.convert("RGBA")
     # Corners on a already-keyed sprite are usually transparent; this is a no-op then.
     img = SpriteManager._key_uniform_corner(img)
-    terrain = SpriteManager._is_terrain(object_name, description, img)
-    img = SpriteManager._crop_to_fill(img, terrain)
+    img = SpriteManager._crop_to_fill(img, SpriteManager._is_full_frame(img))
     return SpriteManager._clean_edges(img)
 
 

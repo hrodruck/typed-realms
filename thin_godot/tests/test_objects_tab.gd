@@ -104,4 +104,22 @@ func _test_editor() -> void:
 	var objects: Dictionary = result.get("Objects", {})
 	_check(objects.has("Inventory") and objects["Inventory"]["in_grid"] == false, "off-map object assembled")
 	_check(objects.get("Floor", {}).get("sprite_id", "") == "pick_abc", "sprite_id survives")
+
+	# fill_cell: loaded into the checkbox, saved only when ticked, shown to the grid view.
+	var floor_fill: CheckBox = _card_named(editor, "Floor").find_child("FillCellCheck", true, false)
+	_check(floor_fill != null and floor_fill.button_pressed, "Floor loads with Fill whole cell ticked")
+	_check(objects["Floor"].get("fill_cell", false) == true, "fill_cell saved for Floor")
+	_check(not objects["Inventory"].has("fill_cell"), "fill_cell left out when unticked")
+	floor_fill.button_pressed = false
+	_check(not editor._assemble_objects()["Objects"]["Floor"].has("fill_cell"), "unticking drops fill_cell")
+	floor_fill.button_pressed = true
+	_check(editor._objects_snapshot()["Floor"]["fill_cell"] == true, "snapshot carries fill_cell")
+
+	# GridRenderer stretches the drawn part of a padded sprite over the whole cell.
+	var blob := Image.create(64, 64, false, Image.FORMAT_RGBA8)
+	blob.fill_rect(Rect2i(20, 24, 10, 16), Color(0, 0, 0, 1))
+	_check(GridRenderer.art_rect(blob) == Rect2i(20, 24, 10, 16), "art rect finds drawn pixels")
+	var filled := GridRenderer.fill_image(blob, 64)
+	_check(filled.get_size() == Vector2i(64, 64) and filled.get_pixel(0, 0).a > 0.99 and filled.get_pixel(63, 63).a > 0.99, "fill_image covers the cell")
+	_check(GridRenderer.fills_cell({"fill_cell": true}) and not GridRenderer.fills_cell({}), "fills_cell reads the flag")
 	editor.queue_free()
