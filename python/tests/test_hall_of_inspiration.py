@@ -92,7 +92,8 @@ CHARACTER_SENTENCES = (
     "that breaks it, even partially. If circumstances push against it, narrate the strain; the character "
     "still keeps it. The Power reliably works: an action squarely within its wording succeeds without a "
     "check, and the world honors it. Interpret it generously but literally: it grants nothing beyond its "
-    "wording, and ActionValidity governs everything else, including how far a creative use can go."
+    "wording, and ActionValidity governs everything else, including how far a creative use can go. "
+    "Check every command against the Binding; it outranks level rules."
 )
 
 
