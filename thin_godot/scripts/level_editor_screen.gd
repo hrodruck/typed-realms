@@ -922,7 +922,7 @@ func _add_object_card(
 	var fill_check := CheckBox.new()
 	fill_check.name = "FillCellCheck"
 	fill_check.text = "Fill whole cell (fill_cell)"
-	fill_check.tooltip_text = "Stretch the picture over the whole tile, ignoring its shape. For floors, walls, water and overlays like darkness."
+	fill_check.tooltip_text = "Scale the picture up until it covers the whole tile; edges that spill over are cut off. For floors, walls, water and overlays like darkness."
 	fill_check.button_pressed = GridRenderer.fills_cell(extra)
 	fill_check.toggled.connect(func(_on: bool) -> void:
 		_queue_grid_refresh()
@@ -2019,7 +2019,7 @@ func _update_big_sprite(card: VBoxContainer, note_text: String = "") -> void:
 		note.text = note_text
 
 
-## What the large view shows: the sprite as the map draws it (stretched and opaque when fill_cell is ticked).
+## What the large view shows: the sprite as the map draws it (scaled to cover the tile when fill_cell is ticked).
 func _big_texture(card: VBoxContainer, tex: Texture2D) -> Texture2D:
 	var fill_check: CheckBox = card.find_child("FillCellCheck", true, false)
 	if tex == null or fill_check == null or not fill_check.button_pressed:

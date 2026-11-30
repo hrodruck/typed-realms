@@ -115,14 +115,18 @@ func _test_editor() -> void:
 	floor_fill.button_pressed = true
 	_check(editor._objects_snapshot()["Floor"]["fill_cell"] == true, "snapshot carries fill_cell")
 
-	# GridRenderer stretches the drawn part of a padded sprite over the whole cell.
+	# fill_cell scales the solid art up (aspect kept) until it covers the cell, clipping the overflow.
 	var blob := Image.create(64, 64, false, Image.FORMAT_RGBA8)
 	blob.fill_rect(Rect2i(20, 24, 10, 16), Color(0, 0, 0, 1))
+	blob.fill_rect(Rect2i(20, 24, 10, 1), Color(0, 1, 0, 1))  # top row: cut off by cover
+	blob.fill_rect(Rect2i(20, 25, 1, 15), Color(1, 0, 0, 1))  # left column: kept at the edge
 	_check(GridRenderer.art_rect(blob) == Rect2i(20, 24, 10, 16), "art rect finds drawn pixels")
 	var filled := GridRenderer.fill_image(blob, 64)
 	_check(filled.get_size() == Vector2i(64, 64) and filled.get_pixel(0, 0).a > 0.99 and filled.get_pixel(63, 63).a > 0.99, "fill_image covers the cell")
+	_check(filled.get_pixel(32, 0).g < 0.5, "overflow past the cell edge is clipped (aspect kept)")
+	_check(filled.get_pixel(0, 32).r > 0.99 and filled.get_pixel(7, 32).r < 0.5, "the narrow side touches the edges at cover scale")
 	_check(GridRenderer.fills_cell({"fill_cell": true}) and not GridRenderer.fills_cell({}), "fills_cell reads the flag")
-	# Edge to edge with no see-through gaps: a round blob with a keyed-out hole and faint fringe.
+	# Faint fringe is ignored by the crop; see-through parts of the art stay see-through.
 	var ring := Image.create(64, 64, false, Image.FORMAT_RGBA8)
 	ring.fill_rect(Rect2i(8, 8, 1, 48), Color(1, 1, 1, 0.03))  # faint chroma-key fringe
 	for y in 64:
@@ -132,21 +136,16 @@ func _test_editor() -> void:
 				ring.set_pixel(x, y, Color(0.4, 0.2, 0.0, 1))
 	_check(GridRenderer.solid_rect(ring) == Rect2i(12, 12, 41, 41), "solid rect ignores faint fringe")
 	var tile := GridRenderer.fill_image(ring, 64)
-	var opaque := true
-	for y in 64:
-		for x in 64:
-			if tile.get_pixel(x, y).a < 0.99:
-				opaque = false
-	_check(opaque, "fill_image leaves no transparent pixel (corners, hole, fringe)")
-	_check(tile.get_pixel(32, 32).is_equal_approx(Color(0.4, 0.2, 0.0, 1)), "gaps take the art's color")
+	_check(tile.get_pixel(32, 32).a < 0.01 and tile.get_pixel(0, 0).a < 0.01, "transparency inside the art is kept")
+	_check(tile.get_pixel(0, 32).a > 0.99 and tile.get_pixel(63, 32).a > 0.99, "the art reaches the cell edges")
 	_check(GridRenderer.fill_image(ring, 256).get_size() == Vector2i(256, 256), "fill_image works at preview size")
 
 	# The large sprite view follows the fill_cell box.
 	var floor_card := _card_named(editor, "Floor")
 	var thumb: TextureRect = floor_card.find_child("SpriteThumb", true, false)
 	if thumb:
-		thumb.texture = ImageTexture.create_from_image(ring)
-		_check(editor._big_texture(floor_card, thumb.texture).get_image().get_pixel(0, 0).a > 0.99, "large view shows the filled sprite")
+		thumb.texture = ImageTexture.create_from_image(blob)
+		_check(editor._big_texture(floor_card, thumb.texture).get_image().get_pixel(0, 0).a > 0.99, "large view shows the covering sprite")
 		floor_fill.button_pressed = false
 		_check(editor._big_texture(floor_card, thumb.texture) == thumb.texture, "large view shows the raw sprite when unticked")
 		floor_fill.button_pressed = true
