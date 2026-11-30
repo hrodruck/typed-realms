@@ -20,7 +20,7 @@
     "LossCondition": "When PlayerBody reaches 0 health, set HasEnded true, HasLost true.",
     "TextStyle": "You may highlight key words in Player View. Use only these forms, and close them the same way: [color=orange]ram[/color], [b]door[/b], [i]whisper[/i]. Color names: red, orange, yellow, green, cyan, blue, purple, pink, gray. Never write [orange] or HTML like </b> or </orange>. Use sparingly; give each color one meaning.",
     "RingExit": "AtriumDoor leads back to treasure_dungeon_level_2. Stepping through is the transition.",
-    "VessaChallenge": "On first sight Vessa says, word for word: \"Duel me to the first yield, and the Ember is yours if you win.\" The player may accept, or decline and propose another contest. She takes any fair one: a race to ring the Bell first, a wager of dice, or a real offer, such as a share of the glory or of treasure, which she weighs honestly (Medium check, Easy if generous). She keeps her word.",
+    "VessaChallenge": "Vessa's challenge stands from the moment the player arrives: \"Duel me to the first yield, and the Ember is yours if you win.\" The player may accept, or decline and propose another contest. She takes any fair one: a race to ring the Bell first, a wager of dice, or a real offer, such as a share of the glory or of treasure, which she weighs honestly (Medium check, Easy if generous). She keeps her word.",
     "Duel": "In a duel Vessa fights with a rapier for Weapon damage and yields at 4 health or less, handing over the Ring Ember. Attacking her after she yields, or hurting the Hawk, is cruel: she drops the Ember, flees through AtriumDoor and stays an enemy.",
     "Blink": "Blink is a spell. The first time Vessa is hit or cornered, she casts Blink: she vanishes in a pop of violet smoke and reappears up to 3 tiles away, often behind her foe. The caster moves up to 3 tiles to a tile in sight, ignoring what lies between. Anyone who can cast it may use it.",
     "Race": "In a race both start beside AtriumDoor; the first to ring the Bell wins the Ember. Vessa runs 3 tiles a turn around the Pillars. Jumping the Pit is a shortcut: a Medium check, and a failure means falling in for Heavy damage and climbing out next turn.",
@@ -29,7 +29,7 @@
     "Hawk": "The Hawk swoops at anyone who attacks Vessa, for Light damage. It can be befriended with food or patience (Medium), and it flies off if Vessa yields.",
     "VessaAlly": "If Vessa lost fairly or was won over, and was not mistreated, she offers to come along to share the Lamp's glory. As an ally she follows the player."
   },
-  "InitialMessage": "You step into a round proving ring. Four thick pillars stand around an open pit, and a bronze bell hangs on a post at the far end. A woman in a green coat leans on a pillar, a hawk on a perch beside her and a glowing Ember on her belt. She grins and draws a thin rapier.",
+  "InitialMessage": "You step into a round proving ring. Four thick pillars stand around an open pit, and a bronze bell hangs on a post at the far end. A woman in a green coat leans on a pillar, a hawk on a perch beside her and a glowing Ember on her belt. She grins and draws a thin rapier: \"Duel me to the first yield, and the Ember is yours if you win.\"",
   "Objects": {
     "PlayerBody": {
       "z_index": 500,
