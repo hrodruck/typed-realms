@@ -201,14 +201,51 @@ static func art_rect(img: Image) -> Rect2i:
 	return r
 
 
-## Crops a sprite to its drawn part and stretches it to size x size, ignoring aspect ratio.
-## Works on any cached sprite, padded or not, so toggling fill_cell never needs a new image.
+## Pixels at or above this alpha count as the sprite's solid art when filling a cell.
+const FILL_MIN_ALPHA := 128
+
+
+## Bounding box of the solid art (alpha >= FILL_MIN_ALPHA), so faint chroma-key fringe does
+## not leave a see-through border after scaling. Falls back to art_rect.
+static func solid_rect(img: Image) -> Rect2i:
+	var w := img.get_width()
+	var h := img.get_height()
+	var data := img.get_data()
+	var x0 := w
+	var y0 := h
+	var x1 := -1
+	var y1 := -1
+	for y in h:
+		var row := y * w * 4
+		for x in w:
+			if data[row + x * 4 + 3] >= FILL_MIN_ALPHA:
+				x0 = mini(x0, x)
+				x1 = maxi(x1, x)
+				y0 = mini(y0, y)
+				y1 = maxi(y1, y)
+	if x1 < 0:
+		return art_rect(img)
+	return Rect2i(x0, y0, x1 - x0 + 1, y1 - y0 + 1)
+
+
+## A fill_cell sprite: cropped to its solid art, then scaled up (aspect kept) until it covers
+## the whole size x size tile; whatever spills past the tile edges is cut off, centered.
+## Transparency inside the art is kept. Works on any cached sprite, padded or not, so toggling
+## fill_cell never needs a new image.
 static func fill_image(img: Image, size: int) -> Image:
-	var out := img.get_region(art_rect(img))
-	if out.get_format() != Image.FORMAT_RGBA8:
-		out.convert(Image.FORMAT_RGBA8)
-	out.resize(size, size, Image.INTERPOLATE_NEAREST)
-	return out
+	var src := img
+	if src.is_compressed() or src.get_format() != Image.FORMAT_RGBA8:
+		src = img.duplicate() as Image
+		if src.is_compressed():
+			src.decompress()
+		src.convert(Image.FORMAT_RGBA8)
+	var out := src.get_region(solid_rect(src))
+	out.clear_mipmaps()
+	var scale := maxf(float(size) / out.get_width(), float(size) / out.get_height())
+	var w := maxi(size, ceili(out.get_width() * scale))
+	var h := maxi(size, ceili(out.get_height() * scale))
+	out.resize(w, h, Image.INTERPOLATE_NEAREST)
+	return out.get_region(Rect2i((w - size) / 2, (h - size) / 2, size, size))
 
 
 ## Placeholder color for an object whose sprite is not loaded yet. Shared with the editor's grid.
