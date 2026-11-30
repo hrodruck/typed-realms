@@ -33,18 +33,21 @@
     "Wall": {
       "z_index": 200,
       "in_grid": true,
+      "fill_cell": true,
       "state": "impenetrable border",
       "sprite_description": "Solid stone wall surrounding the chess board."
     },
     "LightSquare": {
       "z_index": 10,
       "in_grid": true,
+      "fill_cell": true,
       "state": "light chess square",
       "sprite_description": "Light ivory chess board square."
     },
     "DarkSquare": {
       "z_index": 10,
       "in_grid": true,
+      "fill_cell": true,
       "state": "dark chess square",
       "sprite_description": "Dark walnut chess board square."
     },

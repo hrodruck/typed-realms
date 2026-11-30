@@ -39,12 +39,14 @@
     "Floor": {
       "z_index": 10,
       "in_grid": true,
+      "fill_cell": true,
       "state": "sturdy stone",
       "sprite_description": "gray stone dungeon floor"
     },
     "Wall": {
       "z_index": 200,
       "in_grid": true,
+      "fill_cell": true,
       "state": "impenetrable",
       "sprite_description": "Solid stone wall blocking the way."
     },
@@ -81,6 +83,7 @@
     "Void": {
       "z_index": 8,
       "in_grid": true,
+      "fill_cell": true,
       "state": "open shaft; nothing to stand on",
       "sprite_description": "deep dark empty shaft"
     },

@@ -852,7 +852,7 @@ func _add_object_card(
 	card.add_theme_constant_override("separation", 6)
 	var kept := {}
 	for k in extra.keys():
-		if not str(k) in ["z_index", "in_grid", "state", "sprite_description"]:
+		if not str(k) in ["z_index", "in_grid", "state", "sprite_description", "fill_cell"]:
 			kept[k] = extra[k]
 	card.set_meta("extra_fields", kept)
 
@@ -919,9 +919,17 @@ func _add_object_card(
 	in_grid_check.button_pressed = in_grid
 	in_grid_check.toggled.connect(func(on: bool) -> void: _move_object_card(card, on))
 
+	var fill_check := CheckBox.new()
+	fill_check.name = "FillCellCheck"
+	fill_check.text = "Fill whole cell (fill_cell)"
+	fill_check.tooltip_text = "Stretch the picture over the whole tile, ignoring its shape. For floors, walls, water and overlays like darkness."
+	fill_check.button_pressed = GridRenderer.fills_cell(extra)
+	fill_check.toggled.connect(func(_on: bool) -> void: _queue_grid_refresh())
+
 	z_row.add_child(z_lbl)
 	z_row.add_child(z_spin)
 	z_row.add_child(in_grid_check)
+	z_row.add_child(fill_check)
 
 	# state
 	var state_lbl := Label.new()
@@ -1069,6 +1077,9 @@ func _assemble_objects() -> Dictionary:
 		var obj: Dictionary = (card.get_meta("extra_fields", {}) as Dictionary).duplicate(true)
 		obj["z_index"] = int(z_spin.value) if z_spin else 100
 		obj["in_grid"] = in_grid_check.button_pressed if in_grid_check else true
+		var fill_check: CheckBox = card.find_child("FillCellCheck", true, false)
+		if fill_check and fill_check.button_pressed:
+			obj["fill_cell"] = true
 		obj["state"] = state_edit.text if state_edit else ""
 		obj["sprite_description"] = sprite_edit.text if sprite_edit else ""
 		result[obj_name] = obj
@@ -2130,9 +2141,11 @@ func _objects_snapshot() -> Dictionary:
 		var in_grid_check: CheckBox = card.find_child("InGridCheck", true, false)
 		var state_edit: TextEdit = card.get_node_or_null("StateEdit")
 		var sprite_edit: TextEdit = card.get_node_or_null("SpriteEdit")
+		var fill_check: CheckBox = card.find_child("FillCellCheck", true, false)
 		out[name_edit.text.strip_edges()] = {
 			"z_index": int(z_spin.value) if z_spin else 100,
 			"in_grid": in_grid_check.button_pressed if in_grid_check else true,
+			"fill_cell": fill_check.button_pressed if fill_check else false,
 			"state": state_edit.text if state_edit else "",
 			"sprite_description": sprite_edit.text if sprite_edit else "",
 		}

@@ -33,7 +33,7 @@ def _opaque_ratio(img: Image.Image) -> float:
 
 def test_crop_fill_enlarges_padded_props_and_writes_marker(tmp_path):
     hero = _padded_high((40, 180, 50, 255), inset=48)
-    floor = _padded_high((110, 110, 120, 255), inset=24)
+    floor = _padded_high((110, 110, 120, 255), inset=8)
     _write_pair(tmp_path, "Hero_1", hero)
     _write_pair(tmp_path, "Floor_2", floor)
     _write_catalog(
@@ -65,7 +65,7 @@ def test_crop_fill_enlarges_padded_props_and_writes_marker(tmp_path):
     floor_high = Image.open(tmp_path / "Floor_2_highres.png").convert("RGBA")
     assert hero_high.size == (256, 256)
     assert floor_high.size == (256, 256)
-    # Prop keeps a transparent gutter; terrain is full-bleed.
+    # Prop keeps a transparent gutter; nearly full-frame art is full-bleed.
     assert 0.70 <= _opaque_ratio(hero_high) <= 0.90
     assert hero_high.getpixel((0, 0))[3] == 0
     assert hero_high.getpixel((128, 128))[:3] == (40, 180, 50)
