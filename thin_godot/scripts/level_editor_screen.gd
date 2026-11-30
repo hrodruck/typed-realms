@@ -2032,7 +2032,7 @@ func _big_texture(card: VBoxContainer, tex: Texture2D) -> Texture2D:
 
 ## Redraws an open large view after the fill_cell box is toggled (its note stays).
 func _refresh_big_sprite_texture(card: VBoxContainer) -> void:
-	var dialog = card.get_meta("big_dialog", null)
+	var dialog = card.get_meta("big_dialog") if card.has_meta("big_dialog") else null
 	if dialog == null or not is_instance_valid(dialog):
 		return
 	var big: TextureRect = dialog.find_child("BigSprite", true, false)
