@@ -36,12 +36,14 @@
     "Floor": {
       "z_index": 10,
       "in_grid": true,
+      "fill_cell": true,
       "state": "sturdy stone",
       "sprite_description": "gray stone dungeon floor"
     },
     "Wall": {
       "z_index": 200,
       "in_grid": true,
+      "fill_cell": true,
       "state": "impenetrable",
       "sprite_description": "Solid stone wall blocking the way."
     },
@@ -84,12 +86,14 @@
     "Mosaic": {
       "z_index": 20,
       "in_grid": true,
+      "fill_cell": true,
       "state": "floor mosaic of four founders lighting a lamp",
       "sprite_description": "colorful floor mosaic of four figures around a lamp"
     },
     "GildedTile": {
       "z_index": 30,
       "in_grid": true,
+      "fill_cell": true,
       "state": "a loose gilded tile at the heart of the mosaic (treasure); a tiny hole beside it hints at a dart trap",
       "sprite_description": "single gold mosaic tile"
     },

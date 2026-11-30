@@ -23,6 +23,8 @@ var _sprite_descriptions: Dictionary = {}  # object_name -> last requested sprit
 # minutes when the image service is slow), instead of a placeholder square.
 var _cached_for: Dictionary = {}
 var _retry_pending: Dictionary = {}  # object_name -> true while a retry timer is waiting
+# object_name -> the sprite cropped to its art and stretched to the whole cell (fill_cell objects).
+var _fill_cache: Dictionary = {}
 
 # Reference to BackendClient (set by parent)
 var backend_client: Node = null
@@ -80,6 +82,10 @@ func _redraw_from_cache() -> void:
 			var layers: Array = _get_sorted_layers(cell)
 			for layer_name in layers:
 				var sprite := _sprite_cache.get(layer_name) as Image
+				if sprite and fills_cell(_current_objects.get(layer_name)):
+					if not _fill_cache.has(layer_name):
+						_fill_cache[layer_name] = fill_image(sprite, cell_size)
+					sprite = _fill_cache[layer_name]
 				if sprite:
 					img.blend_rect(sprite, Rect2i(0, 0, cell_size, cell_size), pos)
 				else:
@@ -179,6 +185,32 @@ static func sorted_layers(cell: String, objects: Dictionary) -> Array[String]:
 	return result
 
 
+## True when the object asks for its sprite to cover the whole cell (floors, walls, overlays).
+static func fills_cell(obj) -> bool:
+	if obj is Dictionary:
+		var v = obj.get("fill_cell", false)
+		return v == true or str(v).to_lower() == "true"
+	return false
+
+
+## The part of a sprite that is actually drawn (alpha > 0), or the whole image if it is empty.
+static func art_rect(img: Image) -> Rect2i:
+	var r := img.get_used_rect()
+	if r.size.x <= 0 or r.size.y <= 0:
+		return Rect2i(Vector2i.ZERO, img.get_size())
+	return r
+
+
+## Crops a sprite to its drawn part and stretches it to size x size, ignoring aspect ratio.
+## Works on any cached sprite, padded or not, so toggling fill_cell never needs a new image.
+static func fill_image(img: Image, size: int) -> Image:
+	var out := img.get_region(art_rect(img))
+	if out.get_format() != Image.FORMAT_RGBA8:
+		out.convert(Image.FORMAT_RGBA8)
+	out.resize(size, size, Image.INTERPOLATE_NEAREST)
+	return out
+
+
 ## Placeholder color for an object whose sprite is not loaded yet. Shared with the editor's grid.
 static func fallback_color(name: String) -> Color:
 	var color := Color(0.4, 0.6, 0.9)
@@ -195,6 +227,7 @@ func _on_sprite_loaded(object_name: String, size: int, image: Image) -> void:
 	if size != 64:
 		return
 	_sprite_cache[object_name] = image
+	_fill_cache.erase(object_name)
 	_cached_for[object_name] = _sprite_descriptions.get(object_name, "")
 	if not _current_grid.is_empty():
 		# Retry any siblings still missing (e.g. after backoff expires).

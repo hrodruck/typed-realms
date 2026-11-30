@@ -818,40 +818,25 @@ class SpriteManager:
         return img
 
     # After chroma-key, scale opaque content to fill the cell. 6% is in the 4-8% range.
+    # Objects marked fill_cell in the level are stretched to the whole cell by the client
+    # (crop to the opaque area, ignore aspect), so the cached PNG does not depend on it.
     PROP_FILL_PAD = 0.06
-    _TERRAIN_NAME_WORDS = frozenset({
-        "floor", "floors", "wall", "walls", "ground", "grounds",
-        "terrain", "tile", "tiles", "ceiling", "pavement",
-        "dirt", "grass", "lava", "water", "waters",
-        "path", "moss", "pool", "river", "lake",
-    })
 
     @staticmethod
-    def _is_terrain(
-        object_name: str = "",
-        description: str = "",
-        img: Optional[Image.Image] = None,
-    ) -> bool:
-        """True for floor/wall/ground-type art that should fill a cell with no padding.
+    def _is_full_frame(img: Optional[Image.Image]) -> bool:
+        """True when the opaque art already spans at least 90% of the frame both ways.
 
-        Prefers the object name (Floor, SluiceWall, CisternWater, GildedTile). When the
-        name is missing, a nearly full-frame opaque bounding box is treated as terrain.
+        Such art (a floor or wall drawn edge to edge) is scaled to the full cell with no
+        padding; anything smaller keeps 6% padding and its aspect ratio.
         """
-        tokens: list[str] = []
-        for part in re.findall(r"[A-Za-z]+", object_name or ""):
-            bits = re.findall(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+", part)
-            tokens.extend(b.lower() for b in bits if b)
-            tokens.append(part.lower())
-        if any(t in SpriteManager._TERRAIN_NAME_WORDS for t in tokens):
-            return True
-        if img is not None:
-            bbox = SpriteManager._opaque_bbox(img)
-            if bbox is not None:
-                left, top, right, bottom = bbox
-                width, height = img.size
-                if (right - left) >= 0.90 * width and (bottom - top) >= 0.90 * height:
-                    return True
-        return False
+        if img is None:
+            return False
+        bbox = SpriteManager._opaque_bbox(img)
+        if bbox is None:
+            return False
+        left, top, right, bottom = bbox
+        width, height = img.size
+        return (right - left) >= 0.90 * width and (bottom - top) >= 0.90 * height
 
     @staticmethod
     def _opaque_bbox(img: Image.Image, min_alpha: int = 16) -> Optional[tuple[int, int, int, int]]:
@@ -953,7 +938,7 @@ class SpriteManager:
         return img
 
     @staticmethod
-    def _crop_to_fill(img: Image.Image, terrain: bool, target: Optional[int] = None) -> Image.Image:
+    def _crop_to_fill(img: Image.Image, full: bool, target: Optional[int] = None) -> Image.Image:
         """Crop to the opaque bounding box and scale to fill a square cell."""
         img = img.convert("RGBA")
         width, height = img.size
@@ -970,7 +955,7 @@ class SpriteManager:
 
         crop = img.crop(bbox)
         cw, ch = crop.size
-        if terrain:
+        if full:
             return crop.resize((target, target), Image.NEAREST)
 
         inner = max(1, int(round(target * (1.0 - 2 * SpriteManager.PROP_FILL_PAD))))
@@ -1003,8 +988,9 @@ class SpriteManager:
         stay intact because their neighbors are similarly colored.
 
         Stage 3 crops to the opaque bounding box and scales to the original size
-        with nearest-neighbour sampling: terrain fills the cell with no padding,
-        characters and props keep 6% padding and their aspect ratio.
+        with nearest-neighbour sampling: full-frame art fills the cell with no padding,
+        anything smaller keeps 6% padding and its aspect ratio. The name and description
+        do not change the result; the per-object fill_cell flag is applied client-side.
         """
         img = img.convert("RGBA")
         if img.width < 8 or img.height < 8:
@@ -1023,8 +1009,7 @@ class SpriteManager:
 
         img = SpriteManager._key_uniform_corner(img)
         img = SpriteManager._clean_edges(img)
-        terrain = SpriteManager._is_terrain(object_name, description, img)
-        img = SpriteManager._crop_to_fill(img, terrain)
+        img = SpriteManager._crop_to_fill(img, SpriteManager._is_full_frame(img))
         return SpriteManager._clean_edges(img)
 
     @staticmethod

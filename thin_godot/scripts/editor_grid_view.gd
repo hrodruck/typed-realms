@@ -30,6 +30,7 @@ var rect_from := Vector2i(-1, -1)
 var rect_to := Vector2i(-1, -1)
 var _pressing := false
 var _last_drag_cell := Vector2i(-1, -1)
+var _art_rects: Dictionary = {}  # texture instance id -> Rect2 of its drawn pixels
 
 
 func set_data(new_grid: Array, new_objects: Dictionary, new_textures: Dictionary) -> void:
@@ -41,6 +42,15 @@ func set_data(new_grid: Array, new_objects: Dictionary, new_textures: Dictionary
 	cell_px = clampi(int(max_width / maxi(cols, 1)), MIN_CELL_PX, MAX_CELL_PX)
 	custom_minimum_size = Vector2(cols * cell_px, rows * cell_px)
 	queue_redraw()
+
+
+## Drawn part of a texture, cached per texture (fill_cell objects are stretched from it).
+func _art_rect(tex: Texture2D) -> Rect2:
+	var id := tex.get_instance_id()
+	if not _art_rects.has(id):
+		var img := tex.get_image()
+		_art_rects[id] = Rect2(GridRenderer.art_rect(img)) if img else Rect2(Vector2.ZERO, tex.get_size())
+	return _art_rects[id]
 
 
 func rows() -> int:
@@ -70,7 +80,9 @@ func _draw() -> void:
 			draw_rect(rect, Color(0.1, 0.1, 0.12))
 			for layer in GridRenderer.sorted_layers(str(row[c]), objects):
 				var tex: Texture2D = textures.get(layer)
-				if tex:
+				if tex and GridRenderer.fills_cell(objects.get(layer)):
+					draw_texture_rect_region(tex, rect, _art_rect(tex))
+				elif tex:
 					draw_texture_rect(tex, rect, false)
 				else:
 					draw_rect(rect.grow(-1), GridRenderer.fallback_color(layer))

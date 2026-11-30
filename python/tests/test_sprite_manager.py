@@ -844,10 +844,10 @@ def test_process_image_crops_props_with_padding():
     assert out.getpixel((32, 32))[:3] == (40, 180, 50)
 
 
-def test_process_image_fills_terrain_with_no_padding():
+def test_process_image_fills_full_frame_art_with_no_padding():
     img = Image.new("RGBA", (64, 64), (255, 0, 255, 255))
-    ImageDraw.Draw(img).rectangle([8, 8, 55, 55], fill=(110, 110, 120, 255))
-    out = SpriteManager._process_image(img, object_name="Floor", description="gray stone dungeon floor")
+    ImageDraw.Draw(img).rectangle([2, 2, 61, 61], fill=(110, 110, 120, 255))
+    out = SpriteManager._process_image(img, object_name="Hero", description="a goblin")
     assert out.size == (64, 64)
     opaque = [
         out.getpixel((x, y))
@@ -857,12 +857,29 @@ def test_process_image_fills_terrain_with_no_padding():
     ]
     assert len(opaque) == 64 * 64
     assert all(px == (110, 110, 120, 255) for px in opaque)
-    assert SpriteManager._is_terrain("Wall", "Solid stone wall blocking the way.")
-    assert SpriteManager._is_terrain("CisternWater", "")
-    assert SpriteManager._is_terrain("GildedTile", "")
-    assert SpriteManager._is_terrain("SluiceWall", "")
-    assert not SpriteManager._is_terrain("Hero", "a goblin")
-    assert not SpriteManager._is_terrain("Chest", "a wooden chest")
+
+
+def test_process_image_ignores_object_name():
+    """fill_cell is applied by the client; terrain-like names no longer change the cached PNG."""
+    img = Image.new("RGBA", (64, 64), (255, 0, 255, 255))
+    ImageDraw.Draw(img).rectangle([8, 8, 55, 55], fill=(110, 110, 120, 255))
+    floor = SpriteManager._process_image(img.copy(), object_name="Floor", description="stone floor")
+    prop = SpriteManager._process_image(img.copy(), object_name="Chest", description="a chest")
+    assert floor.tobytes() == prop.tobytes()
+    assert floor.getpixel((0, 0))[3] == 0
+    assert not hasattr(SpriteManager, "_is_terrain")
+    assert not hasattr(SpriteManager, "_TERRAIN_NAME_WORDS")
+
+
+def test_is_full_frame():
+    full = Image.new("RGBA", (64, 64), (0, 0, 0, 0))
+    ImageDraw.Draw(full).rectangle([1, 1, 62, 62], fill=(1, 2, 3, 255))
+    blob = Image.new("RGBA", (64, 64), (0, 0, 0, 0))
+    ImageDraw.Draw(blob).ellipse([10, 10, 53, 53], fill=(0, 0, 0, 255))
+    assert SpriteManager._is_full_frame(full)
+    assert not SpriteManager._is_full_frame(blob)
+    assert not SpriteManager._is_full_frame(Image.new("RGBA", (64, 64), (0, 0, 0, 0)))
+    assert not SpriteManager._is_full_frame(None)
 
 
 def test_process_image_keys_uniform_corner_color():
