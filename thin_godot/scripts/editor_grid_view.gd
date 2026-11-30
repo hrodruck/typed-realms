@@ -44,7 +44,7 @@ func set_data(new_grid: Array, new_objects: Dictionary, new_textures: Dictionary
 	queue_redraw()
 
 
-## A texture's fill_cell version (stretched and opaque edge to edge), cached per texture.
+## A texture's fill_cell version (scaled to cover the cell), cached per texture.
 func _filled_texture(tex: Texture2D) -> Texture2D:
 	var id := tex.get_instance_id()
 	if not _filled.has(id):
