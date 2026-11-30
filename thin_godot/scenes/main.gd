@@ -37,6 +37,7 @@ var _editor_return_level := ""
 
 # Hover state
 var _hover_highres_cache: Dictionary = {}  # object_name -> Image (256px)
+var _hover_fill_cache: Dictionary = {}  # object_name -> fill_cell version of its 256px image
 var _hover_descriptions: Dictionary = {}   # object_name -> last sprite_description seen (for invalidation on death etc.)
 var _last_hovered_cell := Vector2i(-1, -1)
 # Clicked tile: the hover panel stays on it (so its description can be scrolled) until the
@@ -586,6 +587,7 @@ func _pulse_loading_room() -> void:
 func _on_sprite_loaded(object_name: String, size: int, image: Image) -> void:
 	if size == 256:
 		_hover_highres_cache[object_name] = image
+		_hover_fill_cache.erase(object_name)
 		# If we're currently hovering a cell that uses this sprite, refresh the preview
 		_update_hover_preview()
 
@@ -889,6 +891,7 @@ func _prefetch_highres_sprites(state: Dictionary) -> void:
 
 		if has_cached and current_desc != last_desc:
 			_hover_highres_cache.erase(obj_name)
+			_hover_fill_cache.erase(obj_name)
 
 		var url: String = high_urls[obj_name]
 
@@ -980,6 +983,11 @@ func _update_hover_preview() -> void:
 
 	for item in z_list:
 		var img: Image = _hover_highres_cache.get(item.name)
+		if img and GridRenderer.fills_cell(objects_dict.get(item.name)):
+			# Same as the map: fill_cell objects cover the whole preview.
+			if not _hover_fill_cache.has(item.name):
+				_hover_fill_cache[item.name] = GridRenderer.fill_image(img, 256)
+			img = _hover_fill_cache[item.name]
 		if img:
 			composite.blend_rect(img, Rect2i(0, 0, 256, 256), Vector2i.ZERO)
 
