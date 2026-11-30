@@ -50,9 +50,11 @@ def test_gallery_darkness_overlay():
     data = _load(LEVELS / "founders_gallery.json")
     shade = data["Objects"]["DarkShade"]
     assert shade["fill_cell"] is True and shade["in_grid"] is True
+    assert shade["z_index"] == 450 < data["Objects"]["PlayerBody"]["z_index"]
     rule = data["Behaviors"]["DarkShade"]
     assert rule == (
-        "Each turn, add DarkShade to every Floor tile not within 1 tile of Brazier, a lit Torch, or an active LightOrb, "
+        "Each turn, add DarkShade to every Floor tile not within 1 tile of Brazier or a lit Torch, "
+        "nor within 3 tiles of an active LightOrb, "
         "and remove it from tiles that are now lit. DarkShade is a visual overlay only; it does not block movement or interaction."
     )
     lights = [
