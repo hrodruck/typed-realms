@@ -14,12 +14,25 @@ const RichText := preload("res://scripts/rich_text.gd")
 var _typing_tween: Tween = null
 
 
+func _ready() -> void:
+	scroll_following = false
+
+
+## Every text update starts reading from the top, not where the old text was scrolled.
+func _scroll_to_top() -> void:
+	scroll_following = false
+	scroll_to_line(0)
+	get_v_scroll_bar().value = 0
+
+
 ## Call this instead of setting .text directly when you want the typing animation.
 func set_text_with_typing(new_text: String) -> void:
 	if _typing_tween and _typing_tween.is_valid():
 		_typing_tween.kill()
 	
 	text = RichText.sanitize(new_text)
+	_scroll_to_top()
+	call_deferred("_scroll_to_top")
 	
 	if new_text.is_empty():
 		visible_characters = -1
@@ -47,3 +60,5 @@ func set_text_instant(new_text: String) -> void:
 		_typing_tween.kill()
 	text = RichText.sanitize(new_text)
 	visible_characters = -1
+	_scroll_to_top()
+	call_deferred("_scroll_to_top")
