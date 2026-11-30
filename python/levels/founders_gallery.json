@@ -21,7 +21,7 @@
     "TextStyle": "You may highlight key words in Player View. Use only these forms, and close them the same way: [color=orange]ram[/color], [b]door[/b], [i]whisper[/i]. Color names: red, orange, yellow, green, cyan, blue, purple, pink, gray. Never write [orange] or HTML like </b> or </orange>. Use sparingly; give each color one meaning.",
     "GalleryExit": "AtriumDoor leads back to treasure_dungeon_level_2. Stepping through is the transition.",
     "Darkness": "The gallery is dark except within 1 tile of Brazier or a lit light. In the dark, each Move covers at most 1 tile, or up to 3 tiles if the player keeps a hand on a wall. A lit torch lights the tiles around its holder. The Torch can be lit at Brazier.",
-    "DarkShade": "Each turn, add DarkShade to every Floor tile not within 1 tile of Brazier, a lit Torch, or an active LightOrb, and remove it from tiles that are now lit. DarkShade is a visual overlay only; it does not block movement or interaction.",
+    "DarkShade": "Each turn, add DarkShade to every Floor tile not within 1 tile of Brazier or a lit Torch, nor within 3 tiles of an active LightOrb, and remove it from tiles that are now lit. DarkShade is a visual overlay only; it does not block movement or interaction.",
     "HushSwarm": "Each turn HushSwarm flies up to 3 tiles toward the brightest light or loudest noise and attacks whoever is in it for Light damage. A light thrown or set down elsewhere, such as in the Alcove, draws it there for 2 turns. It flees to the far end for 2 turns from bright magic light or a bat. It ignores a quiet player with no light. Fire on the swarm kills moths.",
     "EmberCage": "EmberCage holds the Gallery Ember. Its lock can be smashed, picked (Medium) or pried open. Opening it adds \"Gallery Ember\" to Inventory.state.",
     "CocoonNest": "CocoonNest is alive. Burning it is fast: the smoke drives HushSwarm off for the rest of the visit, but every cocoon dies. Taking JeweledFrame (adjacent Interact) disturbs the nest and brings HushSwarm at once; it adds \"jeweled frame (treasure)\" to Inventory.state.",
@@ -118,7 +118,7 @@
       "sprite_description": "narrow dark doorway behind a painted panel"
     },
     "DarkShade": {
-      "z_index": 15,
+      "z_index": 450,
       "in_grid": true,
       "fill_cell": true,
       "state": "darkness overlay",
