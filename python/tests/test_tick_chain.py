@@ -93,6 +93,10 @@ def test_chain_prompt_only_differs_in_chain_mode():
     assert "unsure" not in ROUTER_INSTRUCTION.lower()
     assert ROUTER_INSTRUCTION not in chained  # solver prompt stays free of the True escape
     assert "exactly one action" in chained and "### Reasoning" not in chained  # chain default: no reasoning
+    assert (
+        "When that action needs the player somewhere else first, such as next to an object, "
+        "the first action is a Move toward it, and the original action goes under ### Next Actions."
+    ) in chained
 
 
 def test_routing_behaviors_guide_the_router_not_the_solver():

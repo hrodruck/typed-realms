@@ -185,7 +185,7 @@ def reasoning_section_enabled(chain: bool = False) -> bool:
 CHAIN_TICK_INSTRUCTION = (
     "This turn is one tick, and a tick is exactly one action. Resolve only the FIRST atomic action "
     "in the Command (one Move or one Interact, as the Rules define them), whatever the Rules say "
-    "about several actions per turn; never add a tip about unused actions. Every other creature "
+    "about several actions per turn; never add a tip about unused actions. When that action needs the player somewhere else first, such as next to an object, the first action is a Move toward it, and the original action goes under ### Next Actions. Every other creature "
     "or mob takes at most one action during the tick. Put the player's remaining actions, as plain "
     "text, under ### Next Actions; leaving the room does not end them. Leave it empty when nothing "
     "remains or the rest no longer makes sense.\n\n"
