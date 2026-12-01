@@ -254,6 +254,10 @@ async def test_debug_llm_turns_available_without_cheat_mode(monkeypatch):
         assert data["turns"][0]["kind"] == "start"
         assert data["turns"][1]["kind"] == "turn"
         assert data["turns"][1]["command"] == "look around"
+        for turn in data["turns"]:
+            assert turn["escalated"] is None
+            assert turn["model"] is None
+            assert turn["router_ms"] is None
 
 
 @pytest.mark.asyncio
@@ -270,6 +274,44 @@ async def test_debug_llm_turns_strips_response_tags(monkeypatch):
         assert "<response>" not in body
         assert "</response>" not in body
         assert "### Player View" in body or "fountain" in body.lower()
+
+
+def test_debug_llm_turns_record_chain_routing():
+    from core.api.models import LlmTurnEntry
+    from core.main import _append_llm_turn_log
+
+    entry = {"turn": 4, "llm_turn_log": []}
+    _append_llm_turn_log(
+        entry,
+        command="force the door",
+        kind="turn",
+        simulator_response="<response>The door gives.</response>",
+        latency_ms=8120.5,
+        result={"tick_route": "escalated", "tick_model": "celeris-1-magnus", "router_ms": 720.2},
+    )
+    item = LlmTurnEntry(**entry["llm_turn_log"][0])
+    assert item.escalated is True
+    assert item.model == "celeris-1-magnus"
+    assert item.router_ms == 720.2
+    assert item.response_body == "The door gives."
+
+    entry = {"turn": 5, "llm_turn_log": []}
+    _append_llm_turn_log(
+        entry,
+        command="look around",
+        kind="turn",
+        simulator_response="A bare cell.",
+        latency_ms=1500.0,
+        result={"tick_route": "simple", "tick_model": "celeris-1-magnus", "router_ms": 890.0},
+    )
+    item = LlmTurnEntry(**entry["llm_turn_log"][0])
+    assert item.escalated is False
+    assert item.model == "celeris-1-magnus"
+    assert item.router_ms == 890.0
+
+    # Older log rows without routing keys still parse, as not-applicable.
+    legacy = LlmTurnEntry(index=0, turn_number=1, command="look", kind="start", response_body="ok")
+    assert legacy.escalated is None and legacy.model is None and legacy.router_ms is None
 
 
 @pytest.mark.asyncio

@@ -460,6 +460,19 @@ def _run_flags_from_entry(entry: Dict[str, Any]) -> Dict[str, bool]:
 _response_parser = ResponseParser()
 
 
+def _routing_debug_fields(result: Dict[str, Any] | None) -> Dict[str, Any]:
+    """escalated/model/router_ms for the debug log; all null when the turn was not routed."""
+    route = (result or {}).get("tick_route")
+    if route not in ("simple", "escalated"):
+        return {"escalated": None, "model": None, "router_ms": None}
+    model = result.get("tick_model") or None
+    return {
+        "escalated": route == "escalated",
+        "model": str(model) if model else None,
+        "router_ms": result.get("router_ms"),
+    }
+
+
 def _append_llm_turn_log(
     entry: Dict[str, Any],
     *,
@@ -467,6 +480,7 @@ def _append_llm_turn_log(
     kind: str,
     simulator_response: str,
     latency_ms: float | None = None,
+    result: Dict[str, Any] | None = None,
 ) -> None:
     """Record inner <response> body for the thin-client debug viewer."""
     log: list = entry.setdefault("llm_turn_log", [])
@@ -478,6 +492,7 @@ def _append_llm_turn_log(
             "kind": kind,
             "response_body": _response_parser.extract_response_body(simulator_response or ""),
             "latency_ms": latency_ms,
+            **_routing_debug_fields(result),
         }
     )
 
@@ -773,6 +788,7 @@ async def start_session(
         kind="start",
         simulator_response=result.get("simulator_response", ""),
         latency_ms=result.get("game_llm_latency_ms"),
+        result=result,
     )
 
     # Bind reused sprites to the description that was actually drawn, then render.
@@ -919,6 +935,7 @@ async def _play_command(
         kind="turn",
         simulator_response=result.get("simulator_response", ""),
         latency_ms=result.get("game_llm_latency_ms"),
+        result=result,
     )
     try:
         if get_metrics is not None:
@@ -1193,6 +1210,7 @@ async def recompute(
         kind="recompute",
         simulator_response=result.get("simulator_response", ""),
         latency_ms=result.get("game_llm_latency_ms"),
+        result=result,
     )
     try:
         if get_metrics is not None:
