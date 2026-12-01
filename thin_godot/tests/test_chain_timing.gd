@@ -21,9 +21,12 @@ func _initialize() -> void:
 	_check(ChainTiming.window_ms(2500, "x".repeat(5000)) == 2500 + ChainTiming.READ_MAX_MS, "reading time is capped")
 	_check(ChainTiming.countdown_text(2400, "walk north").begins_with("Next in 3s: walk north"), "countdown rounds up")
 	_check(ChainTiming.countdown_text(0, "walk").begins_with("Next in 1s"), "countdown never shows 0s")
+	_check("any key to pause" in ChainTiming.countdown_text(2000, "walk"), "countdown mentions any key")
 	_check(ChainTiming.short_pending("a\nb") == "a b", "newlines flattened")
 	_check(ChainTiming.short_pending("x".repeat(200)).length() == ChainTiming.MAX_PENDING_CHARS, "long text shortened")
-	_check("paused" in ChainTiming.paused_text("go").to_lower(), "paused line says paused")
+	var paused := ChainTiming.paused_text("go north")
+	_check(paused.begins_with("Chain paused. Enter to continue, Esc to stop."), "paused line names Enter and Esc")
+	_check("go north" in paused, "paused line keeps the next actions")
 	if _failures == 0:
 		print("test_chain_timing: OK")
 	quit(1 if _failures > 0 else 0)

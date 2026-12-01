@@ -4,7 +4,6 @@ extends RefCounted
 
 const READ_MS_PER_CHAR := 15  # reading allowance added to the server's window, per narration character
 const READ_MAX_MS := 3000
-const RESUME_GRACE_MS := 1500  # after the player clears the box, the chain resumes after this
 const MAX_PENDING_CHARS := 60
 
 
@@ -25,8 +24,8 @@ static func short_pending(pending: String) -> String:
 
 static func countdown_text(remaining_ms: int, pending: String) -> String:
 	var secs := maxi(ceili(remaining_ms / 1000.0), 1)
-	return "Next in %ds: %s  (type to pause, Esc to stop)" % [secs, short_pending(pending)]
+	return "Next in %ds: %s  (any key to pause, Enter to go, Esc to stop)" % [secs, short_pending(pending)]
 
 
 static func paused_text(pending: String) -> String:
-	return "Chain paused, you're typing. Enter replaces it; clear the box to resume. Next: %s" % short_pending(pending)
+	return "Chain paused. Enter to continue, Esc to stop. Next: %s" % short_pending(pending)
