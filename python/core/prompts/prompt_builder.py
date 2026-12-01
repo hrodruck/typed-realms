@@ -1,6 +1,7 @@
 import json
+import os
 import random
-from typing import Any
+from typing import Any, Optional
 
 
 GRID_SIZE = 10
@@ -155,12 +156,65 @@ Rules:
     return init_prompt
 
 
-def build_turn_prompt_v2(level_data: dict, player_input: str) -> str:
+# Thinking sections the parser never reads (kept for debugging; TURN_REASONING_SECTION=off
+# for normal turns, TICK_REASONING_SECTION for chain ticks, drops them to cut latency).
+REASONING_SECTIONS = "### Data Interpretation\n[BEFORE reasoning about the command: 1) Scan the Grid to locate the player (look for the player object key or the main character object). 2) Note the positions of all other key objects mentioned in Objects data. 3) Verify the current state of relevant objects. 4) If this turn may trigger a level transition (NewLevel): parse Inventory.state as a JSON array of item strings; for each item, scan Rules for any behavior whose text governs that inventory item (e.g. references the item string and Inventory.state) and note the matching behavior key for PersistencyKeys. State these findings explicitly. Only THEN reason about the player's command and plan your response.]\n\n### Reasoning\n[Take into consideration the player's actions, the actions of mobs/creatures and the side effects of those actions. Coordinates are 0-based.]\nDo not accept player commands that aren't clearly allowed by the game rules. For example, drinking a potion if the player is not explicitly carrying a potion is not allowed.\nBe clear in this section about new/deleted/modified objects, including objects whose names need to be changed.\n\n"
+GRID_REASONING_SECTION = '### Grid Reasoning\n[Detailed note on grid/positioning changes. Double-check that the changes make sense.]\n\n'
+# Kept when the Reasoning section is dropped (it lived there).
+NO_REASONING_RULE = (
+    "Do not accept player commands that aren't clearly allowed by the game rules. For example, "
+    "drinking a potion if the player is not explicitly carrying a potion is not allowed.\n\n"
+)
+
+
+def _env_flag(name: str, default: bool) -> bool:
+    raw = os.getenv(name, "").strip().lower()
+    if not raw:
+        return default
+    return raw not in ("off", "false", "0", "no")
+
+
+def reasoning_section_enabled(chain: bool = False) -> bool:
+    """Normal turns: TURN_REASONING_SECTION (default on). Chain ticks: TICK_REASONING_SECTION (default off)."""
+    if chain:
+        return _env_flag("TICK_REASONING_SECTION", False)
+    return _env_flag("TURN_REASONING_SECTION", True)
+
+
+# Tick-chain mode: each call resolves one atomic action and hands back the rest.
+CHAIN_TICK_INSTRUCTION = (
+    "This turn is one tick, and a tick is exactly one action. Resolve only the FIRST atomic action "
+    "in the Command (one Move or one Interact, as the Rules define them), whatever the Rules say "
+    "about several actions per turn; never add a tip about unused actions. When that action needs the player somewhere else first, such as next to an object, the first action is a Move toward it, and the original action goes under ### Next Actions. Every other creature "
+    "or mob takes at most one action during the tick. Put the player's remaining actions, as plain "
+    "text, under ### Next Actions; leaving the room does not end them. Leave it empty when nothing "
+    "remains or the rest no longer makes sense.\n\n"
+)
+
+CHAIN_NEXT_ACTIONS_SECTION = """### Next Actions
+[The rest of the Command still to do after this tick, as plain text, or empty.]
+
+"""
+
+# Router call: the same turn prompt plus this, so a simple tick is fully resolved in one call.
+# To escalate, the reply is exactly True (the early cut relies on that). When to escalate is in the room's Routing rule.
+ROUTER_INSTRUCTION = """
+Before answering, decide: resolve this tick yourself, or escalate it to a better model. Follow this room's Routing rule; when it lists the action as clear, resolve it. To escalate, return only: True
+"""
+
+
+def build_turn_prompt_v2(
+    level_data: dict, player_input: str, chain: bool = False, reasoning: Optional[bool] = None
+) -> str:
     """
     V2 VERSION: For levels using Objects + Grid format.
 
     Layout is prefix-cache friendly: static instructions, then stable Rules,
     then per-turn data (Objects / Grid / Command / RandomData last).
+
+    reasoning=False drops the debug-only thinking sections (None: reasoning_section_enabled(chain)).
+    chain=True asks for one tick (first atomic action) plus ### Next Actions. The tick router
+    appends ROUTER_INSTRUCTION to this prompt, so router and solver share the cached prefix.
     """
     random_data = generate_random_array()
 
@@ -173,21 +227,20 @@ def build_turn_prompt_v2(level_data: dict, player_input: str) -> str:
     raw_grid = level_data.get("keyed_level") or level_data.get("grid", [])
     pretty_grid = _pretty_json(raw_grid)
 
+    if reasoning is None:
+        reasoning = reasoning_section_enabled(chain)
+    chain_intro = (CHAIN_TICK_INSTRUCTION if chain else "") + ("" if reasoning else NO_REASONING_RULE)
+    chain_next = CHAIN_NEXT_ACTIONS_SECTION if chain else ""
+    reasoning_block = REASONING_SECTIONS if reasoning else ""
+    grid_reasoning_block = GRID_REASONING_SECTION if reasoning else ""
+
     prompt = f"""You are a fast, strict roguelike state updater. Respond **ONLY** inside <response> ... </response> using the exact headers below.
 
-<response>
-### Data Interpretation
-[BEFORE reasoning about the command: 1) Scan the Grid to locate the player (look for the player object key or the main character object). 2) Note the positions of all other key objects mentioned in Objects data. 3) Verify the current state of relevant objects. 4) If this turn may trigger a level transition (NewLevel): parse Inventory.state as a JSON array of item strings; for each item, scan Rules for any behavior whose text governs that inventory item (e.g. references the item string and Inventory.state) and note the matching behavior key for PersistencyKeys. State these findings explicitly. Only THEN reason about the player's command and plan your response.]
+{chain_intro}<response>
+{reasoning_block}### Player View
+[Be concise: say what changed and what the player now notices that matters, usually in one to three short sentences, without recapping what they already know. Mention a sense only when it carries game information (a sound behind a door, a smell of gas). No mood padding. Avoid revealing information the in-game character would not know, such as a hidden item or creature. Every time the character gets wounded, mention their new HP value. If they acquired or lost items, state it clearly at the end of the section. Example: "You now have: pebble, tinderbox" or "You no longer have: shield"]
 
-### Reasoning
-[Take into consideration the player's actions, the actions of mobs/creatures and the side effects of those actions. Coordinates are 0-based.]
-Do not accept player commands that aren't clearly allowed by the game rules. For example, drinking a potion if the player is not explicitly carrying a potion is not allowed.
-Be clear in this section about new/deleted/modified objects, including objects whose names need to be changed.
-
-### Player View
-[Short description of events. State what changed and what the player now notices that matters. Mention a sense only when it carries game information (a sound behind a door, a smell of gas). No mood padding. Avoid revealing information the in-game character would not know, such as a hidden item or creature. Every time the character gets wounded, mention their new HP value. If they acquired or lost items, state it clearly at the end of the section. Example: "You now have: pebble, tinderbox" or "You no longer have: shield"]
-
-### Sprite Appearance Check
+{chain_next}### Sprite Appearance Check
 [For each object in to be updated: does its visual appearance (sprite_description) still match its new state? If an object's state changes significantly (e.g., form change, broken, defeated shown as knocked out), its sprite_description MUST be updated to reflect the new visual appearance. Think carefully: would this object look different now? Update sprite_description if yes. Never add wounds, blood, injuries, death or corpses.]
 
 ### Optional Object Updates
@@ -204,10 +257,7 @@ Return a **valid JSON object** (not markdown, not bullet points). Example format
 Each entry must have: z_index (higher = on top), in_grid (bool), state (current condition), and sprite_description (visual only — UPDATE if appearance changed!). State should be concise: what matters for play. Sprite description shows only the lasting visible look, never wounds, blood, injuries, death or corpses (a defeated creature looks knocked out); keep health, wounds and death in state. Description should NOT mention any game term like "hp". Use exact object name as key.
 Only include objects that changed or need to be updated. Remember to update inventory when needed.
 
-### Grid Reasoning
-[Detailed note on grid/positioning changes. Double-check that the changes make sense.]
-
-### Grid Delta
+{grid_reasoning_block}### Grid Delta
 [JSON object with ONLY the cells whose content changed this turn. Use string keys in "row,col" format (0-based, e.g. "3,5" for row 3, column 5). Value is the new cell string using object names (e.g. "Floor;PlayerBody" or "Wall;Goblin_3"). 
 
 Only include cells that actually changed. If no changes to the grid this turn, return an empty object {{}} 

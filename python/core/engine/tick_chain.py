@@ -1,0 +1,218 @@
+"""
+Tick-chain mode (experimental, off unless TICK_CHAIN=on).
+
+A player command is played as a chain of ticks. Each tick is one LLM call that resolves
+only the command's first atomic action plus the room's reaction, and hands back the rest
+as free text (### Next Actions). The caller replays that text as the next tick's command,
+up to TICK_CHAIN_MAX ticks, with a short reaction window between ticks for the player.
+
+Routing per tick: the router model (Celeris Magnus, thinking off) gets the normal turn prompt
+plus a short instruction: follow this room's Routing rule, and to escalate, return only "True".
+A resolved tick comes back as a full <response> and is used as is; any reply without <response>
+is re-asked to the solver (Magnus, thinking on, effort low). Chain ticks drop the debug-only
+reasoning sections unless TICK_REASONING_SECTION=on.
+
+Multiplayer later: one tick = one call per room, with every actor's next action in it
+(in random order); singleplayer only for now.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import time
+from dataclasses import dataclass, field
+from typing import Any, Callable, Optional
+
+from ..llm.base import BaseLLMClient
+
+# Per role (TICK_ROUTER_* / TICK_SOLVER_*): PROVIDER celeris | openrouter, MODEL,
+# THINKING on | off (celeris Magnus only), REASONING_EFFORT, PROVIDERS (openrouter pinning).
+ROLE_DEFAULTS: dict[str, dict[str, str]] = {
+    "ROUTER": {"PROVIDER": "celeris", "MODEL": "celeris-1-magnus", "THINKING": "off",
+               "REASONING_EFFORT": "low", "PROVIDERS": ""},
+    "SOLVER": {"PROVIDER": "celeris", "MODEL": "celeris-1-magnus", "THINKING": "on",
+               "REASONING_EFFORT": "low", "PROVIDERS": ""},
+}
+DEFAULT_MAX_TICKS = 5
+DEFAULT_REACTION_MS = 2500
+
+ROUTE_SIMPLE = "simple"
+ROUTE_ESCALATED = "escalated"
+
+
+def _env_on(name: str) -> bool:
+    return os.getenv(name, "").strip().lower() in {"1", "on", "true", "yes"}
+
+
+def tick_chain_enabled() -> bool:
+    return _env_on("TICK_CHAIN")
+
+
+def _env_int(name: str, default: int, low: int, high: int) -> int:
+    try:
+        value = int(os.getenv(name, "").strip() or default)
+    except ValueError:
+        value = default
+    return max(low, min(high, value))
+
+
+def max_ticks() -> int:
+    return _env_int("TICK_CHAIN_MAX", DEFAULT_MAX_TICKS, 1, 20)
+
+
+def reaction_window_ms() -> int:
+    return _env_int("TICK_REACTION_MS", DEFAULT_REACTION_MS, 0, 15000)
+
+
+def _unwrap_router_reply(text: str) -> str:
+    """Strip wrappers and decoration so a bare True (the escalate token) can be recognized.
+
+    Removes whitespace, <response> tags, ### section headers, empty JSON leftovers, markdown
+    fences/bold/italics, wrapping quotes, and a trailing period. Repeated until stable.
+    """
+    s = text or ""
+    for _ in range(8):
+        prev = s
+        s = s.strip()
+        s = re.sub(r"</?response\s*>", "", s, flags=re.IGNORECASE)
+        s = re.sub(r"^```(?:\w+)?\s*", "", s)
+        s = re.sub(r"\s*```$", "", s)
+        s = re.sub(r"^#{1,6}\s*.+$", "", s, flags=re.MULTILINE)
+        s = re.sub(r"\{\s*\}", "", s)
+        s = re.sub(r"\[\s*\]", "", s)
+        s = s.strip()
+        for wrap in ("**", "__"):
+            if len(s) >= 2 * len(wrap) and s.startswith(wrap) and s.endswith(wrap):
+                s = s[len(wrap):-len(wrap)].strip()
+        if len(s) >= 2 and s[0] == s[-1] and s[0] in "*`\"'“”‘’":
+            s = s[1:-1].strip()
+        if s.endswith("."):
+            s = s[:-1].rstrip()
+        if s == prev:
+            break
+    return s.strip()
+
+
+def is_escalation_true(text: str) -> bool:
+    """True when the reply's only remaining content is the escalate token "True"."""
+    return _unwrap_router_reply(text).lower() == "true"
+
+
+def router_escalates(reply: str) -> bool:
+    """Hand this tick to the solver: a bare True (even wrapped), or any reply with no <response>."""
+    if is_escalation_true(reply):
+        return True
+    return "<response>" not in (reply or "")
+
+
+def router_clearly_escalates(partial: str) -> bool:
+    """Early cut while the router reply streams: the text so far is only the token True."""
+    return is_escalation_true(partial)
+
+
+def speculation_enabled() -> bool:
+    """Compute the next chain tick during the reaction window (TICK_SPECULATE, default on)."""
+    return os.getenv("TICK_SPECULATE", "").strip().lower() not in ("off", "false", "0", "no")
+
+
+@dataclass
+class TickResult:
+    text: str  # the simulator reply that gets applied
+    route: str  # simple | escalated
+    model: str
+    router_ms: float
+    solver_ms: float = 0.0
+    router_reply: str = ""
+    router_usage: Any = None
+    solver_usage: Any = None
+    router_cut: bool = False  # router stream aborted as soon as it said "True"
+    calls: list[dict[str, Any]] = field(default_factory=list)  # for llm_logs
+
+
+def _model_of(client: Any) -> str:
+    inner = getattr(client, "inner", client)
+    return str(getattr(inner, "default_model", "") or getattr(client, "default_model", "") or "")
+
+
+class TickRouter:
+    """Router + solver pair for one tick."""
+
+    def __init__(self, router: BaseLLMClient, solver: BaseLLMClient):
+        self.router = router
+        self.solver = solver
+
+    @property
+    def router_model(self) -> str:
+        return _model_of(self.router)
+
+    @property
+    def solver_model(self) -> str:
+        return _model_of(self.solver)
+
+    async def resolve(self, prompt: str, router_prompt: str,
+                      on_text: Optional[Callable[[str], Any]] = None) -> TickResult:
+        """on_text(text_so_far) follows whichever reply is used, as it streams (simple ticks:
+        the router's; escalated ones: the solver's). Clients without streaming just reply."""
+        from .orchestrator import generate_result
+
+        t0 = time.perf_counter()
+        reply, cut = await generate_result(
+            self.router, router_prompt, on_text=on_text, should_stop=router_clearly_escalates
+        )
+        router_ms = (time.perf_counter() - t0) * 1000
+        router_usage = getattr(self.router, "last_usage", None)
+        calls = [{"role": "router", "prompt": router_prompt, "response": reply, "model": self.router_model}]
+        if not router_escalates(reply):
+            return TickResult(reply, ROUTE_SIMPLE, self.router_model, router_ms,
+                              router_reply=reply, router_usage=router_usage, calls=calls)
+        t1 = time.perf_counter()
+        text, _ = await generate_result(self.solver, prompt, on_text=on_text)
+        solver_ms = (time.perf_counter() - t1) * 1000
+        calls.append({"role": "solver", "prompt": prompt, "response": text, "model": self.solver_model})
+        return TickResult(text, ROUTE_ESCALATED, self.solver_model, router_ms, solver_ms,
+                          router_reply=reply, router_usage=router_usage,
+                          solver_usage=getattr(self.solver, "last_usage", None), calls=calls,
+                          router_cut=cut)
+
+    async def close(self) -> None:
+        for client in (self.router, self.solver):
+            try:
+                await client.close()
+            except Exception:
+                pass
+
+
+def _providers(raw: str) -> list[str]:
+    return [p.strip() for p in raw.split(",") if p.strip()]
+
+
+def _role_setting(role: str, key: str) -> str:
+    return os.getenv(f"TICK_{role}_{key}", "").strip() or ROLE_DEFAULTS[role][key]
+
+
+def _build_role_client(role: str) -> BaseLLMClient:
+    provider = _role_setting(role, "PROVIDER").lower()
+    model = _role_setting(role, "MODEL")
+    effort = _role_setting(role, "REASONING_EFFORT")
+    if provider == "celeris":
+        from ..llm.celeris_client import CelerisClient, api_url_for_model
+
+        client = CelerisClient(api_url=api_url_for_model(model), default_model=model)
+        client.thinking = _role_setting(role, "THINKING").lower() not in ("off", "false", "0", "no")
+        client.reasoning_effort = effort.lower() if effort.lower() in ("low", "medium", "xhigh") else "low"
+        return client
+    if provider == "openrouter":
+        from ..llm.openrouter_client import OpenRouterClient
+
+        pinned = _providers(_role_setting(role, "PROVIDERS"))
+        return OpenRouterClient(default_model=model, reasoning_effort=effort,
+                                provider_order=pinned, allow_fallbacks=False if pinned else None)
+    raise ValueError(f"Unsupported TICK_{role}_PROVIDER: {provider}")
+
+
+def create_tick_router() -> TickRouter:
+    """Build the router/solver pair from TICK_ROUTER_* / TICK_SOLVER_* env (defaults: Celeris
+    Magnus, router thinking off, solver thinking on at effort low). Needs CELERIS_API_KEY
+    (or OPEN_ROUTER_API_KEY for an openrouter role); raises ValueError when it is missing."""
+    return TickRouter(_build_role_client("ROUTER"), _build_role_client("SOLVER"))

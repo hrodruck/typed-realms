@@ -56,3 +56,15 @@ func next() -> Variant:
 	var draft := _draft
 	reset()
 	return draft
+
+
+## True when the caret is on the top (or bottom) visual row of the box, counting rows made by
+## word wrap. Only there do Up / Down recall history; elsewhere they move the caret a row, as
+## in a multi-line terminal prompt.
+static func caret_on_edge_row(edit: TextEdit, top: bool) -> bool:
+	var line := edit.get_caret_line()
+	var row := edit.get_caret_wrap_index()
+	if top:
+		return line == 0 and row == 0
+	var last := edit.get_line_count() - 1
+	return line == last and row >= edit.get_line_wrap_count(last)

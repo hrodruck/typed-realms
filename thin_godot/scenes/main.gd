@@ -4,6 +4,7 @@ extends Node2D
 ## Mirrors the legacy layout structure as closely as possible.
 
 const CommandHistory := preload("res://scripts/command_history.gd")
+const ChainTiming := preload("res://scripts/chain_timing.gd")
 
 @onready var grid_panel: GridPanel = $GridPanel
 @onready var narrative_panel: NarrativePanel = $NarrativePanel
@@ -50,6 +51,16 @@ var _original_action_rules_text: String = ""  # level PlayerInstructions, shown 
 var help_button: Button
 var main_menu_button: Button
 var help_popup: Control
+# Tick-chain mode (server TICK_CHAIN=on): after a tick with pending_actions, wait the reaction
+# window (counted from when the tick is on screen). Any key pauses the chain; it stays paused
+# until Enter (empty: continue now; with a command: replace it) or Esc (stop).
+var _chain_token := 0  # bumped to cancel a scheduled next tick
+var _chain_in_flight := false  # the turn in flight is a chain tick (keep what the player typed)
+var _chain_pending_text := ""  # the chain's remaining actions while it waits to continue
+var _chain_paused := false  # a key was pressed; do not auto-resume
+var _queued_command := ""  # submitted while a chain tick was playing: sent right after it
+var _last_sent_command := ""  # restored to the box when the server rejects it
+var _narration_streamed := false  # this turn's narration was already shown as it streamed in
 
 func _ready() -> void:
 	# Center like the legacy client
@@ -84,6 +95,8 @@ func _ready() -> void:
 	_backend.state_received.connect(_on_state_received)
 	_backend.error_occurred.connect(_on_error)
 	_backend.thinking_changed.connect(_on_thinking_changed)
+	if _backend.has_signal("narration_streamed"):
+		_backend.narration_streamed.connect(_on_narration_streamed)
 	_backend.sprite_loaded.connect(_on_sprite_loaded)
 
 	# Hover exit detection (so we restore action rules text, like legacy)
@@ -438,6 +451,9 @@ func _on_level_editor_saved(data: Dictionary) -> void:
 
 
 func _hide_game_ui() -> void:
+	_chain_token += 1
+	_chain_pending_text = ""
+	_chain_paused = false
 	for node in _game_ui_nodes:
 		if node:
 			node.visible = false
@@ -488,20 +504,46 @@ func _submit_command() -> void:
 		return
 	var cmd = input_buffer.text.strip_edges()
 	if cmd.is_empty():
+		if not _chain_pending_text.is_empty():
+			_continue_chain_now()  # empty Enter: play the next tick now
 		return
 	if _backend and _backend.has_method("is_turn_busy") and _backend.is_turn_busy():
+		if _chain_in_flight:
+			# A chain tick is playing and cannot be taken back: stop the rest of the chain and
+			# send this command as soon as the tick lands.
+			_chain_token += 1
+			_chain_pending_text = ""
+			_queued_command = cmd
+			_command_history.push(cmd)
+			input_buffer.text = ""
+			status_label.text = "Chain stopped. Sending after this tick: " + ChainTiming.short_pending(cmd)
+			return
 		status_label.text = "Please wait — request in progress..."
 		return
+	var replaced_chain := not _chain_pending_text.is_empty()
+	_chain_token += 1
+	_chain_pending_text = ""
+	_chain_paused = false
 	_command_history.push(cmd)
-	status_label.text = "Sending: " + cmd
+	_last_sent_command = cmd
+	input_buffer.text = ""  # anything typed from now on is the next command
+	status_label.text = ("Chain stopped. Sending: " if replaced_chain else "Sending: ") + cmd
 	_backend.send_player_command(cmd)
 
 
-## Up (older) / Down (newer) in the command box. Only on the first / last line, so a multi-line
-## command can still be edited with the arrow keys. Down past the newest restores what was being typed.
+## Stops the rest of the chain without sending anything (Esc).
+func _stop_chain() -> void:
+	_chain_token += 1
+	_chain_pending_text = ""
+	_chain_paused = false
+	status_label.text = "Chain stopped."
+
+
+## Up (older) / Down (newer) in the command box. Only on the top / bottom visual row (wrapped rows
+## count), so a long or multi-line command can still be edited with the arrow keys, like a terminal.
+## Down past the newest restores what was being typed.
 func _recall_command(older: bool) -> bool:
-	var edge_line := 0 if older else input_buffer.get_line_count() - 1
-	if input_buffer.get_caret_line() != edge_line:
+	if not CommandHistory.caret_on_edge_row(input_buffer, older):
 		return false
 	var recalled = _command_history.previous(input_buffer.text) if older else _command_history.next()
 	if recalled == null:
@@ -524,6 +566,13 @@ func _on_recompute() -> void:
 
 
 func _on_error(message: String) -> void:
+	_chain_token += 1
+	_chain_in_flight = false
+	_chain_pending_text = ""
+	_chain_paused = false
+	_queued_command = ""
+	if input_buffer.text.is_empty() and not _last_sent_command.is_empty():
+		input_buffer.text = _last_sent_command  # nothing was played: keep it to retry
 	_stop_status_pulse()
 	status_label.text = "Error: " + message
 	push_error(message)
@@ -539,6 +588,7 @@ func _on_error(message: String) -> void:
 
 func _on_thinking_changed(is_thinking: bool) -> void:
 	if is_thinking:
+		_narration_streamed = false
 		_start_status_pulse("Processing your turn...")
 		status_label.text = "Processing your turn..."
 	else:
@@ -595,13 +645,17 @@ func _on_sprite_loaded(object_name: String, size: int, image: Image) -> void:
 func _input(event: InputEvent) -> void:
 	# Existing Enter key handling for input
 	if event is InputEventKey and event.pressed:
+		if event.keycode != KEY_ENTER and event.keycode != KEY_KP_ENTER and event.keycode != KEY_ESCAPE \
+				and not event.echo and not _chain_pending_text.is_empty() and not _chain_in_flight:
+			_chain_paused = true
 		if event.keycode == KEY_ENTER or event.keycode == KEY_KP_ENTER:
-			if input_buffer.has_focus():
-				if event.shift_pressed:
-					# Shift+Enter: a newline in the command (sent as typed).
-					input_buffer.insert_text_at_caret("\n")
-				else:
-					_submit_command()
+			if event.shift_pressed and input_buffer.has_focus():
+				# Shift+Enter: a newline in the command (sent as typed).
+				input_buffer.insert_text_at_caret("\n")
+				get_viewport().set_input_as_handled()
+				return
+			if input_buffer.has_focus() or not _chain_pending_text.is_empty():
+				_submit_command()
 				get_viewport().set_input_as_handled()
 				return
 		if (event.keycode == KEY_UP or event.keycode == KEY_DOWN) and input_buffer.has_focus() \
@@ -609,6 +663,10 @@ func _input(event: InputEvent) -> void:
 			if _recall_command(event.keycode == KEY_UP):
 				get_viewport().set_input_as_handled()
 				return
+		if event.keycode == KEY_ESCAPE and not _chain_pending_text.is_empty():
+			_stop_chain()
+			get_viewport().set_input_as_handled()
+			return
 		if event.keycode == KEY_ESCAPE and _selected_cell.x >= 0 and grid_panel.is_visible_in_tree() \
 				and not (help_popup and help_popup.visible):
 			_clear_tile_selection()
@@ -785,8 +843,23 @@ func _refresh_status_from_state(state: Dictionary = {}) -> void:
 	status_label.text = "  ".join(parts)
 
 
+## Narration as the server writes it: shown as it grows, no typing effect (it already "types").
+func _on_narration_streamed(text: String) -> void:
+	if narrative_panel == null or text.is_empty():
+		return
+	_narration_streamed = true
+	narrative_panel.modulate = Color(1, 1, 1)
+	narrative_panel.set_text_instant(text)
+
+
 func _show_narrative(text: String, safety_note: bool) -> void:
 	if narrative_panel == null:
+		return
+	var streamed := _narration_streamed
+	_narration_streamed = false
+	if streamed and not safety_note:
+		narrative_panel.modulate = Color(1, 1, 1)
+		narrative_panel.set_text_instant(text)  # already read as it streamed: no retyping
 		return
 	if safety_note:
 		narrative_panel.modulate = Color(1.0, 0.72, 0.72)
@@ -845,8 +918,17 @@ func _on_state_received(state: Dictionary) -> void:
 
 	_refresh_status_from_state(state)
 
-	if not safety_note:
-		input_buffer.text = ""
+	if safety_note and not _chain_in_flight and input_buffer.text.is_empty():
+		input_buffer.text = _last_sent_command  # rejected: keep it to edit
+	_last_sent_command = ""
+	_chain_in_flight = false
+	if not _queued_command.is_empty():
+		_chain_token += 1
+		_chain_pending_text = ""
+		_chain_paused = false
+		_send_queued_command()
+	else:
+		_schedule_chain_tick(state)
 
 	# Pre-request high-res sprites for hover (deduped in BackendClient.fetch_sprite).
 	_prefetch_highres_sprites(state)
@@ -856,6 +938,69 @@ func _on_state_received(state: Dictionary) -> void:
 	# are immediately visible.
 	if _last_hovered_cell.x >= 0 and not _current_state.is_empty():
 		_update_hover_preview()
+
+
+func _schedule_chain_tick(state: Dictionary) -> void:
+	_chain_token += 1
+	_chain_paused = false
+	var pending := str(state.get("pending_actions", ""))
+	_chain_pending_text = pending
+	if pending.is_empty() or _is_run_ended():
+		_chain_pending_text = ""
+		return
+	# The window starts now: the tick (and its narration) is on screen.
+	var window := ChainTiming.window_ms(int(state.get("reaction_window_ms", 0)), str(state.get("narrative", "")))
+	_chain_wait(_chain_token, pending, Time.get_ticks_msec() + window)
+
+
+## Waits out the reaction window, then plays the next tick. Any key pauses the chain; it stays
+## paused until empty Enter (continue now), Enter with a command (replace), or Esc (stop).
+func _chain_wait(token: int, pending: String, deadline_ms: int) -> void:
+	var shown := ""
+	while token == _chain_token and not _is_run_ended() and input_buffer.is_visible_in_tree():
+		var now := Time.get_ticks_msec()
+		var text := ""
+		if _chain_paused:
+			text = ChainTiming.paused_text(pending)
+		elif now >= deadline_ms:
+			var busy: bool = _backend.has_method("is_turn_busy") and _backend.is_turn_busy()
+			if not busy:
+				_continue_chain_now()
+				return
+			text = ChainTiming.countdown_text(0, pending)
+		else:
+			text = ChainTiming.countdown_text(deadline_ms - now, pending)
+		if text != shown:
+			shown = text
+			status_label.text = text
+		await get_tree().create_timer(0.1).timeout
+
+
+## Play the next queued tick right away (empty Enter, or the window ran out).
+func _continue_chain_now() -> void:
+	if _chain_pending_text.is_empty() or _is_run_ended():
+		return
+	if _backend.has_method("is_turn_busy") and _backend.is_turn_busy():
+		return
+	var pending := _chain_pending_text
+	_chain_token += 1
+	_chain_pending_text = ""
+	_chain_paused = false
+	_chain_in_flight = true
+	_backend.send_player_command(pending, true)
+
+
+## Sends the command queued behind a chain tick once the backend is free again.
+func _send_queued_command() -> void:
+	var cmd := _queued_command
+	_queued_command = ""
+	_last_sent_command = cmd
+	for _i in 40:
+		if not (_backend.has_method("is_turn_busy") and _backend.is_turn_busy()):
+			break
+		await get_tree().create_timer(0.05).timeout
+	status_label.text = "Sending: " + cmd
+	_backend.send_player_command(cmd)
 
 
 func _prefetch_highres_sprites(state: Dictionary) -> void:

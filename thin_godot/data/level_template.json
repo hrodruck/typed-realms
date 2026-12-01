@@ -18,6 +18,7 @@
     "PlayerView": "End every Player View with two lines: \"Health: You <cur>/<max>, <creature> <cur>/<max>, …\" for PlayerBody and every living creature with health that is not hidden or invisible, read from state; then \"Your inventory now has: <items>\" listing Inventory.state (\"Your inventory now has: nothing\" if empty). Only a Tip line may follow them.",
     "UnusedAction": "The player has up to 2 actions on a turn. Each is a Move or an Interact, never both. If the command used only one action, end the Player View with this exact line, after the inventory line if there is one: 'Tip: you spent only one of your 2 actions last turn'. If both actions were used, do not add that line.",
     "LossCondition": "When PlayerBody reaches 0 health, set HasEnded true, HasLost true.",
+    "Routing": "When deciding whether to escalate to a better model, resolve the action yourself if the outcome is clear, for example walking or examining an object. Escalate when a hostile creature could react, for an attack, a check or a gaze, or when there is high uncertainty or too much to decide.",
     "TextStyle": "You may highlight key words in Player View. Use only these forms, and close them the same way: [color=orange]ram[/color], [b]door[/b], [i]whisper[/i]. Color names: red, orange, yellow, green, cyan, blue, purple, pink, gray. Never write [orange] or HTML like </b> or </orange>. Use sparingly; give each color one meaning."
   },
   "InitialMessage": "You are the black knight with a red cape. You've been successfully teleported to the dungeon! Find a way out with the treasure. You start with a pebble in your inventory. Good luck!!\n",
@@ -177,6 +178,6 @@
       "Wall"
     ]
   ],
-  "PlayerInstructions": "You have 2 actions per turn. Both can be either 1 movement or 1 interaction. Be creative!\nEach movement action allows 3 tiles in one of the 4 directions.\nInteractions can be anything within adjacent squares.",
+  "PlayerInstructions": "Be creative! A move goes up to 3 tiles in one of the 4 directions.\nYou can interact with anything in adjacent squares.",
   "Entrypoint": true
 }

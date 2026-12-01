@@ -158,3 +158,39 @@ async def test_openrouter_no_retry_on_4xx_auth():
     assert calls["n"] == 1
 
     await client.close()
+
+
+async def _ember_body(monkeypatch, effort: str | None, model: str = "meta/muse-ember") -> dict[str, Any]:
+    if effort is None:
+        monkeypatch.delenv("OPEN_ROUTER_REASONING_EFFORT", raising=False)
+    else:
+        monkeypatch.setenv("OPEN_ROUTER_REASONING_EFFORT", effort)
+    captured: dict[str, Any] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured["body"] = json.loads(request.content.decode())
+        return httpx.Response(200, json={"choices": [{"message": {"content": "ok"}}]})
+
+    client = OpenRouterClient(api_key="k", api_url="https://example.invalid/v1", default_model=model)
+    client._client = httpx.AsyncClient(transport=httpx.MockTransport(handler), timeout=5.0)
+    await client.generate("p")
+    await client.close()
+    return captured["body"]
+
+
+@pytest.mark.asyncio
+async def test_openrouter_muse_ember_uses_unified_reasoning_effort(monkeypatch):
+    body = await _ember_body(monkeypatch, None)
+    assert body["model"] == "meta/muse-ember"
+    assert body["reasoning"] == {"effort": "low"}
+    assert "reasoning_effort" not in body
+    assert (await _ember_body(monkeypatch, "max"))["reasoning"] == {"effort": "max"}
+    assert (await _ember_body(monkeypatch, "instant"))["reasoning"] == {"effort": "minimal"}
+    assert (await _ember_body(monkeypatch, "turbo"))["reasoning"] == {"effort": "low"}
+
+
+@pytest.mark.asyncio
+async def test_openrouter_mercury_still_sends_reasoning_effort(monkeypatch):
+    body = await _ember_body(monkeypatch, "instant", model="inception/mercury-3")
+    assert body["reasoning_effort"] == "instant"
+    assert "reasoning" not in body

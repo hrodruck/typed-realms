@@ -1,6 +1,22 @@
 {
-	"client_version": "0.5.2",
+	"client_version": "0.5.3",
 	"entries": [
+		{
+			"version": "0.5.3",
+			"date": "2026-12-01",
+			"items": [
+				"Help now explains action chains instead of two actions per turn: describe a goal and the game plays it out; any key pauses, Enter on an empty prompt continues, Enter with a command replaces the chain, and Esc stops it.",
+				"Experimental tick chains: asking to use a far object now walks there first.",
+				"One Tool: a petrifying creature can still use its gaze, and the Medusa's gaze is her action, so she gazes at most once per turn.",
+				"One Tool: the Medusa's gaze petrifies fully on the third failed save, not the second, and full petrification drops health to 0. The stone-to-flesh serum ends petrification and restores full health.",
+				"One Tool: the Medusa's gaze only affects those who can see her eyes.",
+				"Narration appears as it is written instead of after the whole turn, and is shorter.",
+				"Experimental, off by default: a long command can play out one action at a time, with a short pause after each to type something else. Simple actions such as walking or looking around are resolved more quickly.",
+				"Experimental tick chains: a stray \"True\" is no longer shown as narration when the fast model hands the action to the better one.",
+				"Experimental tick chains: the pause between actions counts from when the action is on screen and is longer for long text. A countdown shows the next action. Any key pauses the chain and it stays paused; Enter on an empty prompt continues it, Enter with a command replaces it, and Esc stops it. What you type while an action plays is no longer erased.",
+				"Command history works like a terminal: in a long or multi-line command, Up and Down move between its lines, and only bring up an older or newer command from the top or bottom line."
+			]
+		},
 		{
 			"version": "0.5.2",
 			"date": "2026-12-01",

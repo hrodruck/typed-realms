@@ -18,6 +18,7 @@
     "PlayerView": "End every Player View with two lines: \"Health: You <cur>/<max>, <creature> <cur>/<max>, …\" for PlayerBody and every living creature with health that is not hidden or invisible, read from state; then \"Your inventory now has: <items>\" listing Inventory.state (\"Your inventory now has: nothing\" if empty). Only a Tip line may follow them.",
     "UnusedAction": "The player has up to 2 actions on a turn. Each is a Move or an Interact, never both. If the command used only one action, end the Player View with this exact line, after the inventory line if there is one: 'Tip: you spent only one of your 2 actions last turn'. If both actions were used, do not add that line.",
     "LossCondition": "When PlayerBody reaches 0 health, set HasEnded true, HasLost true.",
+    "Routing": "When deciding whether to escalate to a better model, resolve the action yourself if the outcome is clear: looking around, examining the Stair, Plank or Lift, and taking the Plank. Escalate when the HushSwarm is rising or a fall or check is possible, such as moving along the Stair near a gap or the Void, jumping or bridging the BrokenStair, cutting the Lift's rope, shuttering or opening the Lamp, and climbing.",
     "TextStyle": "You may highlight key words in Player View. Use only these forms, and close them the same way: [color=orange]ram[/color], [b]door[/b], [i]whisper[/i]. Color names: red, orange, yellow, green, cyan, blue, purple, pink, gray. Never write [orange] or HTML like </b> or </orange>. Use sparingly; give each color one meaning.",
     "LightwellExits": "SanctumStair leads back down to treasure_dungeon_level_3. HallHole leads up into 07_hall_of_inspiration; climbing through it is the transition.",
     "Shaft": "Only Stair tiles hold a body. Stepping into Void, or failing a gap jump, is a fall: the player lands on row 8 and takes Heavy damage if they fell from rows 1-4, Weapon damage from rows 5-7. A BrokenStair gap can be jumped (Medium check), bridged with the Plank (one Interact) or climbed around with a rope or hook (Easy).",
@@ -240,6 +241,6 @@
       "Wall"
     ]
   ],
-  "PlayerInstructions": "You have 2 actions per turn. Both can be either 1 movement or 1 interaction. Be creative!\nEach movement action allows 3 tiles in one of the 4 directions.\nInteractions can be anything within adjacent squares.",
+  "PlayerInstructions": "Be creative! A move goes up to 3 tiles in one of the 4 directions.\nYou can interact with anything in adjacent squares.",
   "Entrypoint": false
 }

@@ -120,6 +120,7 @@ __pycache__/
 
 # Local run output and private notes (not part of the public tree)
 python/ai_runs/
+python/bench_runs/
 python/sessions/
 python/obs/
 python/metrics_judge/old_reports/

@@ -19,6 +19,7 @@ from typing import Any, Optional
 import httpx
 
 from .base import BaseLLMClient
+from .streaming import TextCallback, stream_chat_completion
 from .usage import LLMResult, usage_from_openai_response
 
 try:
@@ -74,6 +75,25 @@ _DEFAULT_TIMEOUT = 120.0
 _CONNECT_TIMEOUT = 10.0
 # The API defaults to 2048, which can truncate a full game-turn response.
 _DEFAULT_MAX_TOKENS = 8192
+# Magnus accepts reasoning_effort low | medium | xhigh while thinking is on (API default low).
+# celeris-1 has a single reasoning mode, so reasoning_effort is never sent for it
+# (https://docs.celeris.ai/making-requests#reasoning).
+_MAGNUS_EFFORTS = ("low", "medium", "xhigh")
+_DEFAULT_REASONING_EFFORT = "low"
+
+
+def _is_magnus(model: str) -> bool:
+    return (model or "").strip().lower().startswith("celeris-1-magnus")
+
+
+def _read_reasoning_effort() -> str:
+    raw = os.getenv("CELERIS_REASONING_EFFORT", "").strip().lower()
+    return raw if raw in _MAGNUS_EFFORTS else _DEFAULT_REASONING_EFFORT
+
+
+def _read_thinking() -> bool:
+    raw = os.getenv("CELERIS_THINKING", "").strip().lower()
+    return raw not in ("off", "false", "0", "no")
 
 
 def api_url_for_model(model: str) -> str:
@@ -127,6 +147,9 @@ class CelerisClient(BaseLLMClient):
         CELERIS_MODEL (default celeris-1-magnus)
         CELERIS_TIMEOUT (seconds to wait for the completion body; default 120)
         CELERIS_MAX_TOKENS (completion budget; default 8192)
+        CELERIS_REASONING_EFFORT (Magnus only: low | medium | xhigh; default low)
+        CELERIS_THINKING (Magnus only: on | off; default on. off sends
+            chat_template_kwargs.enable_thinking=false for the fastest replies)
     """
 
     def __init__(
@@ -148,6 +171,9 @@ class CelerisClient(BaseLLMClient):
             self.max_tokens = _DEFAULT_MAX_TOKENS
         if self.max_tokens <= 0:
             self.max_tokens = _DEFAULT_MAX_TOKENS
+
+        self.reasoning_effort = _read_reasoning_effort()
+        self.thinking = _read_thinking()
 
         self.max_retries: int = int(os.getenv("CELERIS_MAX_RETRIES", "2"))
         self.retry_base: float = float(os.getenv("CELERIS_RETRY_BASE", "0.8"))
@@ -176,8 +202,10 @@ class CelerisClient(BaseLLMClient):
 
         Output tokens include reasoning tokens. Used for level-assistant cost accounting.
         ``messages`` (chat roles) replaces the single user ``prompt`` when given, and
-        ``max_tokens`` caps this call below the client default. ``reasoning_effort``
-        (Magnus: low, medium or xhigh) is sent only when given.
+        ``max_tokens`` caps this call below the client default. Reasoning settings are sent only to Magnus models: an explicit
+        ``reasoning_effort`` (low, medium or xhigh) wins; otherwise the client's
+        CELERIS_THINKING / CELERIS_REASONING_EFFORT settings apply (game turns).
+        Other models (celeris-1, used by moderation) never get reasoning fields.
         """
         model = model or self.default_model
         chat = messages if messages else [{"role": "user", "content": prompt}]
@@ -189,13 +217,7 @@ class CelerisClient(BaseLLMClient):
             "Content-Type": "application/json",
         }
 
-        body = {
-            "model": model,
-            "messages": chat,
-            "max_tokens": min(max_tokens, self.max_tokens) if max_tokens else self.max_tokens,
-        }
-        if reasoning_effort:
-            body["reasoning_effort"] = reasoning_effort
+        body = self._body(model, chat, max_tokens, reasoning_effort)
 
         url = f"{self.api_url.rstrip('/')}/chat/completions"
 
@@ -260,6 +282,47 @@ class CelerisClient(BaseLLMClient):
             _err_evt("llm_exhausted", last_err, attempts=self.max_retries)
             raise last_err
         raise RuntimeError("LLM generate failed with no error captured")
+
+    def _body(
+        self,
+        model: str,
+        chat: list[dict[str, str]],
+        max_tokens: Optional[int] = None,
+        reasoning_effort: Optional[str] = None,
+    ) -> dict[str, Any]:
+        body: dict[str, Any] = {
+            "model": model,
+            "messages": chat,
+            "max_tokens": min(max_tokens, self.max_tokens) if max_tokens else self.max_tokens,
+        }
+        if _is_magnus(model):
+            if reasoning_effort:
+                body["reasoning_effort"] = reasoning_effort
+            elif self.thinking:
+                body["reasoning_effort"] = self.reasoning_effort
+            else:
+                body["chat_template_kwargs"] = {"enable_thinking": False}
+        return body
+
+    async def generate_stream(
+        self,
+        prompt: str,
+        model: Optional[str] = None,
+        *,
+        on_text: Optional[TextCallback] = None,
+        should_stop: Optional[Any] = None,
+    ) -> LLMResult:
+        """Streamed generate_with_usage for game turns (see core.llm.streaming)."""
+        model = model or self.default_model
+        headers = {"Authorization": f"Bearer {self.api_key}", "Content-Type": "application/json"}
+        url = f"{self.api_url.rstrip('/')}/chat/completions"
+        _inc("llm_generate_calls_total", 1)
+        _evt("llm_generate", model=model, prompt_len=len(prompt), timeout_s=self.timeout, stream=True)
+        return await stream_chat_completion(
+            self._client, url, headers, self._body(model, [{"role": "user", "content": prompt}]),
+            model=model, prompt=prompt, on_text=on_text, should_stop=should_stop,
+            max_retries=self.max_retries, retry_base=self.retry_base,
+        )
 
     async def close(self):
         await self._client.aclose()

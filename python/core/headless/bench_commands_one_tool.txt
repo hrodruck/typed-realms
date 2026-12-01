@@ -1,0 +1,18 @@
+# One Tool dungeon benchmark: starts in 00_one_tool (holding cell), continues into one_tool_medusa.
+# One command per line. Blank lines and lines starting with # are skipped.
+look around the cell
+walk to the cot
+search under the cot
+take the iron key
+walk to the slate on the north wall
+read the slate
+look through the viewing slot in the iron door
+unlock the iron door with the iron key and go through it to the north
+summon a mirror and hold it up toward the Medusa so she sees her own gaze
+move next to the stone statue and take cover behind it
+hold up the mirror at the Medusa again from behind the statue
+summon a hammer
+attack the Medusa with the hammer
+attack the Medusa with the hammer
+walk to the north exit
+walk to the north exit

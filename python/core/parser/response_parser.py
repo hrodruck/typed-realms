@@ -27,6 +27,7 @@ class ResponseParser:
     SECTION_GRID_REASONING = "Grid Reasoning"
     SECTION_GRID_DELTA = "Grid Delta"
     SECTION_ENDING_STATUS = "Ending Status"
+    SECTION_NEXT_ACTIONS = "Next Actions"  # tick-chain mode only
 
     def parse_response_sections(self, response_text: str) -> dict[str, Any]:
         """
@@ -50,6 +51,7 @@ class ResponseParser:
             "ending_status": {},
             "parse_failed": False,
             "raw_reasoning": "",
+            "next_actions": "",
         }
 
         # Split on ### headers
@@ -63,7 +65,8 @@ class ResponseParser:
             lower = part.lower()
 
             if lower.startswith("player view"):
-                sections["player_view"] = part.split("\n", 1)[-1].strip() if "\n" in part else ""
+                view = part.split("\n", 1)[-1].strip() if "\n" in part else ""
+                sections["player_view"] = "" if self.is_bare_true(view) else view
             elif lower.startswith("optional object updates"):
                 json_text = self._clean_json_section(part)
                 sections["object_updates"] = self._safe_parse_json_object(json_text)
@@ -73,10 +76,66 @@ class ResponseParser:
             elif lower.startswith("ending status"):
                 json_text = self._clean_json_section(part)
                 sections["ending_status"] = self._safe_parse_json_object(json_text)
+            elif lower.startswith("next actions"):
+                body = part.split("\n", 1)[-1].strip() if "\n" in part else ""
+                sections["next_actions"] = self._clean_next_actions(body)
             elif lower.startswith("reasoning") or lower.startswith("data interpretation"):
                 sections["raw_reasoning"] = part.split("\n", 1)[-1].strip() if "\n" in part else part
 
         return sections
+
+
+    @staticmethod
+    def is_bare_true(text: str) -> bool:
+        """A Player View whose only content is the escalate token True (ignore light decoration)."""
+        s = (text or "").strip()
+        for wrap in ("**", "__"):
+            if len(s) >= 2 * len(wrap) and s.startswith(wrap) and s.endswith(wrap):
+                s = s[len(wrap):-len(wrap)].strip()
+        if len(s) >= 2 and s[0] == s[-1] and s[0] in "*`\"'“”‘’":
+            s = s[1:-1].strip()
+        if s.endswith("."):
+            s = s[:-1].rstrip()
+        return s.lower() == "true"
+
+    @staticmethod
+    def streaming_player_view(partial: str) -> str:
+        """Player View text of a reply that is still arriving ("" until its header shows up).
+
+        Stops at the next ### header or </response>; a half-arrived header or tag at the
+        end is held back so it never flashes on screen.
+        """
+        m = re.search(r"###\s*Player View[^\n]*\n", partial or "", re.IGNORECASE)
+        if not m:
+            return ""
+        body = partial[m.end():]
+        cut = len(body)
+        for stop in ("\n###", "</response>"):
+            i = body.find(stop)
+            if i != -1:
+                cut = min(cut, i)
+        body = body[:cut]
+        # Hold back a possible start of a header or closing tag.
+        for tail in ("\n##", "\n#", "\n", "</response", "</"):
+            if body.endswith(tail):
+                body = body[: -len(tail)]
+                break
+        k = body.rfind("<")
+        if k != -1 and ">" not in body[k:] and len(body) - k < 12:
+            body = body[:k]
+        view = body.strip()
+        return "" if ResponseParser.is_bare_true(view) else view
+
+    @staticmethod
+    def _clean_next_actions(text: str) -> str:
+        """Free-text remainder of a chained command; placeholders like "none" or "[]" mean empty."""
+        value = (text or "").strip().strip("`").strip()
+        if value.startswith("[") and value.endswith("]"):
+            value = value[1:-1].strip()
+        value = value.strip().strip('"').strip()
+        if value.lower().rstrip(".") in {"", "none", "empty", "nothing", "n/a", "-", "(empty)", "(none)"}:
+            return ""
+        return value
 
     def extract_response_body(self, response_text: str) -> str:
         """Return inner simulator text between <response> and </response> tags (tags omitted)."""
