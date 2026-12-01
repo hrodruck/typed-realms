@@ -11,7 +11,9 @@ from httpx import ASGITransport, AsyncClient
 
 import core.main as main_module
 from core.engine import TurnOrchestrator
-from core.engine.tick_chain import TickRouter, create_tick_router, router_escalates
+from core.engine.tick_chain import (
+    TickRouter, create_tick_router, router_clearly_escalates, router_escalates,
+)
 from core.headless import bench_models as bm
 from core.llm import OpenRouterClient
 from core.main import app
@@ -46,6 +48,34 @@ def test_router_escalates_without_response_block():
     assert router_escalates("")
     assert router_escalates("I think this is complex")
     assert not router_escalates("<response>\n### Player View\nok\n</response>")
+
+
+def test_router_escalates_wrapped_true():
+    """A router True must escalate even when wrapped the way a turn reply is."""
+    cases = [
+        "True",
+        "true.",
+        "**True**",
+        '"True"',
+        "`True`",
+        "<response>True</response>",
+        "<response>\n### Player View\nTrue\n</response>",
+        "<response>\n### Player View\nTrue.\n\n### Next Actions\n\n</response>",
+        "```\nTrue\n```",
+        " <response>\nTrue\n</response> ",
+    ]
+    for raw in cases:
+        assert router_escalates(raw), raw
+        assert router_clearly_escalates(raw), raw
+        assert ResponseParser.streaming_player_view(raw) == ""
+        assert ResponseParser().extract_player_view(raw) == ""
+    # Real narration must not be treated as an escalate token.
+    walk = "<response>\n### Player View\nYou walk north.\n</response>"
+    assert not router_escalates(walk)
+    assert not router_clearly_escalates("<response>")
+    assert not router_clearly_escalates("T")
+    assert not router_clearly_escalates("### Player View\nYou walk")
+    assert ResponseParser.streaming_player_view(walk) == "You walk north."
 
 
 def test_chain_prompt_only_differs_in_chain_mode():
@@ -153,6 +183,11 @@ async def test_tick_router_simple_and_escalated():
     r2 = await tr.resolve("P2", "P2+R")
     assert (r2.route, r2.model) == ("escalated", "muse")
     assert router.prompts == ["P+R", "P2+R"] and solver.prompts == ["P2"]
+    wrapped = "<response>\n### Player View\nTrue\n</response>"
+    router2 = _Scripted([wrapped], "haiku")
+    solver2 = _Scripted([_reply("You force it.", "")], "muse")
+    r3 = await TickRouter(router2, solver2).resolve("P3", "P3+R")
+    assert r3.route == "escalated" and r3.model == "muse" and r3.text != wrapped
 
 
 @pytest.mark.asyncio
@@ -325,6 +360,43 @@ async def test_router_stream_is_cut_on_true_and_solver_runs():
     r = await TickRouter(router, solver).resolve("P", "P+R", on_text=got.append)
     assert r.route == "escalated" and r.router_cut and router.read == 2
     assert solver.prompts == ["P"]
+
+    # Wrapped the way a turn reply is: cut once the only content is True, not at the opening tag.
+    wrapped = _Streamer(
+        ["<res", "ponse>\n### Player View\n", "True", "\nYou should not see this.\n</response>"],
+        "muse-ember",
+    )
+    solver2 = _Scripted([_reply("You force it.", "")], "magnus-low")
+    r2 = await TickRouter(wrapped, solver2).resolve("P", "P+R")
+    assert r2.route == "escalated" and r2.router_cut and wrapped.read == 3
+    assert "You should not see this" not in r2.text
+    assert solver2.prompts == ["P"]
+
+
+@pytest.mark.asyncio
+async def test_openrouter_stream_cuts_on_wrapped_true():
+    """The shared OpenRouter stream path honors should_stop for a wrapped True."""
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, content=_sse(
+            ["<response>\n### Player View\n", "True", "\nYou should not see this.\n</response>"],
+        ), headers={"content-type": "text/event-stream"})
+
+    client = OpenRouterClient(
+        api_key="k", api_url="https://example.invalid/v1",
+        default_model="meta/muse-ember", reasoning_effort="minimal",
+    )
+    client._client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    views: list[str] = []
+    result = await client.generate_stream(
+        "p",
+        on_text=lambda t: views.append(ResponseParser.streaming_player_view(t)),
+        should_stop=router_clearly_escalates,
+    )
+    assert result.stopped
+    assert router_clearly_escalates(result.text)
+    assert "You should not see this" not in result.text
+    assert views == ["", ""]
+    await client.close()
 
 
 @pytest.mark.asyncio

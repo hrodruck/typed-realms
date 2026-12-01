@@ -65,7 +65,8 @@ class ResponseParser:
             lower = part.lower()
 
             if lower.startswith("player view"):
-                sections["player_view"] = part.split("\n", 1)[-1].strip() if "\n" in part else ""
+                view = part.split("\n", 1)[-1].strip() if "\n" in part else ""
+                sections["player_view"] = "" if self.is_bare_true(view) else view
             elif lower.startswith("optional object updates"):
                 json_text = self._clean_json_section(part)
                 sections["object_updates"] = self._safe_parse_json_object(json_text)
@@ -82,6 +83,20 @@ class ResponseParser:
                 sections["raw_reasoning"] = part.split("\n", 1)[-1].strip() if "\n" in part else part
 
         return sections
+
+
+    @staticmethod
+    def is_bare_true(text: str) -> bool:
+        """A Player View whose only content is the escalate token True (ignore light decoration)."""
+        s = (text or "").strip()
+        for wrap in ("**", "__"):
+            if len(s) >= 2 * len(wrap) and s.startswith(wrap) and s.endswith(wrap):
+                s = s[len(wrap):-len(wrap)].strip()
+        if len(s) >= 2 and s[0] == s[-1] and s[0] in "*`\"'“”‘’":
+            s = s[1:-1].strip()
+        if s.endswith("."):
+            s = s[:-1].rstrip()
+        return s.lower() == "true"
 
     @staticmethod
     def streaming_player_view(partial: str) -> str:
@@ -108,7 +123,8 @@ class ResponseParser:
         k = body.rfind("<")
         if k != -1 and ">" not in body[k:] and len(body) - k < 12:
             body = body[:k]
-        return body.strip()
+        view = body.strip()
+        return "" if ResponseParser.is_bare_true(view) else view
 
     @staticmethod
     def _clean_next_actions(text: str) -> str:
