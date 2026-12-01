@@ -503,11 +503,11 @@ func _submit_command() -> void:
 	_backend.send_player_command(cmd)
 
 
-## Up (older) / Down (newer) in the command box. Only on the first / last line, so a multi-line
-## command can still be edited with the arrow keys. Down past the newest restores what was being typed.
+## Up (older) / Down (newer) in the command box. Only on the top / bottom visual row (wrapped rows
+## count), so a long or multi-line command can still be edited with the arrow keys, like a terminal.
+## Down past the newest restores what was being typed.
 func _recall_command(older: bool) -> bool:
-	var edge_line := 0 if older else input_buffer.get_line_count() - 1
-	if input_buffer.get_caret_line() != edge_line:
+	if not CommandHistory.caret_on_edge_row(input_buffer, older):
 		return false
 	var recalled = _command_history.previous(input_buffer.text) if older else _command_history.next()
 	if recalled == null:
