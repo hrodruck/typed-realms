@@ -10,7 +10,7 @@
 				"One Tool: the Medusa's gaze only affects those who can see her eyes.",
 				"Narration appears as it is written instead of after the whole turn, and is shorter.",
 				"Experimental, off by default: a long command can play out one action at a time, with a short pause after each to type something else. Simple actions such as walking or looking around are resolved more quickly.",
-				"Experimental tick chains: the pause between actions now counts from when the action is on screen and is longer for long text, a countdown shows the next action, typing pauses the chain, and Enter or Esc stops it. What you type while an action plays is no longer erased.",
+				"Experimental tick chains: the pause between actions counts from when the action is on screen and is longer for long text. A countdown shows the next action. Any key pauses the chain and it stays paused; Enter on an empty prompt continues it, Enter with a command replaces it, and Esc stops it. What you type while an action plays is no longer erased.",
 				"Command history works like a terminal: in a long or multi-line command, Up and Down move between its lines, and only bring up an older or newer command from the top or bottom line."
 			]
 		},

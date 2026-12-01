@@ -52,11 +52,12 @@ var help_button: Button
 var main_menu_button: Button
 var help_popup: Control
 # Tick-chain mode (server TICK_CHAIN=on): after a tick with pending_actions, wait the reaction
-# window (counted from when the tick is on screen), then play the next tick unless the player is
-# typing. Typing pauses the chain; submitting or Esc stops it, and a new command replaces it.
+# window (counted from when the tick is on screen). Any key pauses the chain; it stays paused
+# until Enter (empty: continue now; with a command: replace it) or Esc (stop).
 var _chain_token := 0  # bumped to cancel a scheduled next tick
 var _chain_in_flight := false  # the turn in flight is a chain tick (keep what the player typed)
 var _chain_pending_text := ""  # the chain's remaining actions while it waits to continue
+var _chain_paused := false  # a key was pressed; do not auto-resume
 var _queued_command := ""  # submitted while a chain tick was playing: sent right after it
 var _last_sent_command := ""  # restored to the box when the server rejects it
 var _narration_streamed := false  # this turn's narration was already shown as it streamed in
@@ -452,6 +453,7 @@ func _on_level_editor_saved(data: Dictionary) -> void:
 func _hide_game_ui() -> void:
 	_chain_token += 1
 	_chain_pending_text = ""
+	_chain_paused = false
 	for node in _game_ui_nodes:
 		if node:
 			node.visible = false
@@ -502,6 +504,8 @@ func _submit_command() -> void:
 		return
 	var cmd = input_buffer.text.strip_edges()
 	if cmd.is_empty():
+		if not _chain_pending_text.is_empty():
+			_continue_chain_now()  # empty Enter: play the next tick now
 		return
 	if _backend and _backend.has_method("is_turn_busy") and _backend.is_turn_busy():
 		if _chain_in_flight:
@@ -519,6 +523,7 @@ func _submit_command() -> void:
 	var replaced_chain := not _chain_pending_text.is_empty()
 	_chain_token += 1
 	_chain_pending_text = ""
+	_chain_paused = false
 	_command_history.push(cmd)
 	_last_sent_command = cmd
 	input_buffer.text = ""  # anything typed from now on is the next command
@@ -530,6 +535,7 @@ func _submit_command() -> void:
 func _stop_chain() -> void:
 	_chain_token += 1
 	_chain_pending_text = ""
+	_chain_paused = false
 	status_label.text = "Chain stopped."
 
 
@@ -563,6 +569,7 @@ func _on_error(message: String) -> void:
 	_chain_token += 1
 	_chain_in_flight = false
 	_chain_pending_text = ""
+	_chain_paused = false
 	_queued_command = ""
 	if input_buffer.text.is_empty() and not _last_sent_command.is_empty():
 		input_buffer.text = _last_sent_command  # nothing was played: keep it to retry
@@ -638,13 +645,17 @@ func _on_sprite_loaded(object_name: String, size: int, image: Image) -> void:
 func _input(event: InputEvent) -> void:
 	# Existing Enter key handling for input
 	if event is InputEventKey and event.pressed:
+		if event.keycode != KEY_ENTER and event.keycode != KEY_KP_ENTER and event.keycode != KEY_ESCAPE \
+				and not event.echo and not _chain_pending_text.is_empty() and not _chain_in_flight:
+			_chain_paused = true
 		if event.keycode == KEY_ENTER or event.keycode == KEY_KP_ENTER:
-			if input_buffer.has_focus():
-				if event.shift_pressed:
-					# Shift+Enter: a newline in the command (sent as typed).
-					input_buffer.insert_text_at_caret("\n")
-				else:
-					_submit_command()
+			if event.shift_pressed and input_buffer.has_focus():
+				# Shift+Enter: a newline in the command (sent as typed).
+				input_buffer.insert_text_at_caret("\n")
+				get_viewport().set_input_as_handled()
+				return
+			if input_buffer.has_focus() or not _chain_pending_text.is_empty():
+				_submit_command()
 				get_viewport().set_input_as_handled()
 				return
 		if (event.keycode == KEY_UP or event.keycode == KEY_DOWN) and input_buffer.has_focus() \
@@ -914,6 +925,7 @@ func _on_state_received(state: Dictionary) -> void:
 	if not _queued_command.is_empty():
 		_chain_token += 1
 		_chain_pending_text = ""
+		_chain_paused = false
 		_send_queued_command()
 	else:
 		_schedule_chain_tick(state)
@@ -930,6 +942,7 @@ func _on_state_received(state: Dictionary) -> void:
 
 func _schedule_chain_tick(state: Dictionary) -> void:
 	_chain_token += 1
+	_chain_paused = false
 	var pending := str(state.get("pending_actions", ""))
 	_chain_pending_text = pending
 	if pending.is_empty() or _is_run_ended():
@@ -940,22 +953,19 @@ func _schedule_chain_tick(state: Dictionary) -> void:
 	_chain_wait(_chain_token, pending, Time.get_ticks_msec() + window)
 
 
-## Waits out the reaction window, then plays the next tick. Typing at any moment pauses the
-## chain; it resumes a moment after the box is cleared. Submitting or Esc bumps the token.
+## Waits out the reaction window, then plays the next tick. Any key pauses the chain; it stays
+## paused until empty Enter (continue now), Enter with a command (replace), or Esc (stop).
 func _chain_wait(token: int, pending: String, deadline_ms: int) -> void:
 	var shown := ""
 	while token == _chain_token and not _is_run_ended() and input_buffer.is_visible_in_tree():
 		var now := Time.get_ticks_msec()
 		var text := ""
-		if not input_buffer.text.strip_edges().is_empty():
-			deadline_ms = now + ChainTiming.RESUME_GRACE_MS
+		if _chain_paused:
 			text = ChainTiming.paused_text(pending)
 		elif now >= deadline_ms:
 			var busy: bool = _backend.has_method("is_turn_busy") and _backend.is_turn_busy()
 			if not busy:
-				_chain_pending_text = ""
-				_chain_in_flight = true
-				_backend.send_player_command(pending, true)
+				_continue_chain_now()
 				return
 			text = ChainTiming.countdown_text(0, pending)
 		else:
@@ -964,6 +974,20 @@ func _chain_wait(token: int, pending: String, deadline_ms: int) -> void:
 			shown = text
 			status_label.text = text
 		await get_tree().create_timer(0.1).timeout
+
+
+## Play the next queued tick right away (empty Enter, or the window ran out).
+func _continue_chain_now() -> void:
+	if _chain_pending_text.is_empty() or _is_run_ended():
+		return
+	if _backend.has_method("is_turn_busy") and _backend.is_turn_busy():
+		return
+	var pending := _chain_pending_text
+	_chain_token += 1
+	_chain_pending_text = ""
+	_chain_paused = false
+	_chain_in_flight = true
+	_backend.send_player_command(pending, true)
 
 
 ## Sends the command queued behind a chain tick once the backend is free again.
