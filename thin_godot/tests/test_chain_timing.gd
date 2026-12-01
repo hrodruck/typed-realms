@@ -1,0 +1,29 @@
+extends SceneTree
+
+## Headless test: tick-chain reaction window and status lines.
+##   godot --headless --path thin_godot --script res://tests/test_chain_timing.gd
+
+const ChainTiming := preload("res://scripts/chain_timing.gd")
+
+var _failures := 0
+
+
+func _check(cond: bool, what: String) -> void:
+	if not cond:
+		_failures += 1
+		printerr("FAIL: " + what)
+
+
+func _initialize() -> void:
+	_check(ChainTiming.window_ms(0, "anything") == 0, "no server window, no wait")
+	_check(ChainTiming.window_ms(2500, "") == 2500, "empty narration adds nothing")
+	_check(ChainTiming.window_ms(2500, "x".repeat(100)) == 2500 + 1500, "reading time grows with the narration")
+	_check(ChainTiming.window_ms(2500, "x".repeat(5000)) == 2500 + ChainTiming.READ_MAX_MS, "reading time is capped")
+	_check(ChainTiming.countdown_text(2400, "walk north").begins_with("Next in 3s: walk north"), "countdown rounds up")
+	_check(ChainTiming.countdown_text(0, "walk").begins_with("Next in 1s"), "countdown never shows 0s")
+	_check(ChainTiming.short_pending("a\nb") == "a b", "newlines flattened")
+	_check(ChainTiming.short_pending("x".repeat(200)).length() == ChainTiming.MAX_PENDING_CHARS, "long text shortened")
+	_check("paused" in ChainTiming.paused_text("go").to_lower(), "paused line says paused")
+	if _failures == 0:
+		print("test_chain_timing: OK")
+	quit(1 if _failures > 0 else 0)

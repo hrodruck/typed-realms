@@ -206,6 +206,37 @@ async def test_api_chain_continues_and_new_command_replaces(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_api_new_command_cancels_pending_chain(monkeypatch):
+    """Typing something else mid-chain: the queued actions and any precomputed tick are dropped."""
+    monkeypatch.setenv("TICK_CHAIN", "on")
+    monkeypatch.setenv("IMG_API_KEY", "fake-key-for-test")
+    # The 2nd reply may go to the precomputed tick (discarded) or to the new command: same text.
+    elsewhere = _reply("Something else.", "")
+    router = _Scripted([_reply("Tick one.", "then step two"), elsewhere, elsewhere], "haiku")
+    solver = _Scripted([], "muse")
+    monkeypatch.setattr(main_module, "_get_tick_router", lambda: TickRouter(router, solver))
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        sid = (await client.post("/sessions")).json()["session_id"]
+        assert (await client.post(f"/sessions/{sid}/start?use_mock=true")).status_code == 200
+        main_module._sessions[sid]["orchestrator"].llm_client = None
+
+        s1 = (await client.post(f"/sessions/{sid}/command", json={"command": "do a long thing"})).json()
+        assert s1["pending_actions"] == "then step two"
+        assert main_module._sessions[sid]["chain_pending"] == "then step two"
+        assert sid in main_module._speculations  # the next tick is being computed in the background
+
+        s2 = (await client.post(f"/sessions/{sid}/command", json={"command": "look somewhere else"})).json()
+        assert s2["narrative"] == "Something else." and s2["pending_actions"] == ""
+        assert main_module._sessions[sid]["chain_pending"] == ""
+        assert sid not in main_module._speculations  # discarded, never shown
+
+        idle = (await client.post(f"/sessions/{sid}/command",
+                                  json={"command": "x", "continue_chain": True})).json()
+        assert idle["turn_number"] == s2["turn_number"] and idle["pending_actions"] == ""
+
+
+@pytest.mark.asyncio
 async def test_api_chain_off_ignores_next_actions(monkeypatch):
     monkeypatch.delenv("TICK_CHAIN", raising=False)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
