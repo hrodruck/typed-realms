@@ -197,9 +197,10 @@ CHAIN_NEXT_ACTIONS_SECTION = """### Next Actions
 """
 
 # Router call: the same turn prompt plus this, so a simple tick is fully resolved in one call.
+# Mechanical only: how to escalate (return exactly True). When to escalate lives in Behaviors.
 ROUTER_INSTRUCTION = """
-Before answering, decide whether this tick is complex. Complex means its outcome is uncertain or needs a roll, a hostile or reacting creature is involved, or it summons, forces, breaks or attacks something. Otherwise it is simple.
-If the tick is complex, do not return <response></response> or its contents. Merely return: True
+If the decision is to escalate this tick to a better model, do not return <response></response> or its contents. Merely return: True
+That word never appears in narration. Follow any rule about when to escalate; if none does, escalate when unsure.
 """
 
 

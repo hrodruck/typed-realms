@@ -7,11 +7,11 @@ as free text (### Next Actions). The caller replays that text as the next tick's
 up to TICK_CHAIN_MAX ticks, with a short reaction window between ticks for the player.
 
 Routing per tick: the router model (Celeris Magnus, thinking off) gets the normal turn prompt
-plus one instruction. A simple tick comes back as a full <response> and is used as is; a
-complex one comes back as just "True" (any reply without <response> escalates) and is
-re-asked to the solver (Magnus, thinking on, effort low). The engine makes no routing
-decisions of its own. Chain ticks drop the debug-only reasoning sections unless
-TICK_REASONING_SECTION=on.
+plus a mechanical instruction: to escalate, return only "True" (it never appears in narration);
+if no behavior says when to escalate, escalate when unsure. A resolved tick comes back as a
+full <response> and is used as is; any reply without <response> is re-asked to the solver
+(Magnus, thinking on, effort low). When to escalate is left to game/level behaviors. Chain
+ticks drop the debug-only reasoning sections unless TICK_REASONING_SECTION=on.
 
 Multiplayer later: one tick = one call per room, with every actor's next action in it
 (in random order); singleplayer only for now.
