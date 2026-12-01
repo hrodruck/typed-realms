@@ -19,6 +19,7 @@ from typing import Any, Optional
 import httpx
 
 from .base import BaseLLMClient
+from .usage import LLMResult, usage_from_openai_response
 
 try:
     from core.logging.metrics import get_metrics, log_structured, log_error
@@ -97,6 +98,23 @@ def _is_muse_ember(model: str) -> bool:
     return (model or "").strip().lower().startswith(_MUSE_EMBER_PREFIX)
 
 
+# Anthropic models (e.g. anthropic/claude-haiku-5.5) take reasoning.effort; "none" turns
+# thinking off. Mercury-style instant/minimal map to none.
+_ANTHROPIC_PREFIX = "anthropic/"
+_ANTHROPIC_EFFORTS = ("none", "low", "medium", "high", "xhigh", "max")
+_ANTHROPIC_ALIASES = {"instant": "none", "minimal": "none"}
+
+
+def _anthropic_effort(raw: Optional[str]) -> str:
+    value = (raw or "").strip().lower()
+    value = _ANTHROPIC_ALIASES.get(value, value)
+    return value if value in _ANTHROPIC_EFFORTS else "none"
+
+
+def _is_anthropic(model: str) -> bool:
+    return (model or "").strip().lower().startswith(_ANTHROPIC_PREFIX)
+
+
 class OpenRouterClient(BaseLLMClient):
     """
     Client for the OpenRouter chat completions API (Mercury 3).
@@ -121,6 +139,8 @@ class OpenRouterClient(BaseLLMClient):
         default_model: Optional[str] = None,
         timeout: float = 90.0,
         reasoning_effort: Optional[str] = None,
+        provider_order: Optional[list[str]] = None,
+        allow_fallbacks: Optional[bool] = None,
     ):
         self.api_url = api_url or os.getenv("OPEN_ROUTER_API_URL", _DEFAULT_API_URL)
         self.api_key = api_key or os.getenv("OPEN_ROUTER_API_KEY")
@@ -137,6 +157,10 @@ class OpenRouterClient(BaseLLMClient):
         )
         self.reasoning_effort = _normalize_reasoning_effort(raw_effort)
         self.muse_ember_effort = _muse_ember_effort(raw_effort)
+        self.anthropic_effort = _anthropic_effort(raw_effort)
+        # Optional OpenRouter provider pinning (provider.order / provider.allow_fallbacks).
+        self.provider_order = [p.strip() for p in (provider_order or []) if p and p.strip()]
+        self.allow_fallbacks = allow_fallbacks
 
         self.max_retries: int = int(os.getenv("OPEN_ROUTER_MAX_RETRIES", "2"))
         self.retry_base: float = float(os.getenv("OPEN_ROUTER_RETRY_BASE", "0.8"))
@@ -148,6 +172,10 @@ class OpenRouterClient(BaseLLMClient):
 
     async def generate(self, prompt: str, model: Optional[str] = None) -> str:
         """Send a single user prompt and return the assistant's text response."""
+        return (await self.generate_with_usage(prompt, model=model)).text
+
+    async def generate_with_usage(self, prompt: str, model: Optional[str] = None) -> LLMResult:
+        """Like generate(), but also return token usage (estimated if the API omits it)."""
         model = model or self.default_model
 
         headers = {
@@ -162,9 +190,18 @@ class OpenRouterClient(BaseLLMClient):
         if _is_muse_ember(model):
             effort = self.muse_ember_effort
             body["reasoning"] = {"effort": effort}
+        elif _is_anthropic(model):
+            effort = self.anthropic_effort
+            body["reasoning"] = {"effort": effort}
         else:
             effort = self.reasoning_effort
             body["reasoning_effort"] = effort
+
+        if self.provider_order:
+            provider: dict[str, Any] = {"order": list(self.provider_order)}
+            if self.allow_fallbacks is not None:
+                provider["allow_fallbacks"] = bool(self.allow_fallbacks)
+            body["provider"] = provider
 
         url = f"{self.api_url.rstrip('/')}/chat/completions"
 
@@ -176,15 +213,11 @@ class OpenRouterClient(BaseLLMClient):
             reasoning_effort=effort,
         )
 
-        async def _do_post() -> str:
-            response = await self._client.post(url, json=body, headers=headers)
-            response.raise_for_status()
-            data = response.json()
-
+        def _extract(data: Any) -> str:
             if "choices" in data and data["choices"]:
                 choice = data["choices"][0]
                 if "message" in choice and "content" in choice["message"]:
-                    return choice["message"]["content"]
+                    return choice["message"]["content"] or ""
 
             if "content" in data:
                 return data["content"]
@@ -193,13 +226,20 @@ class OpenRouterClient(BaseLLMClient):
 
             raise RuntimeError(f"Could not extract text from OpenRouter response: {data}")
 
+        async def _do_post() -> LLMResult:
+            response = await self._client.post(url, json=body, headers=headers)
+            response.raise_for_status()
+            data = response.json()
+            text = _extract(data)
+            return LLMResult(text=text, usage=usage_from_openai_response(data, model, prompt, text))
+
         last_err: Exception | None = None
         for attempt in range(1, max(1, self.max_retries) + 1):
             try:
-                text = await _do_post()
+                result = await _do_post()
                 if attempt > 1:
                     _inc("llm_retries_succeeded_total", 1)
-                return text
+                return result
             except httpx.HTTPStatusError as e:
                 last_err = e
                 status = e.response.status_code if e.response is not None else 0

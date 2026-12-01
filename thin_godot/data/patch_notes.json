@@ -1,6 +1,14 @@
 {
-	"client_version": "0.5.2",
+	"client_version": "0.5.3",
 	"entries": [
+		{
+			"version": "0.5.3",
+			"date": "2026-12-01",
+			"items": [
+				"One Tool: a petrifying creature can still use its gaze.",
+				"Experimental, off by default: a long command can play out one step at a time, with a short pause after each step to type something else."
+			]
+		},
 		{
 			"version": "0.5.2",
 			"date": "2026-12-01",

@@ -50,6 +50,10 @@ var _original_action_rules_text: String = ""  # level PlayerInstructions, shown 
 var help_button: Button
 var main_menu_button: Button
 var help_popup: Control
+# Tick-chain mode (server TICK_CHAIN=on): after a tick with pending_actions, wait the reaction
+# window, then play the next tick unless the player is typing. A new command replaces the chain.
+var _chain_token := 0  # bumped to cancel a scheduled next tick
+var _chain_in_flight := false  # the turn in flight is a chain tick (keep what the player typed)
 
 func _ready() -> void:
 	# Center like the legacy client
@@ -438,6 +442,7 @@ func _on_level_editor_saved(data: Dictionary) -> void:
 
 
 func _hide_game_ui() -> void:
+	_chain_token += 1
 	for node in _game_ui_nodes:
 		if node:
 			node.visible = false
@@ -492,6 +497,7 @@ func _submit_command() -> void:
 	if _backend and _backend.has_method("is_turn_busy") and _backend.is_turn_busy():
 		status_label.text = "Please wait — request in progress..."
 		return
+	_chain_token += 1
 	_command_history.push(cmd)
 	status_label.text = "Sending: " + cmd
 	_backend.send_player_command(cmd)
@@ -524,6 +530,8 @@ func _on_recompute() -> void:
 
 
 func _on_error(message: String) -> void:
+	_chain_token += 1
+	_chain_in_flight = false
 	_stop_status_pulse()
 	status_label.text = "Error: " + message
 	push_error(message)
@@ -845,8 +853,10 @@ func _on_state_received(state: Dictionary) -> void:
 
 	_refresh_status_from_state(state)
 
-	if not safety_note:
+	if not safety_note and not _chain_in_flight:
 		input_buffer.text = ""
+	_chain_in_flight = false
+	_schedule_chain_tick(state)
 
 	# Pre-request high-res sprites for hover (deduped in BackendClient.fetch_sprite).
 	_prefetch_highres_sprites(state)
@@ -856,6 +866,29 @@ func _on_state_received(state: Dictionary) -> void:
 	# are immediately visible.
 	if _last_hovered_cell.x >= 0 and not _current_state.is_empty():
 		_update_hover_preview()
+
+
+func _schedule_chain_tick(state: Dictionary) -> void:
+	_chain_token += 1
+	var pending := str(state.get("pending_actions", ""))
+	if pending.is_empty() or _is_run_ended():
+		return
+	var token := _chain_token
+	status_label.text = "Next: " + pending
+	await get_tree().create_timer(maxi(int(state.get("reaction_window_ms", 0)), 0) / 1000.0).timeout
+	_continue_chain(token, pending)
+
+
+func _continue_chain(token: int, pending: String) -> void:
+	while token == _chain_token and not _is_run_ended() and input_buffer.is_visible_in_tree():
+		var busy: bool = _backend.has_method("is_turn_busy") and _backend.is_turn_busy()
+		if input_buffer.text.strip_edges().is_empty() and not busy:
+			_chain_in_flight = true
+			_backend.send_player_command(pending, true)
+			return
+		# The player is typing: hold the chain (Enter replaces it; clearing the box resumes it).
+		status_label.text = "Paused. Next: " + pending
+		await get_tree().create_timer(0.5).timeout
 
 
 func _prefetch_highres_sprites(state: Dictionary) -> void:

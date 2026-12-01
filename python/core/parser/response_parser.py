@@ -27,6 +27,7 @@ class ResponseParser:
     SECTION_GRID_REASONING = "Grid Reasoning"
     SECTION_GRID_DELTA = "Grid Delta"
     SECTION_ENDING_STATUS = "Ending Status"
+    SECTION_NEXT_ACTIONS = "Next Actions"  # tick-chain mode only
 
     def parse_response_sections(self, response_text: str) -> dict[str, Any]:
         """
@@ -50,6 +51,7 @@ class ResponseParser:
             "ending_status": {},
             "parse_failed": False,
             "raw_reasoning": "",
+            "next_actions": "",
         }
 
         # Split on ### headers
@@ -73,10 +75,24 @@ class ResponseParser:
             elif lower.startswith("ending status"):
                 json_text = self._clean_json_section(part)
                 sections["ending_status"] = self._safe_parse_json_object(json_text)
+            elif lower.startswith("next actions"):
+                body = part.split("\n", 1)[-1].strip() if "\n" in part else ""
+                sections["next_actions"] = self._clean_next_actions(body)
             elif lower.startswith("reasoning") or lower.startswith("data interpretation"):
                 sections["raw_reasoning"] = part.split("\n", 1)[-1].strip() if "\n" in part else part
 
         return sections
+
+    @staticmethod
+    def _clean_next_actions(text: str) -> str:
+        """Free-text remainder of a chained command; placeholders like "none" or "[]" mean empty."""
+        value = (text or "").strip().strip("`").strip()
+        if value.startswith("[") and value.endswith("]"):
+            value = value[1:-1].strip()
+        value = value.strip().strip('"').strip()
+        if value.lower().rstrip(".") in {"", "none", "empty", "nothing", "n/a", "-", "(empty)", "(none)"}:
+            return ""
+        return value
 
     def extract_response_body(self, response_text: str) -> str:
         """Return inner simulator text between <response> and </response> tags (tags omitted)."""

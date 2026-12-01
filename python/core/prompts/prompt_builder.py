@@ -155,12 +155,35 @@ Rules:
     return init_prompt
 
 
-def build_turn_prompt_v2(level_data: dict, player_input: str) -> str:
+# Tick-chain mode: each call resolves one atomic action and hands back the rest.
+CHAIN_TICK_INSTRUCTION = (
+    "This turn is one tick. Resolve only the FIRST atomic action in the Command "
+    "(one move counts as one action) plus what everything else in the room does during it. "
+    "Put the player's remaining actions, as plain text, under ### Next Actions; leave it empty "
+    "when nothing remains or the rest no longer makes sense.\n\n"
+)
+
+CHAIN_NEXT_ACTIONS_SECTION = """### Next Actions
+[The rest of the Command still to do after this tick, as plain text, or empty.]
+
+"""
+
+# Router call: the same turn prompt plus this, so a simple tick is fully resolved in one call.
+ROUTER_INSTRUCTION = """
+Before answering, decide whether this tick is complex. Complex means its outcome is uncertain or needs a roll, a hostile or reacting creature is involved, or it summons, forces, breaks or attacks something (e.g. forcing a door, summoning a mirror, sneaking past a guard, attacking). Simple means nothing could resist or react (e.g. walking across a quiet room, looking around, reading a sign, picking up a loose item).
+If the tick is complex, do not return <response></response> or its contents. Merely return: True
+"""
+
+
+def build_turn_prompt_v2(level_data: dict, player_input: str, chain: bool = False) -> str:
     """
     V2 VERSION: For levels using Objects + Grid format.
 
     Layout is prefix-cache friendly: static instructions, then stable Rules,
     then per-turn data (Objects / Grid / Command / RandomData last).
+
+    chain=True asks for one tick (first atomic action) plus ### Next Actions. The tick router
+    appends ROUTER_INSTRUCTION to this prompt, so router and solver share the cached prefix.
     """
     random_data = generate_random_array()
 
@@ -173,9 +196,12 @@ def build_turn_prompt_v2(level_data: dict, player_input: str) -> str:
     raw_grid = level_data.get("keyed_level") or level_data.get("grid", [])
     pretty_grid = _pretty_json(raw_grid)
 
+    chain_intro = CHAIN_TICK_INSTRUCTION if chain else ""
+    chain_next = CHAIN_NEXT_ACTIONS_SECTION if chain else ""
+
     prompt = f"""You are a fast, strict roguelike state updater. Respond **ONLY** inside <response> ... </response> using the exact headers below.
 
-<response>
+{chain_intro}<response>
 ### Data Interpretation
 [BEFORE reasoning about the command: 1) Scan the Grid to locate the player (look for the player object key or the main character object). 2) Note the positions of all other key objects mentioned in Objects data. 3) Verify the current state of relevant objects. 4) If this turn may trigger a level transition (NewLevel): parse Inventory.state as a JSON array of item strings; for each item, scan Rules for any behavior whose text governs that inventory item (e.g. references the item string and Inventory.state) and note the matching behavior key for PersistencyKeys. State these findings explicitly. Only THEN reason about the player's command and plan your response.]
 
@@ -187,7 +213,7 @@ Be clear in this section about new/deleted/modified objects, including objects w
 ### Player View
 [Short description of events. State what changed and what the player now notices that matters. Mention a sense only when it carries game information (a sound behind a door, a smell of gas). No mood padding. Avoid revealing information the in-game character would not know, such as a hidden item or creature. Every time the character gets wounded, mention their new HP value. If they acquired or lost items, state it clearly at the end of the section. Example: "You now have: pebble, tinderbox" or "You no longer have: shield"]
 
-### Sprite Appearance Check
+{chain_next}### Sprite Appearance Check
 [For each object in to be updated: does its visual appearance (sprite_description) still match its new state? If an object's state changes significantly (e.g., form change, broken, defeated shown as knocked out), its sprite_description MUST be updated to reflect the new visual appearance. Think carefully: would this object look different now? Update sprite_description if yes. Never add wounds, blood, injuries, death or corpses.]
 
 ### Optional Object Updates

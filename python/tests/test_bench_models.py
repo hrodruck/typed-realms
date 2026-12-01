@@ -85,7 +85,8 @@ def test_state_diff_reports_object_and_cell_changes():
 def test_default_commands_file_targets_one_tool():
     cmds = bm.load_commands(bm.DEFAULT_COMMANDS_FILE)
     assert bm.DEFAULT_LEVEL == "00_one_tool"
-    assert 10 <= len(cmds) <= 15 and "summon a mirror" in cmds
+    assert 10 <= len(cmds) <= 15 and "summon a hammer" in cmds
+    assert "look at the Medusa" not in cmds and any("go through it to the north" in c for c in cmds)
 
 
 def test_summary_stats():
