@@ -7,6 +7,7 @@
 			"items": [
 				"One Tool: a petrifying creature can still use its gaze, and the Medusa's gaze is her action, so she gazes at most once per turn.",
 				"One Tool: the Medusa's gaze petrifies fully on the third failed save, not the second, and full petrification drops health to 0. The stone-to-flesh serum ends petrification and restores full health.",
+				"One Tool: the Medusa's gaze only affects those who can see her eyes.",
 				"Narration appears as it is written instead of after the whole turn, and is shorter.",
 				"Experimental, off by default: a long command can play out one action at a time, with a short pause after each to type something else.",
 				"Command history works like a terminal: in a long or multi-line command, Up and Down move between its lines, and only bring up an older or newer command from the top or bottom line."
