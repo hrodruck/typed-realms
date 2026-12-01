@@ -15,3 +15,4 @@ summon a hammer
 attack the Medusa with the hammer
 attack the Medusa with the hammer
 walk to the north exit
+walk to the north exit

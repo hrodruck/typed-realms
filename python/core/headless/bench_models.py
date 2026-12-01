@@ -20,11 +20,12 @@ Output (default bench_runs/bench_<time>/):
 Options: --configs magnus-low,muse-ember,muse-ember-minimal (subset), --configs-file my.json
 ({"name": {"ENV": "value", ...}}; "" unsets a variable), --repeat N, --out-dir DIR.
 
-Tick-chain configs (TICK_CHAIN=on, e.g. chain-haiku-muse) play each command as up to
-TICK_CHAIN_MAX ticks with no reaction window: Haiku routes every tick (and answers simple
-ones), Muse Ember minimal solves escalated ones. Their rows are one per tick, with the route,
+Tick-chain configs (TICK_CHAIN=on: chain-magnus, chain-magnus-reason) play each command as
+up to TICK_CHAIN_MAX ticks with no reaction window: Magnus with thinking off routes every tick
+(and answers simple ones), Magnus low solves escalated ones; chain-magnus drops the reasoning
+sections, chain-magnus-reason keeps them. magnus-low-noreason is the non-chain reference. Their rows are one per tick, with the route,
 model, per-step latency and next-actions text; the last tick of each command also carries
-the command's total time and tick count. Needs OPEN_ROUTER_API_KEY.
+the command's total time and tick count. Needs CELERIS_API_KEY.
 """
 
 from __future__ import annotations
@@ -52,12 +53,24 @@ from core.llm.base import BaseLLMClient
 DEFAULT_COMMANDS_FILE = Path(__file__).parent / "bench_commands_one_tool.txt"
 DEFAULT_LEVEL = "00_one_tool"
 
+_CHAIN_MAGNUS: dict[str, str] = {
+    "TICK_CHAIN": "on", "TICK_CHAIN_MAX": "5", "TICK_REASONING_SECTION": "off",
+    "TICK_ROUTER_PROVIDER": "celeris", "TICK_ROUTER_MODEL": "celeris-1-magnus", "TICK_ROUTER_THINKING": "off",
+    "TICK_SOLVER_PROVIDER": "celeris", "TICK_SOLVER_MODEL": "celeris-1-magnus", "TICK_SOLVER_THINKING": "on",
+    "TICK_SOLVER_REASONING_EFFORT": "low", "CELERIS_API_URL": "",
+}
+
 # Env overrides per config. "" unsets the variable while the client is built, so a
 # CELERIS_API_URL in .env cannot point celeris-1 at the Magnus endpoint.
 DEFAULT_CONFIGS: dict[str, dict[str, str]] = {
     "magnus-low": {
         "LLM_PROVIDER": "celeris", "CELERIS_MODEL": "celeris-1-magnus", "CELERIS_API_URL": "",
         "CELERIS_REASONING_EFFORT": "low", "CELERIS_THINKING": "on",
+    },
+    # Same as magnus-low without the debug-only reasoning sections (reply format only).
+    "magnus-low-noreason": {
+        "LLM_PROVIDER": "celeris", "CELERIS_MODEL": "celeris-1-magnus", "CELERIS_API_URL": "",
+        "CELERIS_REASONING_EFFORT": "low", "CELERIS_THINKING": "on", "TURN_REASONING_SECTION": "off",
     },
     "magnus-nothink": {
         "LLM_PROVIDER": "celeris", "CELERIS_MODEL": "celeris-1-magnus", "CELERIS_API_URL": "",
@@ -74,15 +87,10 @@ DEFAULT_CONFIGS: dict[str, dict[str, str]] = {
         "LLM_PROVIDER": "openrouter", "OPEN_ROUTER_MODEL": "meta/muse-ember",
         "OPEN_ROUTER_REASONING_EFFORT": "minimal",
     },
-    # Tick chain: Haiku 5.5 (no reasoning, pinned Azure/Anthropic/Vertex) routes and solves
-    # simple ticks; Muse Ember minimal solves escalated ones. The start turn uses the solver.
-    "chain-haiku-muse": {
-        "TICK_CHAIN": "on", "TICK_CHAIN_MAX": "5",
-        "TICK_ROUTER_MODEL": "anthropic/claude-haiku-5.5", "TICK_ROUTER_REASONING_EFFORT": "none",
-        "TICK_ROUTER_PROVIDERS": "azure,anthropic,google-vertex",
-        "TICK_SOLVER_MODEL": "meta/muse-ember", "TICK_SOLVER_REASONING_EFFORT": "minimal",
-        "TICK_SOLVER_PROVIDERS": "",
-    },
+    # Tick chain: Magnus with thinking off routes and answers simple ticks; Magnus low
+    # (thinking on) solves escalated ones. The start turn uses the solver.
+    "chain-magnus": _CHAIN_MAGNUS,
+    "chain-magnus-reason": {**_CHAIN_MAGNUS, "TICK_REASONING_SECTION": "on"},
 }
 
 CSV_FIELDS = [
