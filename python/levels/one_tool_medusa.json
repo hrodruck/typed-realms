@@ -113,7 +113,7 @@
     "OtherCharacters": "Other characters act for themselves. Every creature, every monster, and every mob must make decisions proactively on every turn. A narrator-controlled character reacts according to its own state, goals, and personality, and does not simply obey the player. A companion or pet may willingly follow or help the player when its state and goals make that plausible, for example when it is friendly, tamed, or allied. Each talking character keeps a 'Remembers:' note in its state: the last 3 exchanges, one line each, plus anything the player promised or revealed; drop older lines.",
     "Removal": "When something is destroyed, replace it with a remnant rather than deleting it entirely.",
     "LossCondition": "When PlayerBody reaches 0 health, set HasEnded true, HasLost true.",
-    "Routing": "When deciding whether to escalate to a better model, resolve the action yourself if the outcome is clear, for example walking or examining an object. Escalate when there is high uncertainty or too much to decide.",
+    "Routing": "When deciding whether to escalate to a better model, resolve the action yourself if the outcome is clear, for example walking or examining an object. Escalate when a hostile creature could react, for an attack, a check or a gaze, or when there is high uncertainty or too much to decide.",
     "TextStyle": "You may highlight key words in Player View. Use only these forms, and close them the same way: [color=orange]ram[/color], [b]door[/b], [i]whisper[/i]. Color names: red, orange, yellow, green, cyan, blue, purple, pink, gray. Never write [orange] or HTML like </b> or </orange>. Use sparingly; give each color one meaning."
   }
 }
