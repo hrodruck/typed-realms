@@ -19,6 +19,7 @@ from typing import Any, Optional
 import httpx
 
 from .base import BaseLLMClient
+from .streaming import TextCallback, stream_chat_completion
 from .usage import LLMResult, usage_from_openai_response
 
 try:
@@ -115,6 +116,24 @@ def _is_anthropic(model: str) -> bool:
     return (model or "").strip().lower().startswith(_ANTHROPIC_PREFIX)
 
 
+# Game-turn prompts put the static instructions and level Rules first and the live state
+# (Objects, Grid, Command, RandomData) after this line (see core.prompts.prompt_builder).
+# Most OpenRouter providers cache prefixes on their own; Anthropic needs a cache_control
+# breakpoint, so its prompt is sent as two text blocks with the breakpoint on the first.
+_CACHE_SPLIT_MARKER = "\n- Object Names:"
+
+
+def _user_content(model: str, prompt: str) -> Any:
+    if _is_anthropic(model):
+        cut = prompt.find(_CACHE_SPLIT_MARKER)
+        if cut > 0:
+            return [
+                {"type": "text", "text": prompt[:cut], "cache_control": {"type": "ephemeral"}},
+                {"type": "text", "text": prompt[cut:]},
+            ]
+    return prompt
+
+
 class OpenRouterClient(BaseLLMClient):
     """
     Client for the OpenRouter chat completions API (Mercury 3).
@@ -183,26 +202,7 @@ class OpenRouterClient(BaseLLMClient):
             "Content-Type": "application/json",
         }
 
-        body: dict[str, Any] = {
-            "model": model,
-            "messages": [{"role": "user", "content": prompt}],
-        }
-        if _is_muse_ember(model):
-            effort = self.muse_ember_effort
-            body["reasoning"] = {"effort": effort}
-        elif _is_anthropic(model):
-            effort = self.anthropic_effort
-            body["reasoning"] = {"effort": effort}
-        else:
-            effort = self.reasoning_effort
-            body["reasoning_effort"] = effort
-
-        if self.provider_order:
-            provider: dict[str, Any] = {"order": list(self.provider_order)}
-            if self.allow_fallbacks is not None:
-                provider["allow_fallbacks"] = bool(self.allow_fallbacks)
-            body["provider"] = provider
-
+        body, effort = self._body(model, prompt)
         url = f"{self.api_url.rstrip('/')}/chat/completions"
 
         _inc("llm_generate_calls_total", 1)
@@ -283,6 +283,47 @@ class OpenRouterClient(BaseLLMClient):
             _err_evt("llm_exhausted", last_err, attempts=self.max_retries)
             raise last_err
         raise RuntimeError("LLM generate failed with no error captured")
+
+    def _body(self, model: str, prompt: str) -> tuple[dict[str, Any], str]:
+        body: dict[str, Any] = {
+            "model": model,
+            "messages": [{"role": "user", "content": _user_content(model, prompt)}],
+        }
+        if _is_muse_ember(model):
+            effort = self.muse_ember_effort
+            body["reasoning"] = {"effort": effort}
+        elif _is_anthropic(model):
+            effort = self.anthropic_effort
+            body["reasoning"] = {"effort": effort}
+        else:
+            effort = self.reasoning_effort
+            body["reasoning_effort"] = effort
+        if self.provider_order:
+            provider: dict[str, Any] = {"order": list(self.provider_order)}
+            if self.allow_fallbacks is not None:
+                provider["allow_fallbacks"] = bool(self.allow_fallbacks)
+            body["provider"] = provider
+        return body, effort
+
+    async def generate_stream(
+        self,
+        prompt: str,
+        model: Optional[str] = None,
+        *,
+        on_text: Optional[TextCallback] = None,
+        should_stop: Optional[Any] = None,
+    ) -> LLMResult:
+        """Streamed generate_with_usage for game turns (see core.llm.streaming)."""
+        model = model or self.default_model
+        body, effort = self._body(model, prompt)
+        headers = {"Authorization": f"Bearer {self.api_key}", "Content-Type": "application/json"}
+        url = f"{self.api_url.rstrip('/')}/chat/completions"
+        _inc("llm_generate_calls_total", 1)
+        _evt("llm_generate", model=model, prompt_len=len(prompt), reasoning_effort=effort, stream=True)
+        return await stream_chat_completion(
+            self._client, url, headers, body, model=model, prompt=prompt, on_text=on_text,
+            should_stop=should_stop, max_retries=self.max_retries, retry_base=self.retry_base,
+        )
 
     async def close(self):
         await self._client.aclose()

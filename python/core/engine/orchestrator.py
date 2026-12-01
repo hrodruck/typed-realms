@@ -5,7 +5,8 @@ Real LLM calls (when client provided) are logged per-session to llm_logs/
 under the python root. These logs never leak to thin clients or players.
 """
 
-from typing import Dict, Any, List, Optional
+from typing import Dict, Any, Callable, List, Optional
+import inspect
 import json
 import time
 
@@ -43,6 +44,51 @@ def append_level_initial_message(player_view: str, initial_message: str) -> str:
     return f"{view}\n\n{LEVEL_INTRO_RULE}\n\n{intro}"
 
 _log_failure_warned = False
+
+
+async def generate_text(client: Any, prompt: str, on_text: Optional[Callable[[str], Any]] = None,
+                        should_stop: Optional[Callable[[str], bool]] = None) -> str:
+    """client.generate, streamed when the client can stream and someone wants the stream."""
+    return (await generate_result(client, prompt, on_text=on_text, should_stop=should_stop))[0]
+
+
+async def generate_result(client: Any, prompt: str, on_text: Optional[Callable[[str], Any]] = None,
+                          should_stop: Optional[Callable[[str], bool]] = None) -> tuple:
+    """(text, stopped). Streams via generate_stream when available and asked for."""
+    if (on_text is not None or should_stop is not None) and hasattr(client, "generate_stream"):
+        r = await client.generate_stream(prompt, on_text=on_text, should_stop=should_stop)
+        return r.text, bool(getattr(r, "stopped", False))
+    text = await client.generate(prompt)
+    if on_text is not None and text:
+        out = on_text(text)  # no streaming: the whole reply at once
+        if inspect.isawaitable(out):
+            await out
+    return text, False
+
+
+class _NarrationRelay:
+    """Turns a growing reply into Player View updates for on_narration (only when it changes)."""
+
+    def __init__(self, on_narration: Optional[Callable[[str], Any]]):
+        self.on_narration = on_narration
+        self.last = ""
+        self.first_at: Optional[float] = None
+
+    async def feed(self, text_so_far: str) -> None:
+        if self.on_narration is None:
+            return
+        view = ResponseParser.streaming_player_view(text_so_far)
+        if not view or view == self.last:
+            return
+        self.last = view
+        if self.first_at is None:
+            self.first_at = time.perf_counter()
+        out = self.on_narration(view)
+        if inspect.isawaitable(out):
+            await out
+
+    def first_ms(self, t0: float) -> Optional[float]:
+        return None if self.first_at is None else round((self.first_at - t0) * 1000, 1)
 
 
 class TurnOrchestrator:
@@ -122,30 +168,56 @@ class TurnOrchestrator:
         use_mock: bool = False,
         chain: bool = False,
         tick_router: Optional[Any] = None,
+        on_narration: Optional[Callable[[str], Any]] = None,
     ) -> Dict[str, Any]:
         """Process one player command and handle potential level transitions.
 
         chain=True plays one tick of a chained command (see engine.tick_chain): the reply
         resolves only the first atomic action and the result carries "next_actions".
         With a tick_router, the router model answers simple ticks and escalates the rest.
+        on_narration(text_so_far) gets the Player View while the reply streams in.
         """
         self.session.backup_for_recompute(player_input)
+        call = await self.compute_turn(player_input, use_mock=use_mock, chain=chain,
+                                       tick_router=tick_router, on_narration=on_narration)
+        return self.apply_turn(player_input, call)
 
+    def state_fingerprint(self) -> str:
+        """Changes whenever anything a turn prompt is built from changes."""
+        s = self.session
+        return json.dumps([s.current_level_name, s.current_objects, s.current_grid, s.current_states,
+                           s.current_behaviors], sort_keys=True, default=str)
+
+    async def compute_turn(
+        self,
+        player_input: str,
+        use_mock: bool = False,
+        chain: bool = False,
+        tick_router: Optional[Any] = None,
+        on_narration: Optional[Callable[[str], Any]] = None,
+    ) -> Dict[str, Any]:
+        """The LLM half of a turn: build the prompt and get the reply, without touching the world.
+
+        apply_turn() applies it. Kept apart so a chain tick can be computed ahead of time
+        (speculatively) and applied only if the player lets the chain go on.
+        """
         prompt = self.session.build_turn_prompt(player_input, chain=chain)
         self._last_prompt_sent = prompt
         tick_info: Dict[str, Any] = {}
+        narration = _NarrationRelay(on_narration)
 
         t0 = time.perf_counter()
         if use_mock or (self.llm_client is None and tick_router is None):
             response_text = self._get_mock_turn_response(player_input)
+            await narration.feed(response_text)
         elif chain and tick_router is not None:
             # Same prompt (same RandomData) plus the router's escape instruction.
             router_prompt = prompt + ROUTER_INSTRUCTION
             try:
-                tick = await tick_router.resolve(prompt, router_prompt)
+                tick = await tick_router.resolve(prompt, router_prompt, on_text=narration.feed)
             except SafetyGuardrailError as e:
                 self._log_llm_interaction(prompt, None, command=player_input, error=str(e))
-                return self._safety_result(prompt, t0)
+                return {"safety": self._safety_result(prompt, t0)}
             except Exception as e:
                 self._log_llm_interaction(router_prompt, None, command=player_input, error=str(e))
                 raise
@@ -160,22 +232,42 @@ class TurnOrchestrator:
                 "tick_model": tick.model,
                 "router_ms": round(tick.router_ms, 2),
                 "solver_ms": round(tick.solver_ms, 2),
+                "router_cut": tick.router_cut,
                 "router_reply": tick.router_reply,
                 "router_usage": tick.router_usage,
                 "solver_usage": tick.solver_usage,
             }
         else:
             try:
-                response_text = await self.llm_client.generate(prompt)
+                response_text = await generate_text(
+                    self.llm_client, prompt, on_text=narration.feed if on_narration else None
+                )
                 self._log_llm_interaction(prompt, response_text, command=player_input)
                 self._llm_turn += 1
             except SafetyGuardrailError as e:
                 self._log_llm_interaction(prompt, None, command=player_input, error=str(e))
-                return self._safety_result(prompt, t0)
+                return {"safety": self._safety_result(prompt, t0)}
             except Exception as e:
                 self._log_llm_interaction(prompt, None, command=player_input, error=str(e))
                 raise
-        latency_ms = (time.perf_counter() - t0) * 1000
+        return {
+            "prompt": prompt,
+            "chain": chain,
+            "response_text": response_text,
+            "latency_ms": (time.perf_counter() - t0) * 1000,
+            "tick_info": tick_info,
+            "first_narration_ms": narration.first_ms(t0),
+        }
+
+    def apply_turn(self, player_input: str, call: Dict[str, Any]) -> Dict[str, Any]:
+        """Apply a compute_turn() reply to the world (parse, update state, level transition)."""
+        if call.get("safety"):
+            return call["safety"]
+        prompt = call["prompt"]
+        chain = call["chain"]
+        response_text = call["response_text"]
+        tick_info = call["tick_info"]
+        latency_ms = call["latency_ms"]
 
         self._last_response_text = response_text
 
@@ -194,6 +286,8 @@ class TurnOrchestrator:
             "simulator_response": response_text,
             "game_llm_latency_ms": round(latency_ms, 2),
         }
+        if call.get("first_narration_ms") is not None:
+            result["first_narration_ms"] = call["first_narration_ms"]
         if chain:
             result["next_actions"] = sections.get("next_actions", "") or ""
             result.update(tick_info)

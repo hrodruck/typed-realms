@@ -41,6 +41,9 @@ signal cached_sprites_received(sprites: Dictionary)
 signal reconnecting(active: bool)
 ## A saved run (from before a reload) was found on the server; its state follows via state_received.
 signal session_resumed()
+## The narration of the turn in flight, as the server writes it (whole text so far each time).
+## The turn's state_received still follows with the final narration.
+signal narration_streamed(text: String)
 ## Answer to check_saved_session(): whether a saved run can be continued (main screen button).
 signal saved_session_checked(available: bool)
 
@@ -342,10 +345,32 @@ func send_player_command(text: String, continue_chain: bool = false) -> void:
 
 	_turn_in_flight = true
 	thinking_changed.emit(true)
-	var body := {"command": text.substr(0, 500), "request_id": "%d-%d" % [Time.get_unix_time_from_system() * 1000, randi()]}
+	var request_id := "%d-%d" % [Time.get_unix_time_from_system() * 1000, randi()]
+	var body := {"command": text.substr(0, 500), "request_id": request_id}
 	if continue_chain:
 		body["continue_chain"] = true
 	_enqueue_game_request("command", HTTPClient.METHOD_POST, "/sessions/%s/command" % session_id, body)
+	_start_narration_stream(request_id)
+
+
+const NarrationStream := preload("res://scripts/narration_stream.gd")
+var _narration_stream: Node = null
+
+
+func _start_narration_stream(request_id: String) -> void:
+	if _narration_stream == null:
+		_narration_stream = NarrationStream.new()
+		add_child(_narration_stream)
+		_narration_stream.text_received.connect(func(t: String) -> void:
+			if _turn_in_flight:
+				narration_streamed.emit(t))
+	var headers: PackedStringArray = ["X-Game-Token: " + game_client_token, PROTOCOL_HEADER]
+	_narration_stream.start(backend_url, session_id, request_id, headers)
+
+
+func _stop_narration_stream() -> void:
+	if _narration_stream != null:
+		_narration_stream.stop()
 
 
 func recompute_last_turn() -> void:
@@ -587,6 +612,7 @@ func _on_game_request_failed(err: Error) -> void:
 
 func _clear_turn_thinking_if_needed(completed_type: String) -> void:
 	if _turn_in_flight and completed_type in ["command", "recompute"]:
+		_stop_narration_stream()
 		_turn_in_flight = false
 		thinking_changed.emit(false)
 

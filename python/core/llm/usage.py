@@ -20,12 +20,14 @@ class LLMUsage:
     output_tokens: int
     reasoning_tokens: int = 0
     estimated: bool = False
+    cached_tokens: int = 0  # prompt tokens served from the provider's prefix cache
 
 
 @dataclass(frozen=True)
 class LLMResult:
     text: str
     usage: LLMUsage
+    stopped: bool = False  # a streamed call cut short by its caller (should_stop)
 
 
 def estimate_tokens(text: str) -> int:
@@ -77,6 +79,8 @@ def usage_from_openai_response(
     details = usage.get("completion_tokens_details")
     reasoning_tokens = _as_int(details.get("reasoning_tokens")) if isinstance(details, Mapping) else None
     reasoning_tokens = reasoning_tokens or 0
+    prompt_details = usage.get("prompt_tokens_details")
+    cached_tokens = _as_int(prompt_details.get("cached_tokens")) if isinstance(prompt_details, Mapping) else None
 
     if prompt_tokens is None and completion_tokens is None:
         return estimate_usage(model, prompt, reply, reasoning)
@@ -99,4 +103,5 @@ def usage_from_openai_response(
         output_tokens=output_tokens,
         reasoning_tokens=reasoning_tokens,
         estimated=estimated,
+        cached_tokens=cached_tokens or 0,
     )
