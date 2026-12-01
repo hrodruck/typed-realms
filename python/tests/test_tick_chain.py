@@ -54,9 +54,41 @@ def test_chain_prompt_only_differs_in_chain_mode():
     chained = build_turn_prompt_v2(data, "look", chain=True)
     assert "Next Actions" not in plain and "one tick" not in plain
     assert "### Next Actions" in chained and "FIRST atomic action" in chained
-    assert "True" in ROUTER_INSTRUCTION
+    assert "Merely return: True" in ROUTER_INSTRUCTION
     assert "walk" not in ROUTER_INSTRUCTION.lower() and "mov" not in ROUTER_INSTRUCTION.lower()
+    assert "unsure" in ROUTER_INSTRUCTION.lower()
+    assert "complex means" not in ROUTER_INSTRUCTION.lower() and "hostile" not in ROUTER_INSTRUCTION.lower()
+    assert "narrat" in ROUTER_INSTRUCTION.lower()
+    assert ROUTER_INSTRUCTION not in chained  # solver prompt stays free of the True escape
     assert "exactly one action" in chained and "### Reasoning" not in chained  # chain default: no reasoning
+
+
+def test_routing_behaviors_guide_the_router_not_the_solver():
+    """Routing judgment lives in Behaviors (already in the shared turn prompt). The text
+    never tells the solver to emit True; only ROUTER_INSTRUCTION, appended on the router
+    call, describes that escape."""
+    from tests.test_helpers import load_v2_level
+
+    one_tool = (
+        "When deciding whether to escalate to a better model, resolve the action yourself "
+        "if the outcome is clear, for example walking or examining an object. Escalate when "
+        "there is high uncertainty or too much to decide."
+    )
+    chess = "When deciding whether to escalate to a better model, never escalate."
+    one_tool_levels = (
+        "00_one_tool", "one_tool_east", "one_tool_west", "one_tool_medusa", "one_tool_exit"
+    )
+    for name in one_tool_levels + ("99_level_template",):
+        data = load_v2_level(name)
+        assert data["behaviors"]["Routing"] == one_tool
+        assert "True" not in data["behaviors"]["Routing"]
+        prompt = build_turn_prompt_v2(data, "look around", chain=True)
+        assert one_tool in prompt and ROUTER_INSTRUCTION not in prompt
+    data = load_v2_level("03_chess")
+    assert data["behaviors"]["Routing"] == chess
+    assert "True" not in chess
+    prompt = build_turn_prompt_v2(data, "e2 to e4", chain=True)
+    assert chess in prompt and ROUTER_INSTRUCTION not in prompt
 
 
 def test_reasoning_section_toggle(monkeypatch):
