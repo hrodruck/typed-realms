@@ -1,7 +1,7 @@
 {
   "Entrypoint": true,
   "InitialMessage": "You stand in a bare stone cell. A heavy iron door, locked, blocks the way north. A slate is fixed to the wall beside a narrow viewing slot. A calm voice in your mind says: \"You may call forth one ordinary object at a time. When you call another, the first vanishes.\" The door looks sturdy.",
-  "PlayerInstructions": "You have 2 actions per turn. Each is a Move or an Interact. A Move goes up to 3 squares (Manhattan).\n[b]Special power:[/b] summon one ordinary, non-magical object, such as a rope, crowbar or lantern. Type e.g. \"summon a rope\". It costs one Interact, and a new summon makes the previous one vanish.",
+  "PlayerInstructions": "A move goes up to 3 squares (Manhattan).\n[b]Special power:[/b] summon one ordinary, non-magical object, such as a rope, crowbar or lantern. Type e.g. \"summon a rope\". A new summon makes the previous one vanish.",
   "Objects": {
     "PlayerBody": {
       "z_index": 500,

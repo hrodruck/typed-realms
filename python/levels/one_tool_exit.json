@@ -1,7 +1,7 @@
 {
   "Entrypoint": false,
   "InitialMessage": "You step into a final antechamber, the prison's surface gate. An elevated stone platform rises toward a high archway, sealed by a heavy iron grate. A guard sits beside an iron winch, the chain running up to the grate. Two other watchmen are nearby: one dozing on a bench, one playing cards. They look bored.",
-  "PlayerInstructions": "You have 2 actions per turn. Each is a Move or an Interact. A Move goes up to 3 squares (Manhattan).\n[b]Special power:[/b] summon one ordinary, non-magical object, such as a rope, crowbar or lantern. Type e.g. \"summon a rope\". It costs one Interact, and a new summon makes the previous one vanish.",
+  "PlayerInstructions": "A move goes up to 3 squares (Manhattan).\n[b]Special power:[/b] summon one ordinary, non-magical object, such as a rope, crowbar or lantern. Type e.g. \"summon a rope\". A new summon makes the previous one vanish.",
   "Objects": {
     "PlayerBody": {
       "z_index": 500,
