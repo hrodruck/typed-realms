@@ -74,6 +74,9 @@ func _on_debug_turns_received(data: Dictionary) -> void:
 			label += " [recompute]"
 		elif kind == "start":
 			label = "Start — %s" % cmd
+		var tag := _routing_tag(turn)
+		if not tag.is_empty():
+			label += " [%s]" % tag
 		turn_list.add_item(label)
 
 	_set_status("%d turn(s)" % _turns.size())
@@ -91,7 +94,28 @@ func _show_turn(index: int) -> void:
 		response_edit.text = ""
 		return
 	var turn: Dictionary = _turns[index]
-	response_edit.text = str(turn.get("response_body", ""))
+	var body := str(turn.get("response_body", ""))
+	var routing := _routing_line(turn)
+	response_edit.text = (routing + "\n\n" + body) if not routing.is_empty() else body
+
+
+func _routing_tag(turn: Dictionary) -> String:
+	if not turn.has("escalated") or turn["escalated"] == null:
+		return ""
+	return "escalated" if bool(turn["escalated"]) else "router"
+
+
+func _routing_line(turn: Dictionary) -> String:
+	if not turn.has("escalated") or turn["escalated"] == null:
+		return ""
+	var parts: PackedStringArray = []
+	parts.append("Escalated: yes" if bool(turn["escalated"]) else "Escalated: no")
+	var model := str(turn.get("model", "")).strip_edges()
+	if not model.is_empty():
+		parts.append("Model: %s" % model)
+	if turn.get("router_ms") != null:
+		parts.append("Router: %.0f ms" % float(turn["router_ms"]))
+	return "  ".join(parts)
 
 
 func _on_backend_error(message: String) -> void:

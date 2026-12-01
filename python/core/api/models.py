@@ -196,6 +196,10 @@ class LlmTurnEntry(BaseModel):
     kind: str
     response_body: str
     latency_ms: Optional[float] = None
+    # Tick-chain routing: null on ordinary (non-chain) turns.
+    escalated: Optional[bool] = None
+    model: Optional[str] = None  # model that resolved the tick (router or solver id)
+    router_ms: Optional[float] = None
 
 
 class LlmTurnLogResponse(BaseModel):
