@@ -47,7 +47,7 @@ func _initialize() -> void:
 	edited.previous("my draft")
 	_check(edited.previous("walk north, then edited") == "walk north", "editing a recalled prompt does not overwrite it")
 	_check(edited.next() == "my draft", "the unsent draft survives browsing")
-	_test_edge_rows()
+	await _test_edge_rows()
 
 	# --- Long rules
 	var long_text := "x".repeat(LevelData.RULE_MAX_CHARS + 1)
@@ -80,6 +80,8 @@ func _test_edge_rows() -> void:
 	_check(CommandHistory.caret_on_edge_row(box, true), "Up on the first line recalls history")
 	_check(not CommandHistory.caret_on_edge_row(box, false), "Down on the first of two lines moves the caret")
 	box.text = "summon a crowbar, walk to the iron door, and force it until it opens, then go through"
+	await process_frame  # wrapping is laid out on the next frame
+	await process_frame
 	_check(box.get_line_wrap_count(0) > 0, "a long command wraps in a narrow box (wraps: %d)" % box.get_line_wrap_count(0))
 	box.set_caret_line(0)
 	box.set_caret_column(box.get_line(0).length())
