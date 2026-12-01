@@ -75,6 +75,28 @@ def _normalize_reasoning_effort(raw: Optional[str]) -> str:
     return _DEFAULT_REASONING_EFFORT
 
 
+# Meta Muse Ember (meta/muse-ember): reasoning is mandatory and the API default is
+# "max" (slow). OpenRouter's unified `reasoning.effort` accepts these values for it
+# (https://openrouter.ai/api/v1/models, reasoning.supported_efforts).
+_MUSE_EMBER_PREFIX = "meta/muse-ember"
+_MUSE_EMBER_EFFORTS = ("minimal", "low", "medium", "high", "xhigh", "max")
+_MUSE_EMBER_DEFAULT_EFFORT = "low"
+# Mercury-style values that Ember does not accept map to its lowest effort.
+_MUSE_EMBER_ALIASES = {"instant": "minimal", "none": "minimal"}
+
+
+def _muse_ember_effort(raw: Optional[str]) -> str:
+    value = (raw or "").strip().lower()
+    if not value:
+        return _MUSE_EMBER_DEFAULT_EFFORT
+    value = _MUSE_EMBER_ALIASES.get(value, value)
+    return value if value in _MUSE_EMBER_EFFORTS else _MUSE_EMBER_DEFAULT_EFFORT
+
+
+def _is_muse_ember(model: str) -> bool:
+    return (model or "").strip().lower().startswith(_MUSE_EMBER_PREFIX)
+
+
 class OpenRouterClient(BaseLLMClient):
     """
     Client for the OpenRouter chat completions API (Mercury 3).
@@ -84,6 +106,8 @@ class OpenRouterClient(BaseLLMClient):
         OPEN_ROUTER_API_KEY
         OPEN_ROUTER_MODEL (default inception/mercury-3)
         OPEN_ROUTER_REASONING_EFFORT (instant | low | medium | high; default instant)
+            For meta/muse-ember: minimal | low | medium | high | xhigh | max
+            (default low; instant maps to minimal), sent as reasoning.effort.
 
     Instant is Inception's lowest reasoning_effort. OpenRouter's unified effort
     list for this model is high, medium, low, and none, so Instant is sent as
@@ -106,11 +130,13 @@ class OpenRouterClient(BaseLLMClient):
             or _DEFAULT_MODEL
         )
         self.timeout = timeout
-        self.reasoning_effort = _normalize_reasoning_effort(
+        raw_effort = (
             reasoning_effort
             if reasoning_effort is not None
             else os.getenv("OPEN_ROUTER_REASONING_EFFORT")
         )
+        self.reasoning_effort = _normalize_reasoning_effort(raw_effort)
+        self.muse_ember_effort = _muse_ember_effort(raw_effort)
 
         self.max_retries: int = int(os.getenv("OPEN_ROUTER_MAX_RETRIES", "2"))
         self.retry_base: float = float(os.getenv("OPEN_ROUTER_RETRY_BASE", "0.8"))
@@ -129,11 +155,16 @@ class OpenRouterClient(BaseLLMClient):
             "Content-Type": "application/json",
         }
 
-        body = {
+        body: dict[str, Any] = {
             "model": model,
             "messages": [{"role": "user", "content": prompt}],
-            "reasoning_effort": self.reasoning_effort,
         }
+        if _is_muse_ember(model):
+            effort = self.muse_ember_effort
+            body["reasoning"] = {"effort": effort}
+        else:
+            effort = self.reasoning_effort
+            body["reasoning_effort"] = effort
 
         url = f"{self.api_url.rstrip('/')}/chat/completions"
 
@@ -142,7 +173,7 @@ class OpenRouterClient(BaseLLMClient):
             "llm_generate",
             model=model,
             prompt_len=len(prompt),
-            reasoning_effort=self.reasoning_effort,
+            reasoning_effort=effort,
         )
 
         async def _do_post() -> str:
