@@ -29,6 +29,12 @@ from fastapi.responses import JSONResponse, Response
 
 from core.levels import LevelRepository
 from core.engine import GameSession, TurnOrchestrator
+from core.engine.tick_chain import (
+    create_tick_router,
+    max_ticks as tick_max_ticks,
+    reaction_window_ms as tick_reaction_window_ms,
+    tick_chain_enabled,
+)
 from core.llm import BaseLLMClient, create_llm_client, llm_key_env_for_provider, llm_provider
 
 # For runtime reporting of where persistent data lives (llm_logs, sprites cache, obs)
@@ -844,7 +850,25 @@ async def _play_command(
 
     # Important: the thin client only sends normal game commands here.
     # Meta commands (snapshot, load, status, etc.) are intentionally unavailable.
-    result = await orchestrator.process_command(body.command, use_mock=use_mock)
+    chain = tick_chain_enabled()
+    command = body.command
+    tick = 1
+    if body.continue_chain:
+        pending = entry.get("chain_pending", "") if chain else ""
+        if not pending:
+            # Nothing queued (chain finished, replaced, or mode off): no turn is played.
+            return _idle_render_state(entry, session_id, orchestrator)
+        command = pending
+        tick = int(entry.get("chain_tick", 0)) + 1
+    entry["chain_pending"] = ""
+    entry["chain_tick"] = 0
+
+    if chain:
+        result = await orchestrator.process_command(
+            command, use_mock=use_mock, chain=True, tick_router=None if use_mock else _get_tick_router()
+        )
+    else:
+        result = await orchestrator.process_command(command, use_mock=use_mock)
 
     if result.get("safety_rejected"):
         session_data = orchestrator.session.get_render_data()
@@ -863,7 +887,7 @@ async def _play_command(
     _apply_run_result(entry, result)
     _append_llm_turn_log(
         entry,
-        command=body.command,
+        command=command,
         kind="turn",
         simulator_response=result.get("simulator_response", ""),
         latency_ms=result.get("game_llm_latency_ms"),
@@ -889,7 +913,43 @@ async def _play_command(
         has_lost=flags["has_lost"],
         new_level=result.get("new_level", ""),
     )
+    if chain:
+        next_actions = (result.get("next_actions") or "").strip()
+        if next_actions and tick < tick_max_ticks() and not flags["has_ended"]:
+            entry["chain_pending"] = next_actions
+            entry["chain_tick"] = tick
+            state.pending_actions = next_actions
+            state.chain_tick = tick
+            state.reaction_window_ms = tick_reaction_window_ms()
     return state
+
+
+def _idle_render_state(entry: Dict[str, Any], session_id: str, orchestrator: TurnOrchestrator) -> RenderState:
+    """Current state without playing a turn (a continue_chain with nothing queued)."""
+    flags = _run_flags_from_entry(entry)
+    return build_render_state(
+        session_id=session_id,
+        turn_number=entry["turn"],
+        session_data=orchestrator.session.get_render_data(),
+        narrative=entry.get("last_narrative", "") or "",
+        **flags,
+    )
+
+
+_tick_router = None
+_tick_router_failed = False
+
+
+def _get_tick_router():
+    """Shared Haiku/Muse tick router (built once). None without OPEN_ROUTER_API_KEY."""
+    global _tick_router, _tick_router_failed
+    if _tick_router is None and not _tick_router_failed:
+        try:
+            _tick_router = create_tick_router()
+        except Exception as e:
+            _tick_router_failed = True
+            print(f"[PromptWarrior] TICK_CHAIN is on but the tick router could not be built: {e}")
+    return _tick_router
 
 
 @app.post("/sessions/{session_id}/recompute", response_model=RenderState)

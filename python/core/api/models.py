@@ -17,6 +17,11 @@ class CommandRequest(BaseModel):
         description="Client id for this turn. A retry with the same id returns the saved answer "
         "instead of playing the turn twice.",
     )
+    continue_chain: bool = Field(
+        default=False,
+        description="Tick-chain mode: play the next tick of the pending chain (the server keeps "
+        "its text; command is ignored). A normal command replaces the chain.",
+    )
 
 
 class SessionCreateResponse(BaseModel):
@@ -59,6 +64,13 @@ class RenderState(BaseModel):
 
     thinking: bool = False
     error: Optional[str] = None
+
+    # Tick-chain mode (TICK_CHAIN=on): actions still queued from the last command. When set,
+    # the client waits reaction_window_ms and, unless the player is typing, sends
+    # continue_chain. Empty means the chain is done (or the mode is off).
+    pending_actions: str = ""
+    chain_tick: int = 0
+    reaction_window_ms: int = 0
 
     # Internal/debug only — thin client should ignore these for display
     level_name: Optional[str] = None

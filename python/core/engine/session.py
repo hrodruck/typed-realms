@@ -374,9 +374,9 @@ class GameSession:
         level_data = self._build_level_data_for_prompt(carried_message=carried_message)
         return build_initial_level_prompt_v2(level_data)
 
-    def build_turn_prompt(self, player_input: str) -> str:
+    def build_turn_prompt(self, player_input: str, chain: bool = False) -> str:
         level_data = self._build_level_data_for_prompt()
-        return build_turn_prompt_v2(level_data, player_input)
+        return build_turn_prompt_v2(level_data, player_input, chain=chain)
 
     def _build_level_data_for_prompt(self, carried_message: str = "") -> Dict[str, Any]:
         return {

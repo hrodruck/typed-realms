@@ -11,6 +11,7 @@ import time
 
 from .session import GameSession
 from ..parser import ResponseParser
+from ..prompts.prompt_builder import ROUTER_INSTRUCTION
 from ..llm import BaseLLMClient
 from ..llm.mercury_client import SafetyGuardrailError
 from ..logging import log_llm_interaction
@@ -115,16 +116,54 @@ class TurnOrchestrator:
 
         return result
 
-    async def process_command(self, player_input: str, use_mock: bool = False) -> Dict[str, Any]:
-        """Process one player command and handle potential level transitions."""
+    async def process_command(
+        self,
+        player_input: str,
+        use_mock: bool = False,
+        chain: bool = False,
+        tick_router: Optional[Any] = None,
+    ) -> Dict[str, Any]:
+        """Process one player command and handle potential level transitions.
+
+        chain=True plays one tick of a chained command (see engine.tick_chain): the reply
+        resolves only the first atomic action and the result carries "next_actions".
+        With a tick_router, the router model answers simple ticks and escalates the rest.
+        """
         self.session.backup_for_recompute(player_input)
 
-        prompt = self.session.build_turn_prompt(player_input)
+        prompt = self.session.build_turn_prompt(player_input, chain=chain)
         self._last_prompt_sent = prompt
+        tick_info: Dict[str, Any] = {}
 
         t0 = time.perf_counter()
-        if use_mock or self.llm_client is None:
+        if use_mock or (self.llm_client is None and tick_router is None):
             response_text = self._get_mock_turn_response(player_input)
+        elif chain and tick_router is not None:
+            # Same prompt (same RandomData) plus the router's escape instruction.
+            router_prompt = prompt + ROUTER_INSTRUCTION
+            try:
+                tick = await tick_router.resolve(prompt, router_prompt)
+            except SafetyGuardrailError as e:
+                self._log_llm_interaction(prompt, None, command=player_input, error=str(e))
+                return self._safety_result(prompt, t0)
+            except Exception as e:
+                self._log_llm_interaction(router_prompt, None, command=player_input, error=str(e))
+                raise
+            for call in tick.calls:
+                label = player_input if call["role"] == "solver" else f"{player_input} [router]"
+                self._log_llm_interaction(call["prompt"], call["response"], command=label,
+                                          model=call.get("model"))
+            self._llm_turn += 1
+            response_text = tick.text
+            tick_info = {
+                "tick_route": tick.route,
+                "tick_model": tick.model,
+                "router_ms": round(tick.router_ms, 2),
+                "solver_ms": round(tick.solver_ms, 2),
+                "router_reply": tick.router_reply,
+                "router_usage": tick.router_usage,
+                "solver_usage": tick.solver_usage,
+            }
         else:
             try:
                 response_text = await self.llm_client.generate(prompt)
@@ -132,17 +171,7 @@ class TurnOrchestrator:
                 self._llm_turn += 1
             except SafetyGuardrailError as e:
                 self._log_llm_interaction(prompt, None, command=player_input, error=str(e))
-                return {
-                    "player_view": SAFETY_PLAYER_VIEW,
-                    "safety_rejected": True,
-                    "has_ended": False,
-                    "has_won": False,
-                    "has_lost": False,
-                    "new_level": "",
-                    "prompt_sent": prompt,
-                    "simulator_response": "",
-                    "game_llm_latency_ms": round((time.perf_counter() - t0) * 1000, 2),
-                }
+                return self._safety_result(prompt, t0)
             except Exception as e:
                 self._log_llm_interaction(prompt, None, command=player_input, error=str(e))
                 raise
@@ -165,6 +194,9 @@ class TurnOrchestrator:
             "simulator_response": response_text,
             "game_llm_latency_ms": round(latency_ms, 2),
         }
+        if chain:
+            result["next_actions"] = sections.get("next_actions", "") or ""
+            result.update(tick_info)
 
         if processed["new_level"] and not (
             processed.get("has_ended") and (processed.get("has_won") or processed.get("has_lost"))
@@ -191,6 +223,19 @@ class TurnOrchestrator:
         self._capture_completed_turn_snapshot(command=player_input)
 
         return result
+
+    def _safety_result(self, prompt: str, t0: float) -> Dict[str, Any]:
+        return {
+            "player_view": SAFETY_PLAYER_VIEW,
+            "safety_rejected": True,
+            "has_ended": False,
+            "has_won": False,
+            "has_lost": False,
+            "new_level": "",
+            "prompt_sent": prompt,
+            "simulator_response": "",
+            "game_llm_latency_ms": round((time.perf_counter() - t0) * 1000, 2),
+        }
 
     async def recompute_last_turn(self) -> Dict[str, Any]:
         """Restore previous state and re-run the last command (for debugging bad LLM output)."""
@@ -408,10 +453,12 @@ class TurnOrchestrator:
         *,
         command: Optional[str] = None,
         error: Optional[str] = None,
+        model: Optional[str] = None,
     ) -> None:
         """Best-effort log of one round-trip to the game simulator LLM."""
         try:
-            model = getattr(self.llm_client, "default_model", None) if self.llm_client else None
+            if model is None:
+                model = getattr(self.llm_client, "default_model", None) if self.llm_client else None
             log_llm_interaction(
                 self.session_id,
                 turn=self._llm_turn,

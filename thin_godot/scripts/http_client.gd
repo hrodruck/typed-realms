@@ -326,8 +326,9 @@ func resolve_play_from_start(level_name: String, last_entrypoint: String = "") -
 	)
 
 
-func send_player_command(text: String) -> void:
-	"""Send a normal game command. This is the primary gameplay action."""
+func send_player_command(text: String, continue_chain: bool = false) -> void:
+	"""Send a normal game command. This is the primary gameplay action.
+	continue_chain: play the next tick of the server's pending chain (tick-chain mode)."""
 	if session_id.is_empty():
 		error_occurred.emit("No active session. Create one first.")
 		return
@@ -341,7 +342,9 @@ func send_player_command(text: String) -> void:
 
 	_turn_in_flight = true
 	thinking_changed.emit(true)
-	var body := {"command": text, "request_id": "%d-%d" % [Time.get_unix_time_from_system() * 1000, randi()]}
+	var body := {"command": text.substr(0, 500), "request_id": "%d-%d" % [Time.get_unix_time_from_system() * 1000, randi()]}
+	if continue_chain:
+		body["continue_chain"] = true
 	_enqueue_game_request("command", HTTPClient.METHOD_POST, "/sessions/%s/command" % session_id, body)
 
 
