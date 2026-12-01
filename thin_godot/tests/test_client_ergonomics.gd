@@ -42,6 +42,13 @@ func _initialize() -> void:
 		capped.push("cmd %d" % i)
 	_check(capped.size() == CommandHistory.MAX_ENTRIES and capped.previous("") == "cmd %d" % (CommandHistory.MAX_ENTRIES + 19), "history is capped")
 
+	var edited := CommandHistory.new()
+	edited.push("walk north")
+	edited.previous("my draft")
+	_check(edited.previous("walk north, then edited") == "walk north", "editing a recalled prompt does not overwrite it")
+	_check(edited.next() == "my draft", "the unsent draft survives browsing")
+	await _test_edge_rows()
+
 	# --- Long rules
 	var long_text := "x".repeat(LevelData.RULE_MAX_CHARS + 1)
 	_check(LevelData.long_rules({"A": "short", "B": long_text, "C": "y".repeat(LevelData.RULE_MAX_CHARS)}) == ["B"], "only rules over the limit are listed")
@@ -57,3 +64,30 @@ func _initialize() -> void:
 	_check(LevelData.apply_rejection_message("Too many rules").begins_with("Apply rejected:"), "other rejections keep their wording")
 
 	quit(1 if _failures > 0 else 0)
+
+
+## Up/Down only recall history on the top/bottom visual row, wrapped rows included (terminal-like).
+func _test_edge_rows() -> void:
+	var box := TextEdit.new()
+	box.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY
+	box.size = Vector2(160, 200)
+	root.add_child(box)
+	box.text = "first line\nsecond line"
+	box.set_caret_line(1)
+	_check(not CommandHistory.caret_on_edge_row(box, true), "Up on the second line moves the caret, not history")
+	_check(CommandHistory.caret_on_edge_row(box, false), "Down on the last line recalls history")
+	box.set_caret_line(0)
+	_check(CommandHistory.caret_on_edge_row(box, true), "Up on the first line recalls history")
+	_check(not CommandHistory.caret_on_edge_row(box, false), "Down on the first of two lines moves the caret")
+	box.text = "summon a crowbar, walk to the iron door, and force it until it opens, then go through"
+	await process_frame  # wrapping is laid out on the next frame
+	await process_frame
+	_check(box.get_line_wrap_count(0) > 0, "a long command wraps in a narrow box (wraps: %d)" % box.get_line_wrap_count(0))
+	box.set_caret_line(0)
+	box.set_caret_column(box.get_line(0).length())
+	_check(not CommandHistory.caret_on_edge_row(box, true), "Up on a lower wrapped row moves the caret, not history")
+	_check(CommandHistory.caret_on_edge_row(box, false), "Down on the last wrapped row recalls history")
+	box.set_caret_column(0)
+	_check(CommandHistory.caret_on_edge_row(box, true), "Up on the top wrapped row recalls history")
+	_check(not CommandHistory.caret_on_edge_row(box, false), "Down on the top wrapped row moves the caret")
+	box.queue_free()

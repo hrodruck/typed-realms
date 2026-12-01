@@ -6,7 +6,8 @@
 			"date": "2026-12-01",
 			"items": [
 				"One Tool: a petrifying creature can still use its gaze.",
-				"Experimental, off by default: a long command can play out one step at a time, with a short pause after each step to type something else."
+				"Experimental, off by default: a long command can play out one step at a time, with a short pause after each step to type something else.",
+				"Command history works like a terminal: in a long or multi-line command, Up and Down move between its lines, and only bring up an older or newer command from the top or bottom line."
 			]
 		},
 		{
