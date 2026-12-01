@@ -54,6 +54,7 @@ var help_popup: Control
 # window, then play the next tick unless the player is typing. A new command replaces the chain.
 var _chain_token := 0  # bumped to cancel a scheduled next tick
 var _chain_in_flight := false  # the turn in flight is a chain tick (keep what the player typed)
+var _narration_streamed := false  # this turn's narration was already shown as it streamed in
 
 func _ready() -> void:
 	# Center like the legacy client
@@ -88,6 +89,8 @@ func _ready() -> void:
 	_backend.state_received.connect(_on_state_received)
 	_backend.error_occurred.connect(_on_error)
 	_backend.thinking_changed.connect(_on_thinking_changed)
+	if _backend.has_signal("narration_streamed"):
+		_backend.narration_streamed.connect(_on_narration_streamed)
 	_backend.sprite_loaded.connect(_on_sprite_loaded)
 
 	# Hover exit detection (so we restore action rules text, like legacy)
@@ -547,6 +550,7 @@ func _on_error(message: String) -> void:
 
 func _on_thinking_changed(is_thinking: bool) -> void:
 	if is_thinking:
+		_narration_streamed = false
 		_start_status_pulse("Processing your turn...")
 		status_label.text = "Processing your turn..."
 	else:
@@ -793,8 +797,23 @@ func _refresh_status_from_state(state: Dictionary = {}) -> void:
 	status_label.text = "  ".join(parts)
 
 
+## Narration as the server writes it: shown as it grows, no typing effect (it already "types").
+func _on_narration_streamed(text: String) -> void:
+	if narrative_panel == null or text.is_empty():
+		return
+	_narration_streamed = true
+	narrative_panel.modulate = Color(1, 1, 1)
+	narrative_panel.set_text_instant(text)
+
+
 func _show_narrative(text: String, safety_note: bool) -> void:
 	if narrative_panel == null:
+		return
+	var streamed := _narration_streamed
+	_narration_streamed = false
+	if streamed and not safety_note:
+		narrative_panel.modulate = Color(1, 1, 1)
+		narrative_panel.set_text_instant(text)  # already read as it streamed: no retyping
 		return
 	if safety_note:
 		narrative_panel.modulate = Color(1.0, 0.72, 0.72)

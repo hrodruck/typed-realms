@@ -238,7 +238,7 @@ def build_turn_prompt_v2(
 
 {chain_intro}<response>
 {reasoning_block}### Player View
-[Short description of events. State what changed and what the player now notices that matters. Mention a sense only when it carries game information (a sound behind a door, a smell of gas). No mood padding. Avoid revealing information the in-game character would not know, such as a hidden item or creature. Every time the character gets wounded, mention their new HP value. If they acquired or lost items, state it clearly at the end of the section. Example: "You now have: pebble, tinderbox" or "You no longer have: shield"]
+[Be concise: say what changed and what the player now notices that matters, usually in one to three short sentences, without recapping what they already know. Mention a sense only when it carries game information (a sound behind a door, a smell of gas). No mood padding. Avoid revealing information the in-game character would not know, such as a hidden item or creature. Every time the character gets wounded, mention their new HP value. If they acquired or lost items, state it clearly at the end of the section. Example: "You now have: pebble, tinderbox" or "You no longer have: shield"]
 
 {chain_next}### Sprite Appearance Check
 [For each object in to be updated: does its visual appearance (sprite_description) still match its new state? If an object's state changes significantly (e.g., form change, broken, defeated shown as knocked out), its sprite_description MUST be updated to reflect the new visual appearance. Think carefully: would this object look different now? Update sprite_description if yes. Never add wounds, blood, injuries, death or corpses.]

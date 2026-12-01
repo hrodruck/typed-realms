@@ -22,7 +22,7 @@ from __future__ import annotations
 import os
 import time
 from dataclasses import dataclass, field
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 
 from ..llm.base import BaseLLMClient
 
@@ -70,6 +70,17 @@ def router_escalates(reply: str) -> bool:
     return "<response>" not in (reply or "")
 
 
+def router_clearly_escalates(partial: str) -> bool:
+    """Early cut while the router reply streams: it opened with "True", so no <response> follows."""
+    head = (partial or "").lstrip().lstrip("`*\"'").lower()
+    return head.startswith("true")
+
+
+def speculation_enabled() -> bool:
+    """Compute the next chain tick during the reaction window (TICK_SPECULATE, default on)."""
+    return os.getenv("TICK_SPECULATE", "").strip().lower() not in ("off", "false", "0", "no")
+
+
 @dataclass
 class TickResult:
     text: str  # the simulator reply that gets applied
@@ -80,6 +91,7 @@ class TickResult:
     router_reply: str = ""
     router_usage: Any = None
     solver_usage: Any = None
+    router_cut: bool = False  # router stream aborted as soon as it said "True"
     calls: list[dict[str, Any]] = field(default_factory=list)  # for llm_logs
 
 
@@ -103,9 +115,16 @@ class TickRouter:
     def solver_model(self) -> str:
         return _model_of(self.solver)
 
-    async def resolve(self, prompt: str, router_prompt: str) -> TickResult:
+    async def resolve(self, prompt: str, router_prompt: str,
+                      on_text: Optional[Callable[[str], Any]] = None) -> TickResult:
+        """on_text(text_so_far) follows whichever reply is used, as it streams (simple ticks:
+        the router's; escalated ones: the solver's). Clients without streaming just reply."""
+        from .orchestrator import generate_result
+
         t0 = time.perf_counter()
-        reply = await self.router.generate(router_prompt)
+        reply, cut = await generate_result(
+            self.router, router_prompt, on_text=on_text, should_stop=router_clearly_escalates
+        )
         router_ms = (time.perf_counter() - t0) * 1000
         router_usage = getattr(self.router, "last_usage", None)
         calls = [{"role": "router", "prompt": router_prompt, "response": reply, "model": self.router_model}]
@@ -113,12 +132,13 @@ class TickRouter:
             return TickResult(reply, ROUTE_SIMPLE, self.router_model, router_ms,
                               router_reply=reply, router_usage=router_usage, calls=calls)
         t1 = time.perf_counter()
-        text = await self.solver.generate(prompt)
+        text, _ = await generate_result(self.solver, prompt, on_text=on_text)
         solver_ms = (time.perf_counter() - t1) * 1000
         calls.append({"role": "solver", "prompt": prompt, "response": text, "model": self.solver_model})
         return TickResult(text, ROUTE_ESCALATED, self.solver_model, router_ms, solver_ms,
                           router_reply=reply, router_usage=router_usage,
-                          solver_usage=getattr(self.solver, "last_usage", None), calls=calls)
+                          solver_usage=getattr(self.solver, "last_usage", None), calls=calls,
+                          router_cut=cut)
 
     async def close(self) -> None:
         for client in (self.router, self.solver):

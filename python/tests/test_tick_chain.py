@@ -193,3 +193,102 @@ async def test_bench_chain_dry_run_logs_ticks(tmp_path):
     assert ticks[-1]["command_ticks"] == 3 and ticks[-1]["command_total_ms"] != ""
     assert all("state_diff" in r and "narration" in r for r in ticks)
     assert "escalated_pct" in (out / "summary.txt").read_text(encoding="utf-8")
+
+
+def _sse(chunks: list[str], usage: dict | None = None) -> bytes:
+    lines = [f"data: {json.dumps({'choices': [{'delta': {'content': c}}]})}\n\n" for c in chunks]
+    if usage:
+        lines.append(f"data: {json.dumps({'choices': [], 'usage': usage})}\n\n")
+    lines.append("data: [DONE]\n\n")
+    return "".join(lines).encode()
+
+
+@pytest.mark.asyncio
+async def test_celeris_stream_reports_text_usage_and_cache(monkeypatch):
+    from core.llm import CelerisClient
+
+    seen_body: dict[str, Any] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen_body.update(json.loads(request.content.decode()))
+        return httpx.Response(200, content=_sse(
+            ["<response>\n### Player View\nYou ", "step in.\n### Grid Delta\n{}\n</response>"],
+            {"prompt_tokens": 900, "completion_tokens": 30, "prompt_tokens_details": {"cached_tokens": 800}},
+        ), headers={"content-type": "text/event-stream"})
+
+    monkeypatch.setenv("CELERIS_THINKING", "off")
+    client = CelerisClient(api_key="k", api_url="https://example.invalid/v1", default_model="celeris-1-magnus")
+    client._client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    views: list[str] = []
+    result = await client.generate_stream("p", on_text=lambda t: views.append(ResponseParser.streaming_player_view(t)))
+    assert seen_body["stream"] is True and seen_body["chat_template_kwargs"] == {"enable_thinking": False}
+    assert result.text.endswith("</response>") and not result.stopped
+    assert result.usage.cached_tokens == 800 and result.usage.input_tokens == 900
+    assert "You" in views and views[-1] == "You step in."
+    await client.close()
+
+
+@pytest.mark.asyncio
+async def test_router_stream_is_cut_on_true_and_solver_runs():
+    class _Streamer(_Scripted):
+        def __init__(self, chunks, model):
+            super().__init__([], model)
+            self.chunks = chunks
+            self.read = 0
+
+        async def generate_stream(self, prompt, model=None, *, on_text=None, should_stop=None):
+            from core.llm.usage import LLMResult, LLMUsage
+            self.prompts.append(prompt)
+            text = ""
+            for c in self.chunks:
+                self.read += 1
+                text += c
+                if on_text:
+                    on_text(text)
+                if should_stop and should_stop(text):
+                    return LLMResult(text, LLMUsage("m", 1, 1), stopped=True)
+            return LLMResult(text, LLMUsage("m", 1, 1))
+
+    router = _Streamer(["Tr", "ue", " because", " ..." * 50], "magnus-nothink")
+    solver = _Scripted([_reply("You force it.", "")], "magnus-low")
+    got: list[str] = []
+    r = await TickRouter(router, solver).resolve("P", "P+R", on_text=got.append)
+    assert r.route == "escalated" and r.router_cut and router.read == 2
+    assert solver.prompts == ["P"]
+
+
+@pytest.mark.asyncio
+async def test_narration_stream_and_speculation(monkeypatch):
+    monkeypatch.setenv("TICK_CHAIN", "on")
+    monkeypatch.setenv("TICK_SPECULATE", "on")
+    router = _Scripted([_reply("Tick one.", "step two"), _reply("Tick two.", ""), _reply("Other.", ""), _reply("Look.", "")], "r")
+    solver = _Scripted([], "s")
+    shared = TickRouter(router, solver)
+    monkeypatch.setattr(main_module, "_get_tick_router", lambda: shared)
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        sid = (await client.post("/sessions")).json()["session_id"]
+        await client.post(f"/sessions/{sid}/start?use_mock=true")
+        main_module._sessions[sid]["orchestrator"].llm_client = None
+
+        s1 = (await client.post(f"/sessions/{sid}/command", json={"command": "go", "request_id": "r1"})).json()
+        assert s1["pending_actions"] == "step two"
+        stream = await client.get(f"/sessions/{sid}/narration", params={"request_id": "r1"})
+        lines = [json.loads(l) for l in stream.text.splitlines()]
+        assert lines[-1] == {"done": True} and lines[-2]["text"].startswith("Tick one.")
+
+        spec = main_module._speculations[sid]
+        await spec.task  # computed during the reaction window, not applied yet
+        assert main_module._sessions[sid]["orchestrator"].session.last_player_input == "go"
+        s2 = (await client.post(f"/sessions/{sid}/command",
+                                json={"command": "x", "continue_chain": True, "request_id": "r2"})).json()
+        assert s2["narrative"].startswith("Tick two.") and len(router.prompts) == 2
+
+        # A typed command discards a pending speculation.
+        main_module._sessions[sid]["chain_pending"] = "something"
+        main_module._start_speculation(sid, main_module._sessions[sid]["orchestrator"], "something")
+        spec = main_module._speculations[sid]
+        s3 = (await client.post(f"/sessions/{sid}/command", json={"command": "look", "request_id": "r3"})).json()
+        assert sid not in main_module._speculations
+        assert spec.task.cancelled() or spec.task.done()
+        assert s3["narrative"]

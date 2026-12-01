@@ -19,6 +19,7 @@ from typing import Any, Optional
 import httpx
 
 from .base import BaseLLMClient
+from .streaming import TextCallback, stream_chat_completion
 from .usage import LLMResult, usage_from_openai_response
 
 try:
@@ -216,18 +217,7 @@ class CelerisClient(BaseLLMClient):
             "Content-Type": "application/json",
         }
 
-        body = {
-            "model": model,
-            "messages": chat,
-            "max_tokens": min(max_tokens, self.max_tokens) if max_tokens else self.max_tokens,
-        }
-        if _is_magnus(model):
-            if reasoning_effort:
-                body["reasoning_effort"] = reasoning_effort
-            elif self.thinking:
-                body["reasoning_effort"] = self.reasoning_effort
-            else:
-                body["chat_template_kwargs"] = {"enable_thinking": False}
+        body = self._body(model, chat, max_tokens, reasoning_effort)
 
         url = f"{self.api_url.rstrip('/')}/chat/completions"
 
@@ -292,6 +282,47 @@ class CelerisClient(BaseLLMClient):
             _err_evt("llm_exhausted", last_err, attempts=self.max_retries)
             raise last_err
         raise RuntimeError("LLM generate failed with no error captured")
+
+    def _body(
+        self,
+        model: str,
+        chat: list[dict[str, str]],
+        max_tokens: Optional[int] = None,
+        reasoning_effort: Optional[str] = None,
+    ) -> dict[str, Any]:
+        body: dict[str, Any] = {
+            "model": model,
+            "messages": chat,
+            "max_tokens": min(max_tokens, self.max_tokens) if max_tokens else self.max_tokens,
+        }
+        if _is_magnus(model):
+            if reasoning_effort:
+                body["reasoning_effort"] = reasoning_effort
+            elif self.thinking:
+                body["reasoning_effort"] = self.reasoning_effort
+            else:
+                body["chat_template_kwargs"] = {"enable_thinking": False}
+        return body
+
+    async def generate_stream(
+        self,
+        prompt: str,
+        model: Optional[str] = None,
+        *,
+        on_text: Optional[TextCallback] = None,
+        should_stop: Optional[Any] = None,
+    ) -> LLMResult:
+        """Streamed generate_with_usage for game turns (see core.llm.streaming)."""
+        model = model or self.default_model
+        headers = {"Authorization": f"Bearer {self.api_key}", "Content-Type": "application/json"}
+        url = f"{self.api_url.rstrip('/')}/chat/completions"
+        _inc("llm_generate_calls_total", 1)
+        _evt("llm_generate", model=model, prompt_len=len(prompt), timeout_s=self.timeout, stream=True)
+        return await stream_chat_completion(
+            self._client, url, headers, self._body(model, [{"role": "user", "content": prompt}]),
+            model=model, prompt=prompt, on_text=on_text, should_stop=should_stop,
+            max_retries=self.max_retries, retry_base=self.retry_base,
+        )
 
     async def close(self):
         await self._client.aclose()

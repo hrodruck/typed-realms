@@ -25,7 +25,7 @@ from pydantic import BaseModel, Field
 
 from fastapi import FastAPI, HTTPException, Header, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse, Response
+from fastapi.responses import JSONResponse, Response, StreamingResponse
 
 from core.levels import LevelRepository
 from core.engine import GameSession, TurnOrchestrator
@@ -33,6 +33,7 @@ from core.engine.tick_chain import (
     create_tick_router,
     max_ticks as tick_max_ticks,
     reaction_window_ms as tick_reaction_window_ms,
+    speculation_enabled as tick_speculation_enabled,
     tick_chain_enabled,
 )
 from core.llm import BaseLLMClient, create_llm_client, llm_key_env_for_provider, llm_provider
@@ -751,6 +752,9 @@ async def start_session(
 
     _reset_run_flags(entry)
     entry["llm_turn_log"] = []
+    entry["chain_pending"] = ""
+    entry["chain_tick"] = 0
+    _cancel_speculation(session_id)
 
     chosen_level = (starting_level or DEFAULT_STARTING_LEVEL or "01_treasure_dungeon").strip()
     if not orchestrator.session._resolve_level_template(chosen_level):
@@ -801,6 +805,8 @@ async def close_session(
     if GAME_CLIENT_TOKEN and provided != GAME_CLIENT_TOKEN:
         raise HTTPException(status_code=401, detail="Invalid client token")
     closed = _sessions.pop(session_id, None) is not None
+    _cancel_speculation(session_id)
+    _narration_feeds.pop(session_id, None)
     _turn_locks.pop(session_id, None)
     await asyncio.to_thread(_session_store.delete, session_id)
     return {"closed": closed}
@@ -863,12 +869,34 @@ async def _play_command(
     entry["chain_pending"] = ""
     entry["chain_tick"] = 0
 
-    if chain:
-        result = await orchestrator.process_command(
-            command, use_mock=use_mock, chain=True, tick_router=None if use_mock else _get_tick_router()
-        )
-    else:
-        result = await orchestrator.process_command(command, use_mock=use_mock)
+    spec = _speculations.pop(session_id, None)
+    feed = _open_feed(session_id, body.request_id)
+    try:
+        result = None
+        if spec is not None:
+            if body.continue_chain and spec.matches(command, orchestrator):
+                # The tick was computed during the reaction window: show what it has narrated
+                # so far, wait for the rest, and apply it.
+                spec.attach(feed)
+                try:
+                    call = await spec.task
+                except Exception:
+                    call = None  # fall back to computing it now
+                if call is not None:
+                    orchestrator.session.backup_for_recompute(command)
+                    result = orchestrator.apply_turn(command, call)
+            else:
+                spec.cancel()  # the player typed something else (or the world changed)
+        if result is None:
+            result = await orchestrator.process_command(
+                command,
+                use_mock=use_mock,
+                chain=chain,
+                tick_router=None if (use_mock or not chain) else _get_tick_router(),
+                on_narration=feed.publish,
+            )
+    finally:
+        feed.finish()
 
     if result.get("safety_rejected"):
         session_data = orchestrator.session.get_render_data()
@@ -921,7 +949,169 @@ async def _play_command(
             state.pending_actions = next_actions
             state.chain_tick = tick
             state.reaction_window_ms = tick_reaction_window_ms()
+            if not use_mock and tick_speculation_enabled():
+                _start_speculation(session_id, orchestrator, next_actions)
     return state
+
+
+# ----------------------------------------------------------------------------
+# Streamed narration and speculative chain ticks (runtime only, never persisted)
+# ----------------------------------------------------------------------------
+
+NARRATION_WAIT_SEC = 120.0
+
+
+class _NarrationFeed:
+    """The Player View of one turn as it streams in, for GET /sessions/{id}/narration."""
+
+    def __init__(self, request_id: str | None):
+        self.request_id = request_id
+        self.text = ""
+        self.done = False
+        self.changed = asyncio.Event()
+
+    def _wake(self) -> None:
+        event, self.changed = self.changed, asyncio.Event()
+        event.set()
+
+    def publish(self, text: str) -> None:
+        if text and text != self.text and not self.done:
+            self.text = text
+            self._wake()
+
+    def finish(self) -> None:
+        if not self.done:
+            self.done = True
+            self._wake()
+
+
+_narration_feeds: Dict[str, _NarrationFeed] = {}
+_feed_opened: Dict[str, asyncio.Event] = {}
+
+
+def _open_feed(session_id: str, request_id: str | None) -> _NarrationFeed:
+    old = _narration_feeds.get(session_id)
+    if old is not None:
+        old.finish()
+    feed = _NarrationFeed(request_id)
+    _narration_feeds[session_id] = feed
+    event = _feed_opened.pop(session_id, None)
+    if event is not None:
+        event.set()
+    return feed
+
+
+class _Speculation:
+    """The next chain tick's LLM call, started as soon as the previous tick is shown.
+
+    Applied only if the player lets the chain go on and the world is unchanged; its
+    narration reaches the client only after that (never during the reaction window).
+    """
+
+    def __init__(self, command: str, fingerprint: str):
+        self.command = command
+        self.fingerprint = fingerprint
+        self.text = ""
+        self.feed: _NarrationFeed | None = None
+        self.task: asyncio.Task | None = None
+
+    def on_narration(self, text: str) -> None:
+        self.text = text
+        if self.feed is not None:
+            self.feed.publish(text)
+
+    def matches(self, command: str, orchestrator: TurnOrchestrator) -> bool:
+        return (self.task is not None and not self.task.cancelled() and self.command == command
+                and self.fingerprint == orchestrator.state_fingerprint())
+
+    def attach(self, feed: _NarrationFeed) -> None:
+        self.feed = feed
+        if self.text:
+            feed.publish(self.text)
+
+    def cancel(self) -> None:
+        if self.task is not None and not self.task.done():
+            self.task.cancel()
+
+
+_speculations: Dict[str, _Speculation] = {}
+
+
+def _cancel_speculation(session_id: str) -> None:
+    spec = _speculations.pop(session_id, None)
+    if spec is not None:
+        spec.cancel()
+
+
+def _start_speculation(session_id: str, orchestrator: TurnOrchestrator, command: str) -> None:
+    router = _get_tick_router()
+    if router is None:
+        return
+    _cancel_speculation(session_id)
+    spec = _Speculation(command, orchestrator.state_fingerprint())
+    spec.task = asyncio.create_task(
+        orchestrator.compute_turn(command, chain=True, tick_router=router, on_narration=spec.on_narration)
+    )
+    # A discarded speculation's error must not surface as "exception never retrieved".
+    spec.task.add_done_callback(lambda t: t.cancelled() or t.exception())
+    _speculations[session_id] = spec
+
+
+@app.get("/sessions/{session_id}/narration")
+async def narration_stream(
+    session_id: str,
+    request_id: str,
+    x_game_token: str | None = None,
+    x_game_token_header: str | None = Header(default=None, alias="X-Game-Token"),
+) -> StreamingResponse:
+    """Narration of the turn sent with this request_id, as it is generated.
+
+    NDJSON lines {"text": <Player View so far>} (the whole text each time, not deltas),
+    then {"done": true}. The turn's final state still comes from its /command response.
+    """
+    provided = x_game_token or x_game_token_header
+    if GAME_CLIENT_TOKEN and provided != GAME_CLIENT_TOKEN:
+        raise HTTPException(status_code=401, detail="Invalid client token")
+    if _find_session(session_id) is None:
+        raise HTTPException(status_code=404, detail="Unknown session_id")
+
+    async def lines():
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + NARRATION_WAIT_SEC
+        feed = _narration_feeds.get(session_id)
+        while feed is None or feed.request_id != request_id:
+            remaining = deadline - loop.time()
+            if remaining <= 0:
+                yield '{"done": true}\n'
+                return
+            event = _feed_opened.setdefault(session_id, asyncio.Event())
+            try:
+                await asyncio.wait_for(event.wait(), timeout=min(remaining, 5.0))
+            except asyncio.TimeoutError:
+                pass
+            feed = _narration_feeds.get(session_id)
+        sent = ""
+        while True:
+            changed = feed.changed
+            if feed.text and feed.text != sent:
+                sent = feed.text
+                yield json.dumps({"text": sent}, ensure_ascii=False) + "\n"
+            if feed.done:
+                break
+            remaining = deadline - loop.time()
+            if remaining <= 0:
+                break
+            try:
+                await asyncio.wait_for(changed.wait(), timeout=remaining)
+            except asyncio.TimeoutError:
+                break
+        yield '{"done": true}\n'
+
+    return StreamingResponse(
+        lines(),
+        media_type="application/x-ndjson",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
 
 
 def _idle_render_state(entry: Dict[str, Any], session_id: str, orchestrator: TurnOrchestrator) -> RenderState:

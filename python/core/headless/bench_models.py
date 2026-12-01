@@ -95,8 +95,8 @@ DEFAULT_CONFIGS: dict[str, dict[str, str]] = {
 
 CSV_FIELDS = [
     "config", "run", "turn", "tick", "command", "tick_command", "level", "wall_ms", "llm_ms",
-    "route", "model", "router_ms", "solver_ms", "narration_chars",
-    "input_tokens", "output_tokens", "reasoning_tokens", "usage_estimated",
+    "route", "model", "router_ms", "solver_ms", "router_cut", "first_narration_ms", "narration_chars",
+    "input_tokens", "cached_tokens", "output_tokens", "reasoning_tokens", "usage_estimated",
     "objects_changed", "cells_changed", "next_actions", "command_total_ms", "command_ticks", "error",
 ]
 
@@ -133,6 +133,19 @@ class UsageRecorder(BaseLLMClient):
             self.last_usage = result.usage
             return result.text
         return await self.inner.generate(prompt, model=model)
+
+    def __getattr__(self, name: str) -> Any:
+        # generate_stream only when the wrapped client streams (turns then report
+        # first_narration_ms and the router can cut its reply early).
+        if name == "generate_stream" and hasattr(self.inner, "generate_stream"):
+            return self._generate_stream
+        raise AttributeError(name)
+
+    async def _generate_stream(self, prompt: str, model: Optional[str] = None, **kw: Any) -> Any:
+        self.last_usage = None
+        result = await self.inner.generate_stream(prompt, model=model, **kw)
+        self.last_usage = result.usage
+        return result
 
     async def close(self):
         await self.inner.close()
@@ -178,6 +191,10 @@ class FakeChainClient(BaseLLMClient):
 
 def _is_chain_config(overrides: dict[str, str]) -> bool:
     return (overrides.get("TICK_CHAIN") or "").strip().lower() in {"1", "on", "true", "yes"}
+
+
+def _ignore(_text: str) -> None:
+    """Narration sink: asking for it makes streaming clients stream (first_narration_ms)."""
 
 
 def load_commands(path: Path) -> list[str]:
@@ -246,7 +263,8 @@ def state_diff(before: dict[str, Any], after: dict[str, Any]) -> dict[str, Any]:
 def _usage_dict(usage: Any) -> Optional[dict[str, Any]]:
     if usage is None:
         return None
-    return {k: getattr(usage, k, None) for k in ("model", "input_tokens", "output_tokens", "reasoning_tokens", "estimated")}
+    return {k: getattr(usage, k, None)
+            for k in ("model", "input_tokens", "cached_tokens", "output_tokens", "reasoning_tokens", "estimated")}
 
 
 def _sum_usage(*usages: Any) -> Any:
@@ -257,6 +275,7 @@ def _sum_usage(*usages: Any) -> Any:
 
     class _U:
         input_tokens = sum(getattr(u, "input_tokens", 0) or 0 for u in present)
+        cached_tokens = sum(getattr(u, "cached_tokens", 0) or 0 for u in present)
         output_tokens = sum(getattr(u, "output_tokens", 0) or 0 for u in present)
         reasoning_tokens = sum(getattr(u, "reasoning_tokens", 0) or 0 for u in present)
         estimated = any(getattr(u, "estimated", False) for u in present)
@@ -274,6 +293,8 @@ def _record(config: str, run: int, turn: int, command: str, wall_ms: float, resu
         "llm_ms": result.get("game_llm_latency_ms", ""),
         "narration_chars": len(result.get("player_view") or ""),
         "input_tokens": getattr(usage, "input_tokens", ""),
+        "cached_tokens": getattr(usage, "cached_tokens", ""),
+        "first_narration_ms": result.get("first_narration_ms", ""),
         "output_tokens": getattr(usage, "output_tokens", ""),
         "reasoning_tokens": getattr(usage, "reasoning_tokens", ""),
         "usage_estimated": getattr(usage, "estimated", ""),
@@ -295,6 +316,7 @@ def _record(config: str, run: int, turn: int, command: str, wall_ms: float, resu
         "model": result.get("tick_model", ""),
         "router_ms": result.get("router_ms", ""),
         "solver_ms": result.get("solver_ms", ""),
+        "router_cut": result.get("router_cut", ""),
         "next_actions": result.get("next_actions", ""),
         "router_reply": result.get("router_reply", ""),
         "router_usage": _usage_dict(result.get("router_usage")),
@@ -371,7 +393,7 @@ async def run_config(
             before = _snapshot(session)
             t0 = time.perf_counter()
             try:
-                result = await orchestrator.process_command(command, use_mock=dry_run)
+                result = await orchestrator.process_command(command, use_mock=dry_run, on_narration=_ignore)
                 wall = (time.perf_counter() - t0) * 1000
                 keep(_record(name, run, i, command, wall, result, llm.last_usage,
                              state_diff(before, _snapshot(session))))
@@ -404,7 +426,8 @@ async def _play_chain(name: str, run: int, commands: list[str], orchestrator: Tu
             before = _snapshot(session)
             t0 = time.perf_counter()
             try:
-                result = await orchestrator.process_command(tick_command, chain=True, tick_router=tick_router)
+                result = await orchestrator.process_command(tick_command, chain=True, tick_router=tick_router,
+                                                            on_narration=_ignore)
             except Exception as e:
                 rec = _record(name, run, i, command, (time.perf_counter() - t0) * 1000, {}, None, None,
                               f"{type(e).__name__}: {e}"[:500])

@@ -84,6 +84,33 @@ class ResponseParser:
         return sections
 
     @staticmethod
+    def streaming_player_view(partial: str) -> str:
+        """Player View text of a reply that is still arriving ("" until its header shows up).
+
+        Stops at the next ### header or </response>; a half-arrived header or tag at the
+        end is held back so it never flashes on screen.
+        """
+        m = re.search(r"###\s*Player View[^\n]*\n", partial or "", re.IGNORECASE)
+        if not m:
+            return ""
+        body = partial[m.end():]
+        cut = len(body)
+        for stop in ("\n###", "</response>"):
+            i = body.find(stop)
+            if i != -1:
+                cut = min(cut, i)
+        body = body[:cut]
+        # Hold back a possible start of a header or closing tag.
+        for tail in ("\n##", "\n#", "\n", "</response", "</"):
+            if body.endswith(tail):
+                body = body[: -len(tail)]
+                break
+        k = body.rfind("<")
+        if k != -1 and ">" not in body[k:] and len(body) - k < 12:
+            body = body[:k]
+        return body.strip()
+
+    @staticmethod
     def _clean_next_actions(text: str) -> str:
         """Free-text remainder of a chained command; placeholders like "none" or "[]" mean empty."""
         value = (text or "").strip().strip("`").strip()
