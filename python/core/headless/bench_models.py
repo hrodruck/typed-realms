@@ -17,7 +17,7 @@ Output (default bench_runs/bench_<time>/):
     summary.txt              median / mean / p90 per config (also printed)
     logs/<config>-run<N>.jsonl  one JSON object per turn with the full detail
 
-Options: --configs magnus-low,muse-ember (subset), --configs-file my.json
+Options: --configs magnus-low,muse-ember,muse-ember-minimal (subset), --configs-file my.json
 ({"name": {"ENV": "value", ...}}; "" unsets a variable), --repeat N, --out-dir DIR.
 """
 
@@ -61,6 +61,10 @@ DEFAULT_CONFIGS: dict[str, dict[str, str]] = {
     "muse-ember": {
         "LLM_PROVIDER": "openrouter", "OPEN_ROUTER_MODEL": "meta/muse-ember",
         "OPEN_ROUTER_REASONING_EFFORT": "low",
+    },
+    "muse-ember-minimal": {
+        "LLM_PROVIDER": "openrouter", "OPEN_ROUTER_MODEL": "meta/muse-ember",
+        "OPEN_ROUTER_REASONING_EFFORT": "minimal",
     },
 }
 
