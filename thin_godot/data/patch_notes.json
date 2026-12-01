@@ -1,6 +1,13 @@
 {
-	"client_version": "0.5.1",
+	"client_version": "0.5.2",
 	"entries": [
+		{
+			"version": "0.5.2",
+			"date": "2026-12-01",
+			"items": [
+				"Founders' Gallery: darkness is now drawn as a square that fills the tile, instead of an arch."
+			]
+		},
 		{
 			"version": "0.5.1",
 			"date": "2026-12-01",

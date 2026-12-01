@@ -122,7 +122,8 @@
       "in_grid": true,
       "fill_cell": true,
       "state": "darkness overlay",
-      "sprite_description": "pitch-black darkness"
+      "sprite_description": "square of pitch-black darkness",
+      "sprite_id": "pick_46ab5a235ba6fe4f"
     }
   },
   "Grid": [
