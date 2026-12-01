@@ -69,21 +69,26 @@ def test_routing_behaviors_guide_the_router_not_the_solver():
     call, describes that escape."""
     from tests.test_helpers import load_v2_level
 
-    one_tool = (
+    opener = "When deciding whether to escalate to a better model, resolve the action yourself"
+    template = (
         "When deciding whether to escalate to a better model, resolve the action yourself "
         "if the outcome is clear, for example walking or examining an object. Escalate when "
-        "there is high uncertainty or too much to decide."
+        "a hostile creature could react, for an attack, a check or a gaze, or when there is "
+        "high uncertainty or too much to decide."
     )
-    chess = "When deciding whether to escalate to a better model, never escalate."
-    one_tool_levels = (
+    chess = "When deciding whether to escalate to a better model, always escalate."
+    room_levels = (
         "00_one_tool", "one_tool_east", "one_tool_west", "one_tool_medusa", "one_tool_exit"
     )
-    for name in one_tool_levels + ("99_level_template",):
+    for name in room_levels + ("99_level_template",):
         data = load_v2_level(name)
-        assert data["behaviors"]["Routing"] == one_tool
-        assert "True" not in data["behaviors"]["Routing"]
+        routing = data["behaviors"]["Routing"]
+        assert routing.startswith(opener) and "escalate" in routing[len(opener):].lower()
+        assert "True" not in routing
+        if name == "99_level_template":
+            assert routing == template
         prompt = build_turn_prompt_v2(data, "look around", chain=True)
-        assert one_tool in prompt and ROUTER_INSTRUCTION not in prompt
+        assert routing in prompt and ROUTER_INSTRUCTION not in prompt
     data = load_v2_level("03_chess")
     assert data["behaviors"]["Routing"] == chess
     assert "True" not in chess
