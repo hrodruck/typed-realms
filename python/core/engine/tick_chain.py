@@ -19,6 +19,7 @@ Multiplayer later: one tick = one call per room, with every actor's next action 
 from __future__ import annotations
 
 import os
+import re
 import time
 from dataclasses import dataclass, field
 from typing import Any, Callable, Optional
@@ -64,15 +65,50 @@ def reaction_window_ms() -> int:
     return _env_int("TICK_REACTION_MS", DEFAULT_REACTION_MS, 0, 15000)
 
 
+def _unwrap_router_reply(text: str) -> str:
+    """Strip wrappers and decoration so a bare True (the escalate token) can be recognized.
+
+    Removes whitespace, <response> tags, ### section headers, empty JSON leftovers, markdown
+    fences/bold/italics, wrapping quotes, and a trailing period. Repeated until stable.
+    """
+    s = text or ""
+    for _ in range(8):
+        prev = s
+        s = s.strip()
+        s = re.sub(r"</?response\s*>", "", s, flags=re.IGNORECASE)
+        s = re.sub(r"^```(?:\w+)?\s*", "", s)
+        s = re.sub(r"\s*```$", "", s)
+        s = re.sub(r"^#{1,6}\s*.+$", "", s, flags=re.MULTILINE)
+        s = re.sub(r"\{\s*\}", "", s)
+        s = re.sub(r"\[\s*\]", "", s)
+        s = s.strip()
+        for wrap in ("**", "__"):
+            if len(s) >= 2 * len(wrap) and s.startswith(wrap) and s.endswith(wrap):
+                s = s[len(wrap):-len(wrap)].strip()
+        if len(s) >= 2 and s[0] == s[-1] and s[0] in "*`\"'“”‘’":
+            s = s[1:-1].strip()
+        if s.endswith("."):
+            s = s[:-1].rstrip()
+        if s == prev:
+            break
+    return s.strip()
+
+
+def is_escalation_true(text: str) -> bool:
+    """True when the reply's only remaining content is the escalate token "True"."""
+    return _unwrap_router_reply(text).lower() == "true"
+
+
 def router_escalates(reply: str) -> bool:
-    """Any router reply without a <response> block means: hand this tick to the solver."""
+    """Hand this tick to the solver: a bare True (even wrapped), or any reply with no <response>."""
+    if is_escalation_true(reply):
+        return True
     return "<response>" not in (reply or "")
 
 
 def router_clearly_escalates(partial: str) -> bool:
-    """Early cut while the router reply streams: it opened with "True", so no <response> follows."""
-    head = (partial or "").lstrip().lstrip("`*\"'").lower()
-    return head.startswith("true")
+    """Early cut while the router reply streams: the text so far is only the token True."""
+    return is_escalation_true(partial)
 
 
 def speculation_enabled() -> bool:
