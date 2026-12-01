@@ -6,10 +6,12 @@ only the command's first atomic action plus the room's reaction, and hands back 
 as free text (### Next Actions). The caller replays that text as the next tick's command,
 up to TICK_CHAIN_MAX ticks, with a short reaction window between ticks for the player.
 
-Routing per tick: the router model (Haiku) gets the normal turn prompt plus one instruction.
-A simple tick comes back as a full <response> and is used as is; a complex one comes back
-as just "True" (any reply without <response> escalates) and is re-asked to the solver
-(Muse Ember). The engine makes no routing decisions of its own.
+Routing per tick: the router model (Celeris Magnus, thinking off) gets the normal turn prompt
+plus one instruction. A simple tick comes back as a full <response> and is used as is; a
+complex one comes back as just "True" (any reply without <response> escalates) and is
+re-asked to the solver (Magnus, thinking on, effort low). The engine makes no routing
+decisions of its own. Chain ticks drop the debug-only reasoning sections unless
+TICK_REASONING_SECTION=on.
 
 Multiplayer later: one tick = one call per room, with every actor's next action in it
 (in random order); singleplayer only for now.
@@ -24,12 +26,14 @@ from typing import Any, Optional
 
 from ..llm.base import BaseLLMClient
 
-DEFAULT_ROUTER_MODEL = "anthropic/claude-haiku-5.5"
-DEFAULT_ROUTER_EFFORT = "none"
-# Bedrock is left out: no structured outputs there.
-DEFAULT_ROUTER_PROVIDERS = "azure,anthropic,google-vertex"
-DEFAULT_SOLVER_MODEL = "meta/muse-ember"
-DEFAULT_SOLVER_EFFORT = "minimal"
+# Per role (TICK_ROUTER_* / TICK_SOLVER_*): PROVIDER celeris | openrouter, MODEL,
+# THINKING on | off (celeris Magnus only), REASONING_EFFORT, PROVIDERS (openrouter pinning).
+ROLE_DEFAULTS: dict[str, dict[str, str]] = {
+    "ROUTER": {"PROVIDER": "celeris", "MODEL": "celeris-1-magnus", "THINKING": "off",
+               "REASONING_EFFORT": "low", "PROVIDERS": ""},
+    "SOLVER": {"PROVIDER": "celeris", "MODEL": "celeris-1-magnus", "THINKING": "on",
+               "REASONING_EFFORT": "low", "PROVIDERS": ""},
+}
 DEFAULT_MAX_TICKS = 5
 DEFAULT_REACTION_MS = 2500
 
@@ -128,27 +132,32 @@ def _providers(raw: str) -> list[str]:
     return [p.strip() for p in raw.split(",") if p.strip()]
 
 
+def _role_setting(role: str, key: str) -> str:
+    return os.getenv(f"TICK_{role}_{key}", "").strip() or ROLE_DEFAULTS[role][key]
+
+
+def _build_role_client(role: str) -> BaseLLMClient:
+    provider = _role_setting(role, "PROVIDER").lower()
+    model = _role_setting(role, "MODEL")
+    effort = _role_setting(role, "REASONING_EFFORT")
+    if provider == "celeris":
+        from ..llm.celeris_client import CelerisClient, api_url_for_model
+
+        client = CelerisClient(api_url=api_url_for_model(model), default_model=model)
+        client.thinking = _role_setting(role, "THINKING").lower() not in ("off", "false", "0", "no")
+        client.reasoning_effort = effort.lower() if effort.lower() in ("low", "medium", "xhigh") else "low"
+        return client
+    if provider == "openrouter":
+        from ..llm.openrouter_client import OpenRouterClient
+
+        pinned = _providers(_role_setting(role, "PROVIDERS"))
+        return OpenRouterClient(default_model=model, reasoning_effort=effort,
+                                provider_order=pinned, allow_fallbacks=False if pinned else None)
+    raise ValueError(f"Unsupported TICK_{role}_PROVIDER: {provider}")
+
+
 def create_tick_router() -> TickRouter:
-    """Build the OpenRouter router/solver pair from env (needs OPEN_ROUTER_API_KEY).
-
-    TICK_ROUTER_MODEL / TICK_ROUTER_REASONING_EFFORT / TICK_ROUTER_PROVIDERS (comma list,
-    pinned with allow_fallbacks false; empty = OpenRouter default routing) and the same
-    TICK_SOLVER_* trio. Raises ValueError when the key is missing.
-    """
-    from ..llm.openrouter_client import OpenRouterClient
-
-    router_providers = _providers(os.getenv("TICK_ROUTER_PROVIDERS", DEFAULT_ROUTER_PROVIDERS))
-    solver_providers = _providers(os.getenv("TICK_SOLVER_PROVIDERS", ""))
-    router = OpenRouterClient(
-        default_model=os.getenv("TICK_ROUTER_MODEL", "").strip() or DEFAULT_ROUTER_MODEL,
-        reasoning_effort=os.getenv("TICK_ROUTER_REASONING_EFFORT", "").strip() or DEFAULT_ROUTER_EFFORT,
-        provider_order=router_providers,
-        allow_fallbacks=False if router_providers else None,
-    )
-    solver = OpenRouterClient(
-        default_model=os.getenv("TICK_SOLVER_MODEL", "").strip() or DEFAULT_SOLVER_MODEL,
-        reasoning_effort=os.getenv("TICK_SOLVER_REASONING_EFFORT", "").strip() or DEFAULT_SOLVER_EFFORT,
-        provider_order=solver_providers,
-        allow_fallbacks=False if solver_providers else None,
-    )
-    return TickRouter(router, solver)
+    """Build the router/solver pair from TICK_ROUTER_* / TICK_SOLVER_* env (defaults: Celeris
+    Magnus, router thinking off, solver thinking on at effort low). Needs CELERIS_API_KEY
+    (or OPEN_ROUTER_API_KEY for an openrouter role); raises ValueError when it is missing."""
+    return TickRouter(_build_role_client("ROUTER"), _build_role_client("SOLVER"))

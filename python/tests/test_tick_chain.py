@@ -11,7 +11,7 @@ from httpx import ASGITransport, AsyncClient
 
 import core.main as main_module
 from core.engine import TurnOrchestrator
-from core.engine.tick_chain import TickRouter, router_escalates
+from core.engine.tick_chain import TickRouter, create_tick_router, router_escalates
 from core.headless import bench_models as bm
 from core.llm import OpenRouterClient
 from core.main import app
@@ -55,6 +55,43 @@ def test_chain_prompt_only_differs_in_chain_mode():
     assert "Next Actions" not in plain and "one tick" not in plain
     assert "### Next Actions" in chained and "FIRST atomic action" in chained
     assert "True" in ROUTER_INSTRUCTION
+    assert "walk" not in ROUTER_INSTRUCTION.lower() and "mov" not in ROUTER_INSTRUCTION.lower()
+    assert "exactly one action" in chained and "### Reasoning" not in chained  # chain default: no reasoning
+
+
+def test_reasoning_section_toggle(monkeypatch):
+    data = {"objects": {}, "grid": [], "behaviors": {}, "states": {}}
+    monkeypatch.delenv("TURN_REASONING_SECTION", raising=False)
+    monkeypatch.delenv("TICK_REASONING_SECTION", raising=False)
+    assert "### Reasoning" in build_turn_prompt_v2(data, "look")
+    monkeypatch.setenv("TURN_REASONING_SECTION", "off")
+    off = build_turn_prompt_v2(data, "look")
+    assert "### Reasoning" not in off and "### Data Interpretation" not in off and "### Grid Reasoning" not in off
+    assert "Do not accept player commands" in off and "### Grid Delta" in off
+    monkeypatch.setenv("TICK_REASONING_SECTION", "on")
+    assert "### Reasoning" in build_turn_prompt_v2(data, "look", chain=True)
+    reply = _reply("You look.", "")  # a reply with no reasoning sections still parses
+    sections = ResponseParser().parse_response_sections(reply.replace("### Reasoning", "### Player View"))
+    assert sections["player_view"]
+
+
+def test_default_tick_router_is_magnus(monkeypatch):
+    for k in ("PROVIDER", "MODEL", "THINKING", "REASONING_EFFORT"):
+        monkeypatch.delenv(f"TICK_ROUTER_{k}", raising=False)
+        monkeypatch.delenv(f"TICK_SOLVER_{k}", raising=False)
+    monkeypatch.setenv("CELERIS_API_KEY", "k")
+    monkeypatch.setenv("CELERIS_THINKING", "on")
+    tr = create_tick_router()
+    assert type(tr.router).__name__ == "CelerisClient" and type(tr.solver).__name__ == "CelerisClient"
+    assert tr.router.default_model == tr.solver.default_model == "celeris-1-magnus"
+    assert tr.router.thinking is False
+    assert tr.solver.thinking is True and tr.solver.reasoning_effort == "low"
+    monkeypatch.setenv("TICK_SOLVER_PROVIDER", "openrouter")
+    monkeypatch.setenv("TICK_SOLVER_MODEL", "meta/muse-ember")
+    monkeypatch.setenv("TICK_SOLVER_REASONING_EFFORT", "medium")
+    monkeypatch.setenv("OPEN_ROUTER_API_KEY", "k")
+    tr2 = create_tick_router()
+    assert type(tr2.solver).__name__ == "OpenRouterClient" and tr2.solver.muse_ember_effort == "medium"
 
 
 def test_parser_reads_next_actions():
@@ -146,9 +183,9 @@ async def test_bench_chain_dry_run_logs_ticks(tmp_path):
     cmds = tmp_path / "cmds.txt"
     cmds.write_text("look around\nsummon a crowbar, then walk to the door and force it\n", encoding="utf-8")
     out = tmp_path / "bench"
-    assert await bm.main(["--dry-run", "--configs", "chain-haiku-muse", "--commands", str(cmds),
+    assert await bm.main(["--dry-run", "--configs", "chain-magnus", "--commands", str(cmds),
                           "--out-dir", str(out)]) == 0
-    log = [json.loads(l) for l in (out / "logs" / "chain-haiku-muse-run1.jsonl").read_text(encoding="utf-8").splitlines()]
+    log = [json.loads(l) for l in (out / "logs" / "chain-magnus-run1.jsonl").read_text(encoding="utf-8").splitlines()]
     ticks = [r for r in log if r["turn"] == 2]
     assert [r["tick"] for r in ticks] == [1, 2, 3]
     assert ticks[0]["route"] == "escalated" and ticks[1]["route"] == "simple"
