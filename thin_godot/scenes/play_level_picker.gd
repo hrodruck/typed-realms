@@ -8,6 +8,7 @@ signal play_requested(level_name: String)
 signal continue_requested()
 
 const DEFAULT_LEVEL := "00_one_tool"
+const DISCORD_URL := "https://discord.gg/ux3dG2xz23"
 
 # Start-screen layout and palette (the card and patch notes share one look).
 const CARD_WIDTH := 400.0
@@ -83,6 +84,7 @@ const RichText := preload("res://scripts/rich_text.gd")
 var level_option: OptionButton
 var quick_play_button: Button
 var continue_button: Button
+var discord_button: Button
 var status_label: Label
 var patch_notes_panel: Control
 var start_card: PanelContainer
@@ -196,6 +198,16 @@ func _build_start_view() -> void:
 	_style_button(quick_play_button, PLAY_BG, PLAY_BORDER)
 	quick_play_button.pressed.connect(_on_play_pressed)
 	vbox.add_child(quick_play_button)
+
+	discord_button = Button.new()
+	discord_button.name = "DiscordButton"
+	discord_button.text = "Join our Discord"
+	discord_button.tooltip_text = DISCORD_URL
+	discord_button.custom_minimum_size = Vector2(0, 44)
+	discord_button.add_theme_font_size_override("font_size", 18)
+	_style_button(discord_button, BUTTON_BG, BUTTON_BORDER)
+	discord_button.pressed.connect(func() -> void: OS.shell_open(DISCORD_URL))
+	vbox.add_child(discord_button)
 
 	status_label = Label.new()
 	status_label.add_theme_font_size_override("font_size", 14)
