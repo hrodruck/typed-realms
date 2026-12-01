@@ -162,18 +162,27 @@ This approach avoids the complexity and desync issues of the older GrokFileAgent
 
 ## Model latency benchmark (`bench_models`)
 
-Plays the same commands in a fresh session per model config and writes per-turn wall time,
-token usage (Celeris reports it; OpenRouter shows blank) and narration length to a CSV, then
-prints median / mean / p90 per config. **It makes paid API calls** with the keys in `python/.env`
-(`CELERIS_API_KEY`, and `OPEN_ROUTER_API_KEY` for `muse-ember`).
+Plays the same commands in a fresh session per model config. By default it plays the One Tool
+dungeon: it starts in `00_one_tool` (the holding cell), then goes into `one_tool_medusa`, using
+`core/headless/bench_commands_one_tool.txt` (cot, key, slate, door, summon a mirror, Medusa).
+**It makes paid API calls** with the keys in `python/.env` (`CELERIS_API_KEY`, and
+`OPEN_ROUTER_API_KEY` for `muse-ember`).
 
 ```powershell
 cd python
-uv run python -m core.headless.bench_models --level 01_treasure_dungeon --commands core/headless/bench_commands_example.txt
+uv run python -m core.headless.bench_models --level 00_one_tool --commands core/headless/bench_commands_one_tool.txt
 ```
+
+Output goes to `bench_runs/bench_<time>/` (or `--out-dir DIR`):
+
+- `turns.csv`: one row per turn for every config: level, wall time, LLM time, tokens (Celeris reports them; OpenRouter leaves them blank), narration length, number of objects and cells changed, and any error.
+- `summary.txt`: median / mean / p90 seconds per config (also printed at the end).
+- `logs/<config>-run<N>.jsonl`: one JSON object per turn with the command, the full narration, the raw simulator reply, the prompt size, the object field changes and grid cell changes (`state_diff`), the level transition and win/loss flags, timings, tokens and errors. Each line is written as the turn finishes, so a crashed run still keeps its log.
+
+Options:
 
 - Configs (default all): `magnus-low`, `magnus-nothink` (Magnus with thinking off), `celeris-1`, `muse-ember`
   (`meta/muse-ember` on OpenRouter, effort low). Pick some with `--configs magnus-low,muse-ember`.
 - Add your own with `--configs-file my.json`: `{"ember-max": {"LLM_PROVIDER": "openrouter", "OPEN_ROUTER_MODEL": "meta/muse-ember", "OPEN_ROUTER_REASONING_EFFORT": "max"}}` (`""` unsets a variable).
-- `--repeat 3` runs each config three times; `--out file.csv` sets the CSV path (default `bench_runs/bench_<time>.csv`).
+- `--repeat 3` runs each config three times.
 - `--dry-run` checks the setup with the engine's mock responses and makes no API calls.

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import csv
+import json
 import os
 
 import pytest
@@ -37,7 +38,7 @@ async def test_run_config_records_turns_usage_and_env(monkeypatch):
         return made[-1]
 
     rows = await bm.run_config(
-        "celeris-1", bm.DEFAULT_CONFIGS["celeris-1"], "01_treasure_dungeon", ["look", "look again"],
+        "celeris-1", bm.DEFAULT_CONFIGS["celeris-1"], bm.DEFAULT_LEVEL, ["look", "look again"],
         client_factory=factory,
     )
     assert made[0].model_env == "celeris-1"  # override applied while the client was built
@@ -51,15 +52,40 @@ async def test_run_config_records_turns_usage_and_env(monkeypatch):
 async def test_dry_run_main_writes_csv_and_summary(tmp_path, capsys):
     cmds = tmp_path / "cmds.txt"
     cmds.write_text("# comment\nlook\n\nlook again\n", encoding="utf-8")
-    out = tmp_path / "bench.csv"
+    out = tmp_path / "bench"
     code = await bm.main(["--dry-run", "--configs", "magnus-low,muse-ember", "--commands", str(cmds),
-                          "--out", str(out)])
+                          "--out-dir", str(out)])
     assert code == 0
-    rows = list(csv.DictReader(out.open(encoding="utf-8")))
+    rows = list(csv.DictReader((out / "turns.csv").open(encoding="utf-8")))
     assert {r["config"] for r in rows} == {"magnus-low", "muse-ember"}
     assert len(rows) == 6
+    assert all(r["level"] for r in rows)
+    log = [json.loads(line) for line in (out / "logs" / "magnus-low-run1.jsonl").read_text(encoding="utf-8").splitlines()]
+    assert [r["command"] for r in log] == ["(start)", "look", "look again"]
+    assert log[1]["narration"] and log[1]["simulator_response"] and "state_diff" in log[1]
+    assert "median_s" in (out / "summary.txt").read_text(encoding="utf-8")
     printed = capsys.readouterr().out
     assert "median_s" in printed and "p90_s" in printed
+
+
+def test_state_diff_reports_object_and_cell_changes():
+    before = {"level": "a", "objects": {"Door": {"state": "locked", "z_index": 1}, "Key": {"state": "x"}},
+              "grid": [["Floor", "Floor;Key"]]}
+    after = {"level": "a", "objects": {"Door": {"state": "open", "z_index": 1}, "Rope": {"state": "new"}},
+             "grid": [["Floor", "Floor"]]}
+    d = bm.state_diff(before, after)
+    assert d["objects"]["Door"] == {"state": ["locked", "open"]}
+    assert d["objects"]["Key"] == {"removed": True}
+    assert d["objects"]["Rope"] == {"added": {"state": "new"}}
+    assert d["grid"] == [{"row": 0, "col": 1, "before": "Floor;Key", "after": "Floor"}]
+    moved = bm.state_diff(before, {**after, "level": "b"})
+    assert moved["level_changed"] and moved["grid"] == []
+
+
+def test_default_commands_file_targets_one_tool():
+    cmds = bm.load_commands(bm.DEFAULT_COMMANDS_FILE)
+    assert bm.DEFAULT_LEVEL == "00_one_tool"
+    assert 10 <= len(cmds) <= 15 and "summon a mirror" in cmds
 
 
 def test_summary_stats():
