@@ -1,6 +1,13 @@
 {
-	"client_version": "0.5.1",
+	"client_version": "0.5.2",
 	"entries": [
+		{
+			"version": "0.5.2",
+			"date": "2026-12-01",
+			"items": [
+				"Founders' Gallery: darkness now fills each tile completely."
+			]
+		},
 		{
 			"version": "0.5.1",
 			"date": "2026-12-01",
