@@ -1,7 +1,7 @@
 {
   "Entrypoint": false,
   "InitialMessage": "You step into a dim containment chamber, the heart of this prison. Ahead, a Medusa stands with writhing snake-hair — the most dangerous thing held here, placed at the center so that nothing else can reach the way out. A stone statue of a previous captive stands to one side. Archways to the north, east, and west are filled with a shimmering barrier. You have the intuition that the barriers are linked to the Medusa's vital energy, and won't open until she is dead or incapacitated. The southern passage you entered through stands open.",
-  "PlayerInstructions": "You have 2 actions per turn. Each is a Move or an Interact. A Move goes up to 3 squares (Manhattan).\n[b]Special power:[/b] summon one ordinary, non-magical object, such as a rope, crowbar or lantern. Type e.g. \"summon a rope\". It costs one Interact, and a new summon makes the previous one vanish.",
+  "PlayerInstructions": "A move goes up to 3 squares (Manhattan).\n[b]Special power:[/b] summon one ordinary, non-magical object, such as a rope, crowbar or lantern. Type e.g. \"summon a rope\". A new summon makes the previous one vanish.",
   "Objects": {
     "PlayerBody": {
       "z_index": 500,

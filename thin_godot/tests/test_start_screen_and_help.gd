@@ -102,6 +102,8 @@ func _initialize() -> void:
 	var text: String = HelpPopup.build_bbcode("Move with arrows.")
 	_check(text.contains("Move with arrows."), "popup has level help")
 	_check(text.contains("Recompute"), "popup explains Recompute")
+	_check(text.contains("chain of actions"), "popup explains chains")
+	_check(text.contains("Any key pauses"), "popup explains pausing a chain")
 	_check(HelpPopup.build_bbcode("").contains(HelpPopup.NO_INSTRUCTIONS), "fallback text")
 	popup.close()
 	_check(not popup.visible, "popup closes")

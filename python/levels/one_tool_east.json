@@ -1,7 +1,7 @@
 {
   "Entrypoint": false,
   "InitialMessage": "You step into a stone side chamber that looks empty at first. Dust lies thick on the floor. A stool, a rusted cup, and a torn blanket are the only signs anyone was held here. The air is cold, and something about the quiet feels watched. The passage west leads back to the Medusa's hall.",
-  "PlayerInstructions": "You have 2 actions per turn. Each is a Move or an Interact. A Move goes up to 3 squares (Manhattan).\n[b]Special power:[/b] summon one ordinary, non-magical object, such as a rope, crowbar or lantern. Type e.g. \"summon a rope\". It costs one Interact, and a new summon makes the previous one vanish.",
+  "PlayerInstructions": "A move goes up to 3 squares (Manhattan).\n[b]Special power:[/b] summon one ordinary, non-magical object, such as a rope, crowbar or lantern. Type e.g. \"summon a rope\". A new summon makes the previous one vanish.",
   "Objects": {
     "PlayerBody": {
       "z_index": 500,

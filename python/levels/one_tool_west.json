@@ -1,7 +1,7 @@
 {
   "Entrypoint": false,
   "InitialMessage": "You step into a crowded laboratory cell that still smells of crushed herbs, lamp oil, and something faintly reptilian. Tools bury a workbench. Vials, bundled herbs, and a rack of pale skins crowd the walls. A brazier on one side has gone cold; a stone basin sits on the other. A cot is shoved into a corner. The passage east leads back to the Medusa's chamber.",
-  "PlayerInstructions": "You have 2 actions per turn. Each is a Move or an Interact. A Move goes up to 3 squares (Manhattan).\n[b]Special power:[/b] summon one ordinary, non-magical object, such as a rope, crowbar or lantern. Type e.g. \"summon a rope\". It costs one Interact, and a new summon makes the previous one vanish.",
+  "PlayerInstructions": "A move goes up to 3 squares (Manhattan).\n[b]Special power:[/b] summon one ordinary, non-magical object, such as a rope, crowbar or lantern. Type e.g. \"summon a rope\". A new summon makes the previous one vanish.",
   "Objects": {
     "PlayerBody": {
       "z_index": 500,

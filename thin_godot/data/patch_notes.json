@@ -5,6 +5,7 @@
 			"version": "0.5.3",
 			"date": "2026-12-01",
 			"items": [
+				"Help now explains action chains instead of two actions per turn: describe a goal and the game plays it out; any key pauses, Enter on an empty prompt continues, Enter with a command replaces the chain, and Esc stops it.",
 				"One Tool: a petrifying creature can still use its gaze, and the Medusa's gaze is her action, so she gazes at most once per turn.",
 				"One Tool: the Medusa's gaze petrifies fully on the third failed save, not the second, and full petrification drops health to 0. The stone-to-flesh serum ends petrification and restores full health.",
 				"One Tool: the Medusa's gaze only affects those who can see her eyes.",
