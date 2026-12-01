@@ -74,6 +74,25 @@ _DEFAULT_TIMEOUT = 120.0
 _CONNECT_TIMEOUT = 10.0
 # The API defaults to 2048, which can truncate a full game-turn response.
 _DEFAULT_MAX_TOKENS = 8192
+# Magnus accepts reasoning_effort low | medium | xhigh while thinking is on (API default low).
+# celeris-1 has a single reasoning mode, so reasoning_effort is never sent for it
+# (https://docs.celeris.ai/making-requests#reasoning).
+_MAGNUS_EFFORTS = ("low", "medium", "xhigh")
+_DEFAULT_REASONING_EFFORT = "low"
+
+
+def _is_magnus(model: str) -> bool:
+    return (model or "").strip().lower().startswith("celeris-1-magnus")
+
+
+def _read_reasoning_effort() -> str:
+    raw = os.getenv("CELERIS_REASONING_EFFORT", "").strip().lower()
+    return raw if raw in _MAGNUS_EFFORTS else _DEFAULT_REASONING_EFFORT
+
+
+def _read_thinking() -> bool:
+    raw = os.getenv("CELERIS_THINKING", "").strip().lower()
+    return raw not in ("off", "false", "0", "no")
 
 
 def api_url_for_model(model: str) -> str:
@@ -127,6 +146,9 @@ class CelerisClient(BaseLLMClient):
         CELERIS_MODEL (default celeris-1-magnus)
         CELERIS_TIMEOUT (seconds to wait for the completion body; default 120)
         CELERIS_MAX_TOKENS (completion budget; default 8192)
+        CELERIS_REASONING_EFFORT (Magnus only: low | medium | xhigh; default low)
+        CELERIS_THINKING (Magnus only: on | off; default on. off sends
+            chat_template_kwargs.enable_thinking=false for the fastest replies)
     """
 
     def __init__(
@@ -148,6 +170,9 @@ class CelerisClient(BaseLLMClient):
             self.max_tokens = _DEFAULT_MAX_TOKENS
         if self.max_tokens <= 0:
             self.max_tokens = _DEFAULT_MAX_TOKENS
+
+        self.reasoning_effort = _read_reasoning_effort()
+        self.thinking = _read_thinking()
 
         self.max_retries: int = int(os.getenv("CELERIS_MAX_RETRIES", "2"))
         self.retry_base: float = float(os.getenv("CELERIS_RETRY_BASE", "0.8"))
@@ -176,8 +201,10 @@ class CelerisClient(BaseLLMClient):
 
         Output tokens include reasoning tokens. Used for level-assistant cost accounting.
         ``messages`` (chat roles) replaces the single user ``prompt`` when given, and
-        ``max_tokens`` caps this call below the client default. ``reasoning_effort``
-        (Magnus: low, medium or xhigh) is sent only when given.
+        ``max_tokens`` caps this call below the client default. Reasoning settings are sent only to Magnus models: an explicit
+        ``reasoning_effort`` (low, medium or xhigh) wins; otherwise the client's
+        CELERIS_THINKING / CELERIS_REASONING_EFFORT settings apply (game turns).
+        Other models (celeris-1, used by moderation) never get reasoning fields.
         """
         model = model or self.default_model
         chat = messages if messages else [{"role": "user", "content": prompt}]
@@ -194,8 +221,13 @@ class CelerisClient(BaseLLMClient):
             "messages": chat,
             "max_tokens": min(max_tokens, self.max_tokens) if max_tokens else self.max_tokens,
         }
-        if reasoning_effort:
-            body["reasoning_effort"] = reasoning_effort
+        if _is_magnus(model):
+            if reasoning_effort:
+                body["reasoning_effort"] = reasoning_effort
+            elif self.thinking:
+                body["reasoning_effort"] = self.reasoning_effort
+            else:
+                body["chat_template_kwargs"] = {"enable_thinking": False}
 
         url = f"{self.api_url.rstrip('/')}/chat/completions"
 

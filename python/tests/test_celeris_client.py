@@ -71,6 +71,8 @@ def test_celeris_client_raises_on_missing_key(monkeypatch):
 @pytest.mark.asyncio
 async def test_celeris_client_sends_model_and_bearer(monkeypatch):
     monkeypatch.delenv("CELERIS_MODEL", raising=False)
+    monkeypatch.delenv("CELERIS_REASONING_EFFORT", raising=False)
+    monkeypatch.delenv("CELERIS_THINKING", raising=False)
     captured: dict[str, Any] = {}
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -93,7 +95,8 @@ async def test_celeris_client_sends_model_and_bearer(monkeypatch):
     await client.generate("test prompt")
     assert captured["body"]["model"] == "celeris-1-magnus"
     assert captured["body"]["max_tokens"] == 8192
-    assert "reasoning_effort" not in captured["body"]
+    assert captured["body"]["reasoning_effort"] == "low"
+    assert "chat_template_kwargs" not in captured["body"]
     assert captured["body"]["messages"] == [{"role": "user", "content": "test prompt"}]
     assert captured["authorization"] == "Bearer test-key-123"
     assert captured["url"].endswith("/chat/completions")
@@ -198,3 +201,54 @@ async def test_celeris_no_retry_on_4xx_auth():
     assert calls["n"] == 1
 
     await client.close()
+
+
+async def _body_for(monkeypatch, model: str, env: dict[str, str], **kwargs) -> dict[str, Any]:
+    for name in ("CELERIS_REASONING_EFFORT", "CELERIS_THINKING"):
+        monkeypatch.delenv(name, raising=False)
+    for name, value in env.items():
+        monkeypatch.setenv(name, value)
+    captured: dict[str, Any] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured["body"] = json.loads(request.content.decode())
+        return httpx.Response(200, json={"choices": [{"message": {"content": "ok"}}]})
+
+    client = CelerisClient(api_key="k", api_url="https://example.invalid/v1", default_model=model)
+    client._client = httpx.AsyncClient(transport=httpx.MockTransport(handler), timeout=5.0)
+    await client.generate_with_usage("p", **kwargs)
+    await client.close()
+    return captured["body"]
+
+
+@pytest.mark.asyncio
+async def test_celeris_reasoning_effort_env_for_magnus(monkeypatch):
+    body = await _body_for(monkeypatch, "celeris-1-magnus", {"CELERIS_REASONING_EFFORT": "medium"})
+    assert body["reasoning_effort"] == "medium"
+    body = await _body_for(monkeypatch, "celeris-1-magnus", {"CELERIS_REASONING_EFFORT": "turbo"})
+    assert body["reasoning_effort"] == "low"
+
+
+@pytest.mark.asyncio
+async def test_celeris_thinking_off_for_magnus(monkeypatch):
+    body = await _body_for(monkeypatch, "celeris-1-magnus", {"CELERIS_THINKING": "off"})
+    assert body["chat_template_kwargs"] == {"enable_thinking": False}
+    assert "reasoning_effort" not in body
+
+
+@pytest.mark.asyncio
+async def test_celeris_explicit_effort_wins_over_env(monkeypatch):
+    body = await _body_for(
+        monkeypatch, "celeris-1-magnus", {"CELERIS_THINKING": "off"}, reasoning_effort="xhigh"
+    )
+    assert body["reasoning_effort"] == "xhigh"
+    assert "chat_template_kwargs" not in body
+
+
+@pytest.mark.asyncio
+async def test_celeris_1_never_gets_reasoning_fields(monkeypatch):
+    env = {"CELERIS_REASONING_EFFORT": "medium", "CELERIS_THINKING": "off"}
+    body = await _body_for(monkeypatch, "celeris-1", env)
+    assert "reasoning_effort" not in body and "chat_template_kwargs" not in body
+    body = await _body_for(monkeypatch, "celeris-1", {}, reasoning_effort="low")
+    assert "reasoning_effort" not in body
