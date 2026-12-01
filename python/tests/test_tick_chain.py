@@ -54,11 +54,13 @@ def test_chain_prompt_only_differs_in_chain_mode():
     chained = build_turn_prompt_v2(data, "look", chain=True)
     assert "Next Actions" not in plain and "one tick" not in plain
     assert "### Next Actions" in chained and "FIRST atomic action" in chained
-    assert "Merely return: True" in ROUTER_INSTRUCTION
+    assert ROUTER_INSTRUCTION == (
+        "\nBefore answering, decide: resolve this tick yourself, or escalate it to a better model. "
+        "Follow this room's Routing rule; when it lists the action as clear, resolve it. "
+        "To escalate, return only: True\n"
+    )
     assert "walk" not in ROUTER_INSTRUCTION.lower() and "mov" not in ROUTER_INSTRUCTION.lower()
-    assert "unsure" in ROUTER_INSTRUCTION.lower()
-    assert "complex means" not in ROUTER_INSTRUCTION.lower() and "hostile" not in ROUTER_INSTRUCTION.lower()
-    assert "narrat" in ROUTER_INSTRUCTION.lower()
+    assert "unsure" not in ROUTER_INSTRUCTION.lower()
     assert ROUTER_INSTRUCTION not in chained  # solver prompt stays free of the True escape
     assert "exactly one action" in chained and "### Reasoning" not in chained  # chain default: no reasoning
 

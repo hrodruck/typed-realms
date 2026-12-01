@@ -197,10 +197,9 @@ CHAIN_NEXT_ACTIONS_SECTION = """### Next Actions
 """
 
 # Router call: the same turn prompt plus this, so a simple tick is fully resolved in one call.
-# Mechanical only: how to escalate (return exactly True). When to escalate lives in Behaviors.
+# To escalate, the reply is exactly True (the early cut relies on that). When to escalate is in the room's Routing rule.
 ROUTER_INSTRUCTION = """
-If the decision is to escalate this tick to a better model, do not return <response></response> or its contents. Merely return: True
-That word never appears in narration. Follow any rule about when to escalate; if none does, escalate when unsure.
+Before answering, decide: resolve this tick yourself, or escalate it to a better model. Follow this room's Routing rule; when it lists the action as clear, resolve it. To escalate, return only: True
 """
 
 
