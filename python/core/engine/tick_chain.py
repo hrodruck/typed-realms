@@ -18,6 +18,7 @@ Multiplayer later: one tick = one call per room, with every actor's next action 
 
 from __future__ import annotations
 
+import asyncio
 import os
 import re
 import time
@@ -168,20 +169,57 @@ class TickRouter:
 
         started_at = datetime.now(timezone.utc).isoformat(timespec="milliseconds")
         t0 = time.perf_counter()
-        reply, cut = await generate_result(
-            self.router, router_prompt, on_text=on_text, should_stop=router_clearly_escalates
-        )
-        router_ms = (time.perf_counter() - t0) * 1000
+        solver_task: Optional[asyncio.Task] = None
+        solver_started_at: Optional[str] = None
+        t1: Optional[float] = None
+        cut_ms: Optional[float] = None
+
+        async def _start_solver(_text: str = "") -> None:
+            nonlocal solver_task, solver_started_at, t1, cut_ms
+            if cut_ms is None:
+                cut_ms = (time.perf_counter() - t0) * 1000
+            if solver_task is not None:
+                return
+            solver_started_at = datetime.now(timezone.utc).isoformat(timespec="milliseconds")
+            t1 = time.perf_counter()
+            solver_task = asyncio.create_task(generate_result(self.solver, prompt, on_text=on_text))
+
+        async def _discard_solver() -> None:
+            if solver_task is None:
+                return
+            solver_task.cancel()
+            try:
+                await solver_task
+            except (asyncio.CancelledError, Exception):
+                pass
+
+        try:
+            reply, cut = await generate_result(
+                self.router, router_prompt, on_text=on_text,
+                should_stop=router_clearly_escalates, on_stop=_start_solver,
+            )
+        except Exception:
+            await _discard_solver()
+            raise
+        router_ms = cut_ms if cut and cut_ms is not None else (time.perf_counter() - t0) * 1000
         router_usage = getattr(self.router, "last_usage", None)
         calls = [{"role": "router", "prompt": router_prompt, "response": reply,
                   "model": self.router_model, "started_at": started_at, "latency_ms": router_ms,
                   "usage": router_usage, "provider": getattr(self.router, "provider", None)}]
         if not router_escalates(reply):
+            await _discard_solver()
             return TickResult(reply, ROUTE_SIMPLE, self.router_model, router_ms,
                               router_reply=reply, router_usage=router_usage, calls=calls)
-        solver_started_at = datetime.now(timezone.utc).isoformat(timespec="milliseconds")
-        t1 = time.perf_counter()
-        text, _ = await generate_result(self.solver, prompt, on_text=on_text)
+        try:
+            if solver_task is None:
+                solver_started_at = datetime.now(timezone.utc).isoformat(timespec="milliseconds")
+                t1 = time.perf_counter()
+                text, _ = await generate_result(self.solver, prompt, on_text=on_text)
+            else:
+                text, _ = await solver_task
+        except Exception:
+            await _discard_solver()
+            raise
         solver_ms = (time.perf_counter() - t1) * 1000
         solver_usage = getattr(self.solver, "last_usage", None)
         calls.append({"role": "solver", "prompt": prompt, "response": text,

@@ -317,6 +317,7 @@ class OpenRouterClient(BaseLLMClient):
         *,
         on_text: Optional[TextCallback] = None,
         should_stop: Optional[Any] = None,
+        on_stop: Optional[Any] = None,
     ) -> LLMResult:
         """Streamed generate_with_usage for game turns (see core.llm.streaming)."""
         model = model or self.default_model
@@ -328,7 +329,8 @@ class OpenRouterClient(BaseLLMClient):
         self.last_usage = None
         result = await stream_chat_completion(
             self._client, url, headers, body, model=model, prompt=prompt, on_text=on_text,
-            should_stop=should_stop, max_retries=self.max_retries, retry_base=self.retry_base,
+            should_stop=should_stop, on_stop=on_stop,
+            max_retries=self.max_retries, retry_base=self.retry_base,
         )
         self.last_usage = result.usage
         return result
