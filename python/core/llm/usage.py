@@ -81,6 +81,8 @@ def usage_from_openai_response(
     reasoning_tokens = reasoning_tokens or 0
     prompt_details = usage.get("prompt_tokens_details")
     cached_tokens = _as_int(prompt_details.get("cached_tokens")) if isinstance(prompt_details, Mapping) else None
+    if cached_tokens is None:
+        cached_tokens = _as_int(usage.get("cached_tokens")) or _as_int(usage.get("cache_read_input_tokens"))
 
     if prompt_tokens is None and completion_tokens is None:
         return estimate_usage(model, prompt, reply, reasoning)
@@ -105,3 +107,66 @@ def usage_from_openai_response(
         estimated=estimated,
         cached_tokens=cached_tokens or 0,
     )
+
+
+# USD per 1 million tokens. Edit this table when a provider changes its rates.
+# Unknown models get cost_usd=null in the logs (never a guessed price).
+MODEL_PRICES_PER_MILLION: dict[str, dict[str, float]] = {
+    "celeris-1-magnus": {"input": 0.20, "output": 0.70, "cached": 0.02},
+    "meta/muse-ember": {"input": 0.10, "output": 0.50, "cached": 0.004},
+}
+
+
+def price_for_model(model: str | None) -> dict[str, float] | None:
+    """Look up per-1M rates for a model name; None if the model is not in the table."""
+    if not model:
+        return None
+    key = model.strip().lower()
+    table = {name.lower(): rates for name, rates in MODEL_PRICES_PER_MILLION.items()}
+    if key in table:
+        return table[key]
+    short = key.split("/")[-1]
+    for name, rates in table.items():
+        if name.split("/")[-1] == short:
+            return rates
+    return None
+
+
+def is_reported_usage(usage: Any) -> bool:
+    """True when usage came from the provider, not a character-length estimate."""
+    if usage is None:
+        return False
+    estimated = usage.get("estimated") if isinstance(usage, Mapping) else getattr(usage, "estimated", False)
+    return not bool(estimated)
+
+
+def cost_usd(usage: Any) -> float | None:
+    """Estimated USD for one call from the price table, or None when the model is unknown
+    or the provider did not report usage."""
+    if not is_reported_usage(usage):
+        return None
+    if isinstance(usage, Mapping):
+        model = usage.get("model")
+        input_tokens = int(usage.get("input_tokens") or 0)
+        output_tokens = int(usage.get("output_tokens") or 0)
+        cached_tokens = int(usage.get("cached_tokens") or 0)
+    else:
+        model = getattr(usage, "model", None)
+        input_tokens = int(getattr(usage, "input_tokens", 0) or 0)
+        output_tokens = int(getattr(usage, "output_tokens", 0) or 0)
+        cached_tokens = int(getattr(usage, "cached_tokens", 0) or 0)
+    prices = price_for_model(model)
+    if prices is None:
+        return None
+    cached = min(max(cached_tokens, 0), input_tokens)
+    fresh = input_tokens - cached
+    cached_rate = prices.get("cached", prices["input"])
+    return (
+        fresh * prices["input"]
+        + cached * cached_rate
+        + output_tokens * prices["output"]
+    ) / 1_000_000
+
+
+def format_cost_usd(value: float | None) -> str:
+    return "null" if value is None else f"{value:.8f}"

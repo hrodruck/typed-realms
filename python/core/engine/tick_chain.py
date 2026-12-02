@@ -175,7 +175,7 @@ class TickRouter:
         router_usage = getattr(self.router, "last_usage", None)
         calls = [{"role": "router", "prompt": router_prompt, "response": reply,
                   "model": self.router_model, "started_at": started_at, "latency_ms": router_ms,
-                  "usage": router_usage}]
+                  "usage": router_usage, "provider": getattr(self.router, "provider", None)}]
         if not router_escalates(reply):
             return TickResult(reply, ROUTE_SIMPLE, self.router_model, router_ms,
                               router_reply=reply, router_usage=router_usage, calls=calls)
@@ -186,7 +186,8 @@ class TickRouter:
         solver_usage = getattr(self.solver, "last_usage", None)
         calls.append({"role": "solver", "prompt": prompt, "response": text,
                       "model": self.solver_model, "started_at": solver_started_at,
-                      "latency_ms": solver_ms, "usage": solver_usage})
+                      "latency_ms": solver_ms, "usage": solver_usage,
+                      "provider": getattr(self.solver, "provider", None)})
         return TickResult(text, ROUTE_ESCALATED, self.solver_model, router_ms, solver_ms,
                           router_reply=reply, router_usage=router_usage,
                           solver_usage=solver_usage, calls=calls,

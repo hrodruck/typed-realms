@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from core.engine.tick_chain import TickRouter, ROUTE_ESCALATED
-from core.llm.usage import LLMUsage
+from core.llm.usage import LLMUsage, cost_usd, estimate_usage, format_cost_usd
 from core.logging.llm_interactions import log_llm_interaction
 
 
@@ -94,8 +94,74 @@ async def test_llm_log_writes_call_timings_and_tick_fields(tmp_path, monkeypatch
     assert "escalated" not in start_meta
     assert "solver_ms" not in start_meta
     assert start_meta["input_tokens"] == "50"
+    assert start_meta["cost_usd"] == format_cost_usd(cost_usd(LLMUsage("celeris-1-magnus", 50, 12, 3, False)))
+    assert start_meta["reasoning_tokens"] == "3"
+    # router/solver models in this test are not in the price table
+    assert router_meta["cost_usd"] == "null"
+    assert router_meta["cached_tokens"] == "0"
 
     transcript = _read(tmp_path / sid / "interactions.log")
     assert "kind: tick" in transcript and "tick_latency_ms: " in transcript
     assert "kind: start" in transcript and "latency_ms: 2751.95" in transcript
+    assert "session_totals:" in transcript
+    totals = _meta_map(_read(tmp_path / sid / "usage_totals.txt"))
+    assert totals["calls"] == "3"
+    assert totals["calls_with_usage"] == "3"
+    assert totals["input_tokens"] == "240"  # 100 + 90 + 50
+    assert totals["output_tokens"] == "36"  # 4 + 20 + 12
+    assert totals["reasoning_tokens"] == "11"  # 0 + 8 + 3
 
+
+def test_llm_log_writes_null_tokens_when_usage_is_missing_or_estimated(tmp_path, monkeypatch):
+    monkeypatch.setattr("core.headless.paths.LLM_LOGS_DIR", tmp_path)
+    sid = "null-usage"
+    log_llm_interaction(
+        sid, turn=1, prompt="p", response="r", command="look",
+        model="celeris-1-magnus", kind="tick", provider="celeris",
+    )
+    missing = _meta_map(_read(next((tmp_path / sid / "turns").glob("*_meta.txt"))))
+    assert missing["provider"] == "celeris"
+    assert missing["input_tokens"] == "null"
+    assert missing["output_tokens"] == "null"
+    assert missing["reasoning_tokens"] == "null"
+    assert missing["cached_tokens"] == "null"
+    assert missing["cost_usd"] == "null"
+    assert "usage_estimated" not in missing
+
+    log_llm_interaction(
+        sid, turn=2, prompt="p2", response="r2", command="look",
+        model="celeris-1-magnus", kind="tick",
+        usage=estimate_usage("celeris-1-magnus", "p2", "r2"),
+    )
+    estimated = _meta_map(_read(sorted((tmp_path / sid / "turns").glob("*_meta.txt"))[-1]))
+    assert estimated["input_tokens"] == "null"
+    assert estimated["cost_usd"] == "null"
+    assert estimated["usage_estimated"] == "true"
+
+    totals = _meta_map(_read(tmp_path / sid / "usage_totals.txt"))
+    assert totals["calls"] == "2"
+    assert totals["calls_with_usage"] == "0"
+    assert totals["calls_missing_usage"] == "2"
+    assert totals["input_tokens"] == "0"
+    assert totals["cost_usd"] == "0.00000000"
+
+
+def test_llm_log_records_cached_tokens_provider_and_cost(tmp_path, monkeypatch):
+    monkeypatch.setattr("core.headless.paths.LLM_LOGS_DIR", tmp_path)
+    usage = LLMUsage("meta/muse-ember", 1000, 20, 5, False, 800)
+    log_llm_interaction(
+        "cache-test", turn=1, prompt="p", response="r", command="look [router]",
+        model="meta/muse-ember", kind="tick", role="router", provider="openrouter",
+        usage=usage,
+    )
+    meta = _meta_map(_read(next((tmp_path / "cache-test" / "turns").glob("*_meta.txt"))))
+    assert meta["provider"] == "openrouter"
+    assert meta["input_tokens"] == "1000"
+    assert meta["output_tokens"] == "20"
+    assert meta["reasoning_tokens"] == "5"
+    assert meta["cached_tokens"] == "800"
+    assert meta["cost_usd"] == format_cost_usd(cost_usd(usage))
+    assert meta["usage_estimated"] == "false"
+    transcript = _read(tmp_path / "cache-test" / "interactions.log")
+    assert "cached_tokens: 800" in transcript
+    assert "session_totals:" in transcript and "cached=800" in transcript

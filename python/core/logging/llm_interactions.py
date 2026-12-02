@@ -23,6 +23,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Optional
 
+from core.llm.usage import cost_usd, format_cost_usd, is_reported_usage
+
 
 # One-time guards (module level)
 _root_printed = False
@@ -89,25 +91,118 @@ def _fmt_ms(value: Any) -> str:
     return f"{float(value):.2f}"
 
 
-def _usage_meta_lines(usage: Any) -> list[str]:
-    """Token fields from an LLMUsage (or similar), if the provider already reported them."""
-    if usage is None:
-        return []
-    def _get(name: str, default: Any = None) -> Any:
-        if isinstance(usage, dict):
-            return usage.get(name, default)
-        return getattr(usage, name, default)
+def _usage_get(usage: Any, name: str, default: Any = None) -> Any:
+    if isinstance(usage, dict):
+        return usage.get(name, default)
+    return getattr(usage, name, default)
 
+
+def _usage_meta_lines(usage: Any, *, provider: Optional[str] = None) -> list[str]:
+    """Token counts, provider, and estimated USD. Null when the provider reported no usage
+    (never a character-length guess)."""
     lines: list[str] = []
-    for key in ("input_tokens", "output_tokens", "reasoning_tokens", "cached_tokens"):
-        val = _get(key)
-        if val is None:
-            continue
-        lines.append(f"{key}: {val}")
-    estimated = _get("estimated")
-    if estimated is not None:
-        lines.append(f"usage_estimated: {str(bool(estimated)).lower()}")
+    provider = provider or (None if usage is None else _usage_get(usage, "provider"))
+    if provider:
+        lines.append(f"provider: {provider}")
+    reported = is_reported_usage(usage)
+    if reported:
+        for key in ("input_tokens", "output_tokens", "reasoning_tokens", "cached_tokens"):
+            val = _usage_get(usage, key)
+            lines.append(f"{key}: {0 if val is None else val}")
+        lines.append(f"cost_usd: {format_cost_usd(cost_usd(usage))}")
+        lines.append("usage_estimated: false")
+    else:
+        for key in ("input_tokens", "output_tokens", "reasoning_tokens", "cached_tokens"):
+            lines.append(f"{key}: null")
+        lines.append("cost_usd: null")
+        if usage is not None:
+            lines.append("usage_estimated: true")
     return lines
+
+
+_TOTALS_KEYS = (
+    "calls",
+    "calls_with_usage",
+    "calls_missing_usage",
+    "unknown_cost_calls",
+    "input_tokens",
+    "output_tokens",
+    "reasoning_tokens",
+    "cached_tokens",
+)
+
+
+def _read_usage_totals(path: Path) -> dict[str, Any]:
+    totals: dict[str, Any] = {key: 0 for key in _TOTALS_KEYS}
+    totals["cost_usd"] = 0.0
+    if not path.is_file():
+        return totals
+    try:
+        for line in path.read_text(encoding="utf-8").splitlines():
+            if ": " not in line:
+                continue
+            key, val = line.split(": ", 1)
+            if key == "cost_usd":
+                try:
+                    totals[key] = float(val)
+                except ValueError:
+                    pass
+            elif key in totals:
+                try:
+                    totals[key] = int(val)
+                except ValueError:
+                    pass
+    except OSError:
+        pass
+    return totals
+
+
+def _write_usage_totals(path: Path, totals: dict[str, Any]) -> None:
+    lines = [f"{key}: {totals[key]}" for key in _TOTALS_KEYS]
+    lines.append(f"cost_usd: {format_cost_usd(totals['cost_usd'])}")
+    _write_text_overwrite(path, "\n".join(lines) + "\n")
+
+
+def _write_text_overwrite(path: Path, content: str) -> None:
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content, encoding="utf-8")
+    except Exception as e:
+        print(f"[LLMLogger] WARNING: failed to write log file {path}: {e}")
+
+
+def _update_session_totals(log_dir: Path, usage: Any) -> dict[str, Any]:
+    path = log_dir / "usage_totals.txt"
+    totals = _read_usage_totals(path)
+    totals["calls"] += 1
+    if is_reported_usage(usage):
+        totals["calls_with_usage"] += 1
+        for key in ("input_tokens", "output_tokens", "reasoning_tokens", "cached_tokens"):
+            val = _usage_get(usage, key)
+            totals[key] += int(val or 0)
+        call_cost = cost_usd(usage)
+        if call_cost is None:
+            totals["unknown_cost_calls"] += 1
+        else:
+            totals["cost_usd"] += call_cost
+    else:
+        totals["calls_missing_usage"] += 1
+    _write_usage_totals(path, totals)
+    return totals
+
+
+def _session_totals_line(totals: dict[str, Any]) -> str:
+    return (
+        "session_totals: "
+        f"calls={totals['calls']} "
+        f"with_usage={totals['calls_with_usage']} "
+        f"missing_usage={totals['calls_missing_usage']} "
+        f"in={totals['input_tokens']} "
+        f"out={totals['output_tokens']} "
+        f"reasoning={totals['reasoning_tokens']} "
+        f"cached={totals['cached_tokens']} "
+        f"cost_usd={format_cost_usd(totals['cost_usd'])}"
+    )
 
 
 def log_llm_interaction(
@@ -128,6 +223,7 @@ def log_llm_interaction(
     solver_ms: Optional[float] = None,
     tick_latency_ms: Optional[float] = None,
     usage: Any = None,
+    provider: Optional[str] = None,
 ) -> None:
     """
     Record one complete (or failed) round-trip with the game LLM.
@@ -171,7 +267,7 @@ def log_llm_interaction(
         extra.append(f"solver_ms: {_fmt_ms(solver_ms)}")
     if tick_latency_ms is not None:
         extra.append(f"tick_latency_ms: {_fmt_ms(tick_latency_ms)}")
-    extra.extend(_usage_meta_lines(usage))
+    extra.extend(_usage_meta_lines(usage, provider=provider))
 
     # --- interactions.log (master chronological file) ---
     header = f"\n{'='*70}\n"
@@ -198,6 +294,9 @@ def log_llm_interaction(
         block += resp_text.rstrip() + "\n"
 
     block += "--- END INTERACTION ---\n"
+
+    totals = _update_session_totals(log_dir, usage)
+    block += _session_totals_line(totals) + "\n"
 
     _write_text_safely(log_dir / "interactions.log", block)
 
