@@ -6,13 +6,15 @@ under the python root. These logs never leak to thin clients or players.
 """
 
 from typing import Dict, Any, Callable, List, Optional
+import copy
 import inspect
 import json
+import re
 import time
 
 from .session import GameSession
 from ..parser import ResponseParser
-from ..prompts.prompt_builder import ROUTER_INSTRUCTION
+from ..prompts.prompt_builder import ARRIVAL_RETRY_NOTE, ROUTER_INSTRUCTION, build_arrival_prompt
 from ..llm import BaseLLMClient
 from ..llm.mercury_client import SafetyGuardrailError
 from ..logging import log_llm_interaction
@@ -27,21 +29,29 @@ SAFETY_PLAYER_VIEW = (
 LEVEL_INTRO_RULE = "─" * 28
 
 
-def append_level_initial_message(player_view: str, initial_message: str) -> str:
-    """Glue the destination scene's opening text under a horizontal rule.
+def join_arrival_view(departing_view: str, arrival_view: str) -> str:
+    """The departing tick's Player View, then the arrival's under a horizontal rule.
 
     Used only on mid-run level transitions, never on game start.
     """
-    intro = (initial_message or "").strip()
-    view = player_view or ""
-    if not intro:
+    arrival = (arrival_view or "").strip()
+    view = (departing_view or "").rstrip()
+    if not arrival:
         return view
-    if intro in view:
-        return view
-    view = view.rstrip()
     if not view:
-        return intro
-    return f"{view}\n\n{LEVEL_INTRO_RULE}\n\n{intro}"
+        return arrival
+    return f"{view}\n\n{LEVEL_INTRO_RULE}\n\n{arrival}"
+
+
+def unplaced_objects(objects: Dict[str, Any], grid: List[List[str]], keys: List[str]) -> List[str]:
+    """Carried objects marked in_grid that appear in no Grid cell."""
+    on_grid = set()
+    for row in grid or []:
+        for cell in row or []:
+            if isinstance(cell, str):
+                on_grid.update(p.strip() for p in cell.split(";"))
+    return [k for k in keys
+            if isinstance(objects.get(k), dict) and objects[k].get("in_grid") and k not in on_grid]
 
 _log_failure_warned = False
 
@@ -98,6 +108,8 @@ class TurnOrchestrator:
         self.session = session
         self.parser = ResponseParser()
         self.llm_client = llm_client
+        # Model for the arrival call after a room transition (falls back to llm_client).
+        self.arrival_client: Optional[Any] = None
         self.session_id: str = session_id or f"orchestrator-{id(self)}"
         self._last_response_text: str = ""
         self._last_prompt_sent: str = ""
@@ -180,7 +192,7 @@ class TurnOrchestrator:
         self.session.backup_for_recompute(player_input)
         call = await self.compute_turn(player_input, use_mock=use_mock, chain=chain,
                                        tick_router=tick_router, on_narration=on_narration)
-        return self.apply_turn(player_input, call)
+        return await self.apply_turn(player_input, call, use_mock=use_mock, on_narration=on_narration)
 
     def state_fingerprint(self) -> str:
         """Changes whenever anything a turn prompt is built from changes."""
@@ -259,8 +271,12 @@ class TurnOrchestrator:
             "first_narration_ms": narration.first_ms(t0),
         }
 
-    def apply_turn(self, player_input: str, call: Dict[str, Any]) -> Dict[str, Any]:
-        """Apply a compute_turn() reply to the world (parse, update state, level transition)."""
+    async def apply_turn(self, player_input: str, call: Dict[str, Any], use_mock: bool = False,
+                         on_narration: Optional[Callable[[str], Any]] = None) -> Dict[str, Any]:
+        """Apply a compute_turn() reply to the world (parse, update state, level transition).
+
+        On a level transition this also runs the arrival call in the destination room.
+        """
         if call.get("safety"):
             return call["safety"]
         prompt = call["prompt"]
@@ -300,13 +316,16 @@ class TurnOrchestrator:
             #   save the leaving room, then switch to target (rely on load_level for first-visit entry or saved state for returns),
             #   apply carried persist data.
             # - We still do not use the processed post-state as the live world for the *target* room.
-            self._handle_level_transition(processed)
+            revisit = self._handle_level_transition(processed)
             dest = self.session.normalize_level_stem(processed["new_level"])
             if self.session.current_level_name == dest:
-                result["player_view"] = append_level_initial_message(
-                    result["player_view"],
-                    self.session.get_level_initial_message(dest),
-                )
+                arrival = await self._arrive(processed, revisit, result["player_view"],
+                                             use_mock=use_mock, on_narration=on_narration)
+                result["player_view"] = arrival.pop("player_view")
+                for flag in ("has_ended", "has_won", "has_lost"):
+                    if arrival.pop(flag, False):
+                        result[flag] = True
+                result["arrival"] = arrival
         else:
             # Normal turn: apply the simulator's object/grid/state updates
             self.session.current_objects = processed["current_objects"]
@@ -491,11 +510,11 @@ class TurnOrchestrator:
     # Internal helpers
     # ------------------------------------------------------------------
 
-    def _handle_level_transition(self, processed: Dict[str, Any]) -> None:
-        """On NewLevel: apply the LLM-provided leaving deltas (player moved to exit
-        in the *current* room) to the live state, then save the room (so return visits
-        re-enter at the door used). Then extract persist, load/restore *target* room
-        (rely on load_level for first-visit entry position), apply carried data.
+    def _handle_level_transition(self, processed: Dict[str, Any]) -> bool:
+        """On NewLevel: apply the LLM-provided leaving deltas to the *current* room as they
+        are, then save it for return visits. Then extract persist, load/restore the *target*
+        room and apply carried data. The arrival call (_arrive) places the player after this.
+        Returns True when the target room was restored from an earlier visit.
         """
         new_level = processed["new_level"]
         persist_keys = processed.get("persistency_keys", [])
@@ -520,14 +539,12 @@ class TurnOrchestrator:
         if not restored:
             if not self.session.load_level(new_level):
                 print(f"Orchestrator: FAILED level transition to {new_level}")
-                return
+                return False
 
         # Merge latest carried attributes (health, inv, etc.) onto the (restored or fresh) target.
         self.session.apply_persistent_data()
 
-        # Position: for first visit rely on load_level (template entry). For return visits
-        # the restored grid already has the player at the exit used when we left last time.
-        # No forced template placement on restore.
+        # Position: the arrival call (_arrive) places the player in the restored or fresh room.
 
         print(f"Orchestrator: Level transition complete -> {self.session.current_level_name}")
 
@@ -535,6 +552,92 @@ class TurnOrchestrator:
         carried_msg = processed.get("message_to_new_level", "")
         if carried_msg:
             self.session._initial_message_cache[self.session.current_level_name] = carried_msg
+        return restored
+
+    async def _arrive(self, processed: Dict[str, Any], revisit: bool, departing_view: str,
+                      use_mock: bool = False,
+                      on_narration: Optional[Callable[[str], Any]] = None) -> Dict[str, Any]:
+        """The arrival call: the destination room (saved or template, carried data merged in),
+        the MessageToNewLevel and PersistencyKeys, and the room's opening text go to the model,
+        which answers as a normal turn (placing the player, applying arrival rules, adapting the
+        opening text into the Player View). Re-asked once if the reply can't be read or leaves a
+        carried in_grid object off the Grid; after that the room stays as loaded (player possibly
+        unplaced, the next command fixes it) and the failure is reported for the debug log.
+        """
+        from .tick_chain import _model_of
+
+        s = self.session
+        level = s.current_level_name
+        intro = s.get_level_initial_message(level)
+        keys = [k for k in (processed.get("persistency_keys") or []) if isinstance(k, str)]
+        base_prompt = build_arrival_prompt(
+            s._build_level_data_for_prompt(), processed.get("message_to_new_level", ""),
+            keys, intro, revisit,
+        )
+        client = self.arrival_client or self.llm_client
+        model = "mock" if use_mock else (_model_of(client) if client is not None else None)
+        relay = _NarrationRelay(
+            (lambda view: on_narration(join_arrival_view(departing_view, view))) if on_narration else None
+        )
+
+        prompt, text, problem, attempts = base_prompt, "", "", 0
+        t0 = time.perf_counter()
+        for attempt in (1, 2):
+            attempts = attempt
+            if attempt == 2:
+                prompt = base_prompt + ARRIVAL_RETRY_NOTE.format(problem=problem)
+            if use_mock:
+                text = self._get_mock_arrival_response(intro)
+            elif client is None:
+                problem = "no model is configured for the arrival call"
+                break
+            else:
+                try:
+                    text = await generate_text(client, prompt, on_text=relay.feed if on_narration else None)
+                    self._log_llm_interaction(prompt, text, command="(arrival)", model=model)
+                except Exception as e:  # safety stop, network error, ...
+                    self._log_llm_interaction(prompt, None, command="(arrival)", error=str(e), model=model)
+                    text, problem = "", f"the call failed ({e})"
+                    continue
+            if not re.search(r"###\s*Player View", text or "", re.IGNORECASE):
+                problem = "it could not be read (no ### Player View section)"
+                continue
+            sections = self.parser.parse_response_sections(text)
+            level_data = copy.deepcopy(s._build_level_data_for_prompt())
+            arrived = self.parser.process_response_data(level_data, sections)
+            missing = unplaced_objects(arrived["current_objects"], arrived["current_grid"], keys)
+            if missing:
+                problem = f"it left {', '.join(missing)} off the Grid"
+                continue
+            s.current_objects = arrived["current_objects"]
+            s.current_grid = arrived["current_grid"]
+            s.current_states = arrived["current_states"]
+            return {
+                "player_view": join_arrival_view(departing_view, arrived["player_view"]),
+                "has_ended": bool(arrived.get("has_ended")),
+                "has_won": bool(arrived.get("has_won")),
+                "has_lost": bool(arrived.get("has_lost")),
+                "level": level, "model": model, "ok": True, "attempts": attempts, "error": "",
+                "response": text, "latency_ms": round((time.perf_counter() - t0) * 1000, 2),
+            }
+
+        print(f"Orchestrator: arrival in {level} failed after {attempts} attempt(s): {problem}")
+        return {
+            # The room stays as loaded; show its opening text so the player knows where they are.
+            "player_view": join_arrival_view(departing_view, intro),
+            "level": level, "model": model, "ok": False, "attempts": attempts,
+            "error": problem, "response": text or "",
+            "latency_ms": round((time.perf_counter() - t0) * 1000, 2),
+        }
+
+    def _get_mock_arrival_response(self, intro: str) -> str:
+        """Mock arrival: the opening text as the Player View, no state changes."""
+        return (
+            "<response>\n### Player View\n" + (intro or "") + "\n\n### Optional Object Updates\n{}\n\n"
+            "### Grid Delta\n{}\n\n### Ending Status\n"
+            '{"HasEnded": false, "HasWon": false, "HasLost": false, "NewLevel": "", '
+            '"PersistencyKeys": [], "MessageToNewLevel": ""}\n</response>'
+        )
 
     # ------------------------------------------------------------------
     # LLM interaction logging (per-session, never leaks to clients/players)

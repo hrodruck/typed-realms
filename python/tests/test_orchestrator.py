@@ -159,8 +159,9 @@ You push through the iron door into a cold room.
 
 
 @pytest.mark.asyncio
-async def test_level_transition_appends_destination_initial_message(orchestrator):
-    """Mid-run transitions append the new scene's InitialMessage under a rule."""
+async def test_level_transition_shows_the_arrival_view(orchestrator):
+    """Mid-run transitions show the arrival's Player View under a rule (the mock arrival
+    answers with the room's opening text)."""
     east_turn = """
 <response>
 ### Player View

@@ -30,6 +30,7 @@ from fastapi.responses import JSONResponse, Response, StreamingResponse
 from core.levels import LevelRepository
 from core.engine import GameSession, TurnOrchestrator
 from core.engine.tick_chain import (
+    create_arrival_client,
     create_tick_router,
     max_ticks as tick_max_ticks,
     reaction_window_ms as tick_reaction_window_ms,
@@ -497,6 +498,30 @@ def _append_llm_turn_log(
     )
 
 
+def _append_arrival_log(entry: Dict[str, Any], result: Dict[str, Any] | None) -> None:
+    """Log a level transition's arrival call (kind "arrival") right after its turn."""
+    arrival = (result or {}).get("arrival")
+    if not arrival:
+        return
+    command = f"(arrival in {arrival.get('level', '')}, {arrival.get('attempts', 1)} attempt(s))"
+    if not arrival.get("ok"):
+        command += f" FAILED, room loaded as-is, player may be unplaced: {arrival.get('error', '')}"
+    log: list = entry.setdefault("llm_turn_log", [])
+    log.append(
+        {
+            "index": len(log),
+            "turn_number": int(entry.get("turn", 0)),
+            "command": command,
+            "kind": "arrival",
+            "response_body": _response_parser.extract_response_body(arrival.get("response") or ""),
+            "latency_ms": arrival.get("latency_ms"),
+            "escalated": None,
+            "model": arrival.get("model"),
+            "router_ms": None,
+        }
+    )
+
+
 async def _adopt_sprite_descriptions(orchestrator: TurnOrchestrator) -> None:
     """Rewrite sprite_description to the sentence of the cached image, when one is reused.
 
@@ -887,6 +912,7 @@ async def _play_command(
 
     spec = _speculations.pop(session_id, None)
     feed = _open_feed(session_id, body.request_id)
+    orchestrator.arrival_client = _get_arrival_client()
     try:
         result = None
         if spec is not None:
@@ -900,7 +926,7 @@ async def _play_command(
                     call = None  # fall back to computing it now
                 if call is not None:
                     orchestrator.session.backup_for_recompute(command)
-                    result = orchestrator.apply_turn(command, call)
+                    result = await orchestrator.apply_turn(command, call, on_narration=feed.publish)
             else:
                 spec.cancel()  # the player typed something else (or the world changed)
         if result is None:
@@ -937,6 +963,7 @@ async def _play_command(
         latency_ms=result.get("game_llm_latency_ms"),
         result=result,
     )
+    _append_arrival_log(entry, result)
     try:
         if get_metrics is not None:
             get_metrics().inc("turns_processed_total", 1)
@@ -966,7 +993,8 @@ async def _play_command(
             state.pending_actions = next_actions
             state.chain_tick = tick
             state.reaction_window_ms = tick_reaction_window_ms()
-            if not use_mock and tick_speculation_enabled():
+            # No speculation after a level transition: the arrival just changed the room.
+            if not use_mock and tick_speculation_enabled() and not result.get("new_level"):
                 _start_speculation(session_id, orchestrator, next_actions)
     return state
 
@@ -1159,6 +1187,23 @@ def _get_tick_router():
     return _tick_router
 
 
+_arrival_client = None
+_arrival_client_failed = False
+
+
+def _get_arrival_client():
+    """Shared arrival-call model (TICK_ARRIVAL_*), built once; None when it can't be built
+    (then the session's own simulator model makes the arrival call)."""
+    global _arrival_client, _arrival_client_failed
+    if _arrival_client is None and not _arrival_client_failed:
+        try:
+            _arrival_client = create_arrival_client()
+        except Exception as e:
+            _arrival_client_failed = True
+            print(f"[PromptWarrior] The arrival model could not be built, using the simulator model: {e}")
+    return _arrival_client
+
+
 @app.post("/sessions/{session_id}/recompute", response_model=RenderState)
 async def recompute(
     session_id: str,
@@ -1184,6 +1229,7 @@ async def recompute(
         await _adopt_sprite_descriptions(orchestrator)
         return _ended_render_state(entry, session_id, orchestrator)
 
+    orchestrator.arrival_client = _get_arrival_client()
     result = await orchestrator.recompute_last_turn()
 
     if "error" in result and not result.get("safety_rejected"):
@@ -1212,6 +1258,7 @@ async def recompute(
         latency_ms=result.get("game_llm_latency_ms"),
         result=result,
     )
+    _append_arrival_log(entry, result)
     try:
         if get_metrics is not None:
             get_metrics().inc("turns_processed_total", 1)
