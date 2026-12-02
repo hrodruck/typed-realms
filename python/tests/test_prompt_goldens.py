@@ -147,5 +147,5 @@ def test_arrival_prompt_is_a_turn_prompt_with_carried_context():
                  "### CARRIED CONTEXT FROM PREVIOUS LEVEL:\nPlayer is PlayerBody, left through the east door.",
                  "Carried over (PersistencyKeys): PlayerBody, Inventory.",
                  "### ROOM'S OPENING TEXT:\nA mosaic atrium.", "a return visit",
-                 "adapt the opening text to this arrival"):
+                 "describe the arrival in your own words, continuing from how the player left; the opening text is only a source of facts."):
         assert text in prompt
