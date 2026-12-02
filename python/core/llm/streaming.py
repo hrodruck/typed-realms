@@ -1,8 +1,10 @@
 """Streamed OpenAI-style chat completions (Celeris and OpenRouter both speak this SSE format).
 
 on_text(text_so_far) is called as reply text arrives (reasoning deltas are not part of it).
-should_stop(text_so_far) -> True ends the call early (the router's escalation cut); the
-result then carries stopped=True and whatever text arrived.
+should_stop(text_so_far) -> True cuts the reply text there (the router's escalation cut);
+the result then carries stopped=True and whatever text had arrived. The stream is still
+read until the provider's usage chunk (or [DONE]) so token counts are not lost. on_stop
+is called once when the cut happens, so a caller can start other work during that drain.
 """
 
 from __future__ import annotations
@@ -38,6 +40,7 @@ async def stream_chat_completion(
     prompt: str,
     on_text: Optional[TextCallback] = None,
     should_stop: Optional[Callable[[str], bool]] = None,
+    on_stop: Optional[TextCallback] = None,
     max_retries: int = 2,
     retry_base: float = 0.8,
 ) -> LLMResult:
@@ -48,6 +51,7 @@ async def stream_chat_completion(
         text_parts: list[str] = []
         reasoning_parts: list[str] = []
         usage_data: dict[str, Any] = {}
+        stopped = False
         try:
             async with http.stream("POST", url, json=body, headers=headers) as response:
                 if response.status_code >= 400:
@@ -71,16 +75,14 @@ async def stream_chat_completion(
                         if isinstance(delta.get("reasoning"), str):
                             reasoning_parts.append(delta["reasoning"])
                         content = delta.get("content")
-                        if isinstance(content, str) and content:
-                            text_parts.append(content)
-                            text = "".join(text_parts)
-                            await _call(on_text, text)
-                            if should_stop is not None and should_stop(text):
-                                return LLMResult(
-                                    text=text,
-                                    usage=estimate_usage(model, prompt, text, "".join(reasoning_parts)),
-                                    stopped=True,
-                                )
+                        if stopped or not (isinstance(content, str) and content):
+                            continue
+                        text_parts.append(content)
+                        text = "".join(text_parts)
+                        await _call(on_text, text)
+                        if should_stop is not None and should_stop(text):
+                            stopped = True
+                            await _call(on_stop, text)
         except (httpx.HTTPStatusError, httpx.TimeoutException, httpx.ConnectError, httpx.ReadError,
                 httpx.WriteError, httpx.RemoteProtocolError) as e:
             status = e.response.status_code if isinstance(e, httpx.HTTPStatusError) and e.response is not None else 0
@@ -96,4 +98,4 @@ async def stream_chat_completion(
             usage = usage_from_openai_response(usage_data, model, prompt, text, reasoning)
         else:
             usage = estimate_usage(model, prompt, text, reasoning)
-        return LLMResult(text=text, usage=usage)
+        return LLMResult(text=text, usage=usage, stopped=stopped)

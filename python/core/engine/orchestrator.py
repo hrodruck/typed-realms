@@ -72,10 +72,16 @@ def _remember_usage(client: Any, usage: Any) -> None:
 
 
 async def generate_result(client: Any, prompt: str, on_text: Optional[Callable[[str], Any]] = None,
-                          should_stop: Optional[Callable[[str], bool]] = None) -> tuple:
+                          should_stop: Optional[Callable[[str], bool]] = None,
+                          on_stop: Optional[Callable[[str], Any]] = None) -> tuple:
     """(text, stopped). Streams via generate_stream when available and asked for."""
-    if (on_text is not None or should_stop is not None) and hasattr(client, "generate_stream"):
-        r = await client.generate_stream(prompt, on_text=on_text, should_stop=should_stop)
+    if (on_text is not None or should_stop is not None or on_stop is not None) and hasattr(
+        client, "generate_stream"
+    ):
+        kwargs: dict[str, Any] = {"on_text": on_text, "should_stop": should_stop}
+        if on_stop is not None:
+            kwargs["on_stop"] = on_stop
+        r = await client.generate_stream(prompt, **kwargs)
         _remember_usage(client, getattr(r, "usage", None))
         return r.text, bool(getattr(r, "stopped", False))
     text = await client.generate(prompt)

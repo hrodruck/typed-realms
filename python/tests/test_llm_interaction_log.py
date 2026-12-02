@@ -4,9 +4,11 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import httpx
 import pytest
 
 from core.engine.tick_chain import TickRouter, ROUTE_ESCALATED
+from core.llm import OpenRouterClient
 from core.llm.usage import LLMUsage, cost_usd, estimate_usage, format_cost_usd
 from core.logging.llm_interactions import log_llm_interaction
 
@@ -165,3 +167,74 @@ def test_llm_log_records_cached_tokens_provider_and_cost(tmp_path, monkeypatch):
     transcript = _read(tmp_path / "cache-test" / "interactions.log")
     assert "cached_tokens: 800" in transcript
     assert "session_totals:" in transcript and "cached=800" in transcript
+
+
+def _sse(chunks: list[str], usage: dict | None = None) -> bytes:
+    import json
+    lines = [f"data: {json.dumps({'choices': [{'delta': {'content': c}}]})}\n\n" for c in chunks]
+    if usage:
+        lines.append(f"data: {json.dumps({'choices': [], 'usage': usage})}\n\n")
+    lines.append("data: [DONE]\n\n")
+    return "".join(lines).encode()
+
+
+class _ScriptedReply:
+    def __init__(self, replies: list[str], model: str):
+        self.replies = list(replies)
+        self.default_model = model
+        self.provider = "celeris"
+        self.last_usage = LLMUsage(model, 90, 20, 8, False)
+
+    async def generate(self, prompt: str, model=None) -> str:
+        return self.replies.pop(0)
+
+
+@pytest.mark.asyncio
+async def test_escalated_router_usage_is_logged(tmp_path, monkeypatch):
+    """A cut router stream still logs its own provider usage, not null, in the router meta."""
+    monkeypatch.setattr("core.headless.paths.LLM_LOGS_DIR", tmp_path)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, content=_sse(
+            ["True", " because later text is dropped"],
+            {"prompt_tokens": 5915, "completion_tokens": 8,
+             "completion_tokens_details": {"reasoning_tokens": 2}},
+        ), headers={"content-type": "text/event-stream"})
+
+    router = OpenRouterClient(
+        api_key="k", api_url="https://example.invalid/v1",
+        default_model="meta/muse-ember", reasoning_effort="minimal",
+    )
+    router._client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    solver = _ScriptedReply(["<response>\n### Player View\nDone.\n</response>"], "celeris-1-magnus")
+    tick = await TickRouter(router, solver).resolve("prompt", "prompt+R")
+    assert tick.route == ROUTE_ESCALATED
+    assert tick.router_usage.input_tokens == 5915
+    assert tick.router_usage.estimated is False
+
+    sid = "escalated-router-usage"
+    for call in tick.calls:
+        log_llm_interaction(
+            sid, turn=4, prompt=call["prompt"], response=call["response"],
+            command="leave south [router]" if call["role"] == "router" else "leave south",
+            model=call["model"], kind="tick", started_at=call["started_at"],
+            latency_ms=round(call["latency_ms"], 2), role=call["role"], escalated=True,
+            router_ms=round(tick.router_ms, 2), solver_ms=round(tick.solver_ms, 2),
+            tick_latency_ms=round(tick.router_ms + tick.solver_ms, 2),
+            usage=call["usage"], provider=call.get("provider"),
+        )
+
+    router_meta = _meta_map(_read(next((tmp_path / sid / "turns").glob("*router_meta.txt"))))
+    assert router_meta["role"] == "router"
+    assert router_meta["escalated"] == "true"
+    assert router_meta["provider"] == "openrouter"
+    assert router_meta["input_tokens"] == "5915"
+    assert router_meta["output_tokens"] == "8"
+    assert router_meta["reasoning_tokens"] == "2"
+    assert router_meta["usage_estimated"] == "false"
+    assert router_meta["cost_usd"] != "null"
+    totals = _meta_map(_read(tmp_path / sid / "usage_totals.txt"))
+    assert totals["calls_with_usage"] == "2"
+    assert totals["calls_missing_usage"] == "0"
+    assert totals["input_tokens"] == "6005"  # 5915 + 90
+    await router.close()
