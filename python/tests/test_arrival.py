@@ -102,7 +102,7 @@ async def test_arrival_retries_once_then_leaves_player_unplaced(orch):
     assert not _player_cells(orch.session.current_grid)  # loaded as-is, the next command fixes it
     arrival = result["arrival"]
     assert not arrival["ok"] and arrival["attempts"] == 2 and "PlayerBody off the Grid" in arrival["error"]
-    assert result["player_view"].startswith("You go back.")
+    assert result["player_view"] == "You go back."  # nothing appended after a failed arrival
 
 
 @pytest.mark.asyncio
