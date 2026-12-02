@@ -200,6 +200,35 @@ ROUTER_INSTRUCTION = """
 Before answering, decide: resolve this tick yourself, or escalate it to a better model. Follow this room's Routing rule; when it lists the action as clear, resolve it. To escalate, return only: True
 """
 
+# Arrival call: after a room transition, the destination room answers one turn that places
+# the player. Same format as a normal turn, plus the carried context from the previous room.
+ARRIVAL_COMMAND = "(none: the player just arrived in this room; see ARRIVAL below)"
+
+ARRIVAL_RETRY_NOTE = (
+    "\nYour previous answer could not be used: {problem}. Answer again in the exact format above, "
+    "with every carried object that is in_grid placed on the Grid.\n"
+)
+
+
+def build_arrival_prompt(level_data: dict, carried_message: str, persistency_keys: list,
+                         initial_message: str, revisit: bool) -> str:
+    """Turn prompt for the destination room (saved state or template, carried data merged in)
+    with the previous room's MessageToNewLevel and the room's opening text appended."""
+    prompt = build_turn_prompt_v2(level_data, ARRIVAL_COMMAND, chain=False, reasoning=False)
+    visit = "a return visit: the room is as they left it" if revisit else "their first visit"
+    keys = ", ".join(str(k) for k in persistency_keys) or "none"
+    return prompt + f"""
+### CARRIED CONTEXT FROM PREVIOUS LEVEL:
+{carried_message or "(none)"}
+Carried over (PersistencyKeys): {keys}. Their objects and rules are already in the Data above.
+
+### ROOM'S OPENING TEXT:
+{initial_message or "(none)"}
+
+### ARRIVAL
+This turn is the player's arrival from another room ({visit}), not an action. Use the carried context to place the player, and anything they brought that belongs on the Grid, where they enter; remove any other copy of them from the Grid. Apply whatever the Rules say happens on arrival. In Player View, describe the arrival in your own words, continuing from how the player left; the opening text is only a source of facts. Leave NewLevel empty. Do NOT show the carried context to the player.
+"""
+
 
 def build_turn_prompt_v2(
     level_data: dict, player_input: str, chain: bool = False, reasoning: Optional[bool] = None

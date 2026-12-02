@@ -5,6 +5,8 @@ extends RefCounted
 const READ_MS_PER_CHAR := 15  # reading allowance added to the server's window, per narration character
 const READ_MAX_MS := 3000
 const MAX_PENDING_CHARS := 60
+const CATCHUP_BASE_MS := 500
+const CATCHUP_MAX_MS := 3000
 
 
 ## How long the next tick waits once the tick is on screen: the server's window plus time to
@@ -13,6 +15,16 @@ static func window_ms(server_ms: int, narration: String) -> int:
 	if server_ms <= 0:
 		return 0
 	return server_ms + mini(narration.length() * READ_MS_PER_CHAR, READ_MAX_MS)
+
+
+## How long a tick the server played while this tab was in the background stays on screen when
+## the client catches up: a short beat plus reading time, capped.
+static func catchup_ms(narration: String) -> int:
+	return mini(CATCHUP_BASE_MS + narration.length() * READ_MS_PER_CHAR, CATCHUP_MAX_MS)
+
+
+static func catchup_text(done: int, total: int) -> String:
+	return "Catching up on the chain (%d of %d)…  (Enter to skip ahead)" % [done, total]
 
 
 static func short_pending(pending: String) -> String:

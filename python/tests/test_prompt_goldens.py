@@ -131,3 +131,21 @@ def test_pretty_json_grid_special_case():
     assert "Floor;PlayerBody" in pretty
     # It must be valid JSON with indentation
     assert pretty.startswith("{\n") or pretty.startswith('{\r\n')
+
+
+def test_arrival_prompt_is_a_turn_prompt_with_carried_context():
+    """Arrival = the normal turn format plus the previous room's handoff and the opening text."""
+    from core.prompts.prompt_builder import ARRIVAL_COMMAND, build_arrival_prompt
+
+    level_data = load_v2_level("treasure_dungeon_level_2")
+    with patch("core.prompts.prompt_builder.generate_random_array", return_value=[1] * 10):
+        prompt = build_arrival_prompt(level_data, "Player is PlayerBody, left through the east door.",
+                                      ["PlayerBody", "Inventory"], "A mosaic atrium.", revisit=True)
+        turn = build_turn_prompt_v2(level_data, ARRIVAL_COMMAND, chain=False, reasoning=False)
+    assert prompt.startswith(turn)
+    for text in ("### Player View", "### Grid Delta", "### Ending Status",
+                 "### CARRIED CONTEXT FROM PREVIOUS LEVEL:\nPlayer is PlayerBody, left through the east door.",
+                 "Carried over (PersistencyKeys): PlayerBody, Inventory.",
+                 "### ROOM'S OPENING TEXT:\nA mosaic atrium.", "a return visit",
+                 "describe the arrival in your own words, continuing from how the player left; the opening text is only a source of facts."):
+        assert text in prompt
