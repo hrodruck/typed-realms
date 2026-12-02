@@ -22,7 +22,7 @@ REALM = {
     "founders_lightwell": {"treasure_dungeon_level_3", HALL},
 }
 TEMPLATE = Path(__file__).resolve().parents[1] / "levels" / "99_level_template.json"
-SPELLS = {"01_treasure_dungeon": "Mend", "founders_cistern": "PartWater", "founders_gallery": "LightOrb",
+SPELLS = {"01_treasure_dungeon": "Mend", "founders_cistern": "FirmPath", "founders_gallery": "LightOrb",
           "founders_ring": "Blink", "treasure_dungeon_level_3": "Stoneskin"}
 
 
@@ -105,3 +105,23 @@ def test_founders_well_is_visible_beside_the_coins(level_repo: LevelRepository):
     (wr, wc), (cr, cc) = well_cells[0], coin_cells[0]
     assert max(abs(wr - cr), abs(wc - cc)) == 1
     assert coins["in_grid"] and "rim" in coins["state"].lower()
+
+
+def test_balance_wording(level_repo: LevelRepository):
+    levels = _levels(level_repo)
+    assert levels["treasure_dungeon_level_3"]["Behaviors"]["WardenJudgment"].endswith(
+        'To a Warrior, "Face me, or kneel" is a challenge to fight.')
+    assert "destroying the Spellbook" in levels["treasure_dungeon_level_3"]["Behaviors"]["Routing"]
+    echo = levels["founders_gallery"]["Behaviors"]["OrrinEcho"]
+    assert "not yet seen" in echo and 'translucent memory of Orrin; seen' in echo
+    assert levels["founders_gallery"]["Objects"]["OrrinEcho"]["state"] == (
+        "translucent memory of Orrin; not yet seen")
+    assert "casts FirmPath" in levels["founders_cistern"]["Behaviors"]["OrrinEcho"]
+    ladder = levels["founders_lightwell"]["Behaviors"]["ServantsLadder"]
+    assert "the Hush cannot follow, and treasure does not slow the climb." in ladder
+    assert "too windy to fly up or down" in levels["founders_lightwell"]["Behaviors"]["Shaft"]
+    routing = levels["founders_lightwell"]["Behaviors"]["Routing"]
+    assert "flying over a gap" in routing
+    assert "using ServantsLadder or FirmPath" in routing
+    assert "destroying the Spellbook" in routing
+    assert "PartWater" not in json.dumps(levels["founders_cistern"])
