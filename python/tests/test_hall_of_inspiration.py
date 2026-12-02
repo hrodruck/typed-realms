@@ -21,7 +21,7 @@ TEMPLATE = Path(__file__).resolve().parents[1] / "levels" / "99_level_template.j
 SENTENCES = {
     "Warrior": ("I never back down from a challenge.", "Anything I hold becomes a weapon in the Heavy damage bracket."),
     "Mage": ("I can only cast spells written in my spellbook, which begins empty. Each spell fades from the page once cast.",
-             "I instantly copy into my spellbook any spell or magical effect I witness."),
+             "I instantly copy into my spellbook any spell or magical effect I witness. I may destroy the spellbook to unleash a burst of Founder's light."),
     "Druid": ("I am never cruel to any living being.", "I can take the shape and properties of any modern-day animal."),
     "Sneak": ("I never leave treasure behind.", "I always find the hidden thing in a room."),
 }
@@ -111,7 +111,10 @@ def test_spellbook_is_off_grid_and_only_for_a_mage(level_repo: LevelRepository):
         "Spellbook.state lists spells the Mage has witnessed. Each listed spell can be cast once, "
         "then is erased; witnessing it again re-adds it. The Mage can cast only listed spells. "
         "A listed spell's own behavior, if any, is carried to the next level with the Spellbook and dropped "
-        "once the spell is erased.")
+        "once the spell is erased. The Mage may destroy the Spellbook (one Interact) to unleash a burst of "
+        "Founder's light: the Hush is driven from the room, or the Warden kneels, whichever is here. "
+        "The book is gone; no spell can be copied or cast after. In Player View, name only "
+        '"a burst of Founder\'s light"; do not say what it does.')
     assert 'Mage wooden staff plus "Spellbook"' in behaviors["ChooseInspiration"]
     assert "Spellbook" not in behaviors["ChooseInspiration"].split("HeroicInspiration.state to", 1)[1].split(";", 1)[0]
     assert "only if the class is Mage" in behaviors["InspirationHole"]
@@ -127,9 +130,11 @@ def test_choice_updates_the_player_look(level_repo: LevelRepository):
         "adventurer in dented plate armor with a broad shield and a broadsword",
         "robed adventurer in a starry blue hood holding a wooden staff and an empty book",
         "adventurer in a leaf-green cloak with a wooden club and antler circlet",
-        "adventurer in a dark hooded leather coat with a knife and a coin pouch",
+        "adventurer in a dark hooded leather coat with a knife and a coin pouch, light on their feet",
     ):
         assert look in rule
+    assert "Healthy sneak (health 20/20); agile" in rule
+    assert "Mage and Druid stay unarmored" in rule
 
 
 def test_choice_adds_a_flavor_weapon(level_repo: LevelRepository):

@@ -5,6 +5,7 @@
 			"version": "0.5.3",
 			"date": "2026-12-01",
 			"items": [
+				"Founders' Lamp: the Sneak is agile, and a hidden Lightwell ladder now also outruns the Hush. The Warrior is challenged to fight the Warden. In the Cistern, Orrin's echo now shows FirmPath, a solid path that can later bridge a gap. The Mage may destroy the spellbook to unleash a burst of Founder's light. The Lightwell is too windy to fly up, but a flying form can still cross a gap.",
 				"Narration is shorter and only covers what matters. Looking, examining, searching, or asking is still described fully.",
 				"Experimental tick chains keep playing while you are in another tab. When you come back, the actions played meanwhile are shown one after another, and Enter skips ahead.",
 				"Entering a room, including going back to one you already visited, now places you at the right spot, such as across the door or edge you came through. The room's opening text adapts to how you arrive.",
