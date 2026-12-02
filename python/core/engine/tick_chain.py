@@ -114,6 +114,12 @@ def router_clearly_escalates(partial: str) -> bool:
     return is_escalation_true(partial)
 
 
+def background_enabled() -> bool:
+    """The server plays a chain on by itself when the client stops asking (TICK_BACKGROUND,
+    default on); off keeps the old behavior where only the client drives the ticks."""
+    return os.getenv("TICK_BACKGROUND", "").strip().lower() not in ("off", "false", "0", "no")
+
+
 def speculation_enabled() -> bool:
     """Compute the next chain tick during the reaction window (TICK_SPECULATE, default on)."""
     return os.getenv("TICK_SPECULATE", "").strip().lower() not in ("off", "false", "0", "no")

@@ -61,6 +61,10 @@ var _chain_paused := false  # a key was pressed; do not auto-resume
 var _queued_command := ""  # submitted while a chain tick was playing: sent right after it
 var _last_sent_command := ""  # restored to the box when the server rejects it
 var _narration_streamed := false  # this turn's narration was already shown as it streamed in
+# Ticks the server played while this tab was in the background arrive with the next response
+# (missed_ticks); they are shown one after another before that response itself.
+var _replaying_missed := false
+var _replay_skip := false  # Enter: show the next missed tick now
 
 func _ready() -> void:
 	# Center like the legacy client
@@ -451,6 +455,8 @@ func _on_level_editor_saved(data: Dictionary) -> void:
 
 
 func _hide_game_ui() -> void:
+	if not _chain_pending_text.is_empty():
+		_hold_chain("stop")
 	_chain_token += 1
 	_chain_pending_text = ""
 	_chain_paused = false
@@ -502,6 +508,9 @@ func _show_game_ui() -> void:
 func _submit_command() -> void:
 	if _is_run_ended():
 		return
+	if _replaying_missed:
+		_replay_skip = true  # Enter while catching up: on to the next tick (typed text stays)
+		return
 	var cmd = input_buffer.text.strip_edges()
 	if cmd.is_empty():
 		if not _chain_pending_text.is_empty():
@@ -513,6 +522,7 @@ func _submit_command() -> void:
 			# send this command as soon as the tick lands.
 			_chain_token += 1
 			_chain_pending_text = ""
+			_hold_chain("stop")
 			_queued_command = cmd
 			_command_history.push(cmd)
 			input_buffer.text = ""
@@ -533,6 +543,7 @@ func _submit_command() -> void:
 
 ## Stops the rest of the chain without sending anything (Esc).
 func _stop_chain() -> void:
+	_hold_chain("stop")
 	_chain_token += 1
 	_chain_pending_text = ""
 	_chain_paused = false
@@ -566,6 +577,8 @@ func _on_recompute() -> void:
 
 
 func _on_error(message: String) -> void:
+	if _chain_in_flight or not _chain_pending_text.is_empty():
+		_hold_chain("stop")
 	_chain_token += 1
 	_chain_in_flight = false
 	_chain_pending_text = ""
@@ -647,6 +660,8 @@ func _input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed:
 		if event.keycode != KEY_ENTER and event.keycode != KEY_KP_ENTER and event.keycode != KEY_ESCAPE \
 				and not event.echo and not _chain_pending_text.is_empty() and not _chain_in_flight:
+			if not _chain_paused:
+				_hold_chain("pause")
 			_chain_paused = true
 		if event.keycode == KEY_ENTER or event.keycode == KEY_KP_ENTER:
 			if event.shift_pressed and input_buffer.has_focus():
@@ -882,7 +897,37 @@ func _apply_player_instructions(text: String) -> void:
 		action_rules_label.text = ""
 
 
+func _hold_chain(action: String) -> void:
+	if _backend and _backend.has_method("hold_chain"):
+		_backend.hold_chain(action)
+
+
 func _on_state_received(state: Dictionary) -> void:
+	var missed: Array = state.get("missed_ticks", [])
+	if missed.is_empty():
+		_apply_state_received(state)
+		return
+	_replay_missed_ticks(state, missed)
+
+
+## The server played these ticks while the tab was hidden: show them in order, then the response.
+func _replay_missed_ticks(state: Dictionary, missed: Array) -> void:
+	_replaying_missed = true
+	_replay_skip = false
+	_chain_token += 1  # nothing is scheduled until the newest state is applied
+	for i in missed.size():
+		var tick: Dictionary = missed[i]
+		_apply_state_received(tick, true)
+		status_label.text = ChainTiming.catchup_text(i + 1, missed.size())
+		var until := Time.get_ticks_msec() + ChainTiming.catchup_ms(str(tick.get("narrative", "")))
+		while Time.get_ticks_msec() < until and not _replay_skip and is_inside_tree():
+			await get_tree().create_timer(0.1).timeout
+		_replay_skip = false
+	_replaying_missed = false
+	_apply_state_received(state)
+
+
+func _apply_state_received(state: Dictionary, replay: bool = false) -> void:
 	var previous_level := str(_current_state.get("level_name", ""))
 	var arrived_level := str(state.get("level_name", ""))
 	var entered_room := arrived_level != "" and arrived_level != previous_level
@@ -917,6 +962,8 @@ func _on_state_received(state: Dictionary) -> void:
 	_show_narrative(str(state.get("narrative", "")), safety_note)
 
 	_refresh_status_from_state(state)
+	if replay:
+		return  # a missed tick: only what it showed; chain and queue go on with the newest state
 
 	if safety_note and not _chain_in_flight and input_buffer.text.is_empty():
 		input_buffer.text = _last_sent_command  # rejected: keep it to edit

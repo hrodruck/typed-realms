@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from typing import Any
 
@@ -444,3 +445,109 @@ async def test_narration_stream_and_speculation(monkeypatch):
         assert sid not in main_module._speculations
         assert spec.task.cancelled() or spec.task.done()
         assert s3["narrative"]
+
+
+async def _until(cond, seconds: float = 10.0):
+    import asyncio
+    for _ in range(int(seconds / 0.01)):
+        if cond():
+            return
+        await asyncio.sleep(0.01)
+    raise AssertionError("condition not reached")
+
+
+@pytest.mark.asyncio
+async def test_background_chain_plays_on_and_client_catches_up(monkeypatch):
+    """The client stops asking (hidden tab): the server plays the rest, up to TICK_CHAIN_MAX,
+    and the client's next continue hands over the missed ticks in order without playing more."""
+    monkeypatch.setenv("TICK_CHAIN", "on")
+    monkeypatch.setenv("TICK_REACTION_MS", "0")
+    monkeypatch.setenv("TICK_CHAIN_MAX", "3")
+    monkeypatch.setenv("TICK_SPECULATE", "off")
+    monkeypatch.setattr(main_module, "CHAIN_WATCH_SLACK_MS", 0)
+    router = _Scripted([_reply("Tick one.", "two, three"), _reply("Tick two.", "three"),
+                        _reply("Tick three.", "four")], "r")
+    monkeypatch.setattr(main_module, "_get_tick_router", lambda: TickRouter(router, _Scripted([], "s")))
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        sid = (await client.post("/sessions")).json()["session_id"]
+        await client.post(f"/sessions/{sid}/start?use_mock=true")
+        main_module._sessions[sid]["orchestrator"].llm_client = None
+
+        s1 = (await client.post(f"/sessions/{sid}/command", json={"command": "go", "background_chain": True})).json()
+        assert s1["narrative"] == "Tick one." and s1["missed_ticks"] == []
+        await _until(lambda: len(main_module._chain_missed.get(sid, [])) == 2 and sid not in main_module._chain_watch)
+        assert main_module._sessions[sid]["chain_pending"] == ""  # TICK_CHAIN_MAX=3 reached
+
+        back = (await client.post(f"/sessions/{sid}/command",
+                                  json={"command": "x", "continue_chain": True})).json()
+        assert [t["narrative"] for t in back["missed_ticks"]] == ["Tick two."]
+        assert back["narrative"] == "Tick three." and back["pending_actions"] == ""
+        assert back["turn_number"] == s1["turn_number"] + 2 and len(router.prompts) == 3
+        assert sid not in main_module._chain_missed
+
+
+@pytest.mark.asyncio
+async def test_background_chain_pause_stop_and_replace(monkeypatch):
+    monkeypatch.setenv("TICK_CHAIN", "on")
+    monkeypatch.setenv("TICK_REACTION_MS", "3000")
+    monkeypatch.setenv("TICK_SPECULATE", "off")
+    monkeypatch.setattr(main_module, "CHAIN_WATCH_SLACK_MS", 0)
+    router = _Scripted([_reply("A1.", "a2"), _reply("A2.", "a3"),
+                        _reply("B1.", "b2"), _reply("B2.", ""), _reply("Else.", "")], "r")
+    monkeypatch.setattr(main_module, "_get_tick_router", lambda: TickRouter(router, _Scripted([], "s")))
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        sid = (await client.post("/sessions")).json()["session_id"]
+        await client.post(f"/sessions/{sid}/start?use_mock=true")
+        main_module._sessions[sid]["orchestrator"].llm_client = None
+
+        # Pause right away: nothing is played behind the player's back, and continue resumes.
+        await client.post(f"/sessions/{sid}/command", json={"command": "a", "background_chain": True})
+        assert (await client.post(f"/sessions/{sid}/chain", json={"action": "pause"})).json() == {"ok": True}
+        await asyncio.sleep(0.8)
+        assert len(router.prompts) == 1 and not main_module._chain_missed.get(sid)
+        s2 = (await client.post(f"/sessions/{sid}/command",
+                                json={"command": "x", "continue_chain": True})).json()
+        assert s2["narrative"] == "A2." and s2["missed_ticks"] == []
+
+        # Stop: the rest is dropped and nothing more is played.
+        assert (await client.post(f"/sessions/{sid}/chain", json={"action": "stop"})).status_code == 200
+        assert main_module._sessions[sid]["chain_pending"] == ""
+        await asyncio.sleep(0.8)
+        assert len(router.prompts) == 2
+
+        # A new command replaces a chain the server was playing on its own: the tick played in the
+        # background comes back first, then the new command's turn.
+        await client.post(f"/sessions/{sid}/command", json={"command": "b", "background_chain": True})
+        await _until(lambda: len(main_module._chain_missed.get(sid, [])) == 1)
+        s4 = (await client.post(f"/sessions/{sid}/command", json={"command": "else"})).json()
+        assert [t["narrative"] for t in s4["missed_ticks"]] == ["B2."]
+        assert s4["narrative"] == "Else." and s4["pending_actions"] == "" and len(router.prompts) == 5
+
+
+@pytest.mark.asyncio
+async def test_background_chain_needs_the_switch_and_a_capable_client(monkeypatch):
+    monkeypatch.setenv("TICK_CHAIN", "on")
+    monkeypatch.setenv("TICK_BACKGROUND", "off")
+    monkeypatch.setenv("TICK_SPECULATE", "off")
+    monkeypatch.setenv("TICK_REACTION_MS", "0")
+    monkeypatch.setattr(main_module, "CHAIN_WATCH_SLACK_MS", 0)
+    router = _Scripted([_reply("One.", "two"), _reply("Two.", "three")], "r")
+    monkeypatch.setattr(main_module, "_get_tick_router", lambda: TickRouter(router, _Scripted([], "s")))
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        sid = (await client.post("/sessions")).json()["session_id"]
+        await client.post(f"/sessions/{sid}/start?use_mock=true")
+        main_module._sessions[sid]["orchestrator"].llm_client = None
+        await client.post(f"/sessions/{sid}/command", json={"command": "go", "background_chain": True})
+        assert sid not in main_module._chain_watch
+        await asyncio.sleep(0.1)
+        assert len(router.prompts) == 1
+
+        # A client that does not say it takes missed ticks is never played behind its back.
+        monkeypatch.delenv("TICK_BACKGROUND")
+        await client.post(f"/sessions/{sid}/command", json={"command": "go again"})
+        assert sid not in main_module._chain_watch
+        await asyncio.sleep(0.1)
+        assert len(router.prompts) == 2
