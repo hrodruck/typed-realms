@@ -151,6 +151,8 @@ class OpenRouterClient(BaseLLMClient):
     the provider field reasoning_effort, which this endpoint accepts.
     """
 
+    provider = "openrouter"
+
     def __init__(
         self,
         api_url: Optional[str] = None,
@@ -188,6 +190,7 @@ class OpenRouterClient(BaseLLMClient):
             raise ValueError("OPEN_ROUTER_API_KEY environment variable is required")
 
         self._client = httpx.AsyncClient(timeout=timeout)
+        self.last_usage = None
 
     async def generate(self, prompt: str, model: Optional[str] = None) -> str:
         """Send a single user prompt and return the assistant's text response."""
@@ -195,6 +198,7 @@ class OpenRouterClient(BaseLLMClient):
 
     async def generate_with_usage(self, prompt: str, model: Optional[str] = None) -> LLMResult:
         """Like generate(), but also return token usage (estimated if the API omits it)."""
+        self.last_usage = None
         model = model or self.default_model
 
         headers = {
@@ -239,6 +243,7 @@ class OpenRouterClient(BaseLLMClient):
                 result = await _do_post()
                 if attempt > 1:
                     _inc("llm_retries_succeeded_total", 1)
+                self.last_usage = result.usage
                 return result
             except httpx.HTTPStatusError as e:
                 last_err = e
@@ -320,10 +325,13 @@ class OpenRouterClient(BaseLLMClient):
         url = f"{self.api_url.rstrip('/')}/chat/completions"
         _inc("llm_generate_calls_total", 1)
         _evt("llm_generate", model=model, prompt_len=len(prompt), reasoning_effort=effort, stream=True)
-        return await stream_chat_completion(
+        self.last_usage = None
+        result = await stream_chat_completion(
             self._client, url, headers, body, model=model, prompt=prompt, on_text=on_text,
             should_stop=should_stop, max_retries=self.max_retries, retry_base=self.retry_base,
         )
+        self.last_usage = result.usage
+        return result
 
     async def close(self):
         await self._client.aclose()
