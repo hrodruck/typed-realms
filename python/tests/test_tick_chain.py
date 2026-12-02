@@ -118,7 +118,7 @@ def test_routing_behaviors_guide_the_router_not_the_solver():
         "a hostile creature could react, for an attack, a check or a gaze, or when there is "
         "high uncertainty or too much to decide."
     )
-    chess = "When deciding whether to escalate to a better model, always escalate."
+    chess = "When deciding whether to escalate to a better model, never escalate."
     room_levels = (
         "00_one_tool", "one_tool_east", "one_tool_west", "one_tool_medusa", "one_tool_exit"
     )
