@@ -119,7 +119,10 @@ def test_balance_wording(level_repo: LevelRepository):
     assert "casts FirmPath" in levels["founders_cistern"]["Behaviors"]["OrrinEcho"]
     ladder = levels["founders_lightwell"]["Behaviors"]["ServantsLadder"]
     assert "the Hush cannot follow, and treasure does not slow the climb." in ladder
-    assert "too windy to fly up or down" in levels["founders_lightwell"]["Behaviors"]["Shaft"]
+    shaft = levels["founders_lightwell"]["Behaviors"]["Shaft"]
+    assert shaft.startswith("A body needs solid footing; Void and gaps have none.")
+    assert "too windy to fly up or down" in shaft
+    assert "over anything" in levels["founders_cistern"]["Behaviors"]["FirmPath"]
     routing = levels["founders_lightwell"]["Behaviors"]["Routing"]
     assert "flying over a gap" in routing
     assert "using ServantsLadder or FirmPath" in routing

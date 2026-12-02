@@ -28,7 +28,7 @@
     "SunkenChest": "Opening SunkenChest takes one extra Interact while it is under water. Taking the coins adds \"silver coins (treasure)\" to Inventory.state.",
     "CisternEmber": "Taking CisternEmber from DrownedNiche (adjacent Interact) adds \"Cistern Ember\" to Inventory.state.",
     "OrrinEcho": "The first time the player steps onto LowerFloor or looks into the water, OrrinEcho appears on the ledge, raises a hand and casts FirmPath: a solid path stretches over the water to DrownedNiche for a moment, showing the Ember, then fades. The echo is a memory: it cannot hear, be harmed or be held, and it fades at once.",
-    "FirmPath": "FirmPath is a spell: the caster lays a solid path in a straight line up to 3 tiles long for 2 turns. Anyone who can cast it may use it.",
+    "FirmPath": "FirmPath is a spell: the caster lays a solid path in a straight line up to 3 tiles long for 2 turns, over anything. Anyone who can cast it may use it.",
     "SecondValve": "Turning SecondValve (adjacent Interact, no check) drains the cistern slowly over 2 turns and opens FishGate at the same moment."
   },
   "InitialMessage": "You enter a flooded cistern. A dry stone ledge runs along the top of the room; below it, dark water fills the lower floor, and something long and slick moves beneath the surface. In the far corner, an orange glow shines up through the water from a drowned niche. A rusted valve wheel stands on the ledge, beside a pair of barrels and a stack of planks.",
