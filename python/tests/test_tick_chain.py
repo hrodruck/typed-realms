@@ -97,6 +97,12 @@ def test_chain_prompt_only_differs_in_chain_mode():
         "When that action needs the player somewhere else first, such as next to an object, "
         "the first action is a Move toward it, and the original action goes under ### Next Actions."
     ) in chained
+    assert (
+        "Under ### Next Actions put everything the Command still asks for after this tick, "
+        "every remaining step in order, not just the next step. Leave it empty only when the "
+        "Command is fully done. Leaving the room does not end them."
+    ) in chained
+    assert "the rest no longer makes sense" not in chained
 
 
 def test_routing_behaviors_guide_the_router_not_the_solver():
