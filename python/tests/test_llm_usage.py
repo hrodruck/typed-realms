@@ -11,7 +11,13 @@ import pytest
 from core.api.behaviors_moderation import moderate_behaviors
 from core.llm import CelerisClient, LLMResult, LLMUsage
 from core.llm.base import BaseLLMClient
-from core.llm.usage import estimate_usage, usage_from_openai_response
+from core.llm.usage import (
+    cost_usd,
+    estimate_usage,
+    format_cost_usd,
+    price_for_model,
+    usage_from_openai_response,
+)
 
 # Shape returned by Celeris on Nov 13, 2026 (reasoning is part of completion_tokens).
 _CELERIS_BODY: dict[str, Any] = {
@@ -75,6 +81,10 @@ def test_generate_with_usage_returns_text_and_usage():
     assert result.usage.input_tokens == 60
     assert result.usage.output_tokens == 54
     assert result.usage.reasoning_tokens == 48
+    assert client.last_usage is result.usage
+    assert client.provider == "celeris"
+    assert asyncio.run(client.generate("again")) == "391"
+    assert client.last_usage.input_tokens == 60
 
 
 def test_generate_still_returns_plain_text():
@@ -139,3 +149,37 @@ async def test_moderation_without_on_usage_uses_plain_generate():
 def test_estimate_usage_helper():
     usage = estimate_usage("celeris-1", "abcd", "abcdefgh")
     assert (usage.input_tokens, usage.output_tokens, usage.estimated) == (1, 2, True)
+
+
+def test_usage_reads_cached_tokens_from_prompt_details():
+    body = {
+        "model": "meta/muse-ember",
+        "usage": {
+            "prompt_tokens": 1000,
+            "completion_tokens": 20,
+            "prompt_tokens_details": {"cached_tokens": 800},
+            "completion_tokens_details": {"reasoning_tokens": 5},
+        },
+    }
+    usage = usage_from_openai_response(body, "meta/muse-ember", "p", "r")
+    assert usage.input_tokens == 1000
+    assert usage.cached_tokens == 800
+    assert usage.reasoning_tokens == 5
+    assert usage.estimated is False
+
+
+def test_price_table_and_cost_usd():
+    assert price_for_model("celeris-1-magnus") == {"input": 0.20, "output": 0.70, "cached": 0.02}
+    assert price_for_model("meta/muse-ember") == {"input": 0.10, "output": 0.50, "cached": 0.004}
+    assert price_for_model("muse-ember") is not None
+    assert price_for_model("unknown-model") is None
+
+    magnus = LLMUsage("celeris-1-magnus", 1000, 50, 10, False, 200)
+    # 800 fresh * $0.20 + 200 cached * $0.02 + 50 out * $0.70, per million
+    assert abs(cost_usd(magnus) - (800 * 0.20 + 200 * 0.02 + 50 * 0.70) / 1_000_000) < 1e-12
+    ember = LLMUsage("meta/muse-ember", 100, 4, 0, False, 0)
+    assert abs(cost_usd(ember) - (100 * 0.10 + 4 * 0.50) / 1_000_000) < 1e-12
+    assert cost_usd(LLMUsage("mystery-model", 10, 2, 0, False)) is None
+    assert cost_usd(estimate_usage("celeris-1-magnus", "hello", "there")) is None
+    assert format_cost_usd(None) == "null"
+    assert format_cost_usd(0.0000184) == "0.00001840"

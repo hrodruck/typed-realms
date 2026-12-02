@@ -63,11 +63,20 @@ async def generate_text(client: Any, prompt: str, on_text: Optional[Callable[[st
     return (await generate_result(client, prompt, on_text=on_text, should_stop=should_stop))[0]
 
 
+def _remember_usage(client: Any, usage: Any) -> None:
+    """Keep the latest provider usage on the client so disk logs can read last_usage."""
+    try:
+        client.last_usage = usage
+    except Exception:
+        pass
+
+
 async def generate_result(client: Any, prompt: str, on_text: Optional[Callable[[str], Any]] = None,
                           should_stop: Optional[Callable[[str], bool]] = None) -> tuple:
     """(text, stopped). Streams via generate_stream when available and asked for."""
     if (on_text is not None or should_stop is not None) and hasattr(client, "generate_stream"):
         r = await client.generate_stream(prompt, on_text=on_text, should_stop=should_stop)
+        _remember_usage(client, getattr(r, "usage", None))
         return r.text, bool(getattr(r, "stopped", False))
     text = await client.generate(prompt)
     if on_text is not None and text:
@@ -147,6 +156,7 @@ class TurnOrchestrator:
                     initial_prompt, response_text, command="(start)", kind="start",
                     started_at=started_at, latency_ms=round(latency_ms, 2),
                     usage=getattr(self.llm_client, "last_usage", None),
+                    provider=getattr(self.llm_client, "provider", None),
                 )
                 self._llm_turn += 1
             except Exception as e:
@@ -270,6 +280,7 @@ class TurnOrchestrator:
                     solver_ms=round(tick.solver_ms, 2) if escalated else None,
                     tick_latency_ms=tick_latency_ms,
                     usage=call.get("usage"),
+                    provider=call.get("provider"),
                 )
             self._llm_turn += 1
             response_text = tick.text
@@ -293,6 +304,7 @@ class TurnOrchestrator:
                     prompt, response_text, command=player_input, kind=log_kind,
                     started_at=started_at, latency_ms=round(latency_ms, 2),
                     usage=getattr(self.llm_client, "last_usage", None),
+                    provider=getattr(self.llm_client, "provider", None),
                 )
                 self._llm_turn += 1
             except SafetyGuardrailError as e:
@@ -646,6 +658,7 @@ class TurnOrchestrator:
                         prompt, text, command="(arrival)", model=model, kind="arrival",
                         started_at=call_started, latency_ms=call_ms,
                         usage=getattr(client, "last_usage", None),
+                        provider=getattr(client, "provider", None),
                     )
                 except Exception as e:  # safety stop, network error, ...
                     call_ms = round((time.perf_counter() - call_t0) * 1000, 2)
@@ -716,6 +729,7 @@ class TurnOrchestrator:
         solver_ms: Optional[float] = None,
         tick_latency_ms: Optional[float] = None,
         usage: Any = None,
+        provider: Optional[str] = None,
     ) -> None:
         """Best-effort log of one round-trip to the game simulator LLM."""
         try:
@@ -738,6 +752,7 @@ class TurnOrchestrator:
                 solver_ms=solver_ms,
                 tick_latency_ms=tick_latency_ms,
                 usage=usage,
+                provider=provider,
             )
         except Exception as e:
             # Logging must never affect gameplay, but for diagnosis we surface

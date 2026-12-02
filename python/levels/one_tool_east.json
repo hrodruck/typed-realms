@@ -116,6 +116,7 @@
     "Removal": "When something is destroyed, replace it with a remnant rather than deleting it entirely.",
     "LossCondition": "When PlayerBody reaches 0 health, set HasEnded true, HasLost true.",
     "Routing": "When deciding whether to escalate to a better model, resolve the action yourself if the outcome is clear: walking, looking around, examining or taking the stool, cup, blanket or pebbles, and summoning an object while nothing has stirred. Escalate when the poltergeist could react or a check is needed, such as talking to it, offering it something, banishing it, attacking, or asking it to possess a statue, and for using the serum or anything unclear.",
-    "TextStyle": "You may highlight key words in Player View. Use only these forms, and close them the same way: [color=orange]ram[/color], [b]door[/b], [i]whisper[/i]. Color names: red, orange, yellow, green, cyan, blue, purple, pink, gray. Never write [orange] or HTML like </b> or </orange>. Use sparingly; give each color one meaning."
+    "TextStyle": "You may highlight key words in Player View. Use only these forms, and close them the same way: [color=orange]ram[/color], [b]door[/b], [i]whisper[/i]. Color names: red, orange, yellow, green, cyan, blue, purple, pink, gray. Never write [orange] or HTML like </b> or </orange>. Use sparingly; give each color one meaning.",
+    "Narration": "In Player View, describe only what is noteworthy; a routine action such as walking is barely more than \"You move.\" When the player looks, examines, searches, or asks, describe fully."
   }
 }

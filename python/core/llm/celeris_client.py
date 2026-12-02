@@ -152,6 +152,8 @@ class CelerisClient(BaseLLMClient):
             chat_template_kwargs.enable_thinking=false for the fastest replies)
     """
 
+    provider = "celeris"
+
     def __init__(
         self,
         api_url: Optional[str] = None,
@@ -184,6 +186,7 @@ class CelerisClient(BaseLLMClient):
         self._client = httpx.AsyncClient(
             timeout=httpx.Timeout(self.timeout, connect=_CONNECT_TIMEOUT)
         )
+        self.last_usage = None
 
     async def generate(self, prompt: str, model: Optional[str] = None) -> str:
         """Send a single user prompt and return the assistant's text response."""
@@ -207,6 +210,7 @@ class CelerisClient(BaseLLMClient):
         CELERIS_THINKING / CELERIS_REASONING_EFFORT settings apply (game turns).
         Other models (celeris-1, used by moderation) never get reasoning fields.
         """
+        self.last_usage = None
         model = model or self.default_model
         chat = messages if messages else [{"role": "user", "content": prompt}]
         if messages:
@@ -238,6 +242,7 @@ class CelerisClient(BaseLLMClient):
                 result = await _do_post()
                 if attempt > 1:
                     _inc("llm_retries_succeeded_total", 1)
+                self.last_usage = result.usage
                 return result
             except httpx.HTTPStatusError as e:
                 last_err = e
@@ -318,11 +323,14 @@ class CelerisClient(BaseLLMClient):
         url = f"{self.api_url.rstrip('/')}/chat/completions"
         _inc("llm_generate_calls_total", 1)
         _evt("llm_generate", model=model, prompt_len=len(prompt), timeout_s=self.timeout, stream=True)
-        return await stream_chat_completion(
+        self.last_usage = None
+        result = await stream_chat_completion(
             self._client, url, headers, self._body(model, [{"role": "user", "content": prompt}]),
             model=model, prompt=prompt, on_text=on_text, should_stop=should_stop,
             max_retries=self.max_retries, retry_base=self.retry_base,
         )
+        self.last_usage = result.usage
+        return result
 
     async def close(self):
         await self._client.aclose()
