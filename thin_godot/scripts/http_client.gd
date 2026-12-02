@@ -346,11 +346,20 @@ func send_player_command(text: String, continue_chain: bool = false) -> void:
 	_turn_in_flight = true
 	thinking_changed.emit(true)
 	var request_id := "%d-%d" % [Time.get_unix_time_from_system() * 1000, randi()]
-	var body := {"command": text.substr(0, 500), "request_id": request_id}
+	var body := {"command": text.substr(0, 500), "request_id": request_id, "background_chain": true}
 	if continue_chain:
 		body["continue_chain"] = true
 	_enqueue_game_request("command", HTTPClient.METHOD_POST, "/sessions/%s/command" % session_id, body)
 	_start_narration_stream(request_id)
+
+
+## Tell the server the player paused ("pause") or stopped ("stop") the chain, so it does not keep
+## playing it in the background (it does that when this tab stops asking for ticks). Best effort:
+## a failure is silent.
+func hold_chain(action: String) -> void:
+	if session_id.is_empty():
+		return
+	_enqueue_tools_request("chain_hold", HTTPClient.METHOD_POST, "/sessions/%s/chain" % session_id, {"action": action})
 
 
 const NarrationStream := preload("res://scripts/narration_stream.gd")
@@ -578,6 +587,7 @@ func _pump_tools_queue() -> void:
 	var url = backend_url + endpoint
 	var headers: PackedStringArray = ["X-Game-Token: " + game_client_token, PROTOCOL_HEADER]
 	var err: Error = OK
+	var silent: bool = _tools_pending_type == "chain_hold"
 	_tools_http_busy = true
 	if method == HTTPClient.METHOD_GET:
 		err = _tools_http.request(url, headers, HTTPClient.METHOD_GET)
@@ -591,7 +601,8 @@ func _pump_tools_queue() -> void:
 			call_deferred("_pump_tools_queue")
 			return
 		_tools_pending_type = ""
-		error_occurred.emit("Game request failed: " + str(err))
+		if not silent:
+			error_occurred.emit("Game request failed: " + str(err))
 
 
 func _finish_tools_request() -> void:
@@ -674,6 +685,8 @@ func _cheat_mode_error_message(response_code: int, json: Variant, raw_text: Stri
 func _on_tools_request_completed(result: int, response_code: int, headers: PackedStringArray, body: PackedByteArray) -> void:
 	var req_type := _tools_pending_type
 	_finish_tools_request()
+	if req_type == "chain_hold":
+		return  # best effort, nothing to show
 	if req_type == "play_from_start":
 		# Never an error popup: the editor falls back to the local entrypoint list.
 		var parsed = JSON.parse_string(body.get_string_from_utf8()) if result == HTTPRequest.RESULT_SUCCESS else null

@@ -19,7 +19,7 @@ import os
 import re
 import time
 from contextlib import asynccontextmanager
-from typing import Any, Dict
+from typing import Any, Dict, Literal
 
 from pydantic import BaseModel, Field
 
@@ -34,6 +34,7 @@ from core.engine.tick_chain import (
     create_tick_router,
     max_ticks as tick_max_ticks,
     reaction_window_ms as tick_reaction_window_ms,
+    background_enabled as tick_background_enabled,
     speculation_enabled as tick_speculation_enabled,
     tick_chain_enabled,
 )
@@ -795,6 +796,7 @@ async def start_session(
     entry["chain_pending"] = ""
     entry["chain_tick"] = 0
     _cancel_speculation(session_id)
+    _forget_background_chain(session_id)
 
     chosen_level = (starting_level or DEFAULT_STARTING_LEVEL or "01_treasure_dungeon").strip()
     if not orchestrator.session._resolve_level_template(chosen_level):
@@ -847,6 +849,7 @@ async def close_session(
         raise HTTPException(status_code=401, detail="Invalid client token")
     closed = _sessions.pop(session_id, None) is not None
     _cancel_speculation(session_id)
+    _forget_background_chain(session_id)
     _narration_feeds.pop(session_id, None)
     _turn_locks.pop(session_id, None)
     await asyncio.to_thread(_session_store.delete, session_id)
@@ -886,6 +889,31 @@ async def send_command(
 
 
 async def _play_command(
+    session_id: str, entry: Dict[str, Any], body: CommandRequest, use_mock: bool
+) -> RenderState:
+    """A command from the client. It takes the chain back from the server's background play:
+    ticks the server played meanwhile come back in missed_ticks (a continue_chain with such
+    ticks plays nothing new; it only hands them over)."""
+    _disarm_chain_watch(session_id)
+    _chain_hold.pop(session_id, None)
+    if body.background_chain:
+        _chain_clients.add(session_id)
+    else:
+        _chain_clients.discard(session_id)
+    missed = _chain_missed.pop(session_id, [])
+    if missed and body.continue_chain and not entry.get("run_ended"):
+        state = missed.pop()
+        if not entry.get("chain_pending"):  # stopped after that tick was played
+            state.pending_actions = ""
+        state.missed_ticks = [m.model_dump(exclude={"missed_ticks"}) for m in missed]
+        _arm_chain_watch(session_id, state, use_mock)  # still pending: the client may leave again
+        return state
+    state = await _play_tick(session_id, entry, body, use_mock)
+    state.missed_ticks = [m.model_dump(exclude={"missed_ticks"}) for m in missed]
+    return state
+
+
+async def _play_tick(
     session_id: str, entry: Dict[str, Any], body: CommandRequest, use_mock: bool
 ) -> RenderState:
     orchestrator: TurnOrchestrator = entry["orchestrator"]
@@ -996,6 +1024,14 @@ async def _play_command(
             # No speculation after a level transition: the arrival just changed the room.
             if not use_mock and tick_speculation_enabled() and not result.get("new_level"):
                 _start_speculation(session_id, orchestrator, next_actions)
+    hold = _chain_hold.get(session_id)
+    if hold == "stop":  # stopped while this tick was in flight: the tick stands, the rest is dropped
+        entry["chain_pending"] = ""
+        entry["chain_tick"] = 0
+        state.pending_actions = ""
+        _cancel_speculation(session_id)
+    elif not hold:
+        _arm_chain_watch(session_id, state, use_mock)
     return state
 
 
@@ -1100,6 +1136,121 @@ def _start_speculation(session_id: str, orchestrator: TurnOrchestrator, command:
     # A discarded speculation's error must not surface as "exception never retrieved".
     spec.task.add_done_callback(lambda t: t.cancelled() or t.exception())
     _speculations[session_id] = spec
+
+
+# ----------------------------------------------------------------------------
+# Background chain play (runtime only, never persisted)
+#
+# A hidden browser tab pauses the game client, so it stops asking for the next tick. After every
+# tick that leaves actions pending, the server therefore arms a watch: if the client has not
+# asked for the next tick by the time its reaction window (plus reading time and a little
+# slack) is over, the server plays it itself, tick after tick, with the same logic as a client
+# request (speculation, arrival, TICK_CHAIN_MAX). Each such tick's state is kept in order in
+# _chain_missed and handed over with the client's next command (see _play_command).
+# Any client command takes the chain back (the watch is dropped). Pause / stop (POST
+# /sessions/{id}/chain) stop the watch too; a tick already in flight still finishes and is kept.
+# ----------------------------------------------------------------------------
+
+CHAIN_WATCH_SLACK_MS = 2000  # network and timer jitter on top of the client's own window
+_CLIENT_READ_MS_PER_CHAR = 15  # same allowance as thin_godot/scripts/chain_timing.gd
+_CLIENT_READ_MAX_MS = 3000
+
+_chain_missed: Dict[str, list[RenderState]] = {}
+_chain_hold: Dict[str, str] = {}  # "pause" | "stop": the player held the chain; no background play
+_chain_clients: set[str] = set()  # sessions whose client takes missed ticks and reports pause/stop
+
+
+class _ChainWatch:
+    def __init__(self) -> None:
+        self.task: asyncio.Task | None = None
+        self.playing = False
+
+
+_chain_watch: Dict[str, _ChainWatch] = {}
+
+
+def _disarm_chain_watch(session_id: str) -> None:
+    watch = _chain_watch.pop(session_id, None)
+    if watch is not None and watch.task is not None and not watch.playing:
+        watch.task.cancel()  # a tick already in flight is never cut short
+
+
+def _forget_background_chain(session_id: str) -> None:
+    _disarm_chain_watch(session_id)
+    _chain_missed.pop(session_id, None)
+    _chain_hold.pop(session_id, None)
+    _chain_clients.discard(session_id)
+
+
+def _chain_watch_delay(state: RenderState) -> float:
+    window = state.reaction_window_ms
+    if window > 0:
+        window += min(len(state.narrative or "") * _CLIENT_READ_MS_PER_CHAR, _CLIENT_READ_MAX_MS)
+    return (window + CHAIN_WATCH_SLACK_MS) / 1000.0
+
+
+def _arm_chain_watch(session_id: str, state: RenderState, use_mock: bool) -> None:
+    _disarm_chain_watch(session_id)
+    if (use_mock or not state.pending_actions or not tick_background_enabled()
+            or session_id not in _chain_clients):
+        return
+    watch = _ChainWatch()
+    watch.task = asyncio.create_task(_background_tick(session_id, watch, _chain_watch_delay(state)))
+    _chain_watch[session_id] = watch
+
+
+async def _background_tick(session_id: str, watch: _ChainWatch, delay: float) -> None:
+    try:
+        await asyncio.sleep(delay)
+        async with _turn_lock(session_id):
+            entry = _find_session(session_id)
+            if (entry is None or _chain_watch.get(session_id) is not watch or _draining
+                    or not entry.get("chain_pending")):
+                return  # the client took over, the chain was held, or the server is going down
+            watch.playing = True
+            body = CommandRequest(command="(chain)", continue_chain=True)
+            state = await _play_tick(session_id, entry, body, False)
+            _chain_missed.setdefault(session_id, []).append(state)
+            await _persist_session(session_id)
+    except asyncio.CancelledError:
+        raise
+    except Exception as e:
+        print(f"[PromptWarrior] background chain tick failed: {e!r}")
+    finally:
+        if _chain_watch.get(session_id) is watch:
+            _chain_watch.pop(session_id, None)
+
+
+class ChainHoldRequest(BaseModel):
+    action: Literal["pause", "stop"]
+
+
+@app.post("/sessions/{session_id}/chain")
+async def hold_chain(
+    session_id: str,
+    body: ChainHoldRequest,
+    x_game_token: str | None = None,
+    x_game_token_header: str | None = Header(default=None, alias="X-Game-Token"),
+) -> dict:
+    """The player paused or stopped the chain: the server stops playing it in the background.
+
+    pause keeps the remaining actions (continue_chain resumes them); stop drops them. A tick
+    already in flight still finishes; its state is delivered with the next command. Any
+    command, or the next continue_chain, lifts the hold.
+    """
+    provided = x_game_token or x_game_token_header
+    if GAME_CLIENT_TOKEN and provided != GAME_CLIENT_TOKEN:
+        raise HTTPException(status_code=401, detail="Invalid client token")
+    entry = _find_session(session_id)
+    if entry is None:
+        raise HTTPException(status_code=404, detail="Unknown session_id")
+    _disarm_chain_watch(session_id)
+    _chain_hold[session_id] = body.action
+    if body.action == "stop":
+        entry["chain_pending"] = ""
+        entry["chain_tick"] = 0
+        _cancel_speculation(session_id)
+    return {"ok": True}
 
 
 @app.get("/sessions/{session_id}/narration")

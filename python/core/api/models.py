@@ -22,6 +22,12 @@ class CommandRequest(BaseModel):
         description="Tick-chain mode: play the next tick of the pending chain (the server keeps "
         "its text; command is ignored). A normal command replaces the chain.",
     )
+    background_chain: bool = Field(
+        default=False,
+        description="The client can take ticks the server played in the background (missed_ticks) "
+        "and tells the server when the player pauses or stops. Only then does the server play a "
+        "chain on by itself when the client stops asking.",
+    )
 
 
 class SessionCreateResponse(BaseModel):
@@ -71,6 +77,9 @@ class RenderState(BaseModel):
     pending_actions: str = ""
     chain_tick: int = 0
     reaction_window_ms: int = 0
+    # Ticks the server played in the background while the client was away (hidden tab), oldest
+    # first; the state itself is the newest. Earlier states only, each as a plain RenderState dict.
+    missed_ticks: list[dict[str, Any]] = Field(default_factory=list)
 
     # Internal/debug only — thin client should ignore these for display
     level_name: Optional[str] = None
