@@ -23,7 +23,8 @@
     "Inventory": "Inventory.state is a JSON list of strings. Add or remove an item by parsing that list and writing it back. Do not duplicate an item. Only an item listed in Inventory.state can be used, thrown, or given; an item the player does not carry cannot be used. Picking something up moves it from the grid into the inventory: remove it from its grid cell in Grid Delta and add it to Inventory.state on the same turn. Dropping or giving an item removes it from Inventory.state.",
     "Sprites": "Sprite descriptions stay mild: never blood, gore, wounds, injuries, corpses, or body parts; show the dead or hurt as fallen, still, or cracked stone.",
     "PlayerView": "End every Player View with two lines: \"Health: You <cur>/<max>, <creature> <cur>/<max>, …\" for PlayerBody and every living creature with health that is not hidden or invisible, read from state; then \"Your inventory now has: <items>\" listing Inventory.state (\"Your inventory now has: nothing\" if empty). Only a Tip line may follow them.",
-    "TextStyle": "You may highlight key words in Player View. Use only these forms, and close them the same way: [color=orange]ram[/color], [b]door[/b], [i]whisper[/i]. Color names: red, orange, yellow, green, cyan, blue, purple, pink, gray. Never write [orange] or HTML like </b> or </orange>. Use sparingly; give each color one meaning."
+    "TextStyle": "You may highlight key words in Player View. Use only these forms, and close them the same way: [color=orange]ram[/color], [b]door[/b], [i]whisper[/i]. Color names: red, orange, yellow, green, cyan, blue, purple, pink, gray. Never write [orange] or HTML like </b> or </orange>. Use sparingly; give each color one meaning.",
+    "Narration": "In Player View, describe only what is noteworthy; a routine action such as walking is barely more than \"You move.\" When the player looks, examines, searches, or asks, describe fully."
   },
   "Entrypoint": true,
   "Grid": [
