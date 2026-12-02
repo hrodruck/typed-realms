@@ -352,7 +352,8 @@ async def test_router_stream_is_cut_on_true_and_solver_runs():
             self.chunks = chunks
             self.read = 0
 
-        async def generate_stream(self, prompt, model=None, *, on_text=None, should_stop=None):
+        async def generate_stream(self, prompt, model=None, *, on_text=None, should_stop=None,
+                                  on_stop=None):
             from core.llm.usage import LLMResult, LLMUsage
             self.prompts.append(prompt)
             text = ""
@@ -362,6 +363,10 @@ async def test_router_stream_is_cut_on_true_and_solver_runs():
                 if on_text:
                     on_text(text)
                 if should_stop and should_stop(text):
+                    if on_stop:
+                        out = on_stop(text)
+                        if asyncio.iscoroutine(out) or asyncio.isfuture(out):
+                            await out
                     return LLMResult(text, LLMUsage("m", 1, 1), stopped=True)
             return LLMResult(text, LLMUsage("m", 1, 1))
 
@@ -408,6 +413,36 @@ async def test_openrouter_stream_cuts_on_wrapped_true():
     assert "You should not see this" not in result.text
     assert views == ["", ""]
     await client.close()
+
+
+@pytest.mark.asyncio
+async def test_escalated_router_stream_keeps_provider_usage():
+    """An early True cut must still record the usage chunk that follows the content."""
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, content=_sse(
+            ["True", " because you should not see this"],
+            {"prompt_tokens": 5915, "completion_tokens": 8,
+             "completion_tokens_details": {"reasoning_tokens": 2}},
+        ), headers={"content-type": "text/event-stream"})
+
+    router = OpenRouterClient(
+        api_key="k", api_url="https://example.invalid/v1",
+        default_model="meta/muse-ember", reasoning_effort="minimal",
+    )
+    router.provider = "openrouter"
+    router._client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    solver = _Scripted([_reply("You force it.", "")], "celeris-1-magnus")
+    tick = await TickRouter(router, solver).resolve("P", "P+R")
+    assert tick.route == "escalated" and tick.router_cut
+    assert tick.router_reply == "True"
+    assert "because" not in tick.router_reply
+    assert tick.router_usage is not None and tick.router_usage.estimated is False
+    assert tick.router_usage.input_tokens == 5915
+    assert tick.router_usage.output_tokens == 8
+    assert tick.router_usage.reasoning_tokens == 2
+    assert router.last_usage is tick.router_usage
+    assert solver.prompts == ["P"]
+    await router.close()
 
 
 @pytest.mark.asyncio
