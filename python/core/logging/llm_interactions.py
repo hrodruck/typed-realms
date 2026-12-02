@@ -21,7 +21,7 @@ from __future__ import annotations
 import re
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Optional
+from typing import Any, Optional
 
 
 # One-time guards (module level)
@@ -85,6 +85,31 @@ def _write_text_safely(path: Path, content: str) -> None:
         print(f"[LLMLogger] WARNING: failed to write log file {path}: {e}")
 
 
+def _fmt_ms(value: Any) -> str:
+    return f"{float(value):.2f}"
+
+
+def _usage_meta_lines(usage: Any) -> list[str]:
+    """Token fields from an LLMUsage (or similar), if the provider already reported them."""
+    if usage is None:
+        return []
+    def _get(name: str, default: Any = None) -> Any:
+        if isinstance(usage, dict):
+            return usage.get(name, default)
+        return getattr(usage, name, default)
+
+    lines: list[str] = []
+    for key in ("input_tokens", "output_tokens", "reasoning_tokens", "cached_tokens"):
+        val = _get(key)
+        if val is None:
+            continue
+        lines.append(f"{key}: {val}")
+    estimated = _get("estimated")
+    if estimated is not None:
+        lines.append(f"usage_estimated: {str(bool(estimated)).lower()}")
+    return lines
+
+
 def log_llm_interaction(
     session_id: str,
     *,
@@ -94,6 +119,15 @@ def log_llm_interaction(
     command: Optional[str] = None,
     error: Optional[str] = None,
     model: Optional[str] = None,
+    kind: Optional[str] = None,
+    started_at: Optional[str] = None,
+    latency_ms: Optional[float] = None,
+    role: Optional[str] = None,
+    escalated: Optional[bool] = None,
+    router_ms: Optional[float] = None,
+    solver_ms: Optional[float] = None,
+    tick_latency_ms: Optional[float] = None,
+    usage: Any = None,
 ) -> None:
     """
     Record one complete (or failed) round-trip with the game LLM.
@@ -120,6 +154,25 @@ def log_llm_interaction(
     cmd_label = _sanitize_for_fs(cmd, max_len=48) if cmd else "start"
     turn_label = f"{turn:03d}_{cmd_label}"
 
+    extra: list[str] = []
+    if kind:
+        extra.append(f"kind: {kind}")
+    if started_at:
+        extra.append(f"started_at: {started_at}")
+    if latency_ms is not None:
+        extra.append(f"latency_ms: {_fmt_ms(latency_ms)}")
+    if role:
+        extra.append(f"role: {role}")
+    if escalated is not None:
+        extra.append(f"escalated: {str(bool(escalated)).lower()}")
+    if router_ms is not None:
+        extra.append(f"router_ms: {_fmt_ms(router_ms)}")
+    if solver_ms is not None:
+        extra.append(f"solver_ms: {_fmt_ms(solver_ms)}")
+    if tick_latency_ms is not None:
+        extra.append(f"tick_latency_ms: {_fmt_ms(tick_latency_ms)}")
+    extra.extend(_usage_meta_lines(usage))
+
     # --- interactions.log (master chronological file) ---
     header = f"\n{'='*70}\n"
     header += f"[{ts}] SESSION={session_id} TURN={turn}"
@@ -130,6 +183,8 @@ def log_llm_interaction(
     if error:
         header += " [ERROR]"
     header += "\n"
+    if extra:
+        header += "\n".join(extra) + "\n"
 
     block = header
     block += f"--- PROMPT (len={len(prompt)}) ---\n"
@@ -166,5 +221,6 @@ def log_llm_interaction(
         f"prompt_len: {len(prompt)}",
         f"response_len: {len(response) if response else 0}",
         f"error: {error or ''}",
+        *extra,
     ]
     _write_text_safely(prefix.with_name(prefix.name + "_meta.txt"), "\n".join(meta_lines) + "\n")
