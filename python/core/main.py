@@ -914,7 +914,8 @@ async def _play_command(
 
 
 async def _play_tick(
-    session_id: str, entry: Dict[str, Any], body: CommandRequest, use_mock: bool
+    session_id: str, entry: Dict[str, Any], body: CommandRequest, use_mock: bool,
+    log_kind: str = "tick",
 ) -> RenderState:
     orchestrator: TurnOrchestrator = entry["orchestrator"]
     entry["last_activity"] = time.time()
@@ -964,6 +965,7 @@ async def _play_tick(
                 chain=chain,
                 tick_router=None if (use_mock or not chain) else _get_tick_router(),
                 on_narration=feed.publish,
+                log_kind=log_kind,
             )
     finally:
         feed.finish()
@@ -1131,7 +1133,8 @@ def _start_speculation(session_id: str, orchestrator: TurnOrchestrator, command:
     _cancel_speculation(session_id)
     spec = _Speculation(command, orchestrator.state_fingerprint())
     spec.task = asyncio.create_task(
-        orchestrator.compute_turn(command, chain=True, tick_router=router, on_narration=spec.on_narration)
+        orchestrator.compute_turn(command, chain=True, tick_router=router,
+                                 on_narration=spec.on_narration, log_kind="speculation")
     )
     # A discarded speculation's error must not surface as "exception never retrieved".
     spec.task.add_done_callback(lambda t: t.cancelled() or t.exception())
@@ -1209,7 +1212,7 @@ async def _background_tick(session_id: str, watch: _ChainWatch, delay: float) ->
                 return  # the client took over, the chain was held, or the server is going down
             watch.playing = True
             body = CommandRequest(command="(chain)", continue_chain=True)
-            state = await _play_tick(session_id, entry, body, False)
+            state = await _play_tick(session_id, entry, body, False, log_kind="background")
             _chain_missed.setdefault(session_id, []).append(state)
             await _persist_session(session_id)
     except asyncio.CancelledError:
