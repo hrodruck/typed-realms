@@ -11,6 +11,7 @@ import inspect
 import json
 import re
 import time
+from datetime import datetime, timezone
 
 from .session import GameSession
 from ..parser import ResponseParser
@@ -133,18 +134,28 @@ class TurnOrchestrator:
         initial_prompt = self.session.start_run(starting_level=starting_level)
         self._last_prompt_sent = initial_prompt
 
+        started_at = datetime.now(timezone.utc).isoformat(timespec="milliseconds")
         t0 = time.perf_counter()
         if use_mock or self.llm_client is None:
             response_text = self._get_mock_initial_response()
+            latency_ms = (time.perf_counter() - t0) * 1000
         else:
             try:
                 response_text = await self.llm_client.generate(initial_prompt)
-                self._log_llm_interaction(initial_prompt, response_text, command="(start)")
+                latency_ms = (time.perf_counter() - t0) * 1000
+                self._log_llm_interaction(
+                    initial_prompt, response_text, command="(start)", kind="start",
+                    started_at=started_at, latency_ms=round(latency_ms, 2),
+                    usage=getattr(self.llm_client, "last_usage", None),
+                )
                 self._llm_turn += 1
             except Exception as e:
-                self._log_llm_interaction(initial_prompt, None, command="(start)", error=str(e))
+                latency_ms = (time.perf_counter() - t0) * 1000
+                self._log_llm_interaction(
+                    initial_prompt, None, command="(start)", error=str(e), kind="start",
+                    started_at=started_at, latency_ms=round(latency_ms, 2),
+                )
                 raise
-        latency_ms = (time.perf_counter() - t0) * 1000
 
         self._last_response_text = response_text
 
@@ -181,6 +192,7 @@ class TurnOrchestrator:
         chain: bool = False,
         tick_router: Optional[Any] = None,
         on_narration: Optional[Callable[[str], Any]] = None,
+        log_kind: str = "tick",
     ) -> Dict[str, Any]:
         """Process one player command and handle potential level transitions.
 
@@ -191,7 +203,8 @@ class TurnOrchestrator:
         """
         self.session.backup_for_recompute(player_input)
         call = await self.compute_turn(player_input, use_mock=use_mock, chain=chain,
-                                       tick_router=tick_router, on_narration=on_narration)
+                                       tick_router=tick_router, on_narration=on_narration,
+                                       log_kind=log_kind)
         return await self.apply_turn(player_input, call, use_mock=use_mock, on_narration=on_narration)
 
     def state_fingerprint(self) -> str:
@@ -207,6 +220,7 @@ class TurnOrchestrator:
         chain: bool = False,
         tick_router: Optional[Any] = None,
         on_narration: Optional[Callable[[str], Any]] = None,
+        log_kind: str = "tick",
     ) -> Dict[str, Any]:
         """The LLM half of a turn: build the prompt and get the reply, without touching the world.
 
@@ -218,6 +232,7 @@ class TurnOrchestrator:
         tick_info: Dict[str, Any] = {}
         narration = _NarrationRelay(on_narration)
 
+        started_at = datetime.now(timezone.utc).isoformat(timespec="milliseconds")
         t0 = time.perf_counter()
         if use_mock or (self.llm_client is None and tick_router is None):
             response_text = self._get_mock_turn_response(player_input)
@@ -228,15 +243,34 @@ class TurnOrchestrator:
             try:
                 tick = await tick_router.resolve(prompt, router_prompt, on_text=narration.feed)
             except SafetyGuardrailError as e:
-                self._log_llm_interaction(prompt, None, command=player_input, error=str(e))
+                self._log_llm_interaction(
+                    prompt, None, command=player_input, error=str(e), kind=log_kind,
+                    started_at=started_at, latency_ms=round((time.perf_counter() - t0) * 1000, 2),
+                )
                 return {"safety": self._safety_result(prompt, t0)}
             except Exception as e:
-                self._log_llm_interaction(router_prompt, None, command=player_input, error=str(e))
+                self._log_llm_interaction(
+                    router_prompt, None, command=player_input, error=str(e), kind=log_kind,
+                    started_at=started_at, latency_ms=round((time.perf_counter() - t0) * 1000, 2),
+                )
                 raise
+            escalated = tick.route == "escalated"
+            tick_latency_ms = round(tick.router_ms + tick.solver_ms, 2)
             for call in tick.calls:
                 label = player_input if call["role"] == "solver" else f"{player_input} [router]"
-                self._log_llm_interaction(call["prompt"], call["response"], command=label,
-                                          model=call.get("model"))
+                call_ms = call.get("latency_ms")
+                self._log_llm_interaction(
+                    call["prompt"], call["response"], command=label,
+                    model=call.get("model"), kind=log_kind,
+                    started_at=call.get("started_at"),
+                    latency_ms=round(call_ms, 2) if call_ms is not None else None,
+                    role=call.get("role"),
+                    escalated=escalated,
+                    router_ms=round(tick.router_ms, 2),
+                    solver_ms=round(tick.solver_ms, 2) if escalated else None,
+                    tick_latency_ms=tick_latency_ms,
+                    usage=call.get("usage"),
+                )
             self._llm_turn += 1
             response_text = tick.text
             tick_info = {
@@ -254,13 +288,24 @@ class TurnOrchestrator:
                 response_text = await generate_text(
                     self.llm_client, prompt, on_text=narration.feed if on_narration else None
                 )
-                self._log_llm_interaction(prompt, response_text, command=player_input)
+                latency_ms = (time.perf_counter() - t0) * 1000
+                self._log_llm_interaction(
+                    prompt, response_text, command=player_input, kind=log_kind,
+                    started_at=started_at, latency_ms=round(latency_ms, 2),
+                    usage=getattr(self.llm_client, "last_usage", None),
+                )
                 self._llm_turn += 1
             except SafetyGuardrailError as e:
-                self._log_llm_interaction(prompt, None, command=player_input, error=str(e))
+                self._log_llm_interaction(
+                    prompt, None, command=player_input, error=str(e), kind=log_kind,
+                    started_at=started_at, latency_ms=round((time.perf_counter() - t0) * 1000, 2),
+                )
                 return {"safety": self._safety_result(prompt, t0)}
             except Exception as e:
-                self._log_llm_interaction(prompt, None, command=player_input, error=str(e))
+                self._log_llm_interaction(
+                    prompt, None, command=player_input, error=str(e), kind=log_kind,
+                    started_at=started_at, latency_ms=round((time.perf_counter() - t0) * 1000, 2),
+                )
                 raise
         return {
             "prompt": prompt,
@@ -358,7 +403,7 @@ class TurnOrchestrator:
         if not self.session.last_player_input:
             return {"error": "No previous input to recompute"}
 
-        return await self.process_command(self.session.last_player_input)
+        return await self.process_command(self.session.last_player_input, log_kind="recompute")
 
     # ------------------------------------------------------------------
     # Turn Repro Snapshots support
@@ -592,11 +637,22 @@ class TurnOrchestrator:
                 problem = "no model is configured for the arrival call"
                 break
             else:
+                call_started = datetime.now(timezone.utc).isoformat(timespec="milliseconds")
+                call_t0 = time.perf_counter()
                 try:
                     text = await generate_text(client, prompt, on_text=relay.feed if on_narration else None)
-                    self._log_llm_interaction(prompt, text, command="(arrival)", model=model)
+                    call_ms = round((time.perf_counter() - call_t0) * 1000, 2)
+                    self._log_llm_interaction(
+                        prompt, text, command="(arrival)", model=model, kind="arrival",
+                        started_at=call_started, latency_ms=call_ms,
+                        usage=getattr(client, "last_usage", None),
+                    )
                 except Exception as e:  # safety stop, network error, ...
-                    self._log_llm_interaction(prompt, None, command="(arrival)", error=str(e), model=model)
+                    call_ms = round((time.perf_counter() - call_t0) * 1000, 2)
+                    self._log_llm_interaction(
+                        prompt, None, command="(arrival)", error=str(e), model=model,
+                        kind="arrival", started_at=call_started, latency_ms=call_ms,
+                    )
                     text, problem = "", f"the call failed ({e})"
                     continue
             if not re.search(r"###\s*Player View", text or "", re.IGNORECASE):
@@ -651,6 +707,15 @@ class TurnOrchestrator:
         command: Optional[str] = None,
         error: Optional[str] = None,
         model: Optional[str] = None,
+        kind: Optional[str] = None,
+        started_at: Optional[str] = None,
+        latency_ms: Optional[float] = None,
+        role: Optional[str] = None,
+        escalated: Optional[bool] = None,
+        router_ms: Optional[float] = None,
+        solver_ms: Optional[float] = None,
+        tick_latency_ms: Optional[float] = None,
+        usage: Any = None,
     ) -> None:
         """Best-effort log of one round-trip to the game simulator LLM."""
         try:
@@ -664,6 +729,15 @@ class TurnOrchestrator:
                 command=command,
                 error=error,
                 model=model,
+                kind=kind,
+                started_at=started_at,
+                latency_ms=latency_ms,
+                role=role,
+                escalated=escalated,
+                router_ms=router_ms,
+                solver_ms=solver_ms,
+                tick_latency_ms=tick_latency_ms,
+                usage=usage,
             )
         except Exception as e:
             # Logging must never affect gameplay, but for diagnosis we surface

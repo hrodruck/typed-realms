@@ -21,6 +21,7 @@ from __future__ import annotations
 import os
 import re
 import time
+from datetime import datetime, timezone
 from dataclasses import dataclass, field
 from typing import Any, Callable, Optional
 
@@ -165,23 +166,30 @@ class TickRouter:
         the router's; escalated ones: the solver's). Clients without streaming just reply."""
         from .orchestrator import generate_result
 
+        started_at = datetime.now(timezone.utc).isoformat(timespec="milliseconds")
         t0 = time.perf_counter()
         reply, cut = await generate_result(
             self.router, router_prompt, on_text=on_text, should_stop=router_clearly_escalates
         )
         router_ms = (time.perf_counter() - t0) * 1000
         router_usage = getattr(self.router, "last_usage", None)
-        calls = [{"role": "router", "prompt": router_prompt, "response": reply, "model": self.router_model}]
+        calls = [{"role": "router", "prompt": router_prompt, "response": reply,
+                  "model": self.router_model, "started_at": started_at, "latency_ms": router_ms,
+                  "usage": router_usage}]
         if not router_escalates(reply):
             return TickResult(reply, ROUTE_SIMPLE, self.router_model, router_ms,
                               router_reply=reply, router_usage=router_usage, calls=calls)
+        solver_started_at = datetime.now(timezone.utc).isoformat(timespec="milliseconds")
         t1 = time.perf_counter()
         text, _ = await generate_result(self.solver, prompt, on_text=on_text)
         solver_ms = (time.perf_counter() - t1) * 1000
-        calls.append({"role": "solver", "prompt": prompt, "response": text, "model": self.solver_model})
+        solver_usage = getattr(self.solver, "last_usage", None)
+        calls.append({"role": "solver", "prompt": prompt, "response": text,
+                      "model": self.solver_model, "started_at": solver_started_at,
+                      "latency_ms": solver_ms, "usage": solver_usage})
         return TickResult(text, ROUTE_ESCALATED, self.solver_model, router_ms, solver_ms,
                           router_reply=reply, router_usage=router_usage,
-                          solver_usage=getattr(self.solver, "last_usage", None), calls=calls,
+                          solver_usage=solver_usage, calls=calls,
                           router_cut=cut)
 
     async def close(self) -> None:
