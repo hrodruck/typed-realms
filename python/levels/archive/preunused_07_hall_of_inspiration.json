@@ -1,0 +1,230 @@
+{
+  "Behaviors": {
+    "ActionValidity": "Allow plausible actions in a fantasy dungeon given the visible properties of objects, entities and environment, even if they create new effects or change the grid; resolve them with the existing rules (RandomData, damage, state, Grid Delta, Optional Object Updates, Removal). Reject: physically impossible actions without the needed means (walking through walls, lifting a building, phasing through floors); actions contradicting an established rule; inventing undefined powers, creating items from nothing, or bypassing core mechanics without justification; exploits (infinite loops, duplication, breaking game state). Creative but grounded uses of the environment, carried items or objects (improvised tools, striking, pushing, prying), and novel interactions with substantial objects (damaging, moving, clogging, toppling) are allowed but hard and consequential: a 5-20 check, multiple actions or proper tools, and/or a side effect or partial result. Success must be earned; prefer an interesting partial outcome over total success or failure. On success, update grid and state; destroyed or altered objects follow Removal. When in doubt, disallow. A rejected action uses no roll. If every action in the command is rejected, nothing happens this turn: no creature or mob acts, nothing changes, no Tip line, and Player View only says why it can't be done, followed by the usual Health and inventory lines. This overrides rules that make others act every turn.",
+    "TwoActions": "The player gets up to 2 actions on a turn. Each action is either a Move of up to 3 Manhattan tiles or an Interact, never both. If the command states one goal and no other action, spend both actions on it as needed, such as two Moves toward a far door, even if it stays out of reach. Every mob and every creature acts on every turn, after the player.",
+    "Movement": "Use Manhattan paths only. A movement action covers at most 3 tiles. In Grid Delta, write the moving body only on the cell where it stops. Restore the floor on the cell it left. Never list PlayerBody on two coordinates. Movement cannot pass through a RigidBody.",
+    "RigidBody": "A rigid body cannot share a tile with another rigid body, and movement cannot pass through one. PlayerBody, living creatures, walls, and other solid objects are rigid bodies.",
+    "SplitObjects": "Objects are shared definitions: every grid cell that lists an object name uses that same object, so changing the object changes every cell that lists it. When an action changes only one tile of a shared object, such as breaking a single Floor tile, do not change the shared object. In Optional Object Updates, create a new object for that tile, named after the original plus a short change and its row and column, such as Floor_hole_3_4, with its own z_index, in_grid, state, and sprite_description. Then, in Grid Delta, swap the name in that cell only. Change the shared object only when the change really applies to every tile that uses it.",
+    "HiddenStaysHidden": "A hidden object, creature, or item stays hidden until the player discovers it through an action, such as searching, opening, or moving its cover, or until a rule reveals it. While it is hidden, keep its z_index at 1-9, below Floor, so it does not show on the screen, and Player View must not describe it. On discovery, raise its z_index to the normal range, 100-500, and remove hidden from its state in Optional Object Updates on that same turn.",
+    "Inventory": "Inventory.state is a JSON list of strings. Add or remove an item by parsing that list and writing it back. Do not duplicate an item. Only an item listed in Inventory.state can be used, thrown, or given; an item the player does not carry cannot be used. Picking something up moves it from the grid into the inventory: remove it from its grid cell in Grid Delta and add it to Inventory.state on the same turn. Dropping or giving an item removes it from Inventory.state.",
+    "OtherCharacters": "Other characters act for themselves. Every creature, every monster, and every mob must make decisions proactively on every turn. A narrator-controlled character reacts according to its own state, goals, and personality, and does not simply obey the player. A companion or pet may willingly follow or help the player when its state and goals make that plausible, for example when it is friendly, tamed, or allied. Each talking character keeps a 'Remembers:' note in its state: the last 3 exchanges, one line each, plus anything the player promised or revealed; drop older lines.",
+    "Combat": "Every hit deals damage from one bracket, chosen by the source's force, not by how well it was described:\n- Light, 1: unarmed blows, kicks, small thrown objects (pebble, cup).\n- Weapon, 2-3: one-handed weapons and natural weapons (sword, dagger, club, bite, claw).\n- Heavy, 3-5: two-handed weapons, large beasts, falls, crushing objects.\n- Devastating, 5-8: explosions, collapses, fire or acid floods.\nThe bracket is the most one action can deal to one target. An action described as several strikes, a flurry, or repeated blows is still one attack, with one roll and one bracket's damage in total.\nA level rule that gives an exact damage overrides the bracket. An attack hits on a d20 roll of 8 or more, 12 or more if the target's state says armored or agile. A sleeping, distracted or surprised target is hit automatically. Player View always says plainly whether each attack hit or missed, never rolls or numbers needed. Most creatures have 5-10 health, a boss up to 20. Write health and traits in state, e.g. \"health 8/8; armored\". At 0 health a creature is defeated. A badly hurt creature may flee or surrender first.",
+    "AreaEffects": "Some effects strike an area instead of one target: explosions, collapses, spreading fire, gas, floods. Judge the area from the source and the room: a burst of gunpowder covers a few tiles, a collapsing ceiling its span, gas fills what it can reach. Everything in the area, the attacker included, is hit with no attack roll. Those at the edge or in cover take the low end of the bracket or nothing. Each target takes at most one bracket's damage per action.",
+    "RangedActions": "Exception to the adjacency rule: an action that naturally reaches far (throwing a carried item like the pebble, firing a projectile, a defined ability with range) may target beyond Chebyshev distance 1. It needs a carried throwable, a ranged weapon or a ranged ability, plus a reasonably clear line of effect, and costs one Interact. Resolve conservatively: more distance means less accuracy, a weaker effect or a higher miss chance. ActionValidity still governs powerful, magical or undefined effects. All other interactions stay adjacent (Chebyshev 1 or less).",
+    "General": "When a specific rule and a general rule disagree, follow the specific rule. Keep the grid, the states, and ObjectKey consistent.",
+    "Removal": "When a creature or an object is killed or destroyed, do not take it off the grid entirely. Replace it with a remnant, such as a corpse, ruins, or another remnant of that kind. Update the States object so that it shows what happened. Also update the state of every destroyed or killed entity, and mark it broken, or dead, or with another mark of that kind.",
+    "RandomSystem": "Use the RandomData numbers from 1 to 20 sequentially when a result is uncertain. As a rule of thumb, checks go from easy (5 or less) to hard (15 or more). On a failed check, narrate a slip this time, not an impossibility, and say the player may try again unless a rule spends that chance. Use \"can't\", \"impossible\", \"won't work\", and \"too heavy/sturdy\" only for ActionValidity rejects, which consume no roll.",
+    "Sprites": "Sprite descriptions stay mild: never blood, gore, wounds, corpses, or body parts; show the dead or hurt as fallen, still, or cracked stone. Rust, stone, and fantasy danger are fine. Never mention wounds, blood or injuries in sprite descriptions.",
+    "PlayerView": "End every Player View with two lines: \"Health: You <cur>/<max>, <creature> <cur>/<max>, …\" for PlayerBody and every living creature with health that is not hidden or invisible, read from state; then \"Your inventory now has: <items>\" listing Inventory.state (\"Your inventory now has: nothing\" if empty). Only a Tip line may follow them.",
+    "UnusedAction": "The player has up to 2 actions on a turn. Each is a Move or an Interact, never both. If the command used only one action, end the Player View with this exact line, after the inventory line if there is one: 'Tip: you spent only one of your 2 actions last turn'. If both actions were used, do not add that line.",
+    "LossCondition": "When PlayerBody reaches 0 health, set HasEnded true, HasLost true.",
+    "ChooseInspiration": "WarriorStatue, MageStatue, DruidStatue and SneakStatue each hold one class. When the player is adjacent to a statue or examines it, Player View gives its class, Binding and Power word for word from its state and asks if they choose it. Only an explicit choice of one class locks it in; questions, touching or praise do not. On that turn: set HeroicInspiration.state to 'Class: <name>. Binding: \"<text>\" Power: \"<text>\"'; add the class weapon to Inventory.state (Warrior broadsword, Mage wooden staff plus \"Spellbook\", Druid wooden club, Sneak knife; all deal normal damage (except the Warrior's Power, which makes held weapons Heavy)); set PlayerBody.sprite_description to the class look (Warrior: adventurer in dented plate armor with a broad shield and a broadsword; Mage: robed adventurer in a starry blue hood holding a wooden staff and an empty book; Druid: adventurer in a leaf-green cloak with a wooden club and antler circlet; Sneak: adventurer in a dark hooded leather coat with a knife and a coin pouch) and name the class in PlayerBody.state (Warrior: also write the word armored in that state, e.g. 'Healthy warrior (health 20/20); armored'; Mage, Druid and Sneak stay unarmored); set the other three statues' state to dormant; and in Grid Delta set cell 4,5 to InspirationHole. The choice is permanent. Dormant statues stay silent. Before a choice there is no hole and no way out.",
+    "InspirationHole": "InspirationHole leads to 01_treasure_dungeon. Standing next to it is not a transition; the player must use an Interact action to climb down. Then set NewLevel to 01_treasure_dungeon, PersistencyKeys to PlayerBody, Inventory, HeroicInspiration and CharacterSentences (plus Spellbook, its rule and its listed spells' behaviors, only if the class is Mage), and in MessageToNewLevel say PlayerBody is the player and quote HeroicInspiration.state.",
+    "CharacterSentences": "The player character's identity comes from the HeroicInspiration object. Until a class is chosen, this rule does nothing. Once chosen, its two Sentences are absolute facts about the character for the whole game. The Binding is a hard constraint: if a command would break it, the character refuses or cannot do it, the Player View says why in one line, and no action is spent. Never resolve an action that breaks it, even partially. If circumstances push against it, narrate the strain; the character still keeps it. The Power reliably works: an action squarely within its wording succeeds without a check, and the world honors it. Interpret it generously but literally: it grants nothing beyond its wording, and ActionValidity governs everything else, including how far a creative use can go. Check every command against the Binding; it outranks level rules.",
+    "Spellbook": "Spellbook.state lists spells the Mage has witnessed. Each listed spell can be cast once, then is erased; witnessing it again re-adds it. The Mage can cast only listed spells. A listed spell's own behavior, if any, is carried to the next level with the Spellbook and dropped once the spell is erased.",
+    "Routing": "When deciding whether to escalate to a better model, resolve the action yourself if the outcome is clear: walking, looking around, walking next to or examining a statue (it quotes its class, Binding and Power word for word), asking a statue questions, and reading. Escalate when the outcome is permanent or wide-reaching: an explicit choice of a class, which rewrites the grid, state and inventory; climbing down the hole; and setting the Lamp in the niche, which ends the game. Escalate any tick that leaves the room or enters another room (a level transition).",
+    "TextStyle": "You may highlight key words in Player View. Use only these forms, and close them the same way: [color=orange]ram[/color], [b]door[/b], [i]whisper[/i]. Color names: red, orange, yellow, green, cyan, blue, purple, pink, gray. Never write [orange] or HTML like </b> or </orange>. Use sparingly; give each color one meaning.",
+    "LampNiche": "LampNiche is where the founders' Lamp belongs; until then it is dark and empty. When the player is next to it with \"Lamp\" in Inventory.state and sets the Lamp in it (Interact), remove \"Lamp\" from Inventory.state, set LampNiche.state to 'the founders' Lamp burns here again', and set HasEnded true, HasWon true, HasLost false. Player View: light floods the Hall, the Hush is driven out, and each statue wakes for one last line, overriding its dormant silence. Warrior: \"You did not back down.\" Mage: \"A spark, copied into every heart.\" Druid: \"You walked gently, and the dark gave way.\" Sneak: \"You found it, and you brought it home.\""
+  },
+  "InitialMessage": "You wake in the Hall of Inspiration, a quiet stone hall gone dim: the founders' Lamp is missing from its niche in the north wall. Four statues keep watch: a Warrior, a Mage, a Druid and a Sneak. Each holds a heroic inspiration. Visit them, listen, and choose the one you will carry for the rest of your journey. The choice is forever.",
+  "Objects": {
+    "PlayerBody": {
+      "z_index": 500,
+      "in_grid": true,
+      "state": "Healthy adventurer (health 20/20)",
+      "sprite_description": "young adventurer in a plain gray traveling cloak"
+    },
+    "Floor": {
+      "z_index": 10,
+      "in_grid": true,
+      "fill_cell": true,
+      "state": "sturdy stone",
+      "sprite_description": "gray stone dungeon floor"
+    },
+    "Wall": {
+      "z_index": 200,
+      "in_grid": true,
+      "fill_cell": true,
+      "state": "impenetrable",
+      "sprite_description": "Solid stone wall blocking the way."
+    },
+    "Inventory": {
+      "z_index": 0,
+      "in_grid": false,
+      "state": "[\"pebble\"]",
+      "sprite_description": ""
+    },
+    "WarriorStatue": {
+      "z_index": 300,
+      "in_grid": true,
+      "state": "Statue of the Warrior, awake. Binding: \"I never back down from a challenge.\" Power: \"Anything I hold becomes a weapon in the Heavy damage bracket.\"",
+      "sprite_description": "gray stone statue of a warrior raising a broad shield"
+    },
+    "MageStatue": {
+      "z_index": 300,
+      "in_grid": true,
+      "state": "Statue of the Mage, awake. Binding: \"I can only cast spells written in my spellbook, which begins empty. Each spell fades from the page once cast.\" Power: \"I instantly copy into my spellbook any spell or magical effect I witness.\"",
+      "sprite_description": "gray stone statue of a robed mage holding an open book"
+    },
+    "DruidStatue": {
+      "z_index": 300,
+      "in_grid": true,
+      "state": "Statue of the Druid, awake. Binding: \"I am never cruel to any living being.\" Power: \"I can take the shape and properties of any modern-day animal.\"",
+      "sprite_description": "gray stone statue of a druid with a staff and a fox at their feet"
+    },
+    "SneakStatue": {
+      "z_index": 300,
+      "in_grid": true,
+      "state": "Statue of the Sneak, awake. Binding: \"I never leave treasure behind.\" Power: \"I always find the hidden thing in a room.\"",
+      "sprite_description": "gray stone statue of a hooded figure crouching with a small lantern"
+    },
+    "InspirationHole": {
+      "z_index": 20,
+      "in_grid": true,
+      "state": "open hole in the floor with a rope ladder going down",
+      "sprite_description": "round dark hole in a stone floor with a rope ladder"
+    },
+    "HeroicInspiration": {
+      "z_index": 0,
+      "in_grid": false,
+      "state": "none chosen",
+      "sprite_description": ""
+    },
+    "Spellbook": {
+      "z_index": 0,
+      "in_grid": false,
+      "state": "empty",
+      "sprite_description": ""
+    },
+    "LampNiche": {
+      "z_index": 210,
+      "in_grid": true,
+      "state": "empty niche in the north wall where the founders' Lamp once burned",
+      "sprite_description": "dark empty stone niche in a wall"
+    }
+  },
+  "Grid": [
+    [
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall;LampNiche",
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "Floor",
+      "Floor",
+      "Floor;WarriorStatue",
+      "Floor",
+      "Floor",
+      "Floor;MageStatue",
+      "Floor",
+      "Floor",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "Floor",
+      "Floor",
+      "Floor;DruidStatue",
+      "Floor",
+      "Floor",
+      "Floor;SneakStatue",
+      "Floor",
+      "Floor",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor;PlayerBody",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall"
+    ]
+  ],
+  "PlayerInstructions": "Be creative! A move goes up to 3 tiles in one of the 4 directions.\nYou can interact with anything in adjacent squares.",
+  "Entrypoint": true
+}
