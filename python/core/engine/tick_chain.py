@@ -26,13 +26,16 @@ from typing import Any, Callable, Optional
 
 from ..llm.base import BaseLLMClient
 
-# Per role (TICK_ROUTER_* / TICK_SOLVER_*): PROVIDER celeris | openrouter, MODEL,
+# Per role (TICK_ROUTER_* / TICK_SOLVER_* / TICK_ARRIVAL_*): PROVIDER celeris | openrouter, MODEL,
 # THINKING on | off (celeris Magnus only), REASONING_EFFORT, PROVIDERS (openrouter pinning).
 ROLE_DEFAULTS: dict[str, dict[str, str]] = {
     "ROUTER": {"PROVIDER": "celeris", "MODEL": "celeris-1-magnus", "THINKING": "off",
                "REASONING_EFFORT": "low", "PROVIDERS": ""},
     "SOLVER": {"PROVIDER": "celeris", "MODEL": "celeris-1-magnus", "THINKING": "on",
                "REASONING_EFFORT": "low", "PROVIDERS": ""},
+    # The arrival call after every room transition (chain or not); see TurnOrchestrator._arrive.
+    "ARRIVAL": {"PROVIDER": "celeris", "MODEL": "celeris-1-magnus", "THINKING": "on",
+                "REASONING_EFFORT": "low", "PROVIDERS": ""},
 }
 DEFAULT_MAX_TICKS = 5
 DEFAULT_REACTION_MS = 2500
@@ -216,3 +219,9 @@ def create_tick_router() -> TickRouter:
     Magnus, router thinking off, solver thinking on at effort low). Needs CELERIS_API_KEY
     (or OPEN_ROUTER_API_KEY for an openrouter role); raises ValueError when it is missing."""
     return TickRouter(_build_role_client("ROUTER"), _build_role_client("SOLVER"))
+
+
+def create_arrival_client() -> BaseLLMClient:
+    """The arrival-call model from TICK_ARRIVAL_* env (default: Celeris Magnus, thinking on,
+    effort low). Raises ValueError when its API key is missing."""
+    return _build_role_client("ARRIVAL")

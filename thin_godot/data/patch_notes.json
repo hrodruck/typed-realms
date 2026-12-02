@@ -5,6 +5,7 @@
 			"version": "0.5.3",
 			"date": "2026-12-01",
 			"items": [
+				"Entering a room, including going back to one you already visited, now places you at the right spot, such as across the door or edge you came through. The room's opening text adapts to how you arrive.",
 				"Experimental tick chains: a chain now keeps every remaining step of the command, not just the next one.",
 				"Help now explains action chains instead of two actions per turn: describe a goal and the game plays it out; any key pauses, Enter on an empty prompt continues, Enter with a command replaces the chain, and Esc stops it.",
 				"Experimental tick chains: asking to use a far object now walks there first.",
