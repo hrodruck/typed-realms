@@ -623,8 +623,8 @@ class TurnOrchestrator:
 
         print(f"Orchestrator: arrival in {level} failed after {attempts} attempt(s): {problem}")
         return {
-            # The room stays as loaded; show its opening text so the player knows where they are.
-            "player_view": join_arrival_view(departing_view, intro),
+            # The room stays as loaded; nothing is added after the departing text.
+            "player_view": join_arrival_view(departing_view, ""),
             "level": level, "model": model, "ok": False, "attempts": attempts,
             "error": problem, "response": text or "",
             "latency_ms": round((time.perf_counter() - t0) * 1000, 2),
