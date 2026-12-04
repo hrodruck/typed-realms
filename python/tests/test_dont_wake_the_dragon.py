@@ -34,5 +34,5 @@ def test_endings_are_numbered_and_allow_unlisted_ones(level_repo: LevelRepositor
     endings = level_repo.get_level(LEVEL)["Behaviors"]["Endings"]
     assert "Ending ???:" in endings and "There are other ways out." in endings
     assert "1. The Quiet Thief" in endings
-    for n in range(2, 8):
+    for n in range(2, 9):
         assert f"\n{n}. " in endings

@@ -586,3 +586,24 @@ async def test_background_chain_needs_the_switch_and_a_capable_client(monkeypatc
         assert sid not in main_module._chain_watch
         await asyncio.sleep(0.1)
         assert len(router.prompts) == 2
+
+
+def test_router_reply_that_ends_the_game_escalates():
+    end = ('<response>\n### Player View\nThe fire hits you.\n\n### Ending Status\n'
+           '{"HasEnded": true, "HasWon": false, "HasLost": true}\n</response>')
+    assert router_escalates(end)
+    assert router_escalates(end.replace('"HasEnded": true', '"HasEnded":True'))
+    going = end.replace('"HasEnded": true', '"HasEnded": false')
+    assert not router_escalates(going)
+
+
+@pytest.mark.asyncio
+async def test_game_ending_router_reply_is_not_shown_and_solver_decides():
+    end = ('<response>\n### Player View\nYou burn.\n\n### Ending Status\n'
+           '{"HasEnded": true, "HasWon": false, "HasLost": true}\n</response>')
+    router = _Scripted([end], "muse-ember")
+    solver = _Scripted([_reply("The Dragon bows.", "")], "magnus-low")
+    got: list[str] = []
+    r = await TickRouter(router, solver).resolve("P", "P+R", on_text=got.append)
+    assert r.route == "escalated" and solver.prompts == ["P"]
+    assert not any("You burn" in g for g in got)
