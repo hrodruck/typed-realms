@@ -282,7 +282,6 @@ Return a **valid JSON object** (not markdown, not bullet points). Example format
   ...
 }}
 Each entry must have: z_index (higher = on top), in_grid (bool), state (current condition), and sprite_description (visual only — UPDATE if appearance changed!). State should be concise: what matters for play. Sprite description shows only the lasting visible look, never wounds, blood, injuries, death or corpses (a defeated creature looks knocked out); keep health, wounds and death in state. Description should NOT mention any game term like "hp". Use exact object name as key.
-Anything eaten, destroyed or used up is gone: in the same turn set its state to say so (0 health if it had health), set in_grid false, and clear it from the Grid.
 Only include objects that changed or need to be updated. Remember to update inventory when needed.
 
 {grid_reasoning_block}### Grid Delta

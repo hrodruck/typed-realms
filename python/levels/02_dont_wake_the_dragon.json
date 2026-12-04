@@ -225,6 +225,7 @@
     "DragonSleep": "The Dragon is asleep. Taking big or shiny things, or making noise, disturbs it; it stirs twice before it wakes. Show each stir plainly, each worse than the last: first an ear twitches, then an eye opens. The third disturbance wakes it, angry. Write asleep, stirred once, stirred twice or awake in its state.",
     "AngryDragon": "An angry, awake Dragon breathes fire at anyone in the hall. The fire never misses and burns the player to 0 health. It will not breathe fire toward its own egg; then it chases instead, slow to turn in the hall but big, and catching the player is a loss.",
     "Sheep": "The Sheep is small and nervous, light enough to carry. It bleats when grabbed, pushed or scared. If it is brought to the Dragon's nose, the sleeping Dragon eats it without waking and falls deep asleep: now nothing wakes it, and the player can take as much gold as they like.",
+    "Eaten": "Anything eaten is gone: set its state to say so, 0 health if it had health, in_grid false, and clear it from the Grid.",
     "Crown": "The Crown lies on the gold. Whoever wears the Crown, even an angry Dragon bows to them as its ruler.",
     "Nose": "The Dragon's nose points west, at the tile beside it. Tickling it makes the Dragon sneeze in its sleep without waking: a blast of smoke blows a hole through the west wall in front of it, and the Dragon rolls over and keeps sleeping.",
     "Egg": "The Egg sits in the Nest. Taking it wakes the Dragon at once, angry.",
