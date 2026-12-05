@@ -104,6 +104,50 @@ def test_missing_contract_is_a_warning_and_prose_when_is_not_an_error():
     )
 
 
+def test_entailment_keeps_a_gap_and_drops_a_sentence_that_is_not_in_the_rule():
+    from core.prompt_as_code.llm_check import _filter_entailment, plan_entailment_units
+
+    material = {
+        "concept": "Capture",
+        "invariant": "A king is never captured.",
+        "owned": True,
+        "rules": [{"rule": "Capture", "when": "always", "text": "Take the piece."}],
+    }
+    invented = _filter_entailment("Capture", material, json.dumps({
+        "guaranteed": True,
+        "rule": "Capture",
+        "invariant": "A king is never captured.",
+        "sentence": "not in the rule",
+    }))
+    assert len(invented) == 1
+    assert "does not guarantee" in invented[0].explanation
+    assert invented[0].sentence == ""
+    quoted = _filter_entailment("Capture", material, json.dumps({
+        "guaranteed": True,
+        "rule": "Capture",
+        "invariant": "A king is never captured.",
+        "sentence": "Take the piece.",
+    }))
+    assert quoted == []
+
+    level = {
+        "Behaviors": {"Capture": "Take the piece.", "Other": "Nobody owns this."},
+        "Glossary": {
+            "Capture": {
+                "definition": "a capture",
+                "invariants": ["A king is never captured.", "Another invariant."],
+            },
+            "Loose": {"definition": "loose", "invariants": ["Nobody owns this."]},
+        },
+        "RuleContracts": {"Capture": {"When": "always", "Prescribes": ["Capture"]}},
+    }
+    first = {key for _unit, key in plan_entailment_units(level, "fake-model")}
+    level["Glossary"]["Capture"]["invariants"] = ["A king is never captured.", "Changed invariant."]
+    second = {key for _unit, key in plan_entailment_units(level, "fake-model")}
+    assert len(first) == 3
+    assert len(first & second) == 2
+
+
 def test_old_quando_contract_warns_about_the_unknown_key():
     level = _level()
     level["RuleContracts"]["Removal"] = {"Quando": "never", "Prescribes": ["Remnant"]}

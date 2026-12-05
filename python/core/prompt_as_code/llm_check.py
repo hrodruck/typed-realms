@@ -34,6 +34,7 @@ logger = logging.getLogger("core.prompt_as_code")
 
 ANALYSIS_PROMPT_VERSION = "1"
 READ_PRESCRIBE_VERSION = "1"
+ENTAILMENT_VERSION = "1"
 
 ANALYSIS_PROMPT = """You analyze one rule of a natural-language game program at compile time.
 You do not rewrite the rule. You do not invent sentences or invariants.
@@ -72,6 +73,24 @@ Reply with one JSON object and nothing else:
 relation is "read" or "prescription".
 Copy name exactly from Names. Copy sentence exactly from Text or When.
 If none of those names are mentioned, return {{"mentions": []}}.
+"""
+
+ENTAILMENT_PROMPT = """You check whether rule text guarantees one invariant of a concept.
+You do not rewrite the rules. You do not invent sentences or invariants.
+Copy the invariant exactly. If a sentence states it, copy that sentence exactly from When or Text.
+
+Concept: {concept}
+Invariant:
+{invariant}
+Owned by: {owners}
+
+Rules:
+{rules}
+
+Reply with one JSON object and nothing else:
+{{"guaranteed": true, "rule": "rule name", "invariant": "{invariant}", "sentence": "verbatim sentence from When or Text"}}
+guaranteed is true only when one of those sentences states the invariant.
+If nothing states it, return {{"guaranteed": false, "rule": "", "invariant": "{invariant}", "sentence": ""}}.
 """
 
 # key -> filtered findings. Shared by the CLI and the background trigger.
@@ -347,6 +366,58 @@ def plan_read_units(level: Mapping[str, Any], model: str) -> list[tuple[Analysis
     return planned
 
 
+def plan_entailment_units(level: Mapping[str, Any], model: str) -> list[tuple[AnalysisUnit, str]]:
+    """One unit per invariant. The key is that invariant plus the rule text the model sees."""
+    behaviors = _dict(level.get("Behaviors", level.get("behaviors")))
+    glossary = _dict(level.get("Glossary", level.get("glossary")))
+    contracts = _dict(level.get("RuleContracts", level.get("rule_contracts")))
+    owners: dict[str, list[str]] = {}
+    for rule, raw in behaviors.items():
+        if not isinstance(raw, str):
+            continue
+        contract = contracts.get(rule) if isinstance(contracts.get(rule), dict) else {}
+        for name in _prescribes(contract):
+            if name in glossary:
+                owners.setdefault(name, []).append(str(rule))
+    planned: list[tuple[AnalysisUnit, str]] = []
+    for concept, entry in glossary.items():
+        if not isinstance(entry, dict):
+            continue
+        bullets = _invariants(entry)
+        if not bullets:
+            continue
+        owner_rules = owners.get(str(concept), [])
+        shown = owner_rules or [str(rule) for rule, raw in behaviors.items() if isinstance(raw, str)]
+        rules_material = []
+        for rule in shown:
+            contract = contracts.get(rule) if isinstance(contracts.get(rule), dict) else {}
+            text = behaviors.get(rule)
+            rules_material.append({
+                "rule": rule,
+                "when": _when(contract),
+                "text": text if isinstance(text, str) else "",
+            })
+        for invariant in bullets:
+            material = {
+                "concept": str(concept),
+                "invariant": invariant,
+                "owned": bool(owner_rules),
+                "rules": rules_material,
+            }
+            unit = AnalysisUnit("invariant_entailment", (str(concept),), material)
+            planned.append((
+                unit,
+                analysis_key(
+                    "invariant_entailment",
+                    (str(concept), invariant),
+                    material,
+                    model,
+                    version=ENTAILMENT_VERSION,
+                ),
+            ))
+    return planned
+
+
 async def refresh_level(
     level_name: str,
     level: Mapping[str, Any],
@@ -363,6 +434,7 @@ async def refresh_level(
     passes = (
         (plan_rule_units(level, model), _prompt, _filter, False),
         (plan_read_units(level, model), _read_prompt, _filter_mentions, True),
+        (plan_entailment_units(level, model), _entailment_prompt, _filter_entailment, False),
     )
     calls = 0
     cached = 0
@@ -417,7 +489,11 @@ def schedule_level_analysis(
         snapshot = json.loads(json.dumps(level, default=str))
         model = default_model()
         directory = analysis_cache_dir()
-        planned = plan_rule_units(snapshot, model) + plan_read_units(snapshot, model)
+        planned = (
+            plan_rule_units(snapshot, model)
+            + plan_read_units(snapshot, model)
+            + plan_entailment_units(snapshot, model)
+        )
         stale = [key for _unit, key in planned if _lookup(key, directory) is None]
         if not stale:
             return
@@ -476,6 +552,63 @@ async def analyze_paths(paths: Sequence[str]) -> LlmRun:
         close = getattr(client, "close", None)
         if close is not None:
             await close()
+
+
+def _entailment_prompt(rule: str, material: Mapping[str, Any]) -> str:
+    del rule
+    blocks: list[str] = []
+    for item in material.get("rules") or []:
+        blocks.append(f"### {item.get('rule')}")
+        blocks.append(f"When: {item.get('when') or 'always'}")
+        blocks.append(str(item.get("text") or ""))
+    owners = "none" if not material.get("owned") else ", ".join(
+        str(item.get("rule")) for item in (material.get("rules") or [])
+    )
+    invariant = str(material.get("invariant") or "")
+    return ENTAILMENT_PROMPT.format(
+        concept=material.get("concept") or "",
+        invariant=invariant,
+        owners=owners,
+        rules="\n".join(blocks) or "(no rules)",
+    )
+
+
+def _filter_entailment(rule: str, material: Mapping[str, Any], reply: str) -> list[LlmFinding]:
+    """Keep a warning when the guarantee is missing or its sentence is not verbatim."""
+    del rule
+    concept = str(material.get("concept") or "")
+    invariant = str(material.get("invariant") or "")
+    source = "\n".join(
+        f"{item.get('when') or ''}\n{item.get('text') or ''}"
+        for item in (material.get("rules") or [])
+    )
+    parsed = parse_json_object(reply or "")
+    guaranteed = False
+    sentence = ""
+    named = ""
+    if isinstance(parsed, dict):
+        guaranteed = parsed.get("guaranteed") is True
+        sentence = str(parsed.get("sentence") or "")
+        named = str(parsed.get("rule") or "")
+        echoed = str(parsed.get("invariant") or "")
+        if echoed and echoed != invariant:
+            guaranteed = False
+            sentence = ""
+    quote_ok = bool(sentence) and sentence in source
+    if guaranteed and quote_ok and material.get("owned"):
+        return []
+    if guaranteed and quote_ok:
+        who = named or "A rule"
+        return [LlmFinding(
+            concept, concept, invariant, sentence,
+            f"{who} states this invariant. No rule owns {concept}.",
+            "warning",
+        )]
+    if material.get("owned"):
+        explanation = "The owner rule does not guarantee this invariant."
+    else:
+        explanation = f"No rule states this invariant. No rule owns {concept}."
+    return [LlmFinding(concept, concept, invariant, "", explanation, "warning")]
 
 
 def _read_prompt(rule: str, material: Mapping[str, Any]) -> str:
