@@ -208,14 +208,15 @@ def test_static_false_guards_are_dropped_and_dynamic_guards_stay():
     assert guard_is_static_false("when the mode is turn", mode="tick") is False
     assert guard_is_static_false("never", mode="tick") is True
     assert guard_is_static_false("nunca", mode="turn") is False
-    legacy = compile_program(
+    ignored = compile_program(
         {"Old": "kept as prose"},
         {},
-        {"Old": {"Quando": "nunca", "Prescreve": []}},
+        {"Old": {"Quando": "never", "Prescreve": ["Nope"]}},
         mode="turn",
     )
-    assert "kept as prose" in legacy
-    assert "When: nunca" in legacy
+    assert "kept as prose" in ignored
+    assert "When:" not in ignored
+    assert "Nope" not in ignored
 
 
 def test_terms_come_before_rules_and_headers_can_hide():

@@ -199,19 +199,17 @@ def _kept_rules(
 def _contract_of(rule_name: str, raw: Any) -> tuple[str, list[str]]:
     if not isinstance(raw, dict):
         return "always", []
-    quando = raw.get("When", raw.get("when", raw.get("Quando", raw.get("quando", "always"))))
+    quando = raw.get("When", raw.get("when", "always"))
     if not isinstance(quando, str) or not quando.strip():
         quando = "always"
-    prescribes = raw.get(
-        "Prescribes", raw.get("prescribes", raw.get("Prescreve", raw.get("prescreve", [])))
-    )
+    prescribes = raw.get("Prescribes", raw.get("prescribes", []))
     return quando.strip(), _prescribes(prescribes)
 
 
 def _prescribes(raw: Any) -> list[str]:
     if isinstance(raw, str):
         parts = [part.strip() for part in raw.split(",")]
-        return [part for part in parts if part and part.lower() not in {"nenhum", "none"}]
+        return [part for part in parts if part]
     if isinstance(raw, list):
         return [str(item).strip() for item in raw if str(item).strip()]
     return []

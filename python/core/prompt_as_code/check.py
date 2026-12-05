@@ -391,7 +391,7 @@ def _writes_object(text: str, name: str) -> bool:
 
 
 def _prescribes(contract: Mapping[str, Any]) -> list[str]:
-    raw = contract.get("Prescribes", contract.get("prescribes", contract.get("Prescreve", [])))
+    raw = contract.get("Prescribes", contract.get("prescribes", []))
     if isinstance(raw, str):
         return [part.strip() for part in raw.split(",") if part.strip()]
     if isinstance(raw, list):
@@ -400,7 +400,7 @@ def _prescribes(contract: Mapping[str, Any]) -> list[str]:
 
 
 def _when(contract: Mapping[str, Any]) -> str:
-    raw = contract.get("When", contract.get("when", contract.get("Quando", "")))
+    raw = contract.get("When", contract.get("when", ""))
     return raw.strip() if isinstance(raw, str) else ""
 
 

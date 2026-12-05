@@ -104,6 +104,14 @@ def test_missing_contract_is_a_warning_and_prose_when_is_not_an_error():
     )
 
 
+def test_portuguese_contract_keys_are_ignored():
+    level = _level()
+    level["RuleContracts"]["Removal"] = {"Quando": "never", "Prescreve": ["Capture"]}
+    messages = " ".join(item.message for item in check_level(level))
+    assert "never" not in messages
+    assert "more than one rule" not in messages
+
+
 def test_when_near_miss_and_terms_in_when_text():
     level = _level()
     level["RuleContracts"]["Removal"] = {
