@@ -19,6 +19,7 @@ Multiplayer later: one tick = one call per room, with every actor's next action 
 from __future__ import annotations
 
 import asyncio
+import inspect
 import os
 import re
 import time
@@ -104,11 +105,17 @@ def is_escalation_true(text: str) -> bool:
     return _unwrap_router_reply(text).lower() == "true"
 
 
+_ENDS_GAME = re.compile(r'"HasEnded"\s*:\s*true', re.IGNORECASE)
+
+
 def router_escalates(reply: str) -> bool:
-    """Hand this tick to the solver: a bare True (even wrapped), or any reply with no <response>."""
+    """Hand this tick to the solver: a bare True (even wrapped), any reply with no <response>,
+    or a reply that would end the game (win or loss), whatever the room's Routing rule says."""
     if is_escalation_true(reply):
         return True
-    return "<response>" not in (reply or "")
+    if "<response>" not in (reply or ""):
+        return True
+    return bool(_ENDS_GAME.search(reply))
 
 
 def router_clearly_escalates(partial: str) -> bool:
@@ -194,8 +201,10 @@ class TickRouter:
                 pass
 
         try:
+            # The router's narration is held until its reply is complete: a reply that ends the
+            # game goes to the solver, and the player should not see that ending first.
             reply, cut = await generate_result(
-                self.router, router_prompt, on_text=on_text,
+                self.router, router_prompt,
                 should_stop=router_clearly_escalates, on_stop=_start_solver,
             )
         except Exception:
@@ -208,6 +217,10 @@ class TickRouter:
                   "usage": router_usage, "provider": getattr(self.router, "provider", None)}]
         if not router_escalates(reply):
             await _discard_solver()
+            if on_text is not None and reply:
+                out = on_text(reply)
+                if inspect.isawaitable(out):
+                    await out
             return TickResult(reply, ROUTE_SIMPLE, self.router_model, router_ms,
                               router_reply=reply, router_usage=router_usage, calls=calls)
         try:
