@@ -87,11 +87,10 @@ def compile_program(
     if not concepts and not contract_map:
         return _plain_program(rules, config.rename)
 
-    concepts = _renamed_glossary(concepts, config.rename)
     kept = _kept_rules(rules, contract_map, mode=mode, config=config)
+    # Concepts and invariants stay in the level. They drive scope resolution
+    # and the checker. The prompt receives only the normalized rules.
     blocks: list[str] = []
-    if concepts:
-        blocks.append(_terms_block(concepts, config.glossary_prose))
     for name, quando, _prescribes, text in kept:
         blocks.append(_rule_block(name, quando, text, config.show_headers))
     if not blocks:

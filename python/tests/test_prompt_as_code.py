@@ -90,14 +90,14 @@ def test_tick_mode_resolves_scoped_terms_and_leaves_quotes_and_dragon_alone():
     turn = compile_program(behaviors, glossary, contracts, mode="turn")
     tick = compile_program(behaviors, glossary, contracts, mode="tick")
     assert "Each turn the return stays." in turn
-    assert "same turn." in turn
     assert "Each tick the return stays." in tick
-    assert "same tick." in tick
+    assert "same turn." not in turn
     assert "across ticks." in tick
     assert "across turns" not in tick
     assert "across turns." in turn
     assert "'one turn'" in tick
-    assert "- ChessTurn:" in tick
+    assert "### Terms" not in tick
+    assert "- ChessTurn:" not in tick
     dragon = _level("02_dont_wake_the_dragon")
     plain = compile_program(dragon["behaviors"], dragon["glossary"], dragon["rule_contracts"], mode="turn")
     plain_tick = compile_program(
@@ -122,10 +122,11 @@ def test_turn_prompt_is_deterministic_and_prefix_stops_at_the_command():
     assert first == second
     marker = "\n- Command: "
     assert first.split(marker, 1)[0] == other.split(marker, 1)[0]
-    assert first.index("### Terms") < first.index(marker)
+    assert "### Terms" not in first
+    assert first.index("### Rule ") < first.index(marker)
     assert "- Command: e2 to e4\n" in first
     assert "- Command: Nf3\n" in other
-    assert first.index("### Terms") < first.index("\nData:\n")
+    assert first.index("### Rule ") < first.index("\nData:\n")
     assert first.index("\nData:\n") < first.index("- Object Names:")
     assert first.index("- Object Names:") < first.index("- Objects:")
     assert first.index("- Objects:") < first.index("- Grid:")
@@ -246,16 +247,18 @@ def test_terms_come_before_rules_and_headers_can_hide():
         "Removal": {"When": "when something is taken", "Prescribes": ["Remnant"]},
     }
     program = compile_program(behaviors, glossary, contracts)
-    assert program.startswith("### Terms\n")
-    assert program.index("- Remnant: what remains") < program.index("- Capture: a capture")
-    assert program.index("- Capture: a capture") < program.index("### Rule Capture")
-    assert "  - a destroyed thing leaves a Remnant" in program
+    assert program.startswith("### Rule Capture\n")
+    assert "### Terms" not in program
+    assert "what remains" not in program
+    assert "a destroyed thing leaves a Remnant" not in program
     assert "author note only" not in program
     assert "Owner:" not in program
     assert "Name:" not in program
     assert "Prescribes:" not in program
     assert "When: when something is taken" in program
     assert "When: always" not in program
+    assert "take the piece" in program
+    assert "leave a Remnant" in program
     hidden = compile_program(
         behaviors,
         glossary,
@@ -264,7 +267,7 @@ def test_terms_come_before_rules_and_headers_can_hide():
     )
     assert "When:" not in hidden
     assert "take the piece" in hidden
-    assert "- Remnant: what remains" in hidden
+    assert "### Terms" not in hidden
 
 
 def test_english_glossary_prose_is_opt_in_and_falls_back():
@@ -286,12 +289,11 @@ def test_english_glossary_prose_is_opt_in_and_falls_back():
         contracts,
         config=PromptAsCodeConfig(glossary_prose="en"),
     )
-    assert "- Gem: pedra" in stored
+    assert stored == english
+    assert "pedra" not in stored
     assert "a stone" not in stored
-    assert "- Gem: a stone" in english
-    assert "- Gem: pedra" not in english
-    assert "papel" not in english
-    assert "  - fica no mundo" in english
+    assert "fica no mundo" not in stored
+    assert "use the Gem" in stored
 
 
 def test_chess_program_snapshot_and_declaration_order():
@@ -310,18 +312,16 @@ def test_chess_program_snapshot_and_declaration_order():
     assert "'White to move.'" in program
     clock_rule = program.split("### Rule ChessTurnSystem\n", 1)[1].split("\n### ", 1)[0]
     assert "White to move." not in clock_rule
-    assert program.index("### Terms") < program.index("### Rule ")
-    assert program.index("- Forward:") < program.index("### Rule DirectionLanguage")
-    assert "decreases the grid row" in program
+    assert "### Terms" not in program
+    assert program.startswith("### Rule ")
+    assert "decreases the grid row" not in program
     direction = program.split("### Rule DirectionLanguage\n", 1)[1].split("\n### ", 1)[0]
     assert "grid row" not in direction
-    assert program.index("- Square:") < program.index("- Knight:")
-    assert program.count("- ActiveSide:") == 1
     assert "overrides" not in program.lower()
     prompt = _turn(level, "e2 to e4")
     assert prompt == GOLDEN_PROMPT.read_text(encoding="utf-8")
     assert "You are a fast, strict roguelike state updater" not in prompt
-    assert "### Terms" in prompt
+    assert "### Terms" not in prompt
     assert "- Command: e2 to e4\n" in prompt
     assert "- RandomData: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]\n" in prompt
 
@@ -333,10 +333,11 @@ def test_chain_mode_adds_next_actions_and_keeps_a_stable_program_for_chess():
     assert "### Next Actions" in tick
     assert "### Next Actions" not in turn
     assert "first atomic action" in tick
-    turn_program = turn[turn.index("### Terms") : turn.index("\nData:\n")]
-    tick_program = tick[tick.index("### Terms") : tick.index("\nData:\n")]
-    assert "A turn in this room" in turn_program
-    assert "A tick in this room" in tick_program
+    turn_program = turn[turn.index("### Rule ") : turn.index("\nData:\n")]
+    tick_program = tick[tick.index("### Rule ") : tick.index("\nData:\n")]
+    assert "Each turn is exactly one legal chess move" in turn_program
+    assert "Each tick is exactly one legal chess move" in tick_program
+    assert "### Terms" not in tick_program
     assert "consistent across turns" in turn_program
     assert "consistent across ticks" in tick_program
     assert "consistent across turns" not in tick_program
@@ -385,7 +386,8 @@ def test_flag_selects_the_builder_and_chess_glossary_survives_a_return(monkeypat
     session.load_level("01_treasure_dungeon")
     assert session._restore_room_state("03_chess") is True
     chess = session.build_turn_prompt("e2 to e4")
-    assert "- Capture:" in chess
+    assert "### Rule Capture" in chess
+    assert "### Terms" not in chess
     assert "### Rule ChessCore" in chess
     assert "Name:" not in chess
     assert "- Command: e2 to e4\n" in chess
