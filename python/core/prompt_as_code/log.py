@@ -6,7 +6,9 @@ when the Render disk is mounted at /data). This module only records compile-time
 events, under PROMPT_AS_CODE_ANALYSIS_CACHE_DIR:
 
   <cache>/logs/compile.jsonl
-      checker runs, analysis calls, cache hits, and skips (missing API key)
+      compile_start, compile_end, checker, analysis calls, batches, cache hits, skips
+  <cache>/logs/usage_<level>.json
+      running token and cost totals for that level's compile passes
   <cache>/findings/<level>.json
       latest deterministic checker findings for that level
   <cache>/findings/<level>_analysis.json
@@ -101,6 +103,26 @@ def read_jsonl(path: Path, limit: int = 200) -> list[dict[str, Any]]:
         if isinstance(item, dict):
             out.append(item)
     return out
+
+
+def add_level_usage(level: str, **totals: float) -> None:
+    """Add this compile pass's numbers to <cache>/logs/usage_<level>.json."""
+    path = logs_dir() / f"usage_{_safe(level)}.json"
+    current: dict[str, Any] = {}
+    if path.is_file():
+        try:
+            loaded = json.loads(path.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict):
+                current = loaded
+        except json.JSONDecodeError:
+            current = {}
+    for key, value in totals.items():
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            continue
+        current[key] = current.get(key, 0) + value
+    current["level"] = level
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(current, indent=2) + "\n", encoding="utf-8")
 
 
 def read_prompt(digest: str) -> str:

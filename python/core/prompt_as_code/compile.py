@@ -334,6 +334,21 @@ def _coerce_glossary(raw: Any) -> dict[str, dict[str, Any]]:
     return {}
 
 
+def program_sha256(
+    behaviors: Mapping[str, Any],
+    glossary: Mapping[str, Any] | None,
+    contracts: Mapping[str, Any] | None,
+) -> str:
+    """Hash of the normalized turn program. Independent of the grid and the command."""
+    text = compile_program(behaviors, glossary, contracts, mode="turn")
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def glossary_sha256(glossary: Mapping[str, Any] | None) -> str:
+    payload = json.dumps(glossary if isinstance(glossary, dict) else {}, sort_keys=True, default=str)
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
 def _as_text(value: Any) -> str:
     if isinstance(value, str):
         return value.strip()

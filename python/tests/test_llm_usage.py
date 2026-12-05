@@ -169,8 +169,12 @@ def test_usage_reads_cached_tokens_from_prompt_details():
 
 
 def test_price_table_and_cost_usd():
-    assert price_for_model("celeris-1-magnus") == {"input": 0.20, "output": 0.70, "cached": 0.02}
-    assert price_for_model("meta/muse-ember") == {"input": 0.10, "output": 0.50, "cached": 0.004}
+    assert price_for_model("celeris-1-magnus") == {
+        "input": 0.20, "output": 0.70, "reasoning": 0.70, "cached": 0.02,
+    }
+    assert price_for_model("meta/muse-ember") == {
+        "input": 0.10, "output": 0.50, "reasoning": 0.50, "cached": 0.004,
+    }
     assert price_for_model("muse-ember") is not None
     assert price_for_model("unknown-model") is None
 

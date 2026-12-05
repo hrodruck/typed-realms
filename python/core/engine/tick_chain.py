@@ -108,14 +108,25 @@ def is_escalation_true(text: str) -> bool:
 _ENDS_GAME = re.compile(r'"HasEnded"\s*:\s*true', re.IGNORECASE)
 
 
+def escalation_reason(reply: str) -> str | None:
+    """Why a router reply is handed to the solver, or None when the router keeps it.
+
+    engine_override_game_ending ignores the room's Routing rule: a reply that
+    sets HasEnded true is always solved by the stronger model.
+    """
+    if is_escalation_true(reply):
+        return "router_returned_true"
+    if "<response>" not in (reply or ""):
+        return "router_reply_has_no_response"
+    if _ENDS_GAME.search(reply or ""):
+        return "engine_override_game_ending"
+    return None
+
+
 def router_escalates(reply: str) -> bool:
     """Hand this tick to the solver: a bare True (even wrapped), any reply with no <response>,
     or a reply that would end the game (win or loss), whatever the room's Routing rule says."""
-    if is_escalation_true(reply):
-        return True
-    if "<response>" not in (reply or ""):
-        return True
-    return bool(_ENDS_GAME.search(reply))
+    return escalation_reason(reply) is not None
 
 
 def router_clearly_escalates(partial: str) -> bool:
@@ -146,6 +157,7 @@ class TickResult:
     solver_usage: Any = None
     router_cut: bool = False  # router stream aborted as soon as it said "True"
     calls: list[dict[str, Any]] = field(default_factory=list)  # for llm_logs
+    escalation_reason: str = ""
 
 
 def _model_of(client: Any) -> str:
@@ -212,10 +224,12 @@ class TickRouter:
             raise
         router_ms = cut_ms if cut and cut_ms is not None else (time.perf_counter() - t0) * 1000
         router_usage = getattr(self.router, "last_usage", None)
+        reason = escalation_reason(reply) or ""
         calls = [{"role": "router", "prompt": router_prompt, "response": reply,
                   "model": self.router_model, "started_at": started_at, "latency_ms": router_ms,
-                  "usage": router_usage, "provider": getattr(self.router, "provider", None)}]
-        if not router_escalates(reply):
+                  "usage": router_usage, "provider": getattr(self.router, "provider", None),
+                  "escalation_reason": reason, "router_decision": ROUTE_ESCALATED if reason else ROUTE_SIMPLE}]
+        if not reason:
             await _discard_solver()
             if on_text is not None and reply:
                 out = on_text(reply)
@@ -223,6 +237,7 @@ class TickRouter:
                     await out
             return TickResult(reply, ROUTE_SIMPLE, self.router_model, router_ms,
                               router_reply=reply, router_usage=router_usage, calls=calls)
+        calls[0]["router_decision"] = ROUTE_ESCALATED
         try:
             if solver_task is None:
                 solver_started_at = datetime.now(timezone.utc).isoformat(timespec="milliseconds")
@@ -238,11 +253,12 @@ class TickRouter:
         calls.append({"role": "solver", "prompt": prompt, "response": text,
                       "model": self.solver_model, "started_at": solver_started_at,
                       "latency_ms": solver_ms, "usage": solver_usage,
-                      "provider": getattr(self.solver, "provider", None)})
+                      "provider": getattr(self.solver, "provider", None),
+                      "escalation_reason": reason, "router_decision": ROUTE_ESCALATED})
         return TickResult(text, ROUTE_ESCALATED, self.solver_model, router_ms, solver_ms,
                           router_reply=reply, router_usage=router_usage,
                           solver_usage=solver_usage, calls=calls,
-                          router_cut=cut)
+                          router_cut=cut, escalation_reason=reason)
 
     async def close(self) -> None:
         for client in (self.router, self.solver):

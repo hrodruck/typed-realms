@@ -91,7 +91,7 @@ class GameSession:
                 template[key] = copy.deepcopy(data[key])
         return template
 
-    def register_level(self, level_name: str, data: Dict[str, Any]) -> bool:
+    def register_level(self, level_name: str, data: Dict[str, Any], *, trigger: str = "register") -> bool:
         """Store a level template in the session overlay (no live swap)."""
         normalized = self.normalize_level_stem(level_name)
         if not normalized:
@@ -101,7 +101,7 @@ class GameSession:
             return False
         self._registered_levels[normalized] = template
         print(f"GameSession: Registered level '{normalized}' in session overlay")
-        self._schedule_rule_analysis(normalized, template)
+        self._schedule_rule_analysis(normalized, template, trigger=trigger)
         return True
 
     def list_registered_level_names(self) -> List[str]:
@@ -119,7 +119,7 @@ class GameSession:
             return self._registered_levels[normalized]
         return self.level_repo.get_level(normalized)
 
-    def load_level(self, level_name: str) -> bool:
+    def load_level(self, level_name: str, *, trigger: str = "load") -> bool:
         """Load a level into the session (session overlay first, then disk)."""
         normalized = self.normalize_level_stem(level_name)
         level_data = self._resolve_level_template(level_name)
@@ -142,7 +142,7 @@ class GameSession:
         self._level_entrypoint = bool(level_data.get("Entrypoint", False))
 
         print(f"GameSession: Loaded level '{normalized}'")
-        self._schedule_rule_analysis(normalized, level_data)
+        self._schedule_rule_analysis(normalized, level_data, trigger=trigger)
         return True
 
     def get_level_editor_snapshot(self) -> Dict[str, Any]:
@@ -438,12 +438,12 @@ class GameSession:
     def update_behaviors(self, behaviors: Dict[str, str]) -> None:
         """Replace current_behaviors with a validated copy (caller validates first)."""
         self.current_behaviors = copy.deepcopy(behaviors)
-        self._schedule_rule_analysis(self.current_level_name)
+        self._schedule_rule_analysis(self.current_level_name, trigger="behaviors")
 
     def reset_behaviors_to_initial(self) -> None:
         """Restore behaviors to the snapshot taken when the current level was loaded."""
         self.current_behaviors = copy.deepcopy(self._initial_behaviors)
-        self._schedule_rule_analysis(self.current_level_name)
+        self._schedule_rule_analysis(self.current_level_name, trigger="reset")
 
     def apply_level_data(self, data: Dict[str, Any]) -> None:
         """Replace live level data from the level editor Save (or external).
@@ -493,7 +493,7 @@ class GameSession:
             self._level_entrypoint = bool(data.get("Entrypoint"))
 
         if self.current_level_name:
-            self.register_level(self.current_level_name, data)
+            self.register_level(self.current_level_name, data, trigger="apply")
             if initial_msg is not None:
                 self._initial_message_cache[self.current_level_name] = self._level_initial_message
 
@@ -502,8 +502,17 @@ class GameSession:
             print("GameSession: Warning - applied level data looks incomplete (empty grid or no objects). "
                   "This may have come from a custom level edit.")
 
+    def program_identity(self) -> tuple[str, str]:
+        """Hash of the normalized turn program and of the glossary."""
+        from ..prompt_as_code.compile import glossary_sha256, program_sha256
+
+        return (
+            program_sha256(self.current_behaviors, self._prompt_glossary, self._prompt_contracts),
+            glossary_sha256(self._prompt_glossary),
+        )
+
     def _schedule_rule_analysis(
-        self, level_name: Optional[str], level: Optional[Dict[str, Any]] = None
+        self, level_name: Optional[str], level: Optional[Dict[str, Any]] = None, *, trigger: str = "load",
     ) -> None:
         """Compile-time semantic check. Returns immediately; a turn never awaits it."""
         if not level_name:
@@ -515,7 +524,7 @@ class GameSession:
         }
         try:
             from ..prompt_as_code.llm_check import schedule_level_analysis
-            schedule_level_analysis(level_name, payload)
+            schedule_level_analysis(level_name, payload, trigger=trigger)
         except Exception as exc:
             print(f"GameSession: rule analysis was not scheduled: {exc}")
 
@@ -544,7 +553,7 @@ class GameSession:
     def start_run(self, starting_level: Optional[str] = None) -> str:
         """Initialize a new run on the default (or caller-specified) starting level."""
         initial_level = starting_level or "01_treasure_dungeon"
-        self.load_level(initial_level)
+        self.load_level(initial_level, trigger="start")
         self.persistent_player_data.clear()
         self.persistent_player_behaviors.clear()
         self._saved_room_states.clear()

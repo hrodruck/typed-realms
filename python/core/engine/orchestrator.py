@@ -134,6 +134,8 @@ class TurnOrchestrator:
         # Internal counter used only for naming LLM interaction log files.
         # (The public turn number exposed to thin clients is managed by the API layer.)
         self._llm_turn: int = 0
+        self._logged_turn_for_apply: Optional[int] = None
+        self._program_sha: str = ""
         # Post-turn snapshots for human `snapshot` command.
         # _last_completed_turn_snapshot = most recent turn that finished
         # _penultimate_turn_snapshot   = the turn before that.
@@ -150,6 +152,7 @@ class TurnOrchestrator:
         """Start a brand new game run."""
         initial_prompt = self.session.start_run(starting_level=starting_level)
         self._last_prompt_sent = initial_prompt
+        self._remember_program()
 
         started_at = datetime.now(timezone.utc).isoformat(timespec="milliseconds")
         t0 = time.perf_counter()
@@ -247,6 +250,8 @@ class TurnOrchestrator:
         """
         prompt = self.session.build_turn_prompt(player_input, chain=chain)
         self._last_prompt_sent = prompt
+        self._logged_turn_for_apply = None
+        self._remember_program()
         tick_info: Dict[str, Any] = {}
         narration = _NarrationRelay(on_narration)
 
@@ -289,6 +294,8 @@ class TurnOrchestrator:
                     tick_latency_ms=tick_latency_ms,
                     usage=call.get("usage"),
                     provider=call.get("provider"),
+                    escalation_reason=call.get("escalation_reason") or None,
+                    router_decision=call.get("router_decision"),
                 )
             self._llm_turn += 1
             response_text = tick.text
@@ -301,6 +308,8 @@ class TurnOrchestrator:
                 "router_reply": tick.router_reply,
                 "router_usage": tick.router_usage,
                 "solver_usage": tick.solver_usage,
+                "router_decision": tick.route,
+                "escalation_reason": tick.escalation_reason,
             }
         else:
             try:
@@ -738,6 +747,12 @@ class TurnOrchestrator:
     # LLM interaction logging (per-session, never leaks to clients/players)
     # ------------------------------------------------------------------
 
+    def _remember_program(self) -> None:
+        try:
+            self._program_sha = self.session.program_identity()[0]
+        except Exception:
+            self._program_sha = ""
+
     def _disk_log_turn(
         self,
         player_input: str,
@@ -759,15 +774,24 @@ class TurnOrchestrator:
                 name for name in set(before_objects or {}) | set(after_objects)
                 if (before_objects or {}).get(name) != after_objects.get(name)
             )
+            from ..logging.llm_interactions import store_state_snapshot
+
+            state_sha = store_state_snapshot(self.session_id or "", after_grid, after_objects)
+            turn = self._logged_turn_for_apply if self._logged_turn_for_apply is not None else self._llm_turn
+            tick_info = call.get("tick_info") or {}
             log_turn_outcome(
                 self.session_id or "",
-                turn=self._llm_turn,
+                turn=turn,
                 command=player_input,
                 level=self.session.current_level_name or "",
                 parsed=parsed,
                 state_diff={"objects": changed, "grid_changed": before_grid != after_grid},
                 errors=errors,
                 latency_ms=result.get("game_llm_latency_ms"),
+                program_sha256=self._program_sha,
+                router_decision=tick_info.get("router_decision") or tick_info.get("tick_route") or "",
+                escalation_reason=tick_info.get("escalation_reason") or "",
+                state_sha256=state_sha,
             )
         except Exception:
             return
@@ -790,6 +814,8 @@ class TurnOrchestrator:
         tick_latency_ms: Optional[float] = None,
         usage: Any = None,
         provider: Optional[str] = None,
+        escalation_reason: Optional[str] = None,
+        router_decision: Optional[str] = None,
     ) -> None:
         """Best-effort log of one round-trip to the game simulator LLM."""
         try:
@@ -813,7 +839,11 @@ class TurnOrchestrator:
                 tick_latency_ms=tick_latency_ms,
                 usage=usage,
                 provider=provider,
+                program_sha256=self._program_sha,
+                escalation_reason=escalation_reason,
+                router_decision=router_decision,
             )
+            self._logged_turn_for_apply = self._llm_turn
         except Exception as e:
             # Logging must never affect gameplay, but for diagnosis we surface
             # the first failure (otherwise it is too easy for the directory

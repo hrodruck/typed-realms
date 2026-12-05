@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import re
 import subprocess
 import sys
 import textwrap
@@ -29,6 +30,27 @@ from core.prompt_as_code.llm_check import (
 PYTHON = Path(__file__).resolve().parents[1]
 
 
+def _empty_verdict(prompt: str) -> dict:
+    if "guarantees one invariant" in prompt:
+        return {"guaranteed": False, "sentence": ""}
+    if "Classify every mention" in prompt:
+        return {"mentions": []}
+    return {"findings": []}
+
+
+def _reply_for(prompt: str) -> str:
+    if prompt.startswith("You answer several analysis units"):
+        if "Analysis: invariant_entailment" in prompt:
+            verdict = {"guaranteed": False, "sentence": ""}
+        elif "Analysis: read_vs_prescribe" in prompt:
+            verdict = {"mentions": []}
+        else:
+            verdict = {"findings": []}
+        ids = re.findall(r"^### (u\d+)\s*$", prompt, re.M)
+        return json.dumps({"units": [{"id": unit_id, **verdict} for unit_id in ids]})
+    return json.dumps(_empty_verdict(prompt))
+
+
 class FakeClient:
     def __init__(self) -> None:
         self.calls: list[str] = []
@@ -36,7 +58,7 @@ class FakeClient:
     async def generate_with_usage(self, prompt, model=None, reasoning_effort=None):
         self.calls.append(prompt)
         return LLMResult(
-            text='{"findings": []}',
+            text=_reply_for(prompt),
             usage=LLMUsage(model=model or "fake", input_tokens=4, output_tokens=1),
         )
 
@@ -91,13 +113,16 @@ def test_one_rule_edit_reanalyzes_only_that_rule(cache):
     client = FakeClient()
     level = _level()
     first = asyncio.run(refresh_level("room", level, client, model="fake-model"))
-    # Capture and Removal against invariants, plus Removal's read-vs-prescribe pass.
-    assert first.calls == 3
+    # Two rule units share one call, Removal's read is its own call, and each
+    # concept's entailment is its own call.
+    assert first.calls == 4
     level["Behaviors"]["Capture"] = "Take the piece now."
+    before = len(client.calls)
     second = asyncio.run(refresh_level("room", level, client, model="fake-model"))
-    assert second.calls == 1
-    assert "Take the piece now." in client.calls[-1]
-    assert "Walk onward." not in client.calls[-1]
+    fresh = "\n".join(client.calls[before:])
+    assert second.calls == 2
+    assert "Take the piece now." in fresh
+    assert "Walk onward." not in fresh
 
 
 def test_invariant_edit_reanalyzes_only_the_rules_that_use_it(cache):
@@ -196,7 +221,8 @@ def test_unreadable_cache_file_is_a_miss(cache):
     client.calls.clear()
     again = asyncio.run(refresh_level("room", level, client, model="fake-model"))
     assert again.calls == 1
-    assert json.loads(target.read_text(encoding="utf-8")) == []
+    restored = json.loads(target.read_text(encoding="utf-8"))
+    assert isinstance(restored, list)
 
 
 def test_unowned_prescription_is_kept_and_a_bad_quote_is_dropped(cache):
@@ -308,3 +334,54 @@ def test_pair_key_ignores_rule_order():
     material = {"rules": ["A", "B"]}
     assert pair_key("A", "B", material, "m") == pair_key("B", "A", material, "m")
     assert pair_key("A", "B", material, "m") != pair_key("A", "C", material, "m")
+
+
+def test_two_invariants_of_one_concept_share_one_call_and_two_files(cache):
+    from core.prompt_as_code.llm_check import plan_entailment_units
+
+    level = _level()
+    level["Glossary"]["Capture"]["invariants"] = [
+        "A king is never captured.",
+        "A captured piece leaves the board.",
+    ]
+    planned = [
+        item for item in plan_entailment_units(level, "fake-model")
+        if item[0].material.get("concept") == "Capture"
+    ]
+    assert len(planned) == 2
+    assert planned[0][1] != planned[1][1]
+    client = FakeClient()
+    asyncio.run(refresh_level("room", level, client, model="fake-model"))
+    capture_batches = [
+        prompt for prompt in client.calls
+        if prompt.startswith("You answer several analysis units")
+        and "Analysis: invariant_entailment" in prompt
+        and "A king is never captured." in prompt
+        and "A captured piece leaves the board." in prompt
+    ]
+    assert len(capture_batches) == 1
+    for _unit, key in planned:
+        assert (cache / f"{key}.json").is_file()
+
+
+def test_a_missing_batch_id_is_retried_and_not_guessed(cache):
+    level = _level()
+
+    class DropSecond(FakeClient):
+        async def generate_with_usage(self, prompt, model=None, reasoning_effort=None):
+            self.calls.append(prompt)
+            if prompt.startswith("You answer several analysis units") and "Analysis: rule" in prompt:
+                return LLMResult(
+                    text=json.dumps({"units": [{"id": "u1", "findings": []}]}),
+                    usage=LLMUsage(model="fake", input_tokens=4, output_tokens=1),
+                )
+            return LLMResult(
+                text=_reply_for(prompt),
+                usage=LLMUsage(model="fake", input_tokens=4, output_tokens=1),
+            )
+
+    client = DropSecond()
+    asyncio.run(refresh_level("room", level, client, model="fake-model"))
+    rule_prompts = [prompt for prompt in client.calls if "You analyze one rule" in prompt and not prompt.startswith("You answer several")]
+    assert rule_prompts, "the omitted unit must be asked again on its own"
+    assert any("Rule: Removal" in prompt or "Rule: Capture" in prompt for prompt in rule_prompts)

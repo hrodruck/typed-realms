@@ -1541,18 +1541,6 @@ async def get_level_snapshot(
     return LevelSnapshotResponse(**snap)
 
 
-def _log_checker(session_id: str, level_name: str, findings: list) -> None:
-    from .prompt_as_code.log import log_compile, write_findings
-
-    log_compile(
-        "checker",
-        session_id=session_id,
-        level=level_name,
-        findings=findings,
-    )
-    write_findings(level_name, findings, analysis=False)
-
-
 @app.post("/sessions/{session_id}/level/validate", response_model=LevelValidateResponse)
 async def validate_level_behaviors(
     session_id: str,
@@ -1650,13 +1638,6 @@ async def sync_session_levels(
     entry["last_activity"] = time.time()
 
     registered, failed = register_library_levels(orchestrator.session, body.levels)
-    overlay = orchestrator.session.get_registered_levels()
-    from .prompt_as_code.check import finding_records
-
-    for name in registered:
-        level = overlay.get(name)
-        if level is not None:
-            _log_checker(session_id, name, finding_records(level))
     return LevelSyncResponse(registered=registered, failed=failed)
 
 
@@ -1732,9 +1713,6 @@ async def register_session_level(
     ok = orchestrator.session.register_level(name, record)
     if not ok:
         raise HTTPException(status_code=400, detail="Failed to register level.")
-    from .prompt_as_code.check import finding_records
-
-    _log_checker(session_id, name, finding_records(record))
     return LevelRegisterResponse(ok=True, level_name=name)
 
 
@@ -1792,10 +1770,7 @@ async def apply_level(
     entry["last_narrative"] = body.InitialMessage or ""
     orchestrator._last_response_text = ""
 
-    from .prompt_as_code.check import finding_records
-
     level_name = orchestrator.session.current_level_name or ""
-    _log_checker(session_id, level_name, finding_records(record))
     return {"ok": True, "level_name": level_name}
 
 

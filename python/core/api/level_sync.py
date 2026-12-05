@@ -52,7 +52,7 @@ def register_library_levels(
             req = LevelApplyRequest.model_validate(payload)
             validate_level_structure(req, require_name=True)
             normalized_behaviors = validate_behaviors_dict(req.Behaviors or {})
-            ok = session.register_level(name, level_record(req, normalized_behaviors))
+            ok = session.register_level(name, level_record(req, normalized_behaviors), trigger="sync")
             if ok:
                 registered.append(name)
             else:

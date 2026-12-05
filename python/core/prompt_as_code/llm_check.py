@@ -7,9 +7,10 @@ its invariant are verbatim substrings of the rule and the glossary.
 Verdicts are one JSON file per analysis key, under PROMPT_AS_CODE_ANALYSIS_CACHE_DIR
 (or python/.cache/prompt_as_code_analysis when that variable is unset). A process
 keeps a memory index of those files. The deterministic compile cache stays in
-memory and is not written here. A unit is a rule today. A future pairwise check
-uses the same key function with kind "pair" and the two rule names, so a pair is
-re-run only when that pair's material changes.
+memory and is not written here. The key is the unit alone: one rule, one
+read-vs-prescribe rule, or one invariant. Cache misses of the same kind may share
+a model call, but the key does not depend on which other units are in that call.
+A missing or malformed id is asked again and is not stored.
 """
 
 from __future__ import annotations
@@ -22,6 +23,8 @@ import os
 import re
 import tempfile
 import threading
+import time
+import uuid
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Mapping, Sequence
@@ -35,6 +38,7 @@ logger = logging.getLogger("core.prompt_as_code")
 ANALYSIS_PROMPT_VERSION = "1"
 READ_PRESCRIBE_VERSION = "1"
 ENTAILMENT_VERSION = "1"
+SCHEMA_VERSION = 1
 
 ANALYSIS_PROMPT = """You analyze one rule of a natural-language game program at compile time.
 You do not rewrite the rule. You do not invent sentences or invariants.
@@ -125,6 +129,10 @@ class LlmRun:
     calls: int = 0
     cached: int = 0
     model: str = ""
+    reasoning_tokens: int = 0
+    cached_tokens: int = 0
+    cost_usd: float = 0.0
+    errors: int = 0
 
 
 @dataclass(frozen=True)
@@ -418,6 +426,343 @@ def plan_entailment_units(level: Mapping[str, Any], model: str) -> list[tuple[An
     return planned
 
 
+class _Totals:
+    def __init__(self) -> None:
+        self.calls = 0
+        self.cached = 0
+        self.input_tokens = 0
+        self.output_tokens = 0
+        self.reasoning_tokens = 0
+        self.cached_input_tokens = 0
+        self.cost_usd = 0.0
+        self.errors = 0
+
+
+class _Call:
+    def __init__(
+        self,
+        text: str = "",
+        usage: LLMUsage | None = None,
+        latency_ms: float = 0.0,
+        attempts: int = 1,
+        error: str = "",
+        provider: str = "",
+    ) -> None:
+        self.text = text
+        self.usage = usage
+        self.latency_ms = latency_ms
+        self.attempts = attempts
+        self.error = error
+        self.provider = provider
+
+
+def _subject(unit: AnalysisUnit) -> tuple[str, str, str]:
+    if unit.kind == "invariant_entailment":
+        return (
+            "concept",
+            str(unit.material.get("concept") or ""),
+            str(unit.material.get("invariant") or ""),
+        )
+    return "rule", unit.rule, ""
+
+
+def _usage_numbers(usage: Any) -> dict[str, int]:
+    return {
+        "input_tokens": int(getattr(usage, "input_tokens", 0) or 0),
+        "output_tokens": int(getattr(usage, "output_tokens", 0) or 0),
+        "reasoning_tokens": int(getattr(usage, "reasoning_tokens", 0) or 0),
+        "cached_tokens": int(getattr(usage, "cached_tokens", 0) or 0),
+    }
+
+
+def _account(totals: _Totals, call: _Call) -> tuple[float | None, str]:
+    from core.llm.usage import account_cost
+
+    totals.calls += 1
+    numbers = _usage_numbers(call.usage)
+    totals.input_tokens += numbers["input_tokens"]
+    totals.output_tokens += numbers["output_tokens"]
+    totals.reasoning_tokens += numbers["reasoning_tokens"]
+    totals.cached_input_tokens += numbers["cached_tokens"]
+    amount, status = account_cost(call.usage)
+    if amount is not None:
+        totals.cost_usd += amount
+    if call.error:
+        totals.errors += 1
+    return amount, status
+
+
+def _ledger_call(level_name: str, kind: str, model: str, call: _Call) -> None:
+    try:
+        from core.logging.llm_interactions import record_paid_call
+
+        record_paid_call(
+            source=f"prompt_as_code_{kind}",
+            model=model,
+            usage=call.usage,
+            level=level_name,
+            error=call.error or None,
+            provider=call.provider or None,
+        )
+    except Exception:
+        logger.exception("prompt-as-code cost ledger failed")
+
+
+async def _resolve_pass(
+    level_name: str,
+    client: Any,
+    model: str,
+    reasoning: str,
+    directory: Path,
+    planned: list[tuple[AnalysisUnit, str]],
+    prompter: Any,
+    accept: Any,
+    totals: _Totals,
+) -> list[tuple[AnalysisUnit, list[LlmFinding]]]:
+    from .batch import group_misses
+
+    resolved: list[tuple[AnalysisUnit, list[LlmFinding]]] = []
+    misses: list[tuple] = []
+    kind = planned[0][0].kind if planned else ""
+    for unit, key in planned:
+        stored = _lookup(key, directory)
+        if stored is None:
+            misses.append((unit, key, prompter(unit.rule, unit.material)))
+            continue
+        totals.cached += 1
+        _log_unit("cache_hit", level_name, unit, key, model, reasoning)
+        resolved.append((unit, stored))
+    for group in group_misses(kind, misses):
+        await _run_group(
+            level_name, client, model, reasoning, directory, kind, list(group), accept, totals, resolved,
+        )
+    return resolved
+
+
+async def _run_group(
+    level_name: str,
+    client: Any,
+    model: str,
+    reasoning: str,
+    directory: Path,
+    kind: str,
+    group: list[tuple],
+    accept: Any,
+    totals: _Totals,
+    resolved: list[tuple[AnalysisUnit, list[LlmFinding]]],
+) -> None:
+    from .batch import batch_prompt, estimate_tokens, parse_batch, unit_reply, verdict_ok
+
+    if len(group) <= 1:
+        if group:
+            await _run_single(
+                level_name, client, model, reasoning, directory, kind, group[0], accept, totals, resolved,
+            )
+        return
+    batch_id = uuid.uuid4().hex[:12]
+    ids = [f"u{index + 1}" for index in range(len(group))]
+    prompt = batch_prompt(kind, list(zip(ids, group)))
+    call = await _complete(client, prompt, model, reasoning)
+    amount, status = _account(totals, call)
+    _ledger_call(level_name, kind, model, call)
+    _log_batch(level_name, kind, model, reasoning, batch_id, group, call, amount, status, prompt)
+    failed = list(group)
+    if not call.error:
+        parsed = parse_batch(call.text)
+        failed = []
+        for unit_id, item in zip(ids, group):
+            obj = parsed.get(unit_id)
+            if not verdict_ok(kind, obj):
+                failed.append(item)
+                continue
+            unit, key, _single = item
+            stored = accept(unit.rule, unit.material, unit_reply(obj))
+            _store(key, stored, directory)
+            resolved.append((unit, stored))
+    failed_keys = {item[1] for item in failed}
+    weights = [estimate_tokens(item[2]) for item in group]
+    weight_sum = sum(weights) or 1
+    numbers = _usage_numbers(call.usage)
+    for item, weight in zip(group, weights):
+        share = weight / weight_sum
+        unit_cost = None if amount is None else round(amount * share, 8)
+        missing = item[1] in failed_keys
+        _log_unit(
+            "batch_share" if missing else "llm_call",
+            level_name, item[0], item[1], model, reasoning,
+            call=call, batch_id=batch_id,
+            cost_usd=unit_cost,
+            cost_status="estimated" if unit_cost is not None else status,
+            cost_estimated=True,
+            tokens={name: int(value * share) for name, value in numbers.items()},
+            error=call.error or ("missing or malformed id" if missing else ""),
+        )
+    if failed:
+        await _retry_smaller(
+            level_name, client, model, reasoning, directory, kind, failed, accept, totals, resolved,
+        )
+
+
+async def _retry_smaller(
+    level_name: str,
+    client: Any,
+    model: str,
+    reasoning: str,
+    directory: Path,
+    kind: str,
+    group: list[tuple],
+    accept: Any,
+    totals: _Totals,
+    resolved: list[tuple[AnalysisUnit, list[LlmFinding]]],
+) -> None:
+    if len(group) <= 1:
+        if group:
+            await _run_single(
+                level_name, client, model, reasoning, directory, kind, group[0], accept, totals, resolved,
+            )
+        return
+    mid = len(group) // 2
+    await _run_group(
+        level_name, client, model, reasoning, directory, kind, group[:mid], accept, totals, resolved,
+    )
+    await _run_group(
+        level_name, client, model, reasoning, directory, kind, group[mid:], accept, totals, resolved,
+    )
+
+
+async def _run_single(
+    level_name: str,
+    client: Any,
+    model: str,
+    reasoning: str,
+    directory: Path,
+    kind: str,
+    item: tuple,
+    accept: Any,
+    totals: _Totals,
+    resolved: list[tuple[AnalysisUnit, list[LlmFinding]]],
+) -> None:
+    from .batch import verdict_ok
+
+    unit, key, prompt = item
+    call = await _complete(client, prompt, model, reasoning)
+    amount, status = _account(totals, call)
+    _ledger_call(level_name, kind, model, call)
+    if call.error:
+        _log_unit(
+            "llm_error", level_name, unit, key, model, reasoning,
+            call=call, error=call.error, prompt=prompt,
+        )
+        return
+    obj = parse_json_object(call.text or "")
+    if not verdict_ok(kind, obj if isinstance(obj, dict) else None):
+        totals.errors += 1
+        _log_unit(
+            "llm_error", level_name, unit, key, model, reasoning,
+            call=call, error="malformed verdict", prompt=prompt, response=call.text,
+        )
+        return
+    stored = accept(unit.rule, unit.material, call.text)
+    _store(key, stored, directory)
+    resolved.append((unit, stored))
+    _log_unit(
+        "llm_call", level_name, unit, key, model, reasoning,
+        call=call, prompt=prompt, response=call.text,
+        cost_usd=amount, cost_status=status, cost_estimated=status == "estimated",
+    )
+
+
+def _log_unit(
+    event: str,
+    level_name: str,
+    unit: AnalysisUnit,
+    key: str,
+    model: str,
+    reasoning: str,
+    *,
+    call: _Call | None = None,
+    prompt: str = "",
+    response: str = "",
+    error: str = "",
+    batch_id: str = "",
+    cost_usd: float | None = None,
+    cost_status: str = "",
+    cost_estimated: bool = False,
+    tokens: dict[str, int] | None = None,
+) -> None:
+    from .log import log_compile
+
+    subject_type, subject, invariant = _subject(unit)
+    fields: dict[str, Any] = {
+        "schema_version": SCHEMA_VERSION,
+        "level": level_name,
+        "analysis": unit.kind,
+        "subject_type": subject_type,
+        "subject": subject,
+        "key": key,
+        "model": model,
+        "reasoning_effort": reasoning,
+        "cost_estimated": cost_estimated,
+    }
+    if invariant:
+        fields["invariant"] = invariant
+    if batch_id:
+        fields["batch_id"] = batch_id
+    if call is not None:
+        fields["provider"] = call.provider
+        fields["latency_ms"] = round(call.latency_ms, 2)
+        fields["retries"] = max(0, call.attempts - 1)
+        numbers = tokens if tokens is not None else _usage_numbers(call.usage)
+        fields.update(numbers)
+    if cost_usd is not None:
+        fields["cost_usd"] = cost_usd
+    if cost_status:
+        fields["cost_status"] = cost_status
+    if error:
+        fields["error"] = error
+    if prompt:
+        fields["prompt"] = prompt
+    if response:
+        fields["response"] = response
+    log_compile(event, **fields)
+
+
+def _log_batch(
+    level_name: str,
+    kind: str,
+    model: str,
+    reasoning: str,
+    batch_id: str,
+    group: list[tuple],
+    call: _Call,
+    amount: float | None,
+    status: str,
+    prompt: str,
+) -> None:
+    from .log import log_compile
+
+    log_compile(
+        "batch",
+        schema_version=SCHEMA_VERSION,
+        level=level_name,
+        analysis=kind,
+        batch_id=batch_id,
+        unit_keys=[item[1] for item in group],
+        size=len(group),
+        provider=call.provider,
+        model=model,
+        reasoning_effort=reasoning,
+        latency_ms=round(call.latency_ms, 2),
+        retries=max(0, call.attempts - 1),
+        cost_usd=amount,
+        cost_status=status,
+        error=call.error,
+        prompt=prompt,
+        response=call.text,
+        **_usage_numbers(call.usage),
+    )
+
+
 async def refresh_level(
     level_name: str,
     level: Mapping[str, Any],
@@ -436,32 +781,19 @@ async def refresh_level(
         (plan_read_units(level, model), _read_prompt, _filter_mentions, True),
         (plan_entailment_units(level, model), _entailment_prompt, _filter_entailment, False),
     )
-    calls = 0
-    cached = 0
-    input_tokens = 0
-    output_tokens = 0
+    totals = _Totals()
     by_rule: dict[str, list[LlmFinding]] = {}
     for planned, prompter, accept, report_ownership in passes:
-        for unit, key in planned:
-            stored = _lookup(key, directory)
-            if stored is None:
-                prompt = prompter(unit.rule, unit.material)
-                text, usage = await _complete(client, prompt, model, reasoning)
-                calls += 1
-                if usage is not None:
-                    input_tokens += usage.input_tokens
-                    output_tokens += usage.output_tokens
-                stored = accept(unit.rule, unit.material, text)
-                _store(key, stored, directory)
-                _log_analysis(
-                    "llm_call", level_name, unit.kind, unit.rule, key, model,
-                    prompt=prompt, response=text, usage=usage,
-                )
-            else:
-                cached += 1
-                _log_analysis("cache_hit", level_name, unit.kind, unit.rule, key, model)
+        resolved = await _resolve_pass(
+            level_name, client, model, reasoning, directory, planned, prompter, accept, totals,
+        )
+        for unit, stored in resolved:
             exposed = _ownership_report(unit.rule, stored, unit.material) if report_ownership else stored
             by_rule.setdefault(unit.rule, []).extend(exposed)
+    calls = totals.calls
+    cached = totals.cached
+    input_tokens = totals.input_tokens
+    output_tokens = totals.output_tokens
     _by_level[level_name] = by_rule
     findings = [item for items in by_rule.values() for item in items]
     from .log import write_findings
@@ -495,6 +827,10 @@ async def refresh_level(
         calls=calls,
         cached=cached,
         model=model,
+        reasoning_tokens=totals.reasoning_tokens,
+        cached_tokens=totals.cached_input_tokens,
+        cost_usd=totals.cost_usd,
+        errors=totals.errors,
     )
 
 
@@ -502,44 +838,112 @@ def schedule_level_analysis(
     level_name: str,
     level: Mapping[str, Any],
     client: Any = None,
+    *,
+    trigger: str = "load",
 ) -> None:
-    """Start a refresh if any rule key is stale. Returns immediately. Never raises."""
+    """Log the compile pass, run the checker, and refresh stale units.
+
+    Returns immediately. The checker runs on every trigger, including start,
+    even when the model is skipped. Never raises into the request.
+    """
     try:
-        if client is None and not client_configured():
-            _log_skip_once()
-            return
+        started = time.perf_counter()
         snapshot = json.loads(json.dumps(level, default=str))
         model = default_model()
         directory = analysis_cache_dir()
-        planned = (
-            plan_rule_units(snapshot, model)
-            + plan_read_units(snapshot, model)
-            + plan_entailment_units(snapshot, model)
+        program_sha, glossary_sha, counts, misses = _pass_identity(snapshot, model, directory)
+        _log_pass(
+            "compile_start", level_name, trigger, program_sha, glossary_sha, counts,
         )
-        stale = [key for _unit, key in planned if _lookup(key, directory) is None]
-        if not stale:
-            return
+        _log_checker(level_name, snapshot)
+        can_call = client is not None or client_configured()
+        skipped = None
+        if misses and not can_call:
+            _log_skip_once()
+            env_name = llm_key_env_for_provider(default_provider())
+            skipped = f"missing {env_name}"
 
-        async def run() -> None:
-            active = client if client is not None else analysis_client()
+        async def finish(run: LlmRun | None, error: str = "") -> None:
+            wall_ms = round((time.perf_counter() - started) * 1000, 2)
+            calls = 0 if run is None else run.calls
+            _log_pass(
+                "compile_end", level_name, trigger, program_sha, glossary_sha, counts,
+                cache_hits=sum(counts.values()) - misses,
+                cache_misses=misses,
+                calls=calls,
+                skipped=skipped,
+                errors=(0 if run is None else run.errors) + (1 if error else 0),
+                wall_ms=wall_ms,
+                input_tokens=0 if run is None else run.input_tokens,
+                output_tokens=0 if run is None else run.output_tokens,
+                reasoning_tokens=0 if run is None else run.reasoning_tokens,
+                cached_tokens=0 if run is None else run.cached_tokens,
+                cost_usd=None if run is None else run.cost_usd,
+                error=error,
+            )
+            if run is not None and (run.calls or run.input_tokens or run.output_tokens):
+                from .log import add_level_usage
+
+                add_level_usage(
+                    level_name,
+                    calls=run.calls,
+                    input_tokens=run.input_tokens,
+                    output_tokens=run.output_tokens,
+                    reasoning_tokens=run.reasoning_tokens,
+                    cached_tokens=run.cached_tokens,
+                    cost_usd=run.cost_usd,
+                )
+
+        if misses and can_call:
+            async def run() -> None:
+                active = client if client is not None else analysis_client()
+                result: LlmRun | None = None
+                error = ""
+                try:
+                    result = await refresh_level(level_name, snapshot, active, model=model)
+                except Exception as exc:
+                    error = str(exc)
+                    logger.exception("prompt-as-code llm check failed for %s", level_name)
+                finally:
+                    if client is None:
+                        close = getattr(active, "close", None)
+                        if close is not None:
+                            try:
+                                await close()
+                            except Exception:
+                                logger.exception("prompt-as-code analysis client close failed")
+                    await finish(result, error)
+
             try:
-                await refresh_level(level_name, snapshot, active, model=model)
-            except Exception:
-                logger.exception("prompt-as-code llm check failed for %s", level_name)
-            finally:
-                if client is None:
-                    close = getattr(active, "close", None)
-                    if close is not None:
-                        await close()
-
-        try:
-            loop = asyncio.get_running_loop()
-        except RuntimeError:
-            loop = None
-        if loop is not None:
-            loop.create_task(run())
+                loop = asyncio.get_running_loop()
+            except RuntimeError:
+                loop = None
+            if loop is not None:
+                loop.create_task(run())
+                return
+            threading.Thread(
+                target=lambda: asyncio.run(run()), name="prompt-as-code-llm", daemon=True,
+            ).start()
             return
-        threading.Thread(target=lambda: asyncio.run(run()), name="prompt-as-code-llm", daemon=True).start()
+
+        # Warm cache, or no key: still record the pass. Hits are logged here;
+        # a background refresh logs them when it actually runs.
+        _log_cached_hits(level_name, snapshot, model, directory)
+        wall_ms = round((time.perf_counter() - started) * 1000, 2)
+        _log_pass(
+            "compile_end", level_name, trigger, program_sha, glossary_sha, counts,
+            cache_hits=sum(counts.values()) - misses,
+            cache_misses=misses,
+            calls=0,
+            skipped=skipped,
+            errors=0,
+            wall_ms=wall_ms,
+            input_tokens=0,
+            output_tokens=0,
+            reasoning_tokens=0,
+            cached_tokens=0,
+            cost_usd=0.0,
+        )
     except Exception:
         logger.exception("prompt-as-code llm check could not be scheduled")
 
@@ -804,37 +1208,88 @@ def _dict(value: Any) -> dict[str, Any]:
     return value if isinstance(value, dict) else {}
 
 
-def _log_analysis(
-    event: str,
-    level_name: str,
-    kind: str,
-    rule: str,
-    key: str,
-    model: str,
-    *,
-    prompt: str = "",
-    response: str = "",
-    usage: Any = None,
-) -> None:
+def _behaviors_glossary_contracts(level: Mapping[str, Any]) -> tuple[dict, dict | None, dict | None]:
+    behaviors = level.get("Behaviors") or level.get("behaviors") or {}
+    glossary = level.get("Glossary") or level.get("glossary")
+    contracts = level.get("RuleContracts") or level.get("rule_contracts")
+    if not isinstance(behaviors, dict):
+        behaviors = {}
+    return (
+        behaviors,
+        glossary if isinstance(glossary, dict) else None,
+        contracts if isinstance(contracts, dict) else None,
+    )
+
+
+def _planned_by_kind(level: Mapping[str, Any], model: str) -> dict[str, list[tuple[AnalysisUnit, str]]]:
+    return {
+        "rule": plan_rule_units(level, model),
+        "read_vs_prescribe": plan_read_units(level, model),
+        "invariant_entailment": plan_entailment_units(level, model),
+    }
+
+
+def _pass_identity(
+    level: Mapping[str, Any], model: str, directory: Path,
+) -> tuple[str, str, dict[str, int], int]:
+    from .compile import glossary_sha256, program_sha256
+
+    behaviors, glossary, contracts = _behaviors_glossary_contracts(level)
+    planned = _planned_by_kind(level, model)
+    misses = sum(
+        1
+        for units in planned.values()
+        for _unit, key in units
+        if _lookup(key, directory) is None
+    )
+    return (
+        program_sha256(behaviors, glossary, contracts),
+        glossary_sha256(glossary),
+        {kind: len(units) for kind, units in planned.items()},
+        misses,
+    )
+
+
+def _log_pass(event: str, level_name: str, trigger: str, program_sha: str, glossary_sha: str, counts: dict[str, int], **extra: Any) -> None:
     from .log import log_compile
 
-    fields: dict[str, Any] = {
-        "level": level_name,
-        "analysis": kind,
-        "rule": rule,
-        "key": key,
-        "model": model,
-    }
-    if prompt:
-        fields["prompt"] = prompt
-    if response:
-        fields["response"] = response
-    if usage is not None:
-        fields["usage"] = {
-            "input_tokens": int(getattr(usage, "input_tokens", 0) or 0),
-            "output_tokens": int(getattr(usage, "output_tokens", 0) or 0),
-        }
-    log_compile(event, **fields)
+    log_compile(
+        event,
+        schema_version=SCHEMA_VERSION,
+        level=level_name,
+        trigger=trigger,
+        program_sha256=program_sha,
+        glossary_sha256=glossary_sha,
+        units=counts,
+        **extra,
+    )
+
+
+def _log_checker(level_name: str, level: Mapping[str, Any]) -> None:
+    from .check import finding_records
+    from .log import findings_path, log_compile, write_findings
+
+    findings = finding_records(level)
+    write_findings(level_name, findings, analysis=False)
+    errors = sum(1 for item in findings if item.get("severity") == "error")
+    warnings = sum(1 for item in findings if item.get("severity") == "warning")
+    log_compile(
+        "checker",
+        schema_version=SCHEMA_VERSION,
+        level=level_name,
+        errors=errors,
+        warnings=warnings,
+        findings_path=str(findings_path(level_name, analysis=False)),
+    )
+
+
+def _log_cached_hits(level_name: str, level: Mapping[str, Any], model: str, directory: Path) -> None:
+    reasoning = default_reasoning()
+    for units in _planned_by_kind(level, model).values():
+        for unit, key in units:
+            if _lookup(key, directory) is None:
+                continue
+            _log_unit("cache_hit", level_name, unit, key, model, reasoning)
 
 
 def _log_skip_once() -> None:
@@ -846,19 +1301,49 @@ def _log_skip_once() -> None:
     from .log import log_compile
 
     env_name = llm_key_env_for_provider(default_provider())
-    log_compile("llm_skip", reason="missing API key", env=env_name, provider=default_provider())
+    log_compile(
+        "llm_skip",
+        schema_version=SCHEMA_VERSION,
+        reason="missing API key",
+        env=env_name,
+        provider=default_provider(),
+    )
 
 
-async def _complete(client: Any, prompt: str, model: str, reasoning: str) -> tuple[str, LLMUsage | None]:
-    method = getattr(client, "generate_with_usage", None)
-    if method is not None:
-        try:
-            result = await method(prompt, model=model, reasoning_effort=reasoning)
-        except TypeError:
-            result = await method(prompt, model=model)
-        usage = getattr(result, "usage", None)
-        text = getattr(result, "text", None)
-        if text is None and isinstance(result, str):
-            return result, usage if isinstance(usage, LLMUsage) else None
-        return str(text or ""), usage if isinstance(usage, LLMUsage) else None
-    return str(await client.generate(prompt, model=model)), None
+async def _complete(client: Any, prompt: str, model: str, reasoning: str) -> _Call:
+    provider = str(getattr(client, "provider", "") or default_provider())
+    started = time.perf_counter()
+    try:
+        method = getattr(client, "generate_with_usage", None)
+        if method is not None:
+            try:
+                result = await method(prompt, model=model, reasoning_effort=reasoning)
+            except TypeError:
+                result = await method(prompt, model=model)
+            usage = getattr(result, "usage", None)
+            text = getattr(result, "text", None)
+            if text is None and isinstance(result, str):
+                body = result
+            else:
+                body = str(text or "")
+            if not isinstance(usage, LLMUsage):
+                usage = None
+        else:
+            body = str(await client.generate(prompt, model=model))
+            usage = None
+    except Exception as exc:
+        attempts = int(getattr(client, "last_attempts", 1) or 1)
+        return _Call(
+            latency_ms=(time.perf_counter() - started) * 1000,
+            attempts=attempts,
+            error=f"{type(exc).__name__}: {exc}",
+            provider=provider,
+        )
+    attempts = int(getattr(client, "last_attempts", 1) or 1)
+    return _Call(
+        text=body,
+        usage=usage,
+        latency_ms=(time.perf_counter() - started) * 1000,
+        attempts=attempts,
+        provider=provider,
+    )

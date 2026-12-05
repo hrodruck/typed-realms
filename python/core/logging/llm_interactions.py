@@ -14,6 +14,10 @@ Session expiration only removes the live in-memory GameSession/Orchestrator.
 
 The directory is under PERSISTENT_DIR (llm_logs/) when PERSISTENT_DATA_DIR env
 is set (e.g. the Render disk mount path). Otherwise under the project root.
+
+llm_logs/costs.jsonl is the global ledger for paid calls (game turns, analyses,
+moderation, the level assistant, and image generation). Image calls are recorded
+as unpriced. A model with no row in the price table is unpriced too.
 """
 
 from __future__ import annotations
@@ -23,7 +27,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Optional
 
-from core.llm.usage import cost_usd, format_cost_usd, is_reported_usage
+from core.llm.usage import account_cost, cost_usd, format_cost_usd, is_reported_usage
 
 
 # One-time guards (module level)
@@ -205,6 +209,80 @@ def _session_totals_line(totals: dict[str, Any]) -> str:
     )
 
 
+def record_paid_call(
+    *,
+    source: str,
+    model: str | None = None,
+    usage: Any = None,
+    session_id: str | None = None,
+    level: str | None = None,
+    error: str | None = None,
+    provider: str | None = None,
+    note: str | None = None,
+) -> None:
+    """Append one paid API call to llm_logs/costs.jsonl.
+
+    Unknown models and image calls stay unpriced. Estimated token counts are
+    marked estimated and are not treated as a provider invoice.
+    """
+    import json
+
+    from core.headless.paths import LLM_LOGS_DIR
+
+    amount, status = account_cost(usage)
+    if error and usage is None:
+        status = "unpriced"
+        amount = None
+    numbers = {
+        "input_tokens": int(_usage_get(usage, "input_tokens", 0) or 0) if usage is not None else None,
+        "output_tokens": int(_usage_get(usage, "output_tokens", 0) or 0) if usage is not None else None,
+        "reasoning_tokens": int(_usage_get(usage, "reasoning_tokens", 0) or 0) if usage is not None else None,
+        "cached_tokens": int(_usage_get(usage, "cached_tokens", 0) or 0) if usage is not None else None,
+    }
+    record = {
+        "ts": datetime.now(timezone.utc).isoformat(timespec="milliseconds"),
+        "source": source,
+        "model": model,
+        "provider": provider,
+        "session_id": session_id,
+        "level": level,
+        "cost_usd": amount,
+        "cost_status": status,
+        "error": error,
+        "note": note,
+        **numbers,
+    }
+    path = LLM_LOGS_DIR / "costs.jsonl"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if path.exists() and path.stat().st_size >= 4_000_000:
+        backup = path.with_name(path.name + ".1")
+        if backup.exists():
+            backup.unlink()
+        path.replace(backup)
+    with path.open("a", encoding="utf-8") as handle:
+        handle.write(json.dumps(record, ensure_ascii=False, default=str) + "\n")
+
+
+def store_state_snapshot(session_id: str, grid: Any, objects: Any) -> str:
+    """Write grid and objects once per distinct content hash. Returns the hash."""
+    import hashlib
+    import json
+
+    payload = json.dumps(
+        {"grid": grid, "objects": objects},
+        sort_keys=True,
+        default=str,
+        separators=(",", ":"),
+    )
+    digest = hashlib.sha256(payload.encode("utf-8")).hexdigest()
+    directory = get_session_log_dir(session_id or "unknown") / "states"
+    directory.mkdir(parents=True, exist_ok=True)
+    path = directory / f"{digest}.json"
+    if not path.exists():
+        path.write_text(payload + "\n", encoding="utf-8")
+    return digest
+
+
 def log_llm_interaction(
     session_id: str,
     *,
@@ -224,6 +302,9 @@ def log_llm_interaction(
     tick_latency_ms: Optional[float] = None,
     usage: Any = None,
     provider: Optional[str] = None,
+    program_sha256: Optional[str] = None,
+    escalation_reason: Optional[str] = None,
+    router_decision: Optional[str] = None,
 ) -> None:
     """
     Record one complete (or failed) round-trip with the game LLM.
@@ -267,7 +348,24 @@ def log_llm_interaction(
         extra.append(f"solver_ms: {_fmt_ms(solver_ms)}")
     if tick_latency_ms is not None:
         extra.append(f"tick_latency_ms: {_fmt_ms(tick_latency_ms)}")
+    if program_sha256:
+        extra.append(f"program_sha256: {program_sha256}")
+    if router_decision:
+        extra.append(f"router_decision: {router_decision}")
+    if escalation_reason:
+        extra.append(f"escalation_reason: {escalation_reason}")
     extra.extend(_usage_meta_lines(usage, provider=provider))
+    try:
+        record_paid_call(
+            source=kind or "game_llm",
+            model=model,
+            usage=usage,
+            session_id=session_id,
+            error=error,
+            provider=provider,
+        )
+    except Exception:
+        pass
 
     # --- interactions.log (master chronological file) ---
     header = f"\n{'='*70}\n"
@@ -335,6 +433,10 @@ def log_turn_outcome(
     state_diff: Optional[dict] = None,
     errors: Optional[list] = None,
     latency_ms: Optional[float] = None,
+    program_sha256: str = "",
+    router_decision: str = "",
+    escalation_reason: str = "",
+    state_sha256: str = "",
 ) -> None:
     """Append the parsed result of a turn to the same session log as the prompt.
 
@@ -361,6 +463,10 @@ def log_turn_outcome(
         "errors": errors or [],
         "parsed": parsed or {},
         "state_diff": state_diff or {},
+        "program_sha256": program_sha256,
+        "router_decision": router_decision,
+        "escalation_reason": escalation_reason,
+        "state_sha256": state_sha256,
     }
     body = json.dumps(payload, ensure_ascii=False, default=str, indent=2) + "\n"
     prefix = turns_dir / f"{turn:03d}_{cmd_label}"

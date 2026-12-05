@@ -60,6 +60,69 @@ def test_applied_turn_is_written_beside_the_llm_log(tmp_path, monkeypatch):
     assert body["parsed"]["player_view"] == "You move the pawn."
 
 
+def test_compile_pass_logs_checker_without_a_model(tmp_path, monkeypatch):
+    monkeypatch.setenv("PROMPT_AS_CODE_ANALYSIS_CACHE_DIR", str(tmp_path))
+    monkeypatch.delenv("CELERIS_API_KEY", raising=False)
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    from core.prompt_as_code.llm_check import schedule_level_analysis
+
+    schedule_level_analysis(
+        "03_chess",
+        {
+            "Behaviors": {"Capture": "Take the piece."},
+            "Glossary": {"Capture": {"definition": "a capture", "invariants": ["A king is never captured."]}},
+            "RuleContracts": {"Capture": {"When": "always", "Prescribes": ["Capture"]}},
+        },
+        trigger="start",
+    )
+    rows = read_jsonl(compile_log_path())
+    events = [row["event"] for row in rows]
+    assert "compile_start" in events
+    assert "compile_end" in events
+    assert "checker" in events
+    end = next(row for row in rows if row["event"] == "compile_end")
+    assert end["trigger"] == "start"
+    assert end["program_sha256"]
+    assert end["skipped"]
+    checker = next(row for row in rows if row["event"] == "checker")
+    assert "errors" in checker and "warnings" in checker
+    assert checker["findings_path"]
+
+
+def test_applied_turn_uses_the_logged_index_and_stores_state(tmp_path, monkeypatch):
+    monkeypatch.setattr("core.headless.paths.LLM_LOGS_DIR", tmp_path)
+    from core.logging.llm_interactions import store_state_snapshot
+
+    digest = store_state_snapshot("sess", [["."]], {"Pawn": {"state": "e2"}})
+    again = store_state_snapshot("sess", [["."]], {"Pawn": {"state": "e2"}})
+    assert digest == again
+    files = list((tmp_path / "sess" / "states").glob("*.json"))
+    assert len(files) == 1
+    log_turn_outcome(
+        "sess",
+        turn=0,
+        command="e2 to e4",
+        level="03_chess",
+        program_sha256="abc",
+        router_decision="escalated",
+        escalation_reason="engine_override_game_ending",
+        state_sha256=digest,
+    )
+    applied = next((tmp_path / "sess" / "turns").glob("*_applied.txt"))
+    body = applied.read_text(encoding="utf-8")
+    assert applied.name.startswith("000_")
+    assert "engine_override_game_ending" in body
+    assert digest in body
+
+
+def test_game_ending_router_reply_names_the_override():
+    from core.engine.tick_chain import escalation_reason
+
+    reply = '<response>\n### Ending Status\n{"HasEnded": true}\n</response>'
+    assert escalation_reason(reply) == "engine_override_game_ending"
+    assert escalation_reason("<response>\nkeep\n</response>") is None
+
+
 def test_compile_log_rotates(tmp_path, monkeypatch):
     monkeypatch.setenv("PROMPT_AS_CODE_ANALYSIS_CACHE_DIR", str(tmp_path))
     monkeypatch.setattr("core.prompt_as_code.log._MAX_BYTES", 80)

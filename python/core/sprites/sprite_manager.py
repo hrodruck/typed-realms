@@ -700,12 +700,26 @@ class SpriteManager:
             return await self._post_grok(prompt)
 
         # Retry loop with backoff + 429 special handling. Only retry transients.
+        def _ledger(error: str | None = None) -> None:
+            try:
+                from core.logging.llm_interactions import record_paid_call
+
+                record_paid_call(
+                    source="sprite_fal" if self.fal_api_key else "sprite_imagine",
+                    model="fal-ai/flux-2" if self.fal_api_key else "grok-imagine-image-2.0",
+                    error=error,
+                    note="image call has no token price in the pricing table",
+                )
+            except Exception:
+                return
+
         last_err: Exception | None = None
         for attempt in range(1, max(1, self.max_retries) + 1):
             try:
                 img = await _do_post()
                 if attempt > 1:
                     _inc_metric("sprite_retries_succeeded_total", 1)
+                _ledger()
                 return _ImagineResult(image=img)
             except httpx.HTTPStatusError as e:
                 last_err = e
@@ -717,6 +731,7 @@ class SpriteManager:
                     _log_event("sprite_rate_limited", attempt=attempt, status=429)
 
                 retryable = status == 429 or status >= 500
+                _ledger(error=f"HTTP {status}")
                 if retryable and attempt < self.max_retries:
                     delay = self.retry_base * (2 ** (attempt - 1))
                     # Honor Retry-After when present (common on 429)
@@ -740,6 +755,7 @@ class SpriteManager:
 
             except (httpx.TimeoutException, httpx.ConnectError, httpx.ReadError, httpx.WriteError) as e:
                 last_err = e
+                _ledger(error=type(e).__name__)
                 if attempt < self.max_retries:
                     delay = self.retry_base * (2 ** (attempt - 1))
                     await asyncio.sleep(delay + random.uniform(0.0, 0.25))
@@ -751,6 +767,7 @@ class SpriteManager:
 
             except Exception as e:
                 last_err = e
+                _ledger(error=type(e).__name__)
                 _log_err("sprite_imagine_unexpected", e, attempt=attempt)
                 return _ImagineResult()
 
