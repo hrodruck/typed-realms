@@ -77,7 +77,8 @@ def check_level(level: Mapping[str, Any]) -> list[Finding]:
     behaviors = _dict(level.get("Behaviors", level.get("behaviors")))
     glossary = _dict(level.get("Glossary", level.get("glossary")))
     contracts = _dict(level.get("RuleContracts", level.get("rule_contracts")))
-    objects = set(_dict(level.get("Objects", level.get("objects"))))
+    object_table = _dict(level.get("Objects", level.get("objects")))
+    objects = set(object_table)
     concepts = set(glossary)
     rules = list(behaviors)
     rule_set = set(rules)
@@ -85,6 +86,7 @@ def check_level(level: Mapping[str, Any]) -> list[Finding]:
     findings: list[Finding] = []
 
     prescribed: dict[str, list[str]] = {}
+    written = object_writers(level)
     for rule in rules:
         raw = behaviors.get(rule)
         text = raw if isinstance(raw, str) else ""
@@ -97,13 +99,13 @@ def check_level(level: Mapping[str, Any]) -> list[Finding]:
             ))
         else:
             for name in _prescribes(contract):
-                if name not in concepts:
+                if name in concepts:
+                    prescribed.setdefault(name, []).append(rule)
+                elif name not in objects:
                     findings.append(Finding(
                         "error", rule,
-                        f"Prescribes {name!r}, which is not in the glossary.",
+                        f"Prescribes {name!r}, which is not a concept or an object.",
                     ))
-                else:
-                    prescribed.setdefault(name, []).append(rule)
             when = _when(contract)
             findings.extend(_when_findings(rule, when, known, concepts))
         findings.extend(_text_findings(rule, text, rules, known, concepts))
@@ -116,14 +118,17 @@ def check_level(level: Mapping[str, Any]) -> list[Finding]:
             ))
 
     for name, entry in glossary.items():
+        if isinstance(entry, dict) and "shared" in entry:
+            findings.append(Finding(
+                "error", name,
+                "The marker 'shared' is not allowed. Ownership has no exceptions.",
+            ))
         owners = prescribed.get(name, [])
-        shared = isinstance(entry, dict) and bool(entry.get("shared"))
-        if len(owners) > 1 and not shared:
+        if len(owners) > 1:
             joined = ", ".join(owners)
             findings.append(Finding(
                 "error", name,
-                f"Prescribed by more than one rule ({joined}). "
-                "Mark the concept shared if that is intentional.",
+                f"Prescribed by more than one rule ({joined}).",
             ))
         mentioned = _mentioned(name, behaviors, contracts)
         if not owners and not mentioned:
@@ -140,7 +145,16 @@ def check_level(level: Mapping[str, Any]) -> list[Finding]:
                 "Definition looks like a closed list of values.",
             ))
 
-    return _sorted(findings, rules, list(glossary))
+    for name in object_table:
+        owners = written.get(name, [])
+        if len(owners) > 1:
+            joined = ", ".join(owners)
+            findings.append(Finding(
+                "error", name,
+                f"State prescribed by more than one rule ({joined}).",
+            ))
+
+    return _sorted(findings, rules, list(glossary), list(object_table))
 
 
 def check_paths(paths: Sequence[str | Path]) -> dict[str, list[Finding]]:
@@ -326,6 +340,48 @@ def _mentioned(name: str, behaviors: Mapping[str, Any], contracts: Mapping[str, 
     return False
 
 
+def object_writers(level: Mapping[str, Any]) -> dict[str, list[str]]:
+    """Object name to the rules that prescribe its state, in rule order.
+
+    A rule prescribes an object's state when Prescribes names that object, or
+    when the rule text writes it (`Set MatchStatus`, `Update ChessClock`).
+    A mention, a read, or a noun such as "a MatchStatus update" is not a write.
+    """
+    behaviors = _dict(level.get("Behaviors", level.get("behaviors")))
+    contracts = _dict(level.get("RuleContracts", level.get("rule_contracts")))
+    names = list(_dict(level.get("Objects", level.get("objects"))))
+    writers: dict[str, list[str]] = {}
+    for rule, raw in behaviors.items():
+        text = raw if isinstance(raw, str) else ""
+        contract = contracts.get(rule)
+        prescribed: list[str] = []
+        when = ""
+        if isinstance(contract, dict):
+            prescribed = _prescribes(contract)
+            when = _when(contract)
+        for name in names:
+            if name in prescribed or _writes_object(f"{when}\n{text}", name):
+                writers.setdefault(name, []).append(str(rule))
+    return writers
+
+
+_WRITE_VERBS = "set|update|flip|increment|record|assign"
+
+
+def _writes_object(text: str, name: str) -> bool:
+    """True when a write verb takes this object as its target."""
+    pattern = re.compile(
+        rf"(?i)\b(?:{_WRITE_VERBS})\s+(?:the\s+|a\s+|an\s+|its\s+|that\s+)?{re.escape(name)}\b"
+    )
+    blank = _blank_spans(text)
+    for match in pattern.finditer(blank):
+        # Only a negation sitting on the verb ("do not set"), not an earlier "not".
+        if re.search(r"(?i)(?:\bnever|\bnot|\bdon't|\bdo not)\s+$", blank[:match.start()]):
+            continue
+        return True
+    return False
+
+
 def _prescribes(contract: Mapping[str, Any]) -> list[str]:
     raw = contract.get("Prescribes", contract.get("prescribes", contract.get("Prescreve", [])))
     if isinstance(raw, str):
@@ -434,8 +490,13 @@ def _dict(value: Any) -> dict[str, Any]:
     return value if isinstance(value, dict) else {}
 
 
-def _sorted(findings: Iterable[Finding], rules: list[str], concepts: list[str]) -> list[Finding]:
-    order = {name: index for index, name in enumerate(rules + concepts)}
+def _sorted(
+    findings: Iterable[Finding],
+    rules: list[str],
+    concepts: list[str],
+    objects: list[str] | None = None,
+) -> list[Finding]:
+    order = {name: index for index, name in enumerate(rules + concepts + (objects or []))}
 
     def key(item: Finding) -> tuple[int, int, str]:
         severity = 0 if item.severity == "error" else 1

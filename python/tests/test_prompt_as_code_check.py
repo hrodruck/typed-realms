@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from core.prompt_as_code.check import check_level, check_paths, main
+from core.prompt_as_code.check import check_level, check_paths, main, object_writers
 
 LEVELS = Path(__file__).resolve().parents[1] / "levels"
 
@@ -48,18 +48,47 @@ def test_errors_cover_unknown_prescribes_duplicate_owner_and_missing_rule():
     assert any(item.where == "Ghost" for item in errors)
 
 
-def test_shared_concept_may_have_two_prescribers():
+def test_shared_marker_is_rejected_and_does_not_excuse_two_owners():
     level = _level()
-    level["Glossary"]["MatchStatus"] = {
-        "definition": "How the match stands.",
-        "role": "Shared record.",
-        "shared": True,
-        "invariants": [],
-    }
-    level["RuleContracts"]["Capture"]["Prescribes"] = ["MatchStatus"]
-    level["RuleContracts"]["Removal"]["Prescribes"] = ["MatchStatus"]
+    level["Glossary"]["Capture"]["shared"] = True
+    level["RuleContracts"]["Removal"]["Prescribes"] = ["Capture"]
+    errors = [item for item in check_level(level) if item.severity == "error"]
+    messages = " ".join(item.message for item in errors)
+    assert "more than one rule" in messages
+    assert "not allowed" in messages
+    assert "shared" in messages
+
+
+def test_two_rules_writing_one_object_is_an_ownership_error():
+    level = _level()
+    level["Objects"]["MatchStatus"] = {"state": "in progress"}
+    level["Behaviors"]["Capture"] = "Set MatchStatus.state to 'checkmate'."
+    level["Behaviors"]["Removal"] = "Set MatchStatus.state to 'stalemate'."
+    errors = [item for item in check_level(level) if item.severity == "error" and item.where == "MatchStatus"]
+    assert len(errors) == 1
+    assert "Capture" in errors[0].message and "Removal" in errors[0].message
+
+
+def test_reading_an_object_or_naming_an_update_is_not_a_write():
+    level = _level()
+    level["Objects"]["MatchStatus"] = {"state": "in progress"}
+    level["Objects"]["ChessClock"] = {"state": "Active side: White"}
+    level["Behaviors"]["Capture"] = "Read MatchStatus.state. While MatchStatus says the game is in progress, wait."
+    level["Behaviors"]["Removal"] = "A ChessClock update sends its state. Do not set MatchStatus."
     messages = " ".join(item.message for item in check_level(level) if item.severity == "error")
-    assert "more than one rule" not in messages
+    assert "MatchStatus" not in messages
+    assert "ChessClock" not in messages
+
+
+def test_prescribing_an_object_is_ownership_and_an_unknown_name_is_still_an_error():
+    level = _level()
+    level["Objects"]["ChessClock"] = {"state": "Active side: White"}
+    level["RuleContracts"]["Capture"]["Prescribes"] = ["ChessClock"]
+    level["RuleContracts"]["Removal"]["Prescribes"] = ["ChessClock", "Nope"]
+    errors = [item for item in check_level(level) if item.severity == "error"]
+    messages = " ".join(item.message for item in errors)
+    assert any(item.where == "ChessClock" and "more than one rule" in item.message for item in errors)
+    assert "Nope" in messages
 
 
 def test_missing_contract_is_a_warning_and_prose_when_is_not_an_error():
@@ -136,5 +165,12 @@ def test_cli_exits_nonzero_only_for_errors(tmp_path: Path):
     bad.write_text(json.dumps({"Behaviors": {"A": "x"}, "RuleContracts": {"Missing": {}}}), encoding="utf-8")
     assert main([str(good)]) == 0
     assert main([str(bad)]) == 1
-    chess = check_paths([LEVELS / "03_chess.json"])
-    assert all(item.severity != "error" for item in next(iter(chess.values())))
+    chess = next(iter(check_paths([LEVELS / "03_chess.json"]).values()))
+    errors = [item for item in chess if item.severity == "error"]
+    assert len(errors) == 1
+    assert errors[0].where == "MatchStatus"
+    assert "Checkmate" in errors[0].message and "Stalemate" in errors[0].message
+    writers = object_writers(json.loads((LEVELS / "03_chess.json").read_text(encoding="utf-8")))
+    assert writers["MatchStatus"] == ["Checkmate", "Stalemate"]
+    assert writers["ChessClock"] == ["ChessTurnSystem"]
+    assert writers["CheckStatus"] == ["Check"]
