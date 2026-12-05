@@ -174,15 +174,38 @@ def format_report(reports: Mapping[str, Sequence[Finding]]) -> str:
 
 def main(argv: Sequence[str] | None = None) -> int:
     args = list(sys.argv[1:] if argv is None else argv)
+    use_llm = "--llm" in args
+    if use_llm:
+        args = [arg for arg in args if arg != "--llm"]
     if not args or args[0] in {"-h", "--help"}:
-        print("usage: python -m core.prompt_as_code.check <level.json> ...", file=sys.stderr)
+        print(
+            "usage: python -m core.prompt_as_code.check [--llm] <level.json> ...",
+            file=sys.stderr,
+        )
         return 2 if not args else 0
     reports = check_paths(args)
     sys.stdout.write(format_report(reports))
     failed = any(
         item.severity == "error" for findings in reports.values() for item in findings
     )
+    if use_llm:
+        failed = _run_llm(args) or failed
     return 1 if failed else 0
+
+
+def _run_llm(paths: list[str]) -> bool:
+    import asyncio
+
+    from .llm_check import analyze_paths
+
+    run = asyncio.run(analyze_paths(paths))
+    print(
+        f"llm: {len(run.findings)} findings, {run.calls} calls, {run.cached} cached, "
+        f"tokens in={run.input_tokens} out={run.output_tokens}, model={run.model}"
+    )
+    for item in run.findings:
+        print(f"llm: {item}")
+    return any(item.severity == "error" for item in run.findings)
 
 
 def _when_findings(rule: str, when: str, known: set[str], concepts: set[str]) -> list[Finding]:

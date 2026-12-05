@@ -69,7 +69,12 @@ from .api.behaviors_validation import BehaviorsValidationError, validate_behavio
 from .api.level_validation import LevelStructureError, validate_level_structure
 from .api.level_sync import level_record, register_library_levels
 from .api.session_store import SessionStore, restore_into as _session_store_restore
-from .api.models import PlayFromStartRequest, PlayFromStartResponse
+from .api.models import (
+    PlayFromStartRequest,
+    PlayFromStartResponse,
+    RuleFindingResponse,
+    RuleFindingsResponse,
+)
 from core.levels.dungeon import (
     DUNGEON_MAX_LEVELS,
     check_dungeon_change,
@@ -1700,6 +1705,37 @@ async def get_level_snapshot(
 
     snap = orchestrator.session.get_level_editor_snapshot()
     return LevelSnapshotResponse(**snap)
+
+
+@app.get("/sessions/{session_id}/level/rule-findings", response_model=RuleFindingsResponse)
+async def get_rule_findings(
+    session_id: str,
+    x_game_token: str | None = None,
+    x_game_token_header: str | None = Header(default=None, alias="X-Game-Token"),
+) -> RuleFindingsResponse:
+    """Latest compile-time semantic notes. Empty until a background run finishes."""
+    _require_game_token(x_game_token, x_game_token_header)
+    if _find_session(session_id) is None:
+        raise HTTPException(status_code=404, detail="Unknown session_id")
+    entry = _sessions[session_id]
+    entry["last_activity"] = time.time()
+    from .prompt_as_code.llm_check import latest_findings
+
+    name = entry["orchestrator"].session.current_level_name or ""
+    return RuleFindingsResponse(
+        level_name=name,
+        findings=[
+            RuleFindingResponse(
+                rule=item.rule,
+                concept=item.concept,
+                invariant=item.invariant,
+                sentence=item.sentence,
+                explanation=item.explanation,
+                severity=item.severity,
+            )
+            for item in latest_findings(name)
+        ],
+    )
 
 
 @app.post("/sessions/{session_id}/level/validate", response_model=LevelValidateResponse)
