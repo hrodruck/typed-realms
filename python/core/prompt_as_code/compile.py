@@ -87,11 +87,10 @@ def compile_program(
     if not concepts and not contract_map:
         return _plain_program(rules, config.rename)
 
-    concepts = _renamed_glossary(concepts, config.rename)
     kept = _kept_rules(rules, contract_map, mode=mode, config=config)
+    # Concepts and invariants stay in the level. They drive scope resolution
+    # and the checker. The prompt receives only the normalized rules.
     blocks: list[str] = []
-    if concepts:
-        blocks.append(_terms_block(concepts, config.glossary_prose))
     for name, quando, _prescribes, text in kept:
         blocks.append(_rule_block(name, quando, text, config.show_headers))
     if not blocks:
@@ -121,6 +120,20 @@ def _merged_renames(
         target = scoped.get(mode)
         if isinstance(term, str) and term and isinstance(target, str) and target and target != term:
             chosen[term] = target
+        # Each form maps a compile pass to the exact word used in that pass.
+        # No stemming: "turns" is a declared word, not a computed plural of "turn".
+        forms = scoped.get("forms")
+        if isinstance(forms, list):
+            for form in forms:
+                if not isinstance(form, dict):
+                    continue
+                surface = form.get(mode)
+                if not isinstance(surface, str) or not surface:
+                    continue
+                for pass_name, word in form.items():
+                    if pass_name == mode or not isinstance(word, str) or not word or word == surface:
+                        continue
+                    chosen[word] = surface
     for source, target in explicit:
         if source:
             chosen[source] = target
@@ -199,19 +212,17 @@ def _kept_rules(
 def _contract_of(rule_name: str, raw: Any) -> tuple[str, list[str]]:
     if not isinstance(raw, dict):
         return "always", []
-    quando = raw.get("When", raw.get("when", raw.get("Quando", raw.get("quando", "always"))))
+    quando = raw.get("When", raw.get("when", "always"))
     if not isinstance(quando, str) or not quando.strip():
         quando = "always"
-    prescribes = raw.get(
-        "Prescribes", raw.get("prescribes", raw.get("Prescreve", raw.get("prescreve", [])))
-    )
+    prescribes = raw.get("Prescribes", raw.get("prescribes", []))
     return quando.strip(), _prescribes(prescribes)
 
 
 def _prescribes(raw: Any) -> list[str]:
     if isinstance(raw, str):
         parts = [part.strip() for part in raw.split(",")]
-        return [part for part in parts if part and part.lower() not in {"nenhum", "none"}]
+        return [part for part in parts if part]
     if isinstance(raw, list):
         return [str(item).strip() for item in raw if str(item).strip()]
     return []

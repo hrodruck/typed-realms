@@ -104,6 +104,71 @@ def test_missing_contract_is_a_warning_and_prose_when_is_not_an_error():
     )
 
 
+def test_entailment_keeps_a_gap_and_drops_a_sentence_that_is_not_in_the_rule():
+    from core.prompt_as_code.llm_check import _filter_entailment, plan_entailment_units
+
+    material = {
+        "concept": "Capture",
+        "invariant": "A king is never captured.",
+        "owned": True,
+        "rules": [{"rule": "Capture", "when": "always", "text": "Take the piece."}],
+    }
+    invented = _filter_entailment("Capture", material, json.dumps({
+        "guaranteed": True,
+        "rule": "Capture",
+        "invariant": "A king is never captured.",
+        "sentence": "not in the rule",
+    }))
+    assert len(invented) == 1
+    assert "does not guarantee" in invented[0].explanation
+    assert invented[0].sentence == ""
+    quoted = _filter_entailment("Capture", material, json.dumps({
+        "guaranteed": True,
+        "rule": "Capture",
+        "invariant": "A king is never captured.",
+        "sentence": "Take the piece.",
+    }))
+    assert quoted == []
+
+    level = {
+        "Behaviors": {"Capture": "Take the piece.", "Other": "Nobody owns this."},
+        "Glossary": {
+            "Capture": {
+                "definition": "a capture",
+                "invariants": ["A king is never captured.", "Another invariant."],
+            },
+            "Loose": {"definition": "loose", "invariants": ["Nobody owns this."]},
+        },
+        "RuleContracts": {"Capture": {"When": "always", "Prescribes": ["Capture"]}},
+    }
+    first = {key for _unit, key in plan_entailment_units(level, "fake-model")}
+    level["Glossary"]["Capture"]["invariants"] = ["A king is never captured.", "Changed invariant."]
+    second = {key for _unit, key in plan_entailment_units(level, "fake-model")}
+    assert len(first) == 3
+    assert len(first & second) == 2
+
+
+def test_old_quando_contract_warns_about_the_unknown_key():
+    level = _level()
+    level["RuleContracts"]["Removal"] = {"Quando": "never", "Prescribes": ["Remnant"]}
+    level["Glossary"]["Remnant"]["Prescrbes"] = "typo"
+    findings = [
+        item for item in check_level(level)
+        if item.severity == "warning" and item.message.startswith("Unknown ")
+    ]
+    assert any(item.where == "Removal" and "Quando" in item.message for item in findings)
+    assert any(item.where == "Remnant" and "Prescrbes" in item.message for item in findings)
+    assert not any(item.severity == "error" and "Quando" in item.message for item in check_level(level))
+
+
+def test_portuguese_contract_keys_are_ignored():
+    level = _level()
+    level["RuleContracts"]["Removal"] = {"Quando": "never", "Prescreve": ["Capture"]}
+    messages = " ".join(item.message for item in check_level(level))
+    assert "never" not in messages
+    assert "more than one rule" not in messages
+
+
 def test_when_near_miss_and_terms_in_when_text():
     level = _level()
     level["RuleContracts"]["Removal"] = {
@@ -124,6 +189,26 @@ def test_when_near_miss_and_terms_in_when_text():
     findings = check_level(level)
     assert any("Widget" in item.message and item.where == "Removal" for item in findings)
     assert not any("close to the static guard" in item.message for item in findings)
+
+
+def test_a_mentioned_concept_does_not_need_an_owner():
+    level = _level()
+    level["Glossary"]["Witness"] = {
+        "definition": "a witness",
+        "role": "notes",
+        "invariants": ["A witness stays."],
+    }
+    level["Behaviors"]["Removal"] = "See Capture and leave a Remnant. A Witness watches."
+    findings = check_level(level)
+    assert not any(item.where == "Witness" and item.severity == "error" for item in findings)
+    assert not any(item.where == "Witness" and "Dead concept" in item.message for item in findings)
+    level["RuleContracts"]["Capture"]["Prescribes"] = ["Capture", "Witness"]
+    level["Behaviors"]["Removal"] = "See Capture and leave a Remnant."
+    findings = check_level(level)
+    assert not any(item.where == "Witness" and "Dead concept" in item.message for item in findings)
+    level["RuleContracts"]["Capture"]["Prescribes"] = ["Capture"]
+    findings = check_level(level)
+    assert any(item.where == "Witness" and item.severity == "warning" and "Dead concept" in item.message for item in findings)
 
 
 def test_alias_dead_concept_closed_list_and_rule_name():
@@ -149,7 +234,7 @@ def test_alias_dead_concept_closed_list_and_rule_name():
     messages = [item.message for item in findings]
     assert any("side to move line" in message and "SideToMoveLine" in message for message in messages)
     assert any("ActiveSede" in message for message in messages)
-    assert any(item.where == "Unused" and "No rule prescribes" in item.message for item in findings)
+    assert any(item.where == "Unused" and "Dead concept" in item.message for item in findings)
     assert any(item.where == "Palette" and "closed list" in item.message for item in findings)
     assert any("mentions rule Capture" in item.message for item in findings)
 
@@ -216,7 +301,7 @@ def test_cli_exits_nonzero_only_for_errors(tmp_path: Path):
     assert main([str(good)]) == 0
     assert main([str(bad)]) == 1
     chess = next(iter(check_paths([LEVELS / "03_chess.json"]).values()))
-    assert not any(item.severity == "error" for item in chess)
+    assert chess == []
     writers = object_writers(json.loads((LEVELS / "03_chess.json").read_text(encoding="utf-8")))
     assert writers["MatchStatus"] == ["MatchResult"]
     assert "Checkmate" not in writers["MatchStatus"]

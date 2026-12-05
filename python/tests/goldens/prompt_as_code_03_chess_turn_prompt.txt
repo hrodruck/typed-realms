@@ -30,92 +30,6 @@ You are the state updater for one room. The program after the response template 
 [HasEnded is true only when the whole game ended, not when the player changes room. HasWon and HasLost are true only when HasEnded is true. NewLevel is empty, or the destination level stem with no .json suffix. PersistencyKeys is empty unless NewLevel is set; then include the player object key, Inventory when the player carries items, and any rule key whose text governs a carried item or effect. Keys must be rule names or object names from this prompt. MessageToNewLevel says which key is the player and what carried mechanics do. When NewLevel is set, Grid Delta also shows the player leaving through the exit in this room and removed from the cell they left.]
 </response>
 
-### Terms
-- ChessTurn: A turn in this room is one legal chess move by the active side.
-  - A turn is exactly one move, and that move belongs to the active side.
-  - The other side does not move in the same turn.
-- ActiveSide: The side whose turn it is, and the count of completed full moves.
-  - The active side changes only after a valid move, and only while the match is still in progress.
-  - A rejected command leaves the active side unchanged.
-- SideToMoveLine: The last line of Player View that names whose turn it is.
-  - While the match is in progress, that last line is exactly 'White to move.' or 'Black to move.' and it matches the active side after the turn.
-  - The line is written only inside ### Player View.
-  - When the match is over, Player View does not end with a side-to-move line.
-- WhiteMove: The move White may play when it is White's turn.
-  - White moves exactly one White piece.
-  - If the White king is in Check, the move leaves the king out of Check.
-- BlackMove: The move Black may play when it is Black's turn.
-  - Black moves exactly one Black piece.
-  - If the Black king is in Check, the move leaves the king out of Check.
-- HotseatCommander: The person who plays both sides, represented by the PlayerBody object, and who is not a piece.
-  - PlayerBody does not appear on the Grid.
-  - PlayerBody cannot be captured.
-- Square: The relation between a square's name and a Grid cell, including the wall ring and the board's directions.
-  - Only the inner 8x8 is playable. The border is wall.
-  - A square's cell comes from its file and rank, not from the piece's name.
-  - A sliding piece does not pass through an occupied square. A Knight's move is not a slide.
-- Forward: The direction a piece advances, toward the opponent, relative to its own side.
-  - For White, Forward increases the chess rank, from 1 toward 8, and decreases the grid row.
-  - For Black, Forward decreases the chess rank, from 8 toward 1, and increases the grid row.
-  - White Forward and Black Forward point to opposite ends of the board.
-  - A diagonal Forward step uses that same Forward and one file to the side.
-  - Natural-language north points toward Black's back rank: it is Forward for White and backward for Black.
-- Pawn: A pawn, and how it steps, captures on the diagonal, captures en passant, and promotes.
-  - A pawn does not move backward.
-  - On the far rank a pawn promotes. The resulting piece type stays open: a queen unless the player names another type.
-- Rook: A rook, and how it travels along ranks and files.
-  - A rook moves in a straight orthogonal line and may stop on an enemy piece's square.
-- Knight: A knight, and its L-shaped jump.
-  - A knight may jump over other pieces.
-- Bishop: A bishop, and how it travels on diagonals.
-  - A bishop moves on a diagonal and may stop on an enemy piece's square.
-- Queen: A queen, and how it travels along a rank, a file, or a diagonal.
-  - A queen moves in a straight line, orthogonal or diagonal, and may stop on an enemy piece's square.
-- King: A king, its one-square step, and castling.
-  - A king does not move into Check.
-  - When castling, the king does not pass through or land on an attacked square.
-- Capture: What happens to a piece that is not a king when another piece enters its square.
-  - A king is never captured, and no piece enters the enemy king's square.
-  - A capture is not destruction: the taken piece leaves the square and remains an object off the Grid.
-- Check: A king threatened by an enemy piece that would have a legal move to the king's square.
-  - Each king is in Check or not, judged on its own.
-- Checkmate: A won game because a king is in Check and no legal move removes that Check.
-  - The checkmated king stays on the board.
-- Stalemate: A drawn game because the active side is not in Check and has no legal move.
-  - A stalemate gives the win to neither side.
-- FloorLayer: The permanent floor of each square, which stays under the piece.
-  - A move only adds or removes the piece. The floor that was already on the square stays.
-  - A wall square does not change.
-- Occupancy: A square's holding of at most one piece.
-  - At most one piece occupies a square.
-- WorldConsistency: The agreement of the Grid, the Objects, and the object names across the game.
-  - An object name keeps meaning the same entity.
-  - The Grid and the Objects describe the same board.
-- UpdatePayload: What is reported about a piece, the clock, the check record, or the match status when a move changes it.
-  - A piece update describes the piece's condition and whether it is still on the board.
-  - A clock, check-record, or match-status update describes that record.
-- SquareRecord: The square recorded on each piece, and its agreement with the Grid.
-  - When the record and the Grid disagree, the Grid is the true position.
-  - In the middle of a game, pieces are not reset to the starting position.
-  - After a move, the moved piece's recorded square agrees with the Grid.
-- SpriteAppearance: The visual look of a piece type, stable through the game.
-  - Moving, being captured, or promoting does not change the type's visual look.
-  - Instances of the same type share the visual look.
-- InstanceIdentity: Each physical piece as its own object, separate from the square it stands on.
-  - The square lives in the piece's record, not in the object's name.
-  - The instance name survives the move and promotion.
-- ActionAcceptance: The decision to accept or reject the command the player declared.
-  - A rejected command does not change the position, does not spend a roll, and does not move another piece.
-  - Anything that is not a legal move by the active side is rejected.
-- RoutingDecision: The choice to resolve the move in this model or to pass it to another.
-  - In this room the move is not escalated.
-- PlayerViewMarkup: The markup that may appear inside Player View.
-  - Each mark closes the same way it opens.
-  - Each color has one meaning in the text.
-- NarrationDetail: How much Player View tells about what happened.
-  - A routine action fits in one short sentence.
-  - Looking, examining, searching, or asking is described in full.
-
 ### Rule ChessCore
 Each turn is exactly one legal chess move by the active side, and that move may take an enemy piece. White and Black are both played by the human, one side at a time.
 
@@ -184,8 +98,8 @@ When: when the active side is not in Check and has no legal move
 If the active side is not in check but has no legal moves, the position is a draw.
 
 ### Rule MatchResult
-When: when the position is Checkmate or Stalemate
-When the position is Checkmate, set MatchStatus.state to 'checkmate - White checkmated' or 'checkmate - Black checkmated', naming the losing color. Set Ending Status HasEnded true. Set HasWon true for the side that delivered Checkmate. Set HasLost true for the checkmated side. When the position is Stalemate, set MatchStatus.state to 'stalemate'. Set Ending Status HasEnded true. Set HasWon false and set HasLost false.
+When: when the position is CheckmatePosition or StalematePosition
+When the position is CheckmatePosition, set MatchStatus.state to 'checkmate - White checkmated' or 'checkmate - Black checkmated', naming the losing color. Set Ending Status HasEnded true. Set HasWon true for the side that delivered CheckmatePosition. Set HasLost true for the checkmated side. When the position is StalematePosition, set MatchStatus.state to 'stalemate'. Set Ending Status HasEnded true. Set HasWon false and set HasLost false.
 
 ### Rule Movement
 LightSquare and DarkSquare are permanent floor objects on each cell. The floors stay LightSquare or DarkSquare, and you never rewrite them or swap them. Each board cell is LightSquare or DarkSquare, optionally with a piece suffix written ;PieceKey. On a move, read the current Grid cell at the source and the current Grid cell at the destination. The vacated cell keeps the floor it already had, so it becomes a bare LightSquare or DarkSquare matching what was already there. The destination is that same floor plus the piece, written {same floor as before};{PieceKey}.

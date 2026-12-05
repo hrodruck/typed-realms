@@ -18,7 +18,7 @@
     "Check": "If a king is under attack by an enemy piece with a legal next move to the king square, set CheckStatus.state so that color's record is 'in check: yes', and update that king's state so it mentions in check. Otherwise set that color's record to 'in check: no'.",
     "Checkmate": "If a king is in check and no legal move can remove the check, that side is checkmated. Its in_grid remains true. Its state becomes in checkmate.",
     "Stalemate": "If the active side is not in check but has no legal moves, the position is a draw.",
-    "MatchResult": "When the position is Checkmate, set MatchStatus.state to 'checkmate - White checkmated' or 'checkmate - Black checkmated', naming the losing color. Set Ending Status HasEnded true. Set HasWon true for the side that delivered Checkmate. Set HasLost true for the checkmated side. When the position is Stalemate, set MatchStatus.state to 'stalemate'. Set Ending Status HasEnded true. Set HasWon false and set HasLost false.",
+    "MatchResult": "When the position is CheckmatePosition, set MatchStatus.state to 'checkmate - White checkmated' or 'checkmate - Black checkmated', naming the losing color. Set Ending Status HasEnded true. Set HasWon true for the side that delivered CheckmatePosition. Set HasLost true for the checkmated side. When the position is StalematePosition, set MatchStatus.state to 'stalemate'. Set Ending Status HasEnded true. Set HasWon false and set HasLost false.",
     "Movement": "LightSquare and DarkSquare are permanent floor objects on each cell. The floors stay LightSquare or DarkSquare, and you never rewrite them or swap them. Each board cell is LightSquare or DarkSquare, optionally with a piece suffix written ;PieceKey. On a move, read the current Grid cell at the source and the current Grid cell at the destination. The vacated cell keeps the floor it already had, so it becomes a bare LightSquare or DarkSquare matching what was already there. The destination is that same floor plus the piece, written {same floor as before};{PieceKey}.",
     "RigidBody": "At most 1 chess piece may occupy a square.",
     "General": "Keep Grid, Objects, and the object names consistent across turns.",
@@ -42,7 +42,10 @@
       "scoped": {
         "term": "turn",
         "turn": "turn",
-        "tick": "tick"
+        "tick": "tick",
+        "forms": [
+          {"turn": "turns", "tick": "ticks"}
+        ]
       }
     },
     "ActiveSide": {
@@ -165,14 +168,14 @@
         "Each king is in Check or not, judged on its own."
       ]
     },
-    "Checkmate": {
+    "CheckmatePosition": {
       "definition": "A won game because a king is in Check and no legal move removes that Check.",
       "role": "Ends the game for the side that delivered mate.",
       "invariants": [
         "The checkmated king stays on the board."
       ]
     },
-    "Stalemate": {
+    "StalematePosition": {
       "definition": "A drawn game because the active side is not in Check and has no legal move.",
       "role": "Ends the game with no winner.",
       "invariants": [
@@ -384,19 +387,19 @@
       "Name": "Checkmate",
       "When": "when a king is in Check and no legal move removes that Check",
       "Prescribes": [
-        "Checkmate"
+        "CheckmatePosition"
       ]
     },
     "Stalemate": {
       "Name": "Stalemate",
       "When": "when the active side is not in Check and has no legal move",
       "Prescribes": [
-        "Stalemate"
+        "StalematePosition"
       ]
     },
     "MatchResult": {
       "Name": "MatchResult",
-      "When": "when the position is Checkmate or Stalemate",
+      "When": "when the position is CheckmatePosition or StalematePosition",
       "Prescribes": [
         "MatchStatus"
       ]
