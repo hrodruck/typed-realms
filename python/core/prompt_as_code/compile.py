@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+from dataclasses import replace
 from typing import Any, Mapping
 
 from .config import PromptAsCodeConfig
@@ -63,13 +64,20 @@ def alpha_rename(text: str, rename: tuple[tuple[str, str], ...] = ()) -> str:
         key=lambda pair: len(pair[0]),
         reverse=True,
     )
-    for source, target in ordered:
-        text = re.sub(
-            rf"(?<![A-Za-z0-9_]){re.escape(source)}(?![A-Za-z0-9_])",
-            lambda _match, replacement=target: replacement,
-            text,
-        )
-    return text
+    parts = re.split(r'("(?:[^"\\]|\\.)*"|\'(?:[^\'\\]|\\.)*\')', text)
+    renamed: list[str] = []
+    for index, part in enumerate(parts):
+        if index % 2 == 1:
+            renamed.append(part)
+            continue
+        for source, target in ordered:
+            part = re.sub(
+                rf"(?<![A-Za-z0-9_]){re.escape(source)}(?![A-Za-z0-9_])",
+                lambda _match, replacement=target: replacement,
+                part,
+            )
+        renamed.append(part)
+    return "".join(renamed)
 
 
 def compile_program(
@@ -86,6 +94,8 @@ def compile_program(
     rules = _rule_pairs(behaviors)
     concepts = _coerce_glossary(glossary)
     contract_map = contracts if isinstance(contracts, dict) else {}
+    rename = _merged_renames(concepts, mode, config.rename)
+    config = replace(config, rename=rename)
     if not concepts and not contract_map:
         return _plain_program(rules, config.rename)
 
@@ -99,6 +109,33 @@ def compile_program(
     if not blocks:
         blocks.append("(no rules)")
     return "\n\n".join(blocks) + "\n"
+
+
+def _merged_renames(
+    concepts: Mapping[str, Any],
+    mode: str,
+    explicit: tuple[tuple[str, str], ...],
+) -> tuple[tuple[str, str], ...]:
+    """Glossary scope resolutions, then explicit pairs. A later pair wins on the same term.
+
+    A resolution equal to the term is identity and is not applied. Turn mode is
+    identity when the glossary says the term stays 'turn'.
+    """
+    chosen: dict[str, str] = {}
+    for entry in concepts.values():
+        if not isinstance(entry, dict):
+            continue
+        scoped = entry.get("scoped")
+        if not isinstance(scoped, dict):
+            continue
+        term = scoped.get("term")
+        target = scoped.get(mode)
+        if isinstance(term, str) and term and isinstance(target, str) and target and target != term:
+            chosen[term] = target
+    for source, target in explicit:
+        if source:
+            chosen[source] = target
+    return tuple(chosen.items())
 
 
 def static_guard_phrases() -> frozenset[str]:

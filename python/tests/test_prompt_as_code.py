@@ -71,6 +71,34 @@ def test_enabled_and_config_defaults(monkeypatch: pytest.MonkeyPatch):
     assert config.rename == ()
 
 
+def test_tick_mode_resolves_scoped_terms_and_leaves_quotes_and_dragon_alone():
+    glossary = {
+        "ChessTurn": {
+            "definition": "A turn is one move.",
+            "role": "notes",
+            "invariants": ["The other side does not move in the same turn."],
+            "scoped": {"term": "turn", "turn": "turn", "tick": "tick"},
+        }
+    }
+    behaviors = {"ChessCore": "Each turn the return stays. Narrate 'one turn' only."}
+    contracts = {"ChessCore": {"When": "always", "Prescribes": ["ChessTurn"]}}
+    turn = compile_program(behaviors, glossary, contracts, mode="turn")
+    tick = compile_program(behaviors, glossary, contracts, mode="tick")
+    assert "Each turn the return stays." in turn
+    assert "same turn." in turn
+    assert "Each tick the return stays." in tick
+    assert "same tick." in tick
+    assert "'one turn'" in tick
+    assert "- ChessTurn:" in tick
+    dragon = _level("02_dont_wake_the_dragon")
+    plain = compile_program(dragon["behaviors"], dragon["glossary"], dragon["rule_contracts"], mode="turn")
+    plain_tick = compile_program(
+        dragon["behaviors"], dragon["glossary"], dragon["rule_contracts"], mode="tick"
+    )
+    assert plain == plain_tick
+    assert "turn" in plain
+
+
 def test_alpha_rename_is_a_noop_until_a_map_is_given():
     assert alpha_rename("Each turn the return stays.", ()) == "Each turn the return stays."
     assert alpha_rename("Each turn the return stays.", (("turn", "Tick"),)) == (
@@ -294,7 +322,9 @@ def test_chain_mode_adds_next_actions_and_keeps_a_stable_program_for_chess():
     assert "first atomic action" in tick
     turn_program = turn[turn.index("### Terms") : turn.index("\nData:\n")]
     tick_program = tick[tick.index("### Terms") : tick.index("\nData:\n")]
-    assert turn_program == tick_program
+    assert "A turn in this room" in turn_program
+    assert "A tick in this room" in tick_program
+    assert "'White to move.'" in tick_program
 
 
 def test_feedback_is_data_and_arrival_and_initial_keep_their_contracts():

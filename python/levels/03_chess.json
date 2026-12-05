@@ -37,7 +37,12 @@
       "invariants": [
         "A turn is exactly one move, and that move belongs to the active side.",
         "The other side does not move in the same turn."
-      ]
+      ],
+      "scoped": {
+        "term": "turn",
+        "turn": "turn",
+        "tick": "tick"
+      }
     },
     "ActiveSide": {
       "definition": "The side whose turn it is, and the count of completed full moves.",
