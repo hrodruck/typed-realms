@@ -29,7 +29,8 @@ async def test_create_session():
         # We don't expose internals; just ensure subsequent /health still works and has metrics
         h = await client.get("/health")
         assert h.status_code == 200
-        assert "metrics" in h.json()
+        assert h.json()["status"] == "healthy"
+        assert "storage" not in h.json()
 
 
 @pytest.mark.asyncio
@@ -231,87 +232,6 @@ async def test_behaviors_put_rejected_by_moderator(monkeypatch):
         body = r.json()
         assert body.get("error") == "behaviors_rejected"
         assert "Rejected" in body.get("detail", "")
-
-
-@pytest.mark.asyncio
-async def test_debug_llm_turns_available_without_cheat_mode(monkeypatch):
-    monkeypatch.setattr("core.main.CHEAT_MODE_ENABLED", False)
-    transport = ASGITransport(app=app)
-    async with AsyncClient(transport=transport, base_url="http://test") as client:
-        r = await client.post("/sessions")
-        sid = r.json()["session_id"]
-        await client.post(f"/sessions/{sid}/start?use_mock=true")
-        await client.post(
-            f"/sessions/{sid}/command?use_mock=true",
-            json={"command": "look around"},
-        )
-
-        r = await client.get(f"/sessions/{sid}/debug/llm-turns")
-        assert r.status_code == 200
-        data = r.json()
-        assert data["session_id"] == sid
-        assert len(data["turns"]) == 2
-        assert data["turns"][0]["kind"] == "start"
-        assert data["turns"][1]["kind"] == "turn"
-        assert data["turns"][1]["command"] == "look around"
-        for turn in data["turns"]:
-            assert turn["escalated"] is None
-            assert turn["model"] is None
-            assert turn["router_ms"] is None
-
-
-@pytest.mark.asyncio
-async def test_debug_llm_turns_strips_response_tags(monkeypatch):
-    monkeypatch.setattr("core.main.CHEAT_MODE_ENABLED", False)
-    transport = ASGITransport(app=app)
-    async with AsyncClient(transport=transport, base_url="http://test") as client:
-        r = await client.post("/sessions")
-        sid = r.json()["session_id"]
-        await client.post(f"/sessions/{sid}/start?use_mock=true")
-
-        r = await client.get(f"/sessions/{sid}/debug/llm-turns")
-        body = r.json()["turns"][0]["response_body"]
-        assert "<response>" not in body
-        assert "</response>" not in body
-        assert "### Player View" in body or "fountain" in body.lower()
-
-
-def test_debug_llm_turns_record_chain_routing():
-    from core.api.models import LlmTurnEntry
-    from core.main import _append_llm_turn_log
-
-    entry = {"turn": 4, "llm_turn_log": []}
-    _append_llm_turn_log(
-        entry,
-        command="force the door",
-        kind="turn",
-        simulator_response="<response>The door gives.</response>",
-        latency_ms=8120.5,
-        result={"tick_route": "escalated", "tick_model": "celeris-1-magnus", "router_ms": 720.2},
-    )
-    item = LlmTurnEntry(**entry["llm_turn_log"][0])
-    assert item.escalated is True
-    assert item.model == "celeris-1-magnus"
-    assert item.router_ms == 720.2
-    assert item.response_body == "The door gives."
-
-    entry = {"turn": 5, "llm_turn_log": []}
-    _append_llm_turn_log(
-        entry,
-        command="look around",
-        kind="turn",
-        simulator_response="A bare cell.",
-        latency_ms=1500.0,
-        result={"tick_route": "simple", "tick_model": "celeris-1-magnus", "router_ms": 890.0},
-    )
-    item = LlmTurnEntry(**entry["llm_turn_log"][0])
-    assert item.escalated is False
-    assert item.model == "celeris-1-magnus"
-    assert item.router_ms == 890.0
-
-    # Older log rows without routing keys still parse, as not-applicable.
-    legacy = LlmTurnEntry(index=0, turn_number=1, command="look", kind="start", response_body="ok")
-    assert legacy.escalated is None and legacy.model is None and legacy.router_ms is None
 
 
 @pytest.mark.asyncio

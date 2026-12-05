@@ -56,15 +56,12 @@ from .api import (
     LevelApplyRequest,
     LevelValidateRequest,
     LevelValidateResponse,
-    LlmTurnLogResponse,
-    LlmTurnEntry,
     LevelCatalogResponse,
     LevelCatalogEntry,
     LevelSyncRequest,
     LevelSyncResponse,
     LevelRegisterResponse,
 )
-from core.parser import ResponseParser
 from .api.behaviors_validation import BehaviorsValidationError, validate_behaviors_dict
 from .api.level_validation import LevelStructureError, validate_level_structure
 from .api.level_sync import level_record, register_library_levels
@@ -459,70 +456,6 @@ def _run_flags_from_entry(entry: Dict[str, Any]) -> Dict[str, bool]:
     }
 
 
-_response_parser = ResponseParser()
-
-
-def _routing_debug_fields(result: Dict[str, Any] | None) -> Dict[str, Any]:
-    """escalated/model/router_ms for the debug log; all null when the turn was not routed."""
-    route = (result or {}).get("tick_route")
-    if route not in ("simple", "escalated"):
-        return {"escalated": None, "model": None, "router_ms": None}
-    model = result.get("tick_model") or None
-    return {
-        "escalated": route == "escalated",
-        "model": str(model) if model else None,
-        "router_ms": result.get("router_ms"),
-    }
-
-
-def _append_llm_turn_log(
-    entry: Dict[str, Any],
-    *,
-    command: str,
-    kind: str,
-    simulator_response: str,
-    latency_ms: float | None = None,
-    result: Dict[str, Any] | None = None,
-) -> None:
-    """Record inner <response> body for the thin-client debug viewer."""
-    log: list = entry.setdefault("llm_turn_log", [])
-    log.append(
-        {
-            "index": len(log),
-            "turn_number": int(entry.get("turn", 0)),
-            "command": command,
-            "kind": kind,
-            "response_body": _response_parser.extract_response_body(simulator_response or ""),
-            "latency_ms": latency_ms,
-            **_routing_debug_fields(result),
-        }
-    )
-
-
-def _append_arrival_log(entry: Dict[str, Any], result: Dict[str, Any] | None) -> None:
-    """Log a level transition's arrival call (kind "arrival") right after its turn."""
-    arrival = (result or {}).get("arrival")
-    if not arrival:
-        return
-    command = f"(arrival in {arrival.get('level', '')}, {arrival.get('attempts', 1)} attempt(s))"
-    if not arrival.get("ok"):
-        command += f" FAILED, room loaded as-is, player may be unplaced: {arrival.get('error', '')}"
-    log: list = entry.setdefault("llm_turn_log", [])
-    log.append(
-        {
-            "index": len(log),
-            "turn_number": int(entry.get("turn", 0)),
-            "command": command,
-            "kind": "arrival",
-            "response_body": _response_parser.extract_response_body(arrival.get("response") or ""),
-            "latency_ms": arrival.get("latency_ms"),
-            "escalated": None,
-            "model": arrival.get("model"),
-            "router_ms": None,
-        }
-    )
-
-
 async def _adopt_sprite_descriptions(orchestrator: TurnOrchestrator) -> None:
     """Rewrite sprite_description to the sentence of the cached image, when one is reused.
 
@@ -637,7 +570,6 @@ def _get_or_create_session(session_id: str) -> Dict[str, Any]:
         "run_won": False,
         "run_lost": False,
         "last_narrative": "",
-        "llm_turn_log": [],
     }
     _sessions[session_id] = entry
 
@@ -658,53 +590,11 @@ def _get_or_create_session(session_id: str) -> Dict[str, Any]:
 
 @app.get("/health")
 async def health_check() -> JSONResponse:
-    # Best-effort: do we currently have (or can we create) a real LLM client?
-    has_real_llm = False
-    if _sessions:
-        has_real_llm = any(
-            getattr(entry.get("orchestrator"), "llm_client", None) is not None
-            for entry in _sessions.values()
-        )
-    else:
-        has_real_llm = _create_llm_client() is not None
-
-    metrics_snap: Dict[str, Any] = {}
-    try:
-        if get_metrics is not None:
-            metrics_snap = get_metrics().snapshot()
-    except Exception:
-        pass
-
-    # Report where persistent artifacts (logs, sprites cache, metrics) actually live.
-    # This is the runtime truth after PERSISTENT_DATA_DIR is applied.
-    storage_info: Dict[str, Any] = {}
-    try:
-        storage_info = {
-            "persistent_dir": str(_path_config.PERSISTENT_DIR),
-            "llm_logs_dir": str(_path_config.LLM_LOGS_DIR),
-            "sprite_cache_dir": str(_path_config.SPRITE_CACHE_DIR),
-            "obs_dir": str(_path_config.OBS_DIR),
-            "using_persistent_disk": _path_config.PERSISTENT_DIR != _path_config.PYTHON_ROOT,
-        }
-    except Exception as e:
-        storage_info = {"error": str(e)}
-
+    """Liveness only. Paths and counters stay off this response."""
     return JSONResponse(
         content={
             "status": "healthy",
             "service": "prompt-warrior-core",
-            "version": "0.4-robust",
-            "active_sessions": len(_sessions),
-            "llm_available": has_real_llm,
-            "session_ttl_seconds": _get_session_ttl(),
-            "metrics": metrics_snap.get("counters", {}),
-            "cors": {
-                "allowed_origins": _ALLOWED_ORIGINS_PARSED,
-                "raw_env_value": _ALLOWED_ORIGINS_RAW,
-                "middleware_active": bool(_ALLOWED_ORIGINS_PARSED),
-            },
-            "storage": storage_info,
-            "note": "For production: set ALLOWED_ORIGINS (to your Godot client's browser origin) + DISABLE_API_DOCS=true in the Render dashboard. Use PERSISTENT_DATA_DIR pointing at your disk mount (e.g. /data) so llm_logs + sprite cache survive deploys.",
         }
     )
 
@@ -792,7 +682,6 @@ async def start_session(
     entry["last_activity"] = time.time()
 
     _reset_run_flags(entry)
-    entry["llm_turn_log"] = []
     entry["chain_pending"] = ""
     entry["chain_tick"] = 0
     _cancel_speculation(session_id)
@@ -809,14 +698,6 @@ async def start_session(
 
     entry["turn"] = 1
     _apply_run_result(entry, result)
-    _append_llm_turn_log(
-        entry,
-        command="(start)",
-        kind="start",
-        simulator_response=result.get("simulator_response", ""),
-        latency_ms=result.get("game_llm_latency_ms"),
-        result=result,
-    )
 
     # Bind reused sprites to the description that was actually drawn, then render.
     await _adopt_sprite_descriptions(orchestrator)
@@ -985,15 +866,6 @@ async def _play_tick(
 
     entry["turn"] += 1
     _apply_run_result(entry, result)
-    _append_llm_turn_log(
-        entry,
-        command=command,
-        kind="turn",
-        simulator_response=result.get("simulator_response", ""),
-        latency_ms=result.get("game_llm_latency_ms"),
-        result=result,
-    )
-    _append_arrival_log(entry, result)
     try:
         if get_metrics is not None:
             get_metrics().inc("turns_processed_total", 1)
@@ -1404,15 +1276,6 @@ async def recompute(
 
     entry["turn"] += 1  # recompute still advances the visible turn for the client
     _apply_run_result(entry, result)
-    _append_llm_turn_log(
-        entry,
-        command=orchestrator.session.last_player_input or "(recompute)",
-        kind="recompute",
-        simulator_response=result.get("simulator_response", ""),
-        latency_ms=result.get("game_llm_latency_ms"),
-        result=result,
-    )
-    _append_arrival_log(entry, result)
     try:
         if get_metrics is not None:
             get_metrics().inc("turns_processed_total", 1)
@@ -1485,31 +1348,6 @@ async def get_state(
         has_lost=flags["has_lost"],
     )
     return state
-
-
-@app.get("/sessions/{session_id}/debug/llm-turns", response_model=LlmTurnLogResponse)
-async def get_debug_llm_turns(
-    session_id: str,
-    x_game_token: str | None = None,
-    x_game_token_header: str | None = Header(default=None, alias="X-Game-Token"),
-) -> LlmTurnLogResponse:
-    """Return per-turn inner simulator response bodies for the thin-client debug viewer."""
-    provided = x_game_token or x_game_token_header
-    if GAME_CLIENT_TOKEN and provided != GAME_CLIENT_TOKEN:
-        raise HTTPException(status_code=401, detail="Invalid client token")
-
-    if _find_session(session_id) is None:
-        raise HTTPException(status_code=404, detail="Unknown session_id")
-
-    entry = _sessions[session_id]
-    entry["last_activity"] = time.time()
-
-    turns = [
-        LlmTurnEntry(**item)
-        for item in entry.get("llm_turn_log", [])
-        if isinstance(item, dict)
-    ]
-    return LlmTurnLogResponse(session_id=session_id, turns=turns)
 
 
 # ------------------------------------------------------------------
@@ -1815,14 +1653,11 @@ async def sync_session_levels(
     overlay = orchestrator.session.get_registered_levels()
     from .prompt_as_code.check import finding_records
 
-    checker = [
-        {"level_name": name, "findings": finding_records(overlay[name])}
-        for name in registered
-        if name in overlay
-    ]
-    for item in checker:
-        _log_checker(session_id, item["level_name"], item["findings"])
-    return LevelSyncResponse(registered=registered, failed=failed, checker=checker)
+    for name in registered:
+        level = overlay.get(name)
+        if level is not None:
+            _log_checker(session_id, name, finding_records(level))
+    return LevelSyncResponse(registered=registered, failed=failed)
 
 
 @app.post("/levels/play-from-start", response_model=PlayFromStartResponse)
@@ -1899,9 +1734,8 @@ async def register_session_level(
         raise HTTPException(status_code=400, detail="Failed to register level.")
     from .prompt_as_code.check import finding_records
 
-    notes = finding_records(record)
-    _log_checker(session_id, name, notes)
-    return LevelRegisterResponse(ok=True, level_name=name, checker=notes)
+    _log_checker(session_id, name, finding_records(record))
+    return LevelRegisterResponse(ok=True, level_name=name)
 
 
 @app.post("/sessions/{session_id}/level/apply")
@@ -1950,7 +1784,7 @@ async def apply_level(
             content=BehaviorsRejectedResponse(detail=detail).model_dump(),
         )
 
-    # All checks passed — apply. Checker notes are reported; they do not reject the save.
+    # All checks passed — apply. Checker notes are written to disk and do not reject the save.
     record = level_record(body, normalized_behaviors)
     orchestrator.session.apply_level_data(record)
 
@@ -1960,10 +1794,9 @@ async def apply_level(
 
     from .prompt_as_code.check import finding_records
 
-    notes = finding_records(record)
     level_name = orchestrator.session.current_level_name or ""
-    _log_checker(session_id, level_name, notes)
-    return {"ok": True, "level_name": level_name, "checker": notes}
+    _log_checker(session_id, level_name, finding_records(record))
+    return {"ok": True, "level_name": level_name}
 
 
 _assistant_clients: Dict[str, CelerisClient] = {}

@@ -159,25 +159,9 @@ class LevelSyncRequest(BaseModel):
     levels: Dict[str, Dict[str, Any]] = Field(default_factory=dict)
 
 
-class CheckerFindingResponse(BaseModel):
-    """One deterministic checker note. Old clients ignore this extra field."""
-
-    severity: str = ""
-    where: str = ""
-    message: str = ""
-
-
-class LevelCheckerResponse(BaseModel):
-    """Checker notes for one level saved in a bulk sync."""
-
-    level_name: str = ""
-    findings: List[CheckerFindingResponse] = Field(default_factory=list)
-
-
 class LevelSyncResponse(BaseModel):
     registered: List[str] = Field(default_factory=list)
     failed: List[str] = Field(default_factory=list)
-    checker: List[LevelCheckerResponse] = Field(default_factory=list)
 
 
 class PlayFromStartRequest(BaseModel):
@@ -204,7 +188,6 @@ class PlayFromStartResponse(BaseModel):
 class LevelRegisterResponse(BaseModel):
     ok: bool = True
     level_name: str = ""
-    checker: List[CheckerFindingResponse] = Field(default_factory=list)
 
 
 class LevelValidateRequest(BaseModel):
@@ -217,28 +200,6 @@ class LevelValidateResponse(BaseModel):
     """Behaviors passed structural and content checks."""
 
     approved: bool = True
-
-
-class LlmTurnEntry(BaseModel):
-    """One simulator turn for the thin-client debug viewer."""
-
-    index: int
-    turn_number: int
-    command: str
-    kind: str
-    response_body: str
-    latency_ms: Optional[float] = None
-    # Tick-chain routing: null on ordinary (non-chain) turns.
-    escalated: Optional[bool] = None
-    model: Optional[str] = None  # model that resolved the tick (router or solver id)
-    router_ms: Optional[float] = None
-
-
-class LlmTurnLogResponse(BaseModel):
-    """Per-turn inner simulator responses (between <response> tags, tags omitted)."""
-
-    session_id: str
-    turns: List[LlmTurnEntry] = Field(default_factory=list)
 
 
 class ErrorResponse(BaseModel):

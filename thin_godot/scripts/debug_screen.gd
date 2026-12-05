@@ -37,8 +37,7 @@ func open() -> void:
 	_turns.clear()
 	turn_list.clear()
 	response_edit.text = ""
-	_set_status("Loading turn log...")
-	_fetch_turns()
+	_set_status("Turn logs are on the server disk (llm_logs), not in this client.")
 
 
 func _fetch_turns() -> void:

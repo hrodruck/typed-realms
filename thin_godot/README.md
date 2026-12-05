@@ -84,9 +84,7 @@ To ship a build **without** cheat mode, omit `cheat_mode` from the export preset
 
 ## Debug (LLM turn log)
 
-The **Debug** button sits to the left of **Level Editor** and is **always visible**. It opens a full-screen overlay that lists each simulator turn and shows the **inner response body** (text between `<response>` and `</response>`, without the tags). Simulator prompts are not shown.
-
-Data comes from `GET /sessions/{id}/debug/llm-turns` (same `X-Game-Token` as other session routes). No cheat-mode flag is required on the server.
+The **Debug** button sits to the left of **Level Editor**. The client no longer downloads simulator replies. Those transcripts are on the server disk, under `llm_logs/<session id>/`.
 
 ## Level editor
 
