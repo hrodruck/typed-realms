@@ -10,38 +10,20 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+from dataclasses import replace
 from typing import Any, Mapping
 
 from .config import PromptAsCodeConfig
 
-# Whole-guard facts. Anything else is dynamic and is kept: dropping on a guess
-# would delete a rule the model still needs.
-_ALWAYS = {"", "sempre", "always"}
-_NEVER = {"nunca", "never"}
-_TICK_GUARDS = {
-    "quando o modo é tick",
-    "quando o modo e tick",
-    "when the mode is tick",
-    "when mode is tick",
-}
-_TURN_GUARDS = {
-    "quando o modo é turno",
-    "quando o modo e turno",
-    "when the mode is turn",
-    "when mode is turn",
-}
+# The only guards the compiler decides. Anything else, including a sentence
+# about tick or turn, is prose and stays. `always` only hides the When line.
+_ALWAYS = {"", "always"}
+_NEVER = {"never"}
 
 _PROSE_FIELDS = ("definition", "role", "definition_en", "role_en")
 _LIST_FIELDS = ("invariants", "invariants_en")
 
-_PROGRAM_INTRO = (
-    "### Program\n"
-    "This is the whole program for this call. A rule is inert outside its When. "
-    'When "always" means the rule is always active. '
-    "A concept is not a closed list of values; the world may hold instances the text never names. "
-    "Only the owner of a concept may prescribe it. Any other rule may read it and must preserve "
-    "its invariants."
-)
+_TERMS_HEADER = "### Terms"
 
 _PLAIN_INTRO = (
     "### Program\n"
@@ -70,13 +52,20 @@ def alpha_rename(text: str, rename: tuple[tuple[str, str], ...] = ()) -> str:
         key=lambda pair: len(pair[0]),
         reverse=True,
     )
-    for source, target in ordered:
-        text = re.sub(
-            rf"(?<![A-Za-z0-9_]){re.escape(source)}(?![A-Za-z0-9_])",
-            lambda _match, replacement=target: replacement,
-            text,
-        )
-    return text
+    parts = re.split(r'("(?:[^"\\]|\\.)*"|\'(?:[^\'\\]|\\.)*\')', text)
+    renamed: list[str] = []
+    for index, part in enumerate(parts):
+        if index % 2 == 1:
+            renamed.append(part)
+            continue
+        for source, target in ordered:
+            part = re.sub(
+                rf"(?<![A-Za-z0-9_]){re.escape(source)}(?![A-Za-z0-9_])",
+                lambda _match, replacement=target: replacement,
+                part,
+            )
+        renamed.append(part)
+    return "".join(renamed)
 
 
 def compile_program(
@@ -93,28 +82,54 @@ def compile_program(
     rules = _rule_pairs(behaviors)
     concepts = _coerce_glossary(glossary)
     contract_map = contracts if isinstance(contracts, dict) else {}
+    rename = _merged_renames(concepts, mode, config.rename)
+    config = replace(config, rename=rename)
     if not concepts and not contract_map:
         return _plain_program(rules, config.rename)
 
     concepts = _renamed_glossary(concepts, config.rename)
     kept = _kept_rules(rules, contract_map, mode=mode, config=config)
-    if config.show_headers:
-        blocks = [_PROGRAM_INTRO]
-    else:
-        blocks = [
-            "### Program\n"
-            "This is the whole program for this call. A concept is not a closed list of values; "
-            "the world may hold instances the text never names."
-        ]
-    declared: set[str] = set()
-    names = list(concepts)
-    for name, quando, prescribes, text in kept:
-        for concept in _needs(name, quando, prescribes, text, concepts):
-            _emit_concept(concept, concepts, names, declared, blocks, config, set())
-        blocks.append(_rule_block(name, quando, prescribes, text, config.show_headers))
-    if len(blocks) == 1:
+    blocks: list[str] = []
+    if concepts:
+        blocks.append(_terms_block(concepts, config.glossary_prose))
+    for name, quando, _prescribes, text in kept:
+        blocks.append(_rule_block(name, quando, text, config.show_headers))
+    if not blocks:
         blocks.append("(no rules)")
     return "\n\n".join(blocks) + "\n"
+
+
+def _merged_renames(
+    concepts: Mapping[str, Any],
+    mode: str,
+    explicit: tuple[tuple[str, str], ...],
+) -> tuple[tuple[str, str], ...]:
+    """Glossary scope resolutions, then explicit pairs. A later pair wins on the same term.
+
+    `mode` is only the key of this compile pass. The term and its replacement
+    both come from that concept's `scoped` object. A target equal to the term
+    is identity and is not applied.
+    """
+    chosen: dict[str, str] = {}
+    for entry in concepts.values():
+        if not isinstance(entry, dict):
+            continue
+        scoped = entry.get("scoped")
+        if not isinstance(scoped, dict):
+            continue
+        term = scoped.get("term")
+        target = scoped.get(mode)
+        if isinstance(term, str) and term and isinstance(target, str) and target and target != term:
+            chosen[term] = target
+    for source, target in explicit:
+        if source:
+            chosen[source] = target
+    return tuple(chosen.items())
+
+
+def static_guard_phrases() -> frozenset[str]:
+    """The two guards the compiler decides. Empty When is the same as always."""
+    return frozenset({"always", "never"})
 
 
 def cached_program(
@@ -146,18 +161,11 @@ def cached_program(
     return text
 
 
-def guard_is_static_false(quando: str, *, mode: str) -> bool:
-    """True only when the whole guard is false without looking at this turn."""
+def guard_is_static_false(quando: str, *, mode: str = "turn") -> bool:
+    """True only when When is the word never. The compile pass does not matter."""
+    del mode
     key = " ".join((quando or "").strip().lower().split())
-    if key in _ALWAYS:
-        return False
-    if key in _NEVER:
-        return True
-    if key in _TICK_GUARDS:
-        return mode != "tick"
-    if key in _TURN_GUARDS:
-        return mode != "turn"
-    return False
+    return key in _NEVER
 
 
 def _plain_program(rules: list[tuple[str, str]], rename: tuple[tuple[str, str], ...]) -> str:
@@ -209,82 +217,26 @@ def _prescribes(raw: Any) -> list[str]:
     return []
 
 
-def _needs(
-    rule_name: str,
-    quando: str,
-    prescribes: list[str],
-    text: str,
-    concepts: Mapping[str, dict[str, Any]],
-) -> list[str]:
-    needed: list[str] = []
+def _is_always(quando: str) -> bool:
+    return " ".join((quando or "").strip().lower().split()) in _ALWAYS
 
-    def add(name: str) -> None:
-        if name in concepts and name not in needed:
-            needed.append(name)
 
-    for name in prescribes:
-        add(name)
+def _terms_block(concepts: Mapping[str, dict[str, Any]], prose: str) -> str:
+    lines = [_TERMS_HEADER]
     for name, entry in concepts.items():
-        if entry.get("owner") == rule_name:
-            add(name)
-    for name in _mentions(f"{quando}\n{text}", list(concepts)):
-        add(name)
-    return needed
-
-
-def _emit_concept(
-    name: str,
-    concepts: Mapping[str, dict[str, Any]],
-    names: list[str],
-    declared: set[str],
-    blocks: list[str],
-    config: PromptAsCodeConfig,
-    stack: set[str],
-) -> None:
-    if name in declared or name in stack or name not in concepts:
-        return
-    stack.add(name)
-    entry = concepts[name]
-    prose = _prose_for_mentions(entry, config.glossary_prose)
-    for dep in _mentions(prose, names):
-        if dep != name:
-            _emit_concept(dep, concepts, names, declared, blocks, config, stack)
-    stack.remove(name)
-    if name in declared:
-        return
-    blocks.append(_concept_block(name, entry, config.glossary_prose))
-    declared.add(name)
-
-
-def _concept_block(name: str, entry: Mapping[str, Any], prose: str) -> str:
-    lines = [
-        f"### Concept {name}",
-        f"Definition: {_as_text(_prose_value(entry, 'definition', prose))}",
-        f"Role: {_as_text(_prose_value(entry, 'role', prose))}",
-    ]
-    invariants = _prose_list(entry, "invariants", prose)
-    if invariants:
-        lines.append("Invariants:")
-        lines.extend(f"- {item}" for item in invariants)
-    owner = entry.get("owner", "")
-    lines.append(f"Owner: {owner if isinstance(owner, str) else ''}")
+        definition = _as_text(_prose_value(entry, "definition", prose))
+        lines.append(f"- {name}: {definition}")
+        for item in _prose_list(entry, "invariants", prose):
+            lines.append(f"  - {item}")
     return "\n".join(lines)
 
 
-def _rule_block(
-    name: str, quando: str, prescribes: list[str], text: str, show_headers: bool
-) -> str:
-    body = text.strip()
-    if not show_headers:
-        return f"### Rule {name}\n{body}"
-    listed = ", ".join(prescribes)
-    return (
-        f"### Rule {name}\n"
-        f"Name: {name}\n"
-        f"When: {quando}\n"
-        f"Prescribes: {listed}\n"
-        f"Text:\n{body}"
-    )
+def _rule_block(name: str, quando: str, text: str, show_headers: bool) -> str:
+    lines = [f"### Rule {name}"]
+    if show_headers and not _is_always(quando):
+        lines.append(f"When: {quando}")
+    lines.append(text.strip())
+    return "\n".join(lines)
 
 
 def _renamed_glossary(
@@ -329,32 +281,6 @@ def _prose_list(entry: Mapping[str, Any], field: str, prose: str) -> list[str]:
     if not isinstance(raw, list):
         return []
     return [str(item).strip() for item in raw if str(item).strip()]
-
-
-def _prose_for_mentions(entry: Mapping[str, Any], prose: str) -> str:
-    parts = [
-        _as_text(_prose_value(entry, "definition", prose)),
-        _as_text(_prose_value(entry, "role", prose)),
-        " ".join(_prose_list(entry, "invariants", prose)),
-    ]
-    return "\n".join(parts)
-
-
-def _mentions(text: str, names: list[str]) -> list[str]:
-    if not text or not names:
-        return []
-    ordered = sorted(set(names), key=len, reverse=True)
-    pattern = re.compile(
-        "|".join(rf"(?<![A-Za-z0-9_]){re.escape(name)}(?![A-Za-z0-9_])" for name in ordered)
-    )
-    found: list[str] = []
-    seen: set[str] = set()
-    for match in pattern.finditer(text):
-        name = match.group(0)
-        if name not in seen:
-            seen.add(name)
-            found.append(name)
-    return found
 
 
 def _rule_pairs(behaviors: Mapping[str, Any] | None) -> list[tuple[str, str]]:

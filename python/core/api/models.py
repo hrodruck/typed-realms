@@ -141,6 +141,28 @@ class LevelApplyRequest(BaseModel):
     RuleContracts: Dict[str, Any] = Field(default_factory=dict)
 
 
+class RuleFindingResponse(BaseModel):
+    """One compile-time note from the semantic checker. Not part of the level file."""
+
+    rule: str
+    concept: str
+    invariant: str
+    sentence: str
+    explanation: str
+    severity: str
+
+
+class RuleFindingsResponse(BaseModel):
+    """Latest semantic findings for the session's current level.
+
+    Kept off the level snapshot on purpose: the snapshot is saved back as the
+    level, and these notes are not part of the program.
+    """
+
+    level_name: str = ""
+    findings: List[RuleFindingResponse] = Field(default_factory=list)
+
+
 class LevelCatalogEntry(BaseModel):
     """One level available for play or linking."""
 
@@ -159,9 +181,25 @@ class LevelSyncRequest(BaseModel):
     levels: Dict[str, Dict[str, Any]] = Field(default_factory=dict)
 
 
+class CheckerFindingResponse(BaseModel):
+    """One deterministic checker note. Old clients ignore this extra field."""
+
+    severity: str = ""
+    where: str = ""
+    message: str = ""
+
+
+class LevelCheckerResponse(BaseModel):
+    """Checker notes for one level saved in a bulk sync."""
+
+    level_name: str = ""
+    findings: List[CheckerFindingResponse] = Field(default_factory=list)
+
+
 class LevelSyncResponse(BaseModel):
     registered: List[str] = Field(default_factory=list)
     failed: List[str] = Field(default_factory=list)
+    checker: List[LevelCheckerResponse] = Field(default_factory=list)
 
 
 class PlayFromStartRequest(BaseModel):
@@ -188,6 +226,7 @@ class PlayFromStartResponse(BaseModel):
 class LevelRegisterResponse(BaseModel):
     ok: bool = True
     level_name: str = ""
+    checker: List[CheckerFindingResponse] = Field(default_factory=list)
 
 
 class LevelValidateRequest(BaseModel):

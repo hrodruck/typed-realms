@@ -101,6 +101,7 @@ class GameSession:
             return False
         self._registered_levels[normalized] = template
         print(f"GameSession: Registered level '{normalized}' in session overlay")
+        self._schedule_rule_analysis(normalized, template)
         return True
 
     def list_registered_level_names(self) -> List[str]:
@@ -141,6 +142,7 @@ class GameSession:
         self._level_entrypoint = bool(level_data.get("Entrypoint", False))
 
         print(f"GameSession: Loaded level '{normalized}'")
+        self._schedule_rule_analysis(normalized, level_data)
         return True
 
     def get_level_editor_snapshot(self) -> Dict[str, Any]:
@@ -436,10 +438,12 @@ class GameSession:
     def update_behaviors(self, behaviors: Dict[str, str]) -> None:
         """Replace current_behaviors with a validated copy (caller validates first)."""
         self.current_behaviors = copy.deepcopy(behaviors)
+        self._schedule_rule_analysis(self.current_level_name)
 
     def reset_behaviors_to_initial(self) -> None:
         """Restore behaviors to the snapshot taken when the current level was loaded."""
         self.current_behaviors = copy.deepcopy(self._initial_behaviors)
+        self._schedule_rule_analysis(self.current_level_name)
 
     def apply_level_data(self, data: Dict[str, Any]) -> None:
         """Replace live level data from the level editor Save (or external).
@@ -497,6 +501,23 @@ class GameSession:
         if not self.current_grid or len(self.current_grid) == 0 or not self.current_objects:
             print("GameSession: Warning - applied level data looks incomplete (empty grid or no objects). "
                   "This may have come from a custom level edit.")
+
+    def _schedule_rule_analysis(
+        self, level_name: Optional[str], level: Optional[Dict[str, Any]] = None
+    ) -> None:
+        """Compile-time semantic check. Returns immediately; a turn never awaits it."""
+        if not level_name:
+            return
+        payload = level if level is not None else {
+            "Behaviors": self.current_behaviors,
+            "Glossary": self._prompt_glossary,
+            "RuleContracts": self._prompt_contracts,
+        }
+        try:
+            from ..prompt_as_code.llm_check import schedule_level_analysis
+            schedule_level_analysis(level_name, payload)
+        except Exception as exc:
+            print(f"GameSession: rule analysis was not scheduled: {exc}")
 
     def get_behaviors_snapshot(self) -> Dict[str, Any]:
         """Return current + initial behaviors and level name for the cheat-mode API."""

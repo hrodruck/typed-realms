@@ -31,8 +31,8 @@ class PromptAsCodeConfig:
     glossary_prose: "stored" emits definition, role, and invariants as written.
         Level text is English. "en" prefers definition_en, role_en, and
         invariants_en when a level also carries those fields.
-    drop_static_false: drop a rule only when its whole guard is statically false
-        (nunca/never, or a mode predicate that does not match this compile).
+    drop_static_false: drop a rule only when its whole guard is the word never.
+        Every other When, including one that talks about tick or turn, is prose.
     rename: alpha-rename pairs applied to concept ids and prose. Empty is a no-op.
         Rule ids are not renamed; the engine matches them in PersistencyKeys.
     """

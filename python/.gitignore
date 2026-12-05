@@ -50,6 +50,9 @@ sprites/*.png
 .DS_Store
 Thumbs.db
 
+# LLM analysis verdicts (local fallback; Render sets PROMPT_AS_CODE_ANALYSIS_CACHE_DIR)
+.cache/
+
 # Test / coverage
 .coverage
 htmlcov/
