@@ -343,7 +343,10 @@ class TurnOrchestrator:
         On a level transition this also runs the arrival call in the destination room.
         """
         if call.get("safety"):
+            self._disk_log_turn(player_input, call, call["safety"], parsed={}, errors=["safety_rejected"])
             return call["safety"]
+        before_objects = copy.deepcopy(self.session.current_objects)
+        before_grid = copy.deepcopy(self.session.current_grid)
         prompt = call["prompt"]
         chain = call["chain"]
         response_text = call["response_text"]
@@ -353,6 +356,14 @@ class TurnOrchestrator:
         self._last_response_text = response_text
 
         sections = self.parser.parse_response_sections(response_text)
+        parsed = {
+            "player_view": sections.get("player_view") or "",
+            "object_updates": sections.get("object_updates") or {},
+            "grid_delta": sections.get("grid_delta") or {},
+            "ending_status": sections.get("ending_status") or {},
+            "next_actions": sections.get("next_actions") or "",
+            "parse_failed": bool(sections.get("parse_failed")),
+        }
         processed = self.parser.process_response_data(
             self.session._build_level_data_for_prompt(), sections
         )
@@ -399,7 +410,11 @@ class TurnOrchestrator:
 
         # Capture a clean snapshot of this completed turn (post-state) for human "previous turn" snapshots
         self._capture_completed_turn_snapshot(command=player_input)
-
+        errors = ["parse_failed"] if parsed["parse_failed"] else []
+        self._disk_log_turn(
+            player_input, call, result, parsed=parsed, errors=errors,
+            before_objects=before_objects, before_grid=before_grid,
+        )
         return result
 
     def _safety_result(self, prompt: str, t0: float) -> Dict[str, Any]:
@@ -722,6 +737,40 @@ class TurnOrchestrator:
     # ------------------------------------------------------------------
     # LLM interaction logging (per-session, never leaks to clients/players)
     # ------------------------------------------------------------------
+
+    def _disk_log_turn(
+        self,
+        player_input: str,
+        call: Dict[str, Any],
+        result: Dict[str, Any],
+        *,
+        parsed: Dict[str, Any],
+        errors: List[str],
+        before_objects: Optional[Dict[str, Any]] = None,
+        before_grid: Optional[List[Any]] = None,
+    ) -> None:
+        """Append the parsed result next to the existing llm_logs turn files."""
+        try:
+            from ..logging.llm_interactions import log_turn_outcome
+
+            after_objects = self.session.current_objects or {}
+            after_grid = self.session.current_grid or []
+            changed = sorted(
+                name for name in set(before_objects or {}) | set(after_objects)
+                if (before_objects or {}).get(name) != after_objects.get(name)
+            )
+            log_turn_outcome(
+                self.session_id or "",
+                turn=self._llm_turn,
+                command=player_input,
+                level=self.session.current_level_name or "",
+                parsed=parsed,
+                state_diff={"objects": changed, "grid_changed": before_grid != after_grid},
+                errors=errors,
+                latency_ms=result.get("game_llm_latency_ms"),
+            )
+        except Exception:
+            return
 
     def _log_llm_interaction(
         self,

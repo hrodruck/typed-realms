@@ -69,12 +69,7 @@ from .api.behaviors_validation import BehaviorsValidationError, validate_behavio
 from .api.level_validation import LevelStructureError, validate_level_structure
 from .api.level_sync import level_record, register_library_levels
 from .api.session_store import SessionStore, restore_into as _session_store_restore
-from .api.models import (
-    PlayFromStartRequest,
-    PlayFromStartResponse,
-    RuleFindingResponse,
-    RuleFindingsResponse,
-)
+from .api.models import PlayFromStartRequest, PlayFromStartResponse
 from core.levels.dungeon import (
     DUNGEON_MAX_LEVELS,
     check_dungeon_change,
@@ -1682,6 +1677,7 @@ def _require_game_token(
     x_game_token: str | None,
     x_game_token_header: str | None,
 ) -> None:
+    """Play and editor routes. Open only when GAME_CLIENT_TOKEN is unset."""
     provided = x_game_token or x_game_token_header
     if GAME_CLIENT_TOKEN and provided != GAME_CLIENT_TOKEN:
         raise HTTPException(status_code=401, detail="Invalid client token")
@@ -1707,35 +1703,16 @@ async def get_level_snapshot(
     return LevelSnapshotResponse(**snap)
 
 
-@app.get("/sessions/{session_id}/level/rule-findings", response_model=RuleFindingsResponse)
-async def get_rule_findings(
-    session_id: str,
-    x_game_token: str | None = None,
-    x_game_token_header: str | None = Header(default=None, alias="X-Game-Token"),
-) -> RuleFindingsResponse:
-    """Latest compile-time semantic notes. Empty until a background run finishes."""
-    _require_game_token(x_game_token, x_game_token_header)
-    if _find_session(session_id) is None:
-        raise HTTPException(status_code=404, detail="Unknown session_id")
-    entry = _sessions[session_id]
-    entry["last_activity"] = time.time()
-    from .prompt_as_code.llm_check import latest_findings
+def _log_checker(session_id: str, level_name: str, findings: list) -> None:
+    from .prompt_as_code.log import log_compile, write_findings
 
-    name = entry["orchestrator"].session.current_level_name or ""
-    return RuleFindingsResponse(
-        level_name=name,
-        findings=[
-            RuleFindingResponse(
-                rule=item.rule,
-                concept=item.concept,
-                invariant=item.invariant,
-                sentence=item.sentence,
-                explanation=item.explanation,
-                severity=item.severity,
-            )
-            for item in latest_findings(name)
-        ],
+    log_compile(
+        "checker",
+        session_id=session_id,
+        level=level_name,
+        findings=findings,
     )
+    write_findings(level_name, findings, analysis=False)
 
 
 @app.post("/sessions/{session_id}/level/validate", response_model=LevelValidateResponse)
@@ -1838,15 +1815,14 @@ async def sync_session_levels(
     overlay = orchestrator.session.get_registered_levels()
     from .prompt_as_code.check import finding_records
 
-    return LevelSyncResponse(
-        registered=registered,
-        failed=failed,
-        checker=[
-            {"level_name": name, "findings": finding_records(overlay[name])}
-            for name in registered
-            if name in overlay
-        ],
-    )
+    checker = [
+        {"level_name": name, "findings": finding_records(overlay[name])}
+        for name in registered
+        if name in overlay
+    ]
+    for item in checker:
+        _log_checker(session_id, item["level_name"], item["findings"])
+    return LevelSyncResponse(registered=registered, failed=failed, checker=checker)
 
 
 @app.post("/levels/play-from-start", response_model=PlayFromStartResponse)
@@ -1923,9 +1899,9 @@ async def register_session_level(
         raise HTTPException(status_code=400, detail="Failed to register level.")
     from .prompt_as_code.check import finding_records
 
-    return LevelRegisterResponse(
-        ok=True, level_name=name, checker=finding_records(record)
-    )
+    notes = finding_records(record)
+    _log_checker(session_id, name, notes)
+    return LevelRegisterResponse(ok=True, level_name=name, checker=notes)
 
 
 @app.post("/sessions/{session_id}/level/apply")
@@ -1984,11 +1960,10 @@ async def apply_level(
 
     from .prompt_as_code.check import finding_records
 
-    return {
-        "ok": True,
-        "level_name": orchestrator.session.current_level_name or "",
-        "checker": finding_records(record),
-    }
+    notes = finding_records(record)
+    level_name = orchestrator.session.current_level_name or ""
+    _log_checker(session_id, level_name, notes)
+    return {"ok": True, "level_name": level_name, "checker": notes}
 
 
 _assistant_clients: Dict[str, CelerisClient] = {}
