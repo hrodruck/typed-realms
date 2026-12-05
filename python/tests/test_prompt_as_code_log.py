@@ -84,6 +84,9 @@ def test_compile_pass_logs_checker_without_a_model(tmp_path, monkeypatch):
     assert end["trigger"] == "start"
     assert end["program_sha256"]
     assert end["skipped"]
+    start = next(row for row in rows if row["event"] == "compile_start")
+    assert set(start["units"]) == {"rule", "invariant_entailment"}
+    assert all(row.get("analysis") != "read_vs_prescribe" for row in rows)
     checker = next(row for row in rows if row["event"] == "checker")
     assert "errors" in checker and "warnings" in checker
     assert checker["findings_path"]

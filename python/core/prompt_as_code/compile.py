@@ -210,6 +210,13 @@ def _kept_rules(
 
 
 def _contract_of(rule_name: str, raw: Any) -> tuple[str, list[str]]:
+    """Read When and Prescribes from one contract. This note is not prompt text.
+
+    Prescribes names the concepts whose invariants this rule is responsible for.
+    It does not make the rule the only writer: other rules may change that state
+    as long as they do not contradict the invariants. The turn prompt never
+    receives Prescribes, concepts, or invariants.
+    """
     if not isinstance(raw, dict):
         return "always", []
     quando = raw.get("When", raw.get("when", "always"))
@@ -220,6 +227,12 @@ def _contract_of(rule_name: str, raw: Any) -> tuple[str, list[str]]:
 
 
 def _prescribes(raw: Any) -> list[str]:
+    """Names listed under Prescribes. Not copied into the turn prompt.
+
+    Prescribes names the concepts whose invariants this rule is responsible for.
+    It does not make the rule the only writer: other rules may change that state
+    as long as they do not contradict the invariants.
+    """
     if isinstance(raw, str):
         parts = [part.strip() for part in raw.split(",")]
         return [part for part in parts if part]

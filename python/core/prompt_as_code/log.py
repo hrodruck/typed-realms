@@ -57,7 +57,11 @@ def findings_path(level: str, analysis: bool = False) -> Path:
 
 
 def write_findings(level: str, findings: Any, *, analysis: bool = False) -> None:
-    """Replace the latest findings file for a level. Never raises."""
+    """Replace the latest findings file for a level. Never raises.
+
+    The previous file is not read and not merged. A rewrite drops every row
+    the caller did not pass, including rows from an analysis that no longer runs.
+    """
     try:
         path = findings_path(level, analysis=analysis)
         path.parent.mkdir(parents=True, exist_ok=True)

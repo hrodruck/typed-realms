@@ -3,6 +3,10 @@
 When is prose for the model. The compiler decides only the words always and
 never, so a prose guard is never an error. A guard that is one or two edits
 from always or never is a warning: the compiler would keep the rule.
+
+Prescribes names the concepts whose invariants this rule is responsible for.
+It does not make the rule the only writer: other rules may change that state
+as long as they do not contradict the invariants.
 """
 
 from __future__ import annotations
@@ -98,6 +102,10 @@ def check_level(level: Mapping[str, Any]) -> list[Finding]:
     known = concepts | rule_set | objects | _ALLOW
     findings: list[Finding] = []
 
+    # Prescribes names the concepts whose invariants this rule is responsible for.
+    # It does not make the rule the only writer: other rules may change that state
+    # as long as they do not contradict the invariants. One concept still has one
+    # responsible rule. Another rule may change that state.
     prescribed: dict[str, list[str]] = {}
     written = object_writers(level)
     for rule in rules:
@@ -419,6 +427,12 @@ def _unknown_keys(
 
 
 def _prescribes(contract: Mapping[str, Any]) -> list[str]:
+    """Concept names this rule is responsible for.
+
+    Prescribes names the concepts whose invariants this rule is responsible for.
+    It does not make the rule the only writer: other rules may change that state
+    as long as they do not contradict the invariants.
+    """
     raw = contract.get("Prescribes", contract.get("prescribes", []))
     if isinstance(raw, str):
         return [part.strip() for part in raw.split(",") if part.strip()]

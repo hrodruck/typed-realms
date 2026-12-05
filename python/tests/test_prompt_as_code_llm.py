@@ -33,8 +33,6 @@ PYTHON = Path(__file__).resolve().parents[1]
 def _empty_verdict(prompt: str) -> dict:
     if "guarantees one invariant" in prompt:
         return {"guaranteed": False, "sentence": ""}
-    if "owned concepts do not cover" in prompt:
-        return {"writes": []}
     return {"findings": []}
 
 
@@ -42,8 +40,6 @@ def _reply_for(prompt: str) -> str:
     if prompt.startswith("You answer several analysis units"):
         if "Analysis: invariant_entailment" in prompt:
             verdict = {"guaranteed": False, "sentence": ""}
-        elif "Analysis: read_vs_prescribe" in prompt:
-            verdict = {"writes": []}
         else:
             verdict = {"findings": []}
         ids = re.findall(r"^### (u\d+)\s*$", prompt, re.M)
@@ -113,15 +109,14 @@ def test_one_rule_edit_reanalyzes_only_that_rule(cache):
     client = FakeClient()
     level = _level()
     first = asyncio.run(refresh_level("room", level, client, model="fake-model"))
-    # Two rule units share one call, the coverage units share one call, and each
-    # concept's entailment is its own call.
-    assert first.calls == 4
+    # Two rule units share one call, and each concept's entailment is its own call.
+    assert first.calls == 3
     level["Behaviors"]["Capture"] = "Take the piece now."
     before = len(client.calls)
     second = asyncio.run(refresh_level("room", level, client, model="fake-model"))
     fresh = "\n".join(client.calls[before:])
-    # The edited rule's contradiction unit, its coverage unit, and its entailment.
-    assert second.calls == 3
+    # The edited rule's contradiction unit and its entailment.
+    assert second.calls == 2
     assert "Take the piece now." in fresh
     assert "Walk onward." not in fresh
 
@@ -133,9 +128,8 @@ def test_invariant_edit_reanalyzes_only_the_rules_that_use_it(cache):
     client.calls.clear()
     level["Glossary"]["Capture"]["invariants"] = ["A king is never removed from the board."]
     again = asyncio.run(refresh_level("room", level, client, model="fake-model"))
-    # The two contradiction units share a call, plus that concept's entailment and
-    # the owner rule's coverage unit, whose key includes the invariant.
-    assert again.calls == 3
+    # The two contradiction units share a call, plus that concept's entailment.
+    assert again.calls == 2
     blob = "\n".join(client.calls)
     assert "Rule: Capture" in blob
     assert "Rule: Removal" in blob
@@ -228,92 +222,43 @@ def test_unreadable_cache_file_is_a_miss(cache):
     assert isinstance(restored, list)
 
 
-def test_coverage_filter_keeps_only_a_verbatim_uncovered_write():
-    from core.prompt_as_code.llm_check import _filter_mentions, _ownership_report
+def test_compile_replaces_analysis_findings_and_ignores_a_removed_cache_file(cache, monkeypatch):
+    """A compile rewrites the findings file from rule and entailment only."""
+    monkeypatch.setenv("PROMPT_AS_CODE_LLM_MODEL", "fake-model")
+    monkeypatch.delenv("CELERIS_API_KEY", raising=False)
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    from core.prompt_as_code.log import compile_log_path, findings_path, read_jsonl, write_findings
 
-    material = {
-        "when": "always",
-        "text": "The Capture leaves a Remnant here.",
-        "owned": [{"name": "Remnant", "definition": "what remains", "invariants": []}],
+    level = _level()
+    stale_key = "ab" * 32
+    stale = {
+        "rule": "Removal",
+        "concept": "Capture",
+        "invariant": "",
+        "sentence": "The Capture leaves a Remnant here.",
+        "explanation": "Writes Capture, which the concepts this rule owns do not cover.",
+        "severity": "warning",
+        "analysis": "read_vs_prescribe",
     }
-    sentence = material["text"]
-    stored = _filter_mentions("Removal", material, json.dumps({
-        "writes": [
-            {"writes": "Capture", "sentence": sentence},
-            {"writes": "Remnant", "sentence": sentence},
-            {"writes": "Capture", "sentence": "not in the rule"},
-        ]
-    }))
-    assert [item.concept for item in stored] == ["Capture", "Remnant"]
-    exposed = _ownership_report("Removal", stored, material)
-    assert len(exposed) == 1
-    assert exposed[0].concept == "Capture"
-    assert exposed[0].explanation == "Writes Capture, which the concepts this rule owns do not cover."
-    assert _ownership_report("Removal", [], material) == []
+    (cache / f"{stale_key}.json").write_text(json.dumps([stale]), encoding="utf-8")
+    run = asyncio.run(refresh_level("room", level, FakeClient(), model="fake-model"))
+    assert all("do not cover" not in item.explanation for item in run.findings)
+    path = findings_path("room", analysis=True)
+    current = json.loads(path.read_text(encoding="utf-8"))["findings"]
+    assert all(item.get("analysis") != "read_vs_prescribe" for item in current)
+    assert all("do not cover" not in (item.get("explanation") or "") for item in current)
+    assert (cache / f"{stale_key}.json").is_file()
 
-
-def test_uncovered_write_is_kept_and_a_bad_quote_is_dropped(cache):
-    level = _level()
-    sentence = "The Capture leaves a Remnant here."
-
-    class Scripted(FakeClient):
-        async def generate_with_usage(self, prompt, model=None, reasoning_effort=None):
-            self.calls.append(prompt)
-            if "owned concepts do not cover" in prompt and "Rule: Removal" in prompt:
-                reply = json.dumps({
-                    "writes": [
-                        {"writes": "Capture", "sentence": sentence},
-                        {"writes": "Remnant", "sentence": sentence},
-                        {"writes": "Capture", "sentence": "not in the rule"},
-                    ]
-                })
-            else:
-                reply = '{"findings": []}' if "owned concepts do not cover" not in prompt else '{"writes": []}'
-            return LLMResult(
-                text=reply,
-                usage=LLMUsage(model=model or "fake", input_tokens=4, output_tokens=1),
-            )
-
-    run = asyncio.run(refresh_level("room", level, Scripted(), model="fake-model"))
-    uncovered = [item for item in run.findings if item.concept == "Capture"]
-    assert len(uncovered) == 1
-    assert uncovered[0].sentence == sentence
-    assert uncovered[0].explanation == "Writes Capture, which the concepts this rule owns do not cover."
-    assert not any(item.concept == "Remnant" for item in run.findings)
-    assert not any(item.invariant == "read" for item in run.findings)
-
-
-def test_a_write_the_rule_owns_is_not_a_finding(cache):
-    level = _level()
-    level["Objects"] = {"ChessClock": {"state": "Active side: White"}}
-    level["Behaviors"]["Quiet"] = "The active side flips on ChessClock after a legal move."
-    level["RuleContracts"]["Quiet"] = {"When": "always", "Prescribes": []}
-    quiet = level["Behaviors"]["Quiet"]
-    level["Behaviors"]["Capture"] = "Update ChessClock after the move."
-    covered = level["Behaviors"]["Capture"]
-
-    class Scripted(FakeClient):
-        async def generate_with_usage(self, prompt, model=None, reasoning_effort=None):
-            self.calls.append(prompt)
-            if "Rule: Quiet" in prompt and "owned concepts do not cover" in prompt:
-                reply = json.dumps({"writes": [{"writes": "ChessClock", "sentence": quiet}]})
-            elif "Rule: Capture" in prompt and "owned concepts do not cover" in prompt:
-                reply = json.dumps({"writes": [{"writes": "ChessClock", "sentence": covered}]})
-            elif "owned concepts do not cover" in prompt:
-                reply = '{"writes": []}'
-            else:
-                reply = '{"findings": []}'
-            return LLMResult(
-                text=reply,
-                usage=LLMUsage(model=model or "fake", input_tokens=2, output_tokens=1),
-            )
-
-    run = asyncio.run(refresh_level("room", level, Scripted(), model="fake-model"))
-    missed = [item for item in run.findings if item.sentence == quiet]
-    assert len(missed) == 1
-    assert missed[0].explanation == "Writes ChessClock, which the concepts this rule owns do not cover."
-    assert not any(item.sentence == covered for item in run.findings)
-    assert not any(item.invariant == "read" for item in run.findings)
+    write_findings("room", list(current) + [stale], analysis=True)
+    schedule_level_analysis("room", level, trigger="load")
+    rewritten = json.loads(path.read_text(encoding="utf-8"))["findings"]
+    assert rewritten == current
+    rows = read_jsonl(compile_log_path())
+    assert rows
+    assert all(row.get("analysis") != "read_vs_prescribe" for row in rows)
+    assert all(row.get("subject_type") != "read_vs_prescribe" for row in rows)
+    start = next(row for row in rows if row["event"] == "compile_start")
+    assert set(start["units"]) == {"rule", "invariant_entailment"}
 
 
 def test_analysis_settings_ignore_the_game_turn_env(monkeypatch: pytest.MonkeyPatch):
