@@ -150,8 +150,3 @@ async def test_api_transition_logs_arrival_and_skips_speculation(monkeypatch):
         assert s1["pending_actions"] == "then cross the room"
         assert s1["narrative"].endswith("You arrive in the atrium.")
         assert sid not in main_module._speculations  # no speculative tick after a transition
-
-        log = (await client.get(f"/sessions/{sid}/debug/llm-turns")).json()["turns"]
-        assert [t["kind"] for t in log[-2:]] == ["turn", "arrival"]
-        assert log[-1]["model"] == "magnus-arrival" and log[-1]["latency_ms"] is not None
-        assert "You arrive in the atrium." in log[-1]["response_body"]

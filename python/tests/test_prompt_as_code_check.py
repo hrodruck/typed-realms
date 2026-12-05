@@ -240,13 +240,16 @@ def test_alias_dead_concept_closed_list_and_rule_name():
 
 
 @pytest.mark.asyncio
-async def test_register_reports_checker_findings_and_still_saves(monkeypatch: pytest.MonkeyPatch):
+async def test_register_reports_checker_findings_and_still_saves(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+):
     from httpx import ASGITransport, AsyncClient
 
     import core.main as main_module
     from core.api.behaviors_moderation import ModerationResult
 
     monkeypatch.setattr(main_module, "GAME_CLIENT_TOKEN", None)
+    monkeypatch.setenv("PROMPT_AS_CODE_ANALYSIS_CACHE_DIR", str(tmp_path))
 
     async def approve(behaviors, on_usage=None):
         return ModerationResult(approved=True, reason="")
@@ -280,8 +283,14 @@ async def test_register_reports_checker_findings_and_still_saves(monkeypatch: py
     assert response.status_code == 200, response.text
     payload = response.json()
     assert payload["ok"] is True
-    assert any(item["where"] == "MatchStatus" and item["severity"] == "error" for item in payload["checker"])
-    assert finding_records(body)[0]["where"] == "MatchStatus"
+    assert "checker" not in payload
+    from core.prompt_as_code.log import findings_path
+    saved = findings_path("checker_room")
+    assert saved.is_file()
+    assert any(
+        item.get("where") == "MatchStatus" and item.get("severity") == "error"
+        for item in json.loads(saved.read_text(encoding="utf-8"))["findings"]
+    )
 
 
 def test_cli_exits_nonzero_only_for_errors(tmp_path: Path):

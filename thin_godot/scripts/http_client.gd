@@ -426,13 +426,6 @@ func apply_level(level_data: Dictionary) -> void:
 	_enqueue_game_request("level_apply", HTTPClient.METHOD_POST, "/sessions/%s/level/apply" % session_id, level_data)
 
 
-func fetch_debug_turns() -> void:
-	if session_id.is_empty():
-		error_occurred.emit("No active session.")
-		return
-	_enqueue_tools_request("debug_turns", HTTPClient.METHOD_GET, "/sessions/%s/debug/llm-turns" % session_id, {})
-
-
 # ------------------------------------------------------------------
 # Cheat mode — behaviors editor (separate HTTP channel)
 # ------------------------------------------------------------------
@@ -722,11 +715,6 @@ func _on_tools_request_completed(result: int, response_code: int, headers: Packe
 			return
 		error_occurred.emit(friendly_http_error(response_code, "The content check failed."))
 		return
-	if req_type == "debug_turns":
-		if response_code == 200 and json is Dictionary:
-			debug_turns_received.emit(json)
-		else:
-			error_occurred.emit("Debug turn log failed (HTTP %d)." % response_code)
 
 
 func _on_cheat_request_completed(result: int, response_code: int, headers: PackedStringArray, body: PackedByteArray) -> void:
