@@ -314,9 +314,9 @@ def test_chess_program_snapshot_and_declaration_order():
     assert "White to move." not in clock_rule
     assert "### Terms" not in program
     assert program.startswith("### Rule ")
-    assert "decreases the grid row" not in program
     direction = program.split("### Rule DirectionLanguage\n", 1)[1].split("\n### ", 1)[0]
-    assert "grid row" not in direction
+    assert "decreases the grid row" in direction
+    assert "increases the grid row" in direction
     assert "overrides" not in program.lower()
     prompt = _turn(level, "e2 to e4")
     assert prompt == GOLDEN_PROMPT.read_text(encoding="utf-8")
