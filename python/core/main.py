@@ -1682,8 +1682,23 @@ def _require_game_token(
     x_game_token: str | None,
     x_game_token_header: str | None,
 ) -> None:
+    """Play and editor routes. Open only when GAME_CLIENT_TOKEN is unset."""
     provided = x_game_token or x_game_token_header
     if GAME_CLIENT_TOKEN and provided != GAME_CLIENT_TOKEN:
+        raise HTTPException(status_code=401, detail="Invalid client token")
+
+
+def _require_sensitive_token(
+    x_game_token: str | None,
+    x_game_token_header: str | None,
+) -> None:
+    """Logs and rule-findings. Always closed unless the token matches.
+
+    An unset GAME_CLIENT_TOKEN does not leave these routes open: they carry
+    prompts, model replies, and game state.
+    """
+    provided = (x_game_token or x_game_token_header or "").strip()
+    if not GAME_CLIENT_TOKEN or provided != GAME_CLIENT_TOKEN:
         raise HTTPException(status_code=401, detail="Invalid client token")
 
 
@@ -1714,7 +1729,7 @@ async def get_rule_findings(
     x_game_token_header: str | None = Header(default=None, alias="X-Game-Token"),
 ) -> RuleFindingsResponse:
     """Latest compile-time semantic notes. Empty until a background run finishes."""
-    _require_game_token(x_game_token, x_game_token_header)
+    _require_sensitive_token(x_game_token, x_game_token_header)
     if _find_session(session_id) is None:
         raise HTTPException(status_code=404, detail="Unknown session_id")
     entry = _sessions[session_id]
@@ -1735,6 +1750,47 @@ async def get_rule_findings(
             )
             for item in latest_findings(name)
         ],
+    )
+
+
+@app.get("/sessions/{session_id}/logs")
+async def get_session_logs(
+    session_id: str,
+    limit: int = 200,
+    x_game_token: str | None = None,
+    x_game_token_header: str | None = Header(default=None, alias="X-Game-Token"),
+) -> dict:
+    """Turn and tick JSONL for one session. Requires the client token."""
+    _require_sensitive_token(x_game_token, x_game_token_header)
+    from .prompt_as_code.log import read_jsonl, session_log_path
+
+    return {
+        "session_id": session_id,
+        "records": read_jsonl(session_log_path(session_id), limit=min(limit, 500)),
+    }
+
+
+@app.get("/prompt-as-code/compile-logs")
+async def get_compile_logs(
+    limit: int = 200,
+    x_game_token: str | None = None,
+    x_game_token_header: str | None = Header(default=None, alias="X-Game-Token"),
+) -> dict:
+    """Checker findings and LLM analysis events. Requires the client token."""
+    _require_sensitive_token(x_game_token, x_game_token_header)
+    from .prompt_as_code.log import compile_log_path, read_jsonl
+
+    return {"records": read_jsonl(compile_log_path(), limit=min(limit, 500))}
+
+
+def _log_checker(session_id: str, level_name: str, findings: list) -> None:
+    from .prompt_as_code.log import log_compile
+
+    log_compile(
+        "checker",
+        session_id=session_id,
+        level=level_name,
+        findings=findings,
     )
 
 
@@ -1838,15 +1894,14 @@ async def sync_session_levels(
     overlay = orchestrator.session.get_registered_levels()
     from .prompt_as_code.check import finding_records
 
-    return LevelSyncResponse(
-        registered=registered,
-        failed=failed,
-        checker=[
-            {"level_name": name, "findings": finding_records(overlay[name])}
-            for name in registered
-            if name in overlay
-        ],
-    )
+    checker = [
+        {"level_name": name, "findings": finding_records(overlay[name])}
+        for name in registered
+        if name in overlay
+    ]
+    for item in checker:
+        _log_checker(session_id, item["level_name"], item["findings"])
+    return LevelSyncResponse(registered=registered, failed=failed, checker=checker)
 
 
 @app.post("/levels/play-from-start", response_model=PlayFromStartResponse)
@@ -1923,9 +1978,9 @@ async def register_session_level(
         raise HTTPException(status_code=400, detail="Failed to register level.")
     from .prompt_as_code.check import finding_records
 
-    return LevelRegisterResponse(
-        ok=True, level_name=name, checker=finding_records(record)
-    )
+    notes = finding_records(record)
+    _log_checker(session_id, name, notes)
+    return LevelRegisterResponse(ok=True, level_name=name, checker=notes)
 
 
 @app.post("/sessions/{session_id}/level/apply")
@@ -1984,11 +2039,10 @@ async def apply_level(
 
     from .prompt_as_code.check import finding_records
 
-    return {
-        "ok": True,
-        "level_name": orchestrator.session.current_level_name or "",
-        "checker": finding_records(record),
-    }
+    notes = finding_records(record)
+    level_name = orchestrator.session.current_level_name or ""
+    _log_checker(session_id, level_name, notes)
+    return {"ok": True, "level_name": level_name, "checker": notes}
 
 
 _assistant_clients: Dict[str, CelerisClient] = {}

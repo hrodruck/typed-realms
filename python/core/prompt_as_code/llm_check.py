@@ -453,8 +453,13 @@ async def refresh_level(
                     output_tokens += usage.output_tokens
                 stored = accept(unit.rule, unit.material, text)
                 _store(key, stored, directory)
+                _log_analysis(
+                    "llm_call", level_name, unit.kind, unit.rule, key, model,
+                    prompt=prompt, response=text, usage=usage,
+                )
             else:
                 cached += 1
+                _log_analysis("cache_hit", level_name, unit.kind, unit.rule, key, model)
             exposed = _ownership_report(unit.rule, stored, unit.material) if report_ownership else stored
             by_rule.setdefault(unit.rule, []).extend(exposed)
     _by_level[level_name] = by_rule
@@ -782,12 +787,49 @@ def _dict(value: Any) -> dict[str, Any]:
     return value if isinstance(value, dict) else {}
 
 
+def _log_analysis(
+    event: str,
+    level_name: str,
+    kind: str,
+    rule: str,
+    key: str,
+    model: str,
+    *,
+    prompt: str = "",
+    response: str = "",
+    usage: Any = None,
+) -> None:
+    from .log import log_compile
+
+    fields: dict[str, Any] = {
+        "level": level_name,
+        "analysis": kind,
+        "rule": rule,
+        "key": key,
+        "model": model,
+    }
+    if prompt:
+        fields["prompt"] = prompt
+    if response:
+        fields["response"] = response
+    if usage is not None:
+        fields["usage"] = {
+            "input_tokens": int(getattr(usage, "input_tokens", 0) or 0),
+            "output_tokens": int(getattr(usage, "output_tokens", 0) or 0),
+        }
+    log_compile(event, **fields)
+
+
 def _log_skip_once() -> None:
     global _skip_logged
     if _skip_logged:
         return
     _skip_logged = True
     logger.info("prompt-as-code llm check skipped: no API key configured")
+    from .log import log_compile
+
+    env_name = llm_key_env_for_provider(default_provider())
+    log_compile("llm_skip", reason="missing API key", env=env_name, provider=default_provider())
 
 
 async def _complete(client: Any, prompt: str, model: str, reasoning: str) -> tuple[str, LLMUsage | None]:

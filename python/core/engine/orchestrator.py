@@ -343,7 +343,10 @@ class TurnOrchestrator:
         On a level transition this also runs the arrival call in the destination room.
         """
         if call.get("safety"):
+            self._disk_log_turn(player_input, call, call["safety"], parsed={}, errors=["safety_rejected"])
             return call["safety"]
+        before_objects = copy.deepcopy(self.session.current_objects)
+        before_grid = copy.deepcopy(self.session.current_grid)
         prompt = call["prompt"]
         chain = call["chain"]
         response_text = call["response_text"]
@@ -353,6 +356,14 @@ class TurnOrchestrator:
         self._last_response_text = response_text
 
         sections = self.parser.parse_response_sections(response_text)
+        parsed = {
+            "player_view": sections.get("player_view") or "",
+            "object_updates": sections.get("object_updates") or {},
+            "grid_delta": sections.get("grid_delta") or {},
+            "ending_status": sections.get("ending_status") or {},
+            "next_actions": sections.get("next_actions") or "",
+            "parse_failed": bool(sections.get("parse_failed")),
+        }
         processed = self.parser.process_response_data(
             self.session._build_level_data_for_prompt(), sections
         )
@@ -399,7 +410,11 @@ class TurnOrchestrator:
 
         # Capture a clean snapshot of this completed turn (post-state) for human "previous turn" snapshots
         self._capture_completed_turn_snapshot(command=player_input)
-
+        errors = ["parse_failed"] if parsed["parse_failed"] else []
+        self._disk_log_turn(
+            player_input, call, result, parsed=parsed, errors=errors,
+            before_objects=before_objects, before_grid=before_grid,
+        )
         return result
 
     def _safety_result(self, prompt: str, t0: float) -> Dict[str, Any]:
@@ -722,6 +737,50 @@ class TurnOrchestrator:
     # ------------------------------------------------------------------
     # LLM interaction logging (per-session, never leaks to clients/players)
     # ------------------------------------------------------------------
+
+    def _disk_log_turn(
+        self,
+        player_input: str,
+        call: Dict[str, Any],
+        result: Dict[str, Any],
+        *,
+        parsed: Dict[str, Any],
+        errors: List[str],
+        before_objects: Optional[Dict[str, Any]] = None,
+        before_grid: Optional[List[Any]] = None,
+    ) -> None:
+        """Append one JSONL turn record. A logging failure does not change the turn."""
+        try:
+            from ..prompt_as_code.log import log_turn
+
+            after_objects = self.session.current_objects or {}
+            after_grid = self.session.current_grid or []
+            changed = sorted(
+                name for name in set(before_objects or {}) | set(after_objects)
+                if (before_objects or {}).get(name) != after_objects.get(name)
+            )
+            grid_changed = before_grid != after_grid
+            usage = None
+            if self.llm_client is not None:
+                usage = getattr(self.llm_client, "last_usage", None)
+            log_turn(
+                session_id=self.session_id or "",
+                level=self.session.current_level_name or "",
+                command=player_input,
+                prompt=str(call.get("prompt") or result.get("prompt_sent") or ""),
+                response=str(call.get("response_text") or result.get("simulator_response") or ""),
+                parsed=parsed,
+                state_diff={"objects": changed, "grid_changed": bool(grid_changed)},
+                errors=errors,
+                latency_ms=result.get("game_llm_latency_ms"),
+                usage=usage,
+                model=getattr(self.llm_client, "default_model", None) if self.llm_client else None,
+                provider=getattr(self.llm_client, "provider", None) if self.llm_client else None,
+                params={"chain": bool(call.get("chain")), "tick": call.get("tick_info") or {}},
+                kind="tick" if call.get("chain") else "turn",
+            )
+        except Exception:
+            return
 
     def _log_llm_interaction(
         self,
