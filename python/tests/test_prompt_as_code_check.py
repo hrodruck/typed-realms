@@ -216,7 +216,7 @@ def test_cli_exits_nonzero_only_for_errors(tmp_path: Path):
     assert main([str(good)]) == 0
     assert main([str(bad)]) == 1
     chess = next(iter(check_paths([LEVELS / "03_chess.json"]).values()))
-    assert not any(item.severity == "error" for item in chess)
+    assert chess == []
     writers = object_writers(json.loads((LEVELS / "03_chess.json").read_text(encoding="utf-8")))
     assert writers["MatchStatus"] == ["MatchResult"]
     assert "Checkmate" not in writers["MatchStatus"]

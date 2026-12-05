@@ -47,9 +47,9 @@
   - A capture is not destruction: the taken piece leaves the square and remains an object off the Grid.
 - Check: A king threatened by an enemy piece that would have a legal move to the king's square.
   - Each king is in Check or not, judged on its own.
-- Checkmate: A won game because a king is in Check and no legal move removes that Check.
+- CheckmatePosition: A won game because a king is in Check and no legal move removes that Check.
   - The checkmated king stays on the board.
-- Stalemate: A drawn game because the active side is not in Check and has no legal move.
+- StalematePosition: A drawn game because the active side is not in Check and has no legal move.
   - A stalemate gives the win to neither side.
 - FloorLayer: The permanent floor of each square, which stays under the piece.
   - A move only adds or removes the piece. The floor that was already on the square stays.
@@ -152,8 +152,8 @@ When: when the active side is not in Check and has no legal move
 If the active side is not in check but has no legal moves, the position is a draw.
 
 ### Rule MatchResult
-When: when the position is Checkmate or Stalemate
-When the position is Checkmate, set MatchStatus.state to 'checkmate - White checkmated' or 'checkmate - Black checkmated', naming the losing color. Set Ending Status HasEnded true. Set HasWon true for the side that delivered Checkmate. Set HasLost true for the checkmated side. When the position is Stalemate, set MatchStatus.state to 'stalemate'. Set Ending Status HasEnded true. Set HasWon false and set HasLost false.
+When: when the position is CheckmatePosition or StalematePosition
+When the position is CheckmatePosition, set MatchStatus.state to 'checkmate - White checkmated' or 'checkmate - Black checkmated', naming the losing color. Set Ending Status HasEnded true. Set HasWon true for the side that delivered CheckmatePosition. Set HasLost true for the checkmated side. When the position is StalematePosition, set MatchStatus.state to 'stalemate'. Set Ending Status HasEnded true. Set HasWon false and set HasLost false.
 
 ### Rule Movement
 LightSquare and DarkSquare are permanent floor objects on each cell. The floors stay LightSquare or DarkSquare, and you never rewrite them or swap them. Each board cell is LightSquare or DarkSquare, optionally with a piece suffix written ;PieceKey. On a move, read the current Grid cell at the source and the current Grid cell at the destination. The vacated cell keeps the floor it already had, so it becomes a bare LightSquare or DarkSquare matching what was already there. The destination is that same floor plus the piece, written {same floor as before};{PieceKey}.
