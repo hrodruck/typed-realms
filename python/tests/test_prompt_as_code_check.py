@@ -129,6 +129,28 @@ def test_entailment_keeps_a_gap_and_drops_a_sentence_that_is_not_in_the_rule():
         "sentence": "Take the piece.",
     }))
     assert quoted == []
+    mixed = _filter_entailment("Capture", material, json.dumps({
+        "guaranteed": True,
+        "rule": "Capture",
+        "invariant": "A king is never captured.",
+        "sentence": "Take the piece.",
+        "sentences": ["not in the rule"],
+    }))
+    assert len(mixed) == 1
+    assert mixed[0].sentence == ""
+    several = _filter_entailment("Capture", {
+        **material,
+        "owned": False,
+        "rules": [{"rule": "Capture", "when": "always", "text": "Take the piece. Leave the king."}],
+    }, json.dumps({
+        "guaranteed": True,
+        "rule": "Capture",
+        "invariant": "A king is never captured.",
+        "sentence": "Take the piece.",
+        "sentences": ["Leave the king."],
+    }))
+    assert len(several) == 1
+    assert several[0].sentence == "Take the piece.\nLeave the king."
 
     level = {
         "Behaviors": {"Capture": "Take the piece.", "Other": "Nobody owns this."},

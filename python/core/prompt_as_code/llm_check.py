@@ -37,7 +37,7 @@ logger = logging.getLogger("core.prompt_as_code")
 
 ANALYSIS_PROMPT_VERSION = "1"
 READ_PRESCRIBE_VERSION = "1"
-ENTAILMENT_VERSION = "1"
+ENTAILMENT_VERSION = "2"
 SCHEMA_VERSION = 1
 
 ANALYSIS_PROMPT = """You analyze one rule of a natural-language game program at compile time.
@@ -81,7 +81,8 @@ If none of those names are mentioned, return {{"mentions": []}}.
 
 ENTAILMENT_PROMPT = """You check whether rule text guarantees one invariant of a concept.
 You do not rewrite the rules. You do not invent sentences or invariants.
-Copy the invariant exactly. If a sentence states it, copy that sentence exactly from When or Text.
+The When and Text together guarantee the invariant when they imply it, even if no sentence is a copy of the invariant.
+Copy the invariant exactly. Support a guarantee with one or more verbatim sentences copied from When or Text.
 
 Concept: {concept}
 Invariant:
@@ -92,9 +93,10 @@ Rules:
 {rules}
 
 Reply with one JSON object and nothing else:
-{{"guaranteed": true, "rule": "rule name", "invariant": "{invariant}", "sentence": "verbatim sentence from When or Text"}}
-guaranteed is true only when one of those sentences states the invariant.
-If nothing states it, return {{"guaranteed": false, "rule": "", "invariant": "{invariant}", "sentence": ""}}.
+{{"guaranteed": true, "rule": "rule name", "invariant": "{invariant}", "sentence": "one verbatim sentence from When or Text", "sentences": ["another verbatim sentence from When or Text"]}}
+guaranteed is true only when the rule text implies the invariant and every supporting sentence is copied exactly from When or Text.
+Put one contiguous quote in sentence. Put any further quotes in sentences.
+If the text does not imply the invariant, or you have no verbatim support, return {{"guaranteed": false, "rule": "", "invariant": "{invariant}", "sentence": "", "sentences": []}}.
 """
 
 # key -> filtered findings. Shared by the CLI and the background trigger.
@@ -999,6 +1001,20 @@ def _entailment_prompt(rule: str, material: Mapping[str, Any]) -> str:
     )
 
 
+def _support_quotes(parsed: Mapping[str, Any]) -> list[str]:
+    """Verbatim quotes the model offered, one field or a list. Order is kept, duplicates dropped."""
+    quotes: list[str] = []
+    primary = parsed.get("sentence")
+    if isinstance(primary, str) and primary.strip():
+        quotes.append(primary)
+    extra = parsed.get("sentences")
+    if isinstance(extra, list):
+        for item in extra:
+            if isinstance(item, str) and item.strip() and item not in quotes:
+                quotes.append(item)
+    return quotes
+
+
 def _filter_entailment(rule: str, material: Mapping[str, Any], reply: str) -> list[LlmFinding]:
     """Keep a warning when the guarantee is missing or its sentence is not verbatim."""
     del rule
@@ -1014,20 +1030,25 @@ def _filter_entailment(rule: str, material: Mapping[str, Any], reply: str) -> li
     named = ""
     if isinstance(parsed, dict):
         guaranteed = parsed.get("guaranteed") is True
-        sentence = str(parsed.get("sentence") or "")
         named = str(parsed.get("rule") or "")
         echoed = str(parsed.get("invariant") or "")
+        quotes = _support_quotes(parsed)
         if echoed and echoed != invariant:
             guaranteed = False
+            quotes = []
+        if quotes and all(quote in source for quote in quotes):
+            sentence = "\n".join(quotes)
+        else:
+            guaranteed = False
             sentence = ""
-    quote_ok = bool(sentence) and sentence in source
+    quote_ok = bool(sentence) and all(part in source for part in sentence.split("\n") if part)
     if guaranteed and quote_ok and material.get("owned"):
         return []
     if guaranteed and quote_ok:
         who = named or "A rule"
         return [LlmFinding(
             concept, concept, invariant, sentence,
-            f"{who} states this invariant. No rule owns {concept}.",
+            f"{who} quotes support for this invariant. No rule owns {concept}.",
             "warning",
         )]
     if material.get("owned"):

@@ -211,7 +211,7 @@ def test_static_false_guards_are_dropped_and_dynamic_guards_stay():
         config=PromptAsCodeConfig(drop_static_false=False),
     )
     assert "gone" in kept and "only on a tick" in kept
-    capture_guard = "when a piece enters another piece's square"
+    capture_guard = "when a piece lands on a square occupied by an enemy piece"
     assert guard_is_static_false(capture_guard, mode="turn") is False
     assert guard_is_static_false("when the mode is tick", mode="turn") is False
     assert guard_is_static_false("when the mode is turn", mode="tick") is False

@@ -103,7 +103,7 @@ def batch_prompt(kind: str, numbered: Sequence[tuple[str, tuple]]) -> str:
         body = _entailment_body(numbered)
         shape = (
             '{"units": [{"id": "u1", "guaranteed": false, "rule": "", '
-            '"invariant": "the invariant for that id", "sentence": ""}]}'
+            '"invariant": "the invariant for that id", "sentence": "", "sentences": []}]}'
         )
     elif kind == "read_vs_prescribe":
         body = _read_body(numbered)
@@ -196,8 +196,9 @@ def _entailment_body(numbered: Sequence[tuple[str, tuple]]) -> str:
     owners = "yes" if material.get("owned") else "no"
     lines = [
         "You check whether the rule text guarantees each invariant. "
-        "Copy the invariant exactly. If a sentence states it, copy that sentence exactly from When or Text. "
-        "guaranteed is true only when one of those sentences states the invariant.",
+        "The When and Text together guarantee an invariant when they imply it. "
+        "Copy the invariant exactly. Support a guarantee with one or more verbatim sentences from When or Text. "
+        "guaranteed is true only when the text implies the invariant and every quote appears exactly in When or Text.",
         f"Concept: {material.get('concept') or ''}",
         f"Owned by a rule: {owners}",
         "Rules:",
@@ -243,7 +244,8 @@ def verdict_ok(kind: str, obj: Any) -> bool:
     if kind == "read_vs_prescribe":
         return isinstance(obj.get("mentions"), list)
     if kind == "invariant_entailment":
-        return isinstance(obj.get("guaranteed"), bool) and isinstance(obj.get("sentence"), str)
+        has_quote = isinstance(obj.get("sentence"), str) or isinstance(obj.get("sentences"), list)
+        return isinstance(obj.get("guaranteed"), bool) and has_quote
     return False
 
 
