@@ -15,6 +15,8 @@ from datetime import datetime, timezone
 
 from .session import GameSession
 from ..parser import ResponseParser
+from ..prompt_as_code import build_arrival_prompt as build_arrival_prompt_pac
+from ..prompt_as_code import enabled as prompt_as_code_enabled
 from ..prompts.prompt_builder import ARRIVAL_RETRY_NOTE, ROUTER_INSTRUCTION, build_arrival_prompt
 from ..llm import BaseLLMClient
 from ..llm.mercury_client import SafetyGuardrailError
@@ -633,7 +635,10 @@ class TurnOrchestrator:
         level = s.current_level_name
         intro = s.get_level_initial_message(level)
         keys = [k for k in (processed.get("persistency_keys") or []) if isinstance(k, str)]
-        base_prompt = build_arrival_prompt(
+        build_arrival = (
+            build_arrival_prompt_pac if prompt_as_code_enabled() else build_arrival_prompt
+        )
+        base_prompt = build_arrival(
             s._build_level_data_for_prompt(), processed.get("message_to_new_level", ""),
             keys, intro, revisit,
         )

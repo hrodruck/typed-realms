@@ -12,8 +12,11 @@ import copy
 from typing import Any, Dict, List, Optional
 
 from ..levels import LevelRepository
-from ..prompts import build_initial_level_prompt_v2, build_turn_prompt_v2
 from ..parser import ResponseParser
+from ..prompt_as_code import build_initial_prompt as build_initial_prompt_pac
+from ..prompt_as_code import build_turn_prompt as build_turn_prompt_pac
+from ..prompt_as_code import enabled as prompt_as_code_enabled
+from ..prompts import build_initial_level_prompt_v2, build_turn_prompt_v2
 
 
 class GameSession:
@@ -30,6 +33,9 @@ class GameSession:
         self.current_behaviors: Dict[str, str] = {}
         self._initial_behaviors: Dict[str, str] = {}
         self.current_states: Dict[str, Any] = {}
+        # Room-base program for the prompt-as-code builder. The default builder ignores it.
+        self._prompt_glossary: Dict[str, Any] = {}
+        self._prompt_contracts: Dict[str, Any] = {}
 
         # Persistence across levels
         self.persistent_player_data: Dict[str, Any] = {}
@@ -80,6 +86,9 @@ class GameSession:
         }
         if "Entrypoint" in data:
             template["Entrypoint"] = bool(data.get("Entrypoint"))
+        for key in ("Glossary", "RuleContracts"):
+            if key in data:
+                template[key] = copy.deepcopy(data[key])
         return template
 
     def register_level(self, level_name: str, data: Dict[str, Any]) -> bool:
@@ -123,6 +132,7 @@ class GameSession:
         self._initial_behaviors = copy.deepcopy(level_data.get("Behaviors", {}))
         self.current_behaviors = copy.deepcopy(self._initial_behaviors)
         self.current_states = self._extract_states_from_objects(self.current_objects)
+        self._set_prompt_program(level_data)
 
         initial_msg = level_data.get("InitialMessage", "") or ""
         self._initial_message_cache[normalized] = initial_msg
@@ -143,6 +153,8 @@ class GameSession:
             "InitialMessage": self._level_initial_message,
             "PlayerInstructions": self._level_player_instructions,
             "Entrypoint": self._level_entrypoint,
+            "Glossary": copy.deepcopy(self._prompt_glossary),
+            "RuleContracts": copy.deepcopy(self._prompt_contracts),
         }
 
     def _extract_states_from_objects(self, objects: Dict[str, Any]) -> Dict[str, Any]:
@@ -208,6 +220,8 @@ class GameSession:
             "behaviors": copy.deepcopy(self.current_behaviors),
             "states": copy.deepcopy(self.current_states),
             "player_instructions": self._level_player_instructions,
+            "glossary": copy.deepcopy(self._prompt_glossary),
+            "rule_contracts": copy.deepcopy(self._prompt_contracts),
         }
 
     def _copy_grid_without_player(self, grid: List[List[str]], player_key: str = "PlayerBody") -> List[List[str]]:
@@ -240,6 +254,11 @@ class GameSession:
         else:
             template = self.level_repo.get_level(level_name)
             self._level_player_instructions = (template or {}).get("PlayerInstructions", "") or ""
+        if "glossary" in saved or "rule_contracts" in saved:
+            self._prompt_glossary = copy.deepcopy(saved.get("glossary") or {})
+            self._prompt_contracts = copy.deepcopy(saved.get("rule_contracts") or {})
+        else:
+            self._set_prompt_program(self._resolve_level_template(level_name))
         self.current_level_name = level_name
         print(f"GameSession: Restored previous state for returning to '{level_name}'")
         return True
@@ -288,6 +307,8 @@ class GameSession:
             "persistent_player_data": copy.deepcopy(self.persistent_player_data),
             "persistent_player_behaviors": copy.deepcopy(self.persistent_player_behaviors),
             "initial_message_cache": copy.deepcopy(self._initial_message_cache),
+            "prompt_glossary": copy.deepcopy(self._prompt_glossary),
+            "prompt_contracts": copy.deepcopy(self._prompt_contracts),
         }
         self.last_player_input = player_input
 
@@ -322,6 +343,10 @@ class GameSession:
             self.persistent_player_behaviors = backup["persistent_player_behaviors"]
         if "initial_message_cache" in backup:
             self._initial_message_cache = backup["initial_message_cache"]
+        if "prompt_glossary" in backup:
+            self._prompt_glossary = backup["prompt_glossary"]
+        if "prompt_contracts" in backup:
+            self._prompt_contracts = backup["prompt_contracts"]
         self._recompute_backup = None
         return True
 
@@ -372,11 +397,26 @@ class GameSession:
 
     def build_initial_prompt(self, carried_message: str = "") -> str:
         level_data = self._build_level_data_for_prompt(carried_message=carried_message)
+        if prompt_as_code_enabled():
+            return build_initial_prompt_pac(level_data)
         return build_initial_level_prompt_v2(level_data)
 
     def build_turn_prompt(self, player_input: str, chain: bool = False) -> str:
         level_data = self._build_level_data_for_prompt()
+        if prompt_as_code_enabled():
+            return build_turn_prompt_pac(level_data, player_input, chain=chain)
         return build_turn_prompt_v2(level_data, player_input, chain=chain)
+
+    def _set_prompt_program(self, level_data: Optional[Dict[str, Any]]) -> None:
+        """Store Glossary and RuleContracts. Missing keys clear them."""
+        if not isinstance(level_data, dict):
+            self._prompt_glossary = {}
+            self._prompt_contracts = {}
+            return
+        glossary = level_data.get("Glossary", level_data.get("glossary", {}))
+        contracts = level_data.get("RuleContracts", level_data.get("rule_contracts", {}))
+        self._prompt_glossary = copy.deepcopy(glossary) if isinstance(glossary, dict) else {}
+        self._prompt_contracts = copy.deepcopy(contracts) if isinstance(contracts, dict) else {}
 
     def _build_level_data_for_prompt(self, carried_message: str = "") -> Dict[str, Any]:
         return {
@@ -385,6 +425,8 @@ class GameSession:
             "behaviors": self.current_behaviors,
             "states": self.current_states,
             "carried_message_to_new_level": carried_message,
+            "glossary": self._prompt_glossary,
+            "rule_contracts": self._prompt_contracts,
         }
 
     # ------------------------------------------------------------------
@@ -422,6 +464,8 @@ class GameSession:
         if behaviors is not None:
             self.current_behaviors = copy.deepcopy(behaviors)
             self._initial_behaviors = copy.deepcopy(behaviors)
+
+        self._set_prompt_program(data)
 
         if initial_msg is not None:
             self._level_initial_message = str(initial_msg)[:2048]

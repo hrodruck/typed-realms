@@ -67,7 +67,7 @@ from .api import (
 from core.parser import ResponseParser
 from .api.behaviors_validation import BehaviorsValidationError, validate_behaviors_dict
 from .api.level_validation import LevelStructureError, validate_level_structure
-from .api.level_sync import register_library_levels
+from .api.level_sync import level_record, register_library_levels
 from .api.session_store import SessionStore, restore_into as _session_store_restore
 from .api.models import PlayFromStartRequest, PlayFromStartResponse
 from core.levels.dungeon import (
@@ -1869,15 +1869,9 @@ async def register_session_level(
         )
 
     name = GameSession.normalize_level_stem(body.level_name)
-    ok = orchestrator.session.register_level(name, {
-        "level_name": name,
-        "Behaviors": normalized_behaviors,
-        "Objects": body.Objects,
-        "Grid": body.Grid,
-        "InitialMessage": body.InitialMessage,
-        "PlayerInstructions": body.PlayerInstructions,
-        "Entrypoint": body.Entrypoint,
-    })
+    record = level_record(body, normalized_behaviors)
+    record["level_name"] = name
+    ok = orchestrator.session.register_level(name, record)
     if not ok:
         raise HTTPException(status_code=400, detail="Failed to register level.")
     return LevelRegisterResponse(ok=True, level_name=name)
@@ -1930,15 +1924,7 @@ async def apply_level(
         )
 
     # All checks passed — apply
-    orchestrator.session.apply_level_data({
-        "level_name": body.level_name,
-        "Behaviors": normalized_behaviors,  # use the normalized version
-        "Objects": body.Objects,
-        "Grid": body.Grid,
-        "InitialMessage": body.InitialMessage,
-        "PlayerInstructions": body.PlayerInstructions,
-        "Entrypoint": body.Entrypoint,
-    })
+    orchestrator.session.apply_level_data(level_record(body, normalized_behaviors))
 
     # Editor apply replaces the live level — show its intro as the player-facing narrative.
     entry["last_narrative"] = body.InitialMessage or ""
