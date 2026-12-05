@@ -77,10 +77,15 @@ def test_tick_mode_resolves_scoped_terms_and_leaves_quotes_and_dragon_alone():
             "definition": "A turn is one move.",
             "role": "notes",
             "invariants": ["The other side does not move in the same turn."],
-            "scoped": {"term": "turn", "turn": "turn", "tick": "tick"},
+            "scoped": {
+                "term": "turn",
+                "turn": "turn",
+                "tick": "tick",
+                "forms": [{"turn": "turns", "tick": "ticks"}],
+            },
         }
     }
-    behaviors = {"ChessCore": "Each turn the return stays. Narrate 'one turn' only."}
+    behaviors = {"ChessCore": "Each turn the return stays. Narrate 'one turn' only. Keep it across turns."}
     contracts = {"ChessCore": {"When": "always", "Prescribes": ["ChessTurn"]}}
     turn = compile_program(behaviors, glossary, contracts, mode="turn")
     tick = compile_program(behaviors, glossary, contracts, mode="tick")
@@ -88,6 +93,9 @@ def test_tick_mode_resolves_scoped_terms_and_leaves_quotes_and_dragon_alone():
     assert "same turn." in turn
     assert "Each tick the return stays." in tick
     assert "same tick." in tick
+    assert "across ticks." in tick
+    assert "across turns" not in tick
+    assert "across turns." in turn
     assert "'one turn'" in tick
     assert "- ChessTurn:" in tick
     dragon = _level("02_dont_wake_the_dragon")
@@ -329,6 +337,9 @@ def test_chain_mode_adds_next_actions_and_keeps_a_stable_program_for_chess():
     tick_program = tick[tick.index("### Terms") : tick.index("\nData:\n")]
     assert "A turn in this room" in turn_program
     assert "A tick in this room" in tick_program
+    assert "consistent across turns" in turn_program
+    assert "consistent across ticks" in tick_program
+    assert "consistent across turns" not in tick_program
     assert "'White to move.'" in tick_program
 
 

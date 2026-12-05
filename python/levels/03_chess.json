@@ -42,7 +42,10 @@
       "scoped": {
         "term": "turn",
         "turn": "turn",
-        "tick": "tick"
+        "tick": "tick",
+        "forms": [
+          {"turn": "turns", "tick": "ticks"}
+        ]
       }
     },
     "ActiveSide": {

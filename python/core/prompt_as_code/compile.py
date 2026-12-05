@@ -121,6 +121,20 @@ def _merged_renames(
         target = scoped.get(mode)
         if isinstance(term, str) and term and isinstance(target, str) and target and target != term:
             chosen[term] = target
+        # Each form maps a compile pass to the exact word used in that pass.
+        # No stemming: "turns" is a declared word, not a computed plural of "turn".
+        forms = scoped.get("forms")
+        if isinstance(forms, list):
+            for form in forms:
+                if not isinstance(form, dict):
+                    continue
+                surface = form.get(mode)
+                if not isinstance(surface, str) or not surface:
+                    continue
+                for pass_name, word in form.items():
+                    if pass_name == mode or not isinstance(word, str) or not word or word == surface:
+                        continue
+                    chosen[word] = surface
     for source, target in explicit:
         if source:
             chosen[source] = target
