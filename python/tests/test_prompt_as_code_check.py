@@ -104,6 +104,19 @@ def test_missing_contract_is_a_warning_and_prose_when_is_not_an_error():
     )
 
 
+def test_old_quando_contract_warns_about_the_unknown_key():
+    level = _level()
+    level["RuleContracts"]["Removal"] = {"Quando": "never", "Prescribes": ["Remnant"]}
+    level["Glossary"]["Remnant"]["Prescrbes"] = "typo"
+    findings = [
+        item for item in check_level(level)
+        if item.severity == "warning" and item.message.startswith("Unknown ")
+    ]
+    assert any(item.where == "Removal" and "Quando" in item.message for item in findings)
+    assert any(item.where == "Remnant" and "Prescrbes" in item.message for item in findings)
+    assert not any(item.severity == "error" and "Quando" in item.message for item in check_level(level))
+
+
 def test_portuguese_contract_keys_are_ignored():
     level = _level()
     level["RuleContracts"]["Removal"] = {"Quando": "never", "Prescreve": ["Capture"]}

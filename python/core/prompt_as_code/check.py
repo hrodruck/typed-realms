@@ -60,6 +60,19 @@ _SENTENCE_END = re.compile(r"(?:^|[.!?]['\"]?\s+|\n\s*)([A-Z][a-z]{3,})\b")
 _BRACE = re.compile(r"\{[^{}]*\}")
 _QUOTED = re.compile(r'"[^"]*"|\'[^\']*\'')
 
+# Keys the compiler reads, plus Name, which every contract stores.
+# Anything else is reported by exact spelling. No near-match.
+_CONTRACT_KEYS = frozenset({"Name", "When", "when", "Prescribes", "prescribes"})
+_CONCEPT_KEYS = frozenset({
+    "definition",
+    "definition_en",
+    "role",
+    "role_en",
+    "invariants",
+    "invariants_en",
+    "scoped",
+})
+
 
 @dataclass(frozen=True)
 class Finding:
@@ -108,6 +121,7 @@ def check_level(level: Mapping[str, Any]) -> list[Finding]:
                     ))
             when = _when(contract)
             findings.extend(_when_findings(rule, when, known, concepts))
+            findings.extend(_unknown_keys(rule, contract, _CONTRACT_KEYS, "contract"))
         findings.extend(_text_findings(rule, text, rules, known, concepts))
 
     for key in contracts:
@@ -118,6 +132,8 @@ def check_level(level: Mapping[str, Any]) -> list[Finding]:
             ))
 
     for name, entry in glossary.items():
+        if isinstance(entry, dict):
+            findings.extend(_unknown_keys(str(name), entry, _CONCEPT_KEYS, "concept"))
         if isinstance(entry, dict) and "shared" in entry:
             findings.append(Finding(
                 "error", name,
@@ -388,6 +404,16 @@ def _writes_object(text: str, name: str) -> bool:
             continue
         return True
     return False
+
+
+def _unknown_keys(
+    where: str, entry: Mapping[str, Any], known_keys: frozenset[str], kind: str
+) -> list[Finding]:
+    return [
+        Finding("warning", where, f"Unknown {kind} key {key!r}.")
+        for key in entry
+        if key not in known_keys
+    ]
 
 
 def _prescribes(contract: Mapping[str, Any]) -> list[str]:
