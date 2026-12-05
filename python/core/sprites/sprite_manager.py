@@ -27,6 +27,7 @@ import re
 import shutil
 import asyncio
 import base64
+import contextvars
 import random
 import time
 from collections import deque
@@ -45,6 +46,33 @@ from core.sprites.appearance_catalog import AppearanceCatalog, normalize_descrip
 from core.sprites.appearance_match import AppearanceJudge, decide_match, judge_from_env
 
 FAL_DEV_URL = "https://fal.run/fal-ai/flux-2"
+FAL_MODEL = "fal-ai/flux-2"
+GROK_IMAGE_MODEL = "grok-imagine-image-2.0"
+_sprite_session: contextvars.ContextVar[str] = contextvars.ContextVar("sprite_log_session", default="")
+
+
+def bind_sprite_session(session_id: str) -> contextvars.Token:
+    """Attribute sprite charges started on this call stack to one play session."""
+    return _sprite_session.set(session_id or "")
+
+
+def reset_sprite_session(token: contextvars.Token) -> None:
+    _sprite_session.reset(token)
+
+
+def _bill_from_error(exc: httpx.HTTPStatusError) -> tuple[int, bool]:
+    """Billable image count from a failed FAL response, when FAL reports one."""
+    response = exc.response
+    if response is None:
+        return 0, False
+    body = None
+    try:
+        body = response.json()
+    except Exception:
+        body = None
+    from core.llm.usage import fal_image_count
+
+    return fal_image_count(response.headers, body)
 
 
 @dataclass(frozen=True)
@@ -683,7 +711,7 @@ class SpriteManager:
             f'Core concept is: "{clean}"'
         )
 
-        async def _do_post() -> Image.Image:
+        async def _do_post() -> tuple[Image.Image, int, bool]:
             await self._rate_limiter.acquire()
             _inc_metric("sprite_imagine_api_calls_total", 1)
 
@@ -694,21 +722,42 @@ class SpriteManager:
                 )
 
             if self.fal_api_key:
-                _log_event("sprite_api_call", model="fal-ai/flux-2", prompt_len=len(prompt))
+                _log_event("sprite_api_call", model=FAL_MODEL, prompt_len=len(prompt))
                 return await self._post_fal(prompt)
-            _log_event("sprite_api_call", model="grok-imagine-image-2.0", prompt_len=len(prompt))
-            return await self._post_grok(prompt)
+            _log_event("sprite_api_call", model=GROK_IMAGE_MODEL, prompt_len=len(prompt))
+            return await self._post_grok(prompt), 0, False
 
         # Retry loop with backoff + 429 special handling. Only retry transients.
-        def _ledger(error: str | None = None) -> None:
+        def _ledger(
+            error: str | None = None,
+            *,
+            images: int = 0,
+            reported: bool = False,
+        ) -> None:
             try:
                 from core.logging.llm_interactions import record_paid_call
 
+                if self.fal_api_key:
+                    from core.llm.usage import image_charge
+
+                    amount, status, note = image_charge(FAL_MODEL, images, reported=reported)
+                    record_paid_call(
+                        source="sprite_fal",
+                        model=FAL_MODEL,
+                        provider="fal",
+                        session_id=_sprite_session.get() or None,
+                        error=error,
+                        cost_usd=amount,
+                        cost_status=status,
+                        images=images,
+                        note=note,
+                    )
+                    return
                 record_paid_call(
-                    source="sprite_fal" if self.fal_api_key else "sprite_imagine",
-                    model="fal-ai/flux-2" if self.fal_api_key else "grok-imagine-image-2.0",
+                    source="sprite_imagine",
+                    model=GROK_IMAGE_MODEL,
                     error=error,
-                    note="image call has no token price in the pricing table",
+                    note="Grok Imagine is unpriced; it is not in use",
                 )
             except Exception:
                 return
@@ -716,10 +765,10 @@ class SpriteManager:
         last_err: Exception | None = None
         for attempt in range(1, max(1, self.max_retries) + 1):
             try:
-                img = await _do_post()
+                img, images, reported = await _do_post()
                 if attempt > 1:
                     _inc_metric("sprite_retries_succeeded_total", 1)
-                _ledger()
+                _ledger(images=images, reported=reported)
                 return _ImagineResult(image=img)
             except httpx.HTTPStatusError as e:
                 last_err = e
@@ -731,7 +780,8 @@ class SpriteManager:
                     _log_event("sprite_rate_limited", attempt=attempt, status=429)
 
                 retryable = status == 429 or status >= 500
-                _ledger(error=f"HTTP {status}")
+                images, reported = _bill_from_error(e)
+                _ledger(error=f"HTTP {status}", images=images, reported=reported)
                 if retryable and attempt < self.max_retries:
                     delay = self.retry_base * (2 ** (attempt - 1))
                     # Honor Retry-After when present (common on 429)
@@ -793,7 +843,7 @@ class SpriteManager:
         raw = BytesIO(base64.b64decode(data["data"][0]["b64_json"]))
         return Image.open(raw).convert("RGBA")
 
-    async def _post_fal(self, prompt: str) -> Image.Image:
+    async def _post_fal(self, prompt: str) -> tuple[Image.Image, int, bool]:
         headers = {
             "Content-Type": "application/json",
             "Authorization": f"Key {self.fal_api_key}",
@@ -809,17 +859,21 @@ class SpriteManager:
         }
         resp = await self._http.post(FAL_DEV_URL, json=body, headers=headers)
         resp.raise_for_status()
-        images = (resp.json() or {}).get("images") or []
+        payload = resp.json() or {}
+        from core.llm.usage import fal_image_count
+
+        images_n, reported = fal_image_count(resp.headers, payload)
+        images = payload.get("images") or []
         if not images or not isinstance(images[0], dict):
             raise RuntimeError("fal response missing images")
         url = str(images[0].get("url") or "")
         if url.startswith("data:"):
             raw = BytesIO(base64.b64decode(url.split(",", 1)[1]))
-            return Image.open(raw).convert("RGBA")
+            return Image.open(raw).convert("RGBA"), images_n, reported
         if url.startswith("http"):
             img_resp = await self._http.get(url)
             img_resp.raise_for_status()
-            return Image.open(BytesIO(img_resp.content)).convert("RGBA")
+            return Image.open(BytesIO(img_resp.content)).convert("RGBA"), images_n, reported
         raise RuntimeError("fal response has no image")
 
     # ------------------------------------------------------------------

@@ -16,8 +16,9 @@ The directory is under PERSISTENT_DIR (llm_logs/) when PERSISTENT_DATA_DIR env
 is set (e.g. the Render disk mount path). Otherwise under the project root.
 
 llm_logs/costs.jsonl is the global ledger for paid calls (game turns, analyses,
-moderation, the level assistant, and image generation). Image calls are recorded
-as unpriced. A model with no row in the price table is unpriced too.
+moderation, the level assistant, and image generation). FAL flux-2 is priced
+per image from IMAGE_PRICES_PER_IMAGE. Grok Imagine has no row and stays
+unpriced. A model with no row in the token table is unpriced too.
 """
 
 from __future__ import annotations
@@ -133,6 +134,7 @@ _TOTALS_KEYS = (
     "output_tokens",
     "reasoning_tokens",
     "cached_tokens",
+    "images",
 )
 
 
@@ -205,6 +207,7 @@ def _session_totals_line(totals: dict[str, Any]) -> str:
         f"out={totals['output_tokens']} "
         f"reasoning={totals['reasoning_tokens']} "
         f"cached={totals['cached_tokens']} "
+        f"images={totals['images']} "
         f"cost_usd={format_cost_usd(totals['cost_usd'])}"
     )
 
@@ -219,20 +222,27 @@ def record_paid_call(
     error: str | None = None,
     provider: str | None = None,
     note: str | None = None,
+    cost_usd: float | None = None,
+    cost_status: str | None = None,
+    images: int | None = None,
 ) -> None:
     """Append one paid API call to llm_logs/costs.jsonl.
 
-    Unknown models and image calls stay unpriced. Estimated token counts are
+    Pass cost_usd and cost_status for an image charge. Otherwise the token
+    table decides. Unknown models stay unpriced. Estimated token counts are
     marked estimated and are not treated as a provider invoice.
     """
     import json
 
     from core.headless.paths import LLM_LOGS_DIR
 
-    amount, status = account_cost(usage)
-    if error and usage is None:
-        status = "unpriced"
-        amount = None
+    if cost_status is None:
+        amount, status = account_cost(usage)
+        if error and usage is None:
+            status = "unpriced"
+            amount = None
+    else:
+        amount, status = cost_usd, cost_status
     numbers = {
         "input_tokens": int(_usage_get(usage, "input_tokens", 0) or 0) if usage is not None else None,
         "output_tokens": int(_usage_get(usage, "output_tokens", 0) or 0) if usage is not None else None,
@@ -248,6 +258,7 @@ def record_paid_call(
         "level": level,
         "cost_usd": amount,
         "cost_status": status,
+        "images": images,
         "error": error,
         "note": note,
         **numbers,
@@ -261,6 +272,20 @@ def record_paid_call(
         path.replace(backup)
     with path.open("a", encoding="utf-8") as handle:
         handle.write(json.dumps(record, ensure_ascii=False, default=str) + "\n")
+    if session_id and status == "priced" and images:
+        _add_session_image_cost(session_id, images=int(images), cost=float(amount or 0.0))
+
+
+def _add_session_image_cost(session_id: str, *, images: int, cost: float) -> None:
+    """Add a priced image call to llm_logs/<session>/usage_totals.txt."""
+    log_dir = get_session_log_dir(session_id)
+    path = log_dir / "usage_totals.txt"
+    totals = _read_usage_totals(path)
+    totals["calls"] += 1
+    totals["calls_with_usage"] += 1
+    totals["images"] += images
+    totals["cost_usd"] += cost
+    _write_usage_totals(path, totals)
 
 
 def store_state_snapshot(session_id: str, grid: Any, objects: Any) -> str:

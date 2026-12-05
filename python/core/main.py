@@ -2056,8 +2056,14 @@ async def get_sprite_image(
             desc = obj_data.get("sprite_description", "") or desc
         else:
             desc = getattr(obj_data, "sprite_description", "") or desc
+        from core.sprites.sprite_manager import bind_sprite_session, reset_sprite_session
+
         start = time.time()
-        png_bytes = await mgr.get_bytes(object_name, str(desc), size=size)
+        session_token = bind_sprite_session(session_id)
+        try:
+            png_bytes = await mgr.get_bytes(object_name, str(desc), size=size)
+        finally:
+            reset_sprite_session(session_token)
         latency = int((time.time() - start) * 1000)
         try:
             if get_metrics is not None:

@@ -14,7 +14,10 @@ from core.llm.base import BaseLLMClient
 from core.llm.usage import (
     cost_usd,
     estimate_usage,
+    fal_image_count,
     format_cost_usd,
+    image_charge,
+    image_price_for_model,
     price_for_model,
     usage_from_openai_response,
 )
@@ -166,6 +169,27 @@ def test_usage_reads_cached_tokens_from_prompt_details():
     assert usage.cached_tokens == 800
     assert usage.reasoning_tokens == 5
     assert usage.estimated is False
+
+
+def test_fal_flux2_is_priced_per_successful_image_and_grok_is_not():
+    assert image_price_for_model("fal-ai/flux-2") == 0.012
+    assert image_price_for_model("grok-imagine-image-2.0") is None
+    amount, status, note = image_charge("fal-ai/flux-2", 1, reported=False)
+    assert amount == pytest.approx(0.012)
+    assert status == "priced"
+    assert "successful image" in note
+    reported_amount, reported_status, _ = image_charge("fal-ai/flux-2", 2, reported=True)
+    assert reported_amount == pytest.approx(0.024)
+    assert reported_status == "priced"
+    missed, missed_status, _ = image_charge("fal-ai/flux-2", 0, reported=False)
+    assert missed == 0.0
+    assert missed_status == "not_billed"
+    grok_amount, grok_status, _ = image_charge("grok-imagine-image-2.0", 1, reported=False)
+    assert grok_amount is None
+    assert grok_status == "unpriced"
+    assert fal_image_count({"x-fal-billable-units": "2"}, {"images": [{}]}) == (2, True)
+    assert fal_image_count({}, {"images": [{}, {}]}) == (2, False)
+    assert fal_image_count({}, {"error": "nope"}) == (0, False)
 
 
 def test_price_table_and_cost_usd():
