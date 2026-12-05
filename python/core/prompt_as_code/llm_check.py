@@ -33,6 +33,7 @@ from core.llm.usage import LLMUsage
 logger = logging.getLogger("core.prompt_as_code")
 
 ANALYSIS_PROMPT_VERSION = "1"
+READ_PRESCRIBE_VERSION = "1"
 
 ANALYSIS_PROMPT = """You analyze one rule of a natural-language game program at compile time.
 You do not rewrite the rule. You do not invent sentences or invariants.
@@ -51,6 +52,26 @@ Reply with one JSON object and nothing else, in this shape:
 severity is "warning" or "error".
 Copy invariant and sentence exactly from the material above.
 If nothing contradicts or weakens an invariant, return {{"findings": []}}.
+"""
+
+READ_PRESCRIBE_PROMPT = """You classify mentions in one rule of a natural-language game program.
+You do not rewrite the rule. You do not invent names or sentences.
+A prescription writes that concept or that object's state. A read only consults the name.
+Classify every mention of a listed name in Text and When.
+
+Rule: {rule}
+When: {when}
+Text:
+{text}
+
+Names:
+{names}
+
+Reply with one JSON object and nothing else:
+{{"mentions": [{{"name": "one name from Names", "relation": "read", "sentence": "verbatim sentence from Text or When"}}]}}
+relation is "read" or "prescription".
+Copy name exactly from Names. Copy sentence exactly from Text or When.
+If none of those names are mentioned, return {{"mentions": []}}.
 """
 
 # key -> filtered findings. Shared by the CLI and the background trigger.
@@ -101,16 +122,36 @@ class AnalysisUnit:
 
 
 def default_model() -> str:
+    """PROMPT_AS_CODE_LLM_MODEL. Does not read CELERIS_MODEL."""
     return os.getenv("PROMPT_AS_CODE_LLM_MODEL", "").strip() or "celeris-1-magnus"
 
 
 def default_provider() -> str:
+    """PROMPT_AS_CODE_LLM_PROVIDER. The analyses use the repo's Celeris client."""
     return os.getenv("PROMPT_AS_CODE_LLM_PROVIDER", "").strip() or "celeris"
 
 
 def default_reasoning() -> str:
-    """Highest effort the default model accepts. Magnus uses xhigh, not 'high'."""
-    return os.getenv("PROMPT_AS_CODE_LLM_REASONING", "").strip() or "xhigh"
+    """PROMPT_AS_CODE_LLM_REASONING. Does not read CELERIS_REASONING_EFFORT.
+
+    Magnus accepts low, medium, or xhigh. Rodrigo asked for high, which Magnus
+    rejects, so high and any other value are sent as xhigh.
+    """
+    raw = os.getenv("PROMPT_AS_CODE_LLM_REASONING", "").strip().lower()
+    if raw in {"low", "medium", "xhigh"}:
+        return raw
+    return "xhigh"
+
+
+def analysis_client():
+    """Celeris client aimed at the analysis model, not the game-turn model or URL."""
+    model = default_model()
+    provider = default_provider()
+    if provider == "celeris":
+        from core.llm.celeris_client import CelerisClient, api_url_for_model
+
+        return CelerisClient(api_url=api_url_for_model(model), default_model=model)
+    return create_llm_client(provider, default_provider=provider)
 
 
 def analysis_cache_dir() -> Path:
@@ -130,9 +171,15 @@ def client_configured() -> bool:
     return bool(os.getenv(env_name, "").strip())
 
 
-def analysis_key(kind: str, identity: tuple[str, ...], material: Mapping[str, Any], model: str) -> str:
+def analysis_key(
+    kind: str,
+    identity: tuple[str, ...],
+    material: Mapping[str, Any],
+    model: str,
+    version: str | None = None,
+) -> str:
     payload = {
-        "version": ANALYSIS_PROMPT_VERSION,
+        "version": version or ANALYSIS_PROMPT_VERSION,
         "kind": kind,
         "identity": identity,
         "material": material,
@@ -264,6 +311,42 @@ def plan_rule_units(level: Mapping[str, Any], model: str) -> list[tuple[Analysis
     return planned
 
 
+def plan_read_units(level: Mapping[str, Any], model: str) -> list[tuple[AnalysisUnit, str]]:
+    """Each rule that mentions a concept or object, keyed without asking the model who owns it."""
+    from .check import object_writers
+
+    behaviors = _dict(level.get("Behaviors", level.get("behaviors")))
+    glossary = _dict(level.get("Glossary", level.get("glossary")))
+    contracts = _dict(level.get("RuleContracts", level.get("rule_contracts")))
+    objects = list(_dict(level.get("Objects", level.get("objects"))))
+    writers = object_writers(level)
+    planned: list[tuple[AnalysisUnit, str]] = []
+    for rule, raw in behaviors.items():
+        if not isinstance(raw, str):
+            continue
+        contract = contracts.get(rule) if isinstance(contracts.get(rule), dict) else {}
+        when = _when(contract)
+        names = _mentioned_names(when, raw, list(glossary), objects)
+        if not names:
+            continue
+        owned: list[str] = []
+        for name in _prescribes(contract):
+            if name not in owned:
+                owned.append(name)
+        for obj, rules in writers.items():
+            if str(rule) in rules and obj not in owned:
+                owned.append(obj)
+        material = {"when": when, "text": raw, "names": names, "owned": owned}
+        unit = AnalysisUnit("read_vs_prescribe", (str(rule),), material)
+        planned.append((
+            unit,
+            analysis_key(
+                "read_vs_prescribe", unit.identity, material, model, version=READ_PRESCRIBE_VERSION
+            ),
+        ))
+    return planned
+
+
 async def refresh_level(
     level_name: str,
     level: Mapping[str, Any],
@@ -277,26 +360,31 @@ async def refresh_level(
     model = model or default_model()
     reasoning = reasoning or default_reasoning()
     directory = directory if directory is not None else analysis_cache_dir()
-    planned = plan_rule_units(level, model)
+    passes = (
+        (plan_rule_units(level, model), _prompt, _filter, False),
+        (plan_read_units(level, model), _read_prompt, _filter_mentions, True),
+    )
     calls = 0
     cached = 0
     input_tokens = 0
     output_tokens = 0
     by_rule: dict[str, list[LlmFinding]] = {}
-    for unit, key in planned:
-        stored = _lookup(key, directory)
-        if stored is None:
-            prompt = _prompt(unit.rule, unit.material)
-            text, usage = await _complete(client, prompt, model, reasoning)
-            calls += 1
-            if usage is not None:
-                input_tokens += usage.input_tokens
-                output_tokens += usage.output_tokens
-            stored = _filter(unit.rule, unit.material, text)
-            _store(key, stored, directory)
-        else:
-            cached += 1
-        by_rule[unit.rule] = list(stored)
+    for planned, prompter, accept, report_ownership in passes:
+        for unit, key in planned:
+            stored = _lookup(key, directory)
+            if stored is None:
+                prompt = prompter(unit.rule, unit.material)
+                text, usage = await _complete(client, prompt, model, reasoning)
+                calls += 1
+                if usage is not None:
+                    input_tokens += usage.input_tokens
+                    output_tokens += usage.output_tokens
+                stored = accept(unit.rule, unit.material, text)
+                _store(key, stored, directory)
+            else:
+                cached += 1
+            exposed = _ownership_report(unit.rule, stored, unit.material) if report_ownership else stored
+            by_rule.setdefault(unit.rule, []).extend(exposed)
     _by_level[level_name] = by_rule
     findings = [item for items in by_rule.values() for item in items]
     if calls:
@@ -329,14 +417,13 @@ def schedule_level_analysis(
         snapshot = json.loads(json.dumps(level, default=str))
         model = default_model()
         directory = analysis_cache_dir()
-        stale = [key for _unit, key in plan_rule_units(snapshot, model) if _lookup(key, directory) is None]
+        planned = plan_rule_units(snapshot, model) + plan_read_units(snapshot, model)
+        stale = [key for _unit, key in planned if _lookup(key, directory) is None]
         if not stale:
             return
 
         async def run() -> None:
-            active = client if client is not None else create_llm_client(
-                default_provider(), default_provider=default_provider()
-            )
+            active = client if client is not None else analysis_client()
             try:
                 await refresh_level(level_name, snapshot, active, model=model)
             except Exception:
@@ -364,7 +451,7 @@ async def analyze_paths(paths: Sequence[str]) -> LlmRun:
     if not client_configured():
         _log_skip_once()
         return LlmRun(findings=[], model=default_model())
-    client = create_llm_client(default_provider(), default_provider=default_provider())
+    client = analysis_client()
     try:
         combined: list[LlmFinding] = []
         totals = LlmRun(findings=[])
@@ -389,6 +476,80 @@ async def analyze_paths(paths: Sequence[str]) -> LlmRun:
         close = getattr(client, "close", None)
         if close is not None:
             await close()
+
+
+def _read_prompt(rule: str, material: Mapping[str, Any]) -> str:
+    names = material.get("names") or []
+    return READ_PRESCRIBE_PROMPT.format(
+        rule=rule,
+        when=material.get("when") or "always",
+        text=material.get("text") or "",
+        names="\n".join(f"- {name}" for name in names) or "(none)",
+    )
+
+
+def _filter_mentions(rule: str, material: Mapping[str, Any], reply: str) -> list[LlmFinding]:
+    """Keep classifications whose name and sentence are copied from the rule. Relation lives in invariant."""
+    parsed = parse_json_object(reply or "")
+    rows = parsed.get("mentions") if isinstance(parsed, dict) else None
+    if not isinstance(rows, list):
+        return []
+    source = f"{material.get('when') or ''}\n{material.get('text') or ''}"
+    allowed = {str(name) for name in (material.get("names") or [])}
+    kept: list[LlmFinding] = []
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        name = str(row.get("name") or "")
+        sentence = str(row.get("sentence") or "")
+        relation = str(row.get("relation") or "").strip().lower()
+        if name not in allowed or relation not in {"read", "prescription"}:
+            continue
+        if not sentence or sentence not in source:
+            continue
+        if not re.search(rf"(?<![A-Za-z0-9_]){re.escape(name)}(?![A-Za-z0-9_])", sentence):
+            continue
+        kept.append(LlmFinding(rule, name, relation, sentence, relation, "warning"))
+    return kept
+
+
+def _ownership_report(
+    rule: str, classified: list[LlmFinding], material: Mapping[str, Any]
+) -> list[LlmFinding]:
+    """Unowned prescriptions, and reads of a name the deterministic checker says this rule owns."""
+    owned = {str(name) for name in (material.get("owned") or [])}
+    reported: list[LlmFinding] = []
+    for item in classified:
+        if item.invariant == "prescription" and item.concept not in owned:
+            reported.append(LlmFinding(
+                rule,
+                item.concept,
+                "prescription",
+                item.sentence,
+                f"Prescribes {item.concept}, which this rule does not own.",
+                "warning",
+            ))
+        elif item.invariant == "read" and item.concept in owned:
+            reported.append(LlmFinding(
+                rule,
+                item.concept,
+                "read",
+                item.sentence,
+                f"Classified as a read, but this rule owns {item.concept}.",
+                "warning",
+            ))
+    return reported
+
+
+def _mentioned_names(when: str, text: str, concepts: Sequence[str], objects: Sequence[str]) -> list[str]:
+    blob = f"{when}\n{text}"
+    names: list[str] = []
+    for name in list(concepts) + list(objects):
+        if name in names:
+            continue
+        if re.search(rf"(?<![A-Za-z0-9_]){re.escape(str(name))}(?![A-Za-z0-9_])", blob):
+            names.append(str(name))
+    return names
 
 
 def _prompt(rule: str, material: Mapping[str, Any]) -> str:

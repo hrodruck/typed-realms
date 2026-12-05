@@ -17,7 +17,10 @@ import pytest
 from core.llm.usage import LLMResult, LLMUsage
 from core.prompt_as_code.llm_check import (
     analysis_cache_dir,
+    analysis_client,
     clear_llm_cache,
+    default_model,
+    default_reasoning,
     pair_key,
     refresh_level,
     schedule_level_analysis,
@@ -88,7 +91,8 @@ def test_one_rule_edit_reanalyzes_only_that_rule(cache):
     client = FakeClient()
     level = _level()
     first = asyncio.run(refresh_level("room", level, client, model="fake-model"))
-    assert first.calls == 2  # Capture and Removal; Quiet has no invariant
+    # Capture and Removal against invariants, plus Removal's read-vs-prescribe pass.
+    assert first.calls == 3
     level["Behaviors"]["Capture"] = "Take the piece now."
     second = asyncio.run(refresh_level("room", level, client, model="fake-model"))
     assert second.calls == 1
@@ -193,6 +197,111 @@ def test_unreadable_cache_file_is_a_miss(cache):
     again = asyncio.run(refresh_level("room", level, client, model="fake-model"))
     assert again.calls == 1
     assert json.loads(target.read_text(encoding="utf-8")) == []
+
+
+def test_unowned_prescription_is_kept_and_a_bad_quote_is_dropped(cache):
+    level = _level()
+    sentence = "The Capture leaves a Remnant here."
+
+    class Scripted(FakeClient):
+        async def generate_with_usage(self, prompt, model=None, reasoning_effort=None):
+            self.calls.append(prompt)
+            if "Classify every mention" in prompt:
+                reply = json.dumps({
+                    "mentions": [
+                        {"name": "Capture", "relation": "prescription", "sentence": sentence},
+                        {"name": "Remnant", "relation": "prescription", "sentence": sentence},
+                        {"name": "Capture", "relation": "prescription", "sentence": "not in the rule"},
+                    ]
+                })
+            else:
+                reply = '{"findings": []}'
+            return LLMResult(
+                text=reply,
+                usage=LLMUsage(model=model or "fake", input_tokens=4, output_tokens=1),
+            )
+
+    run = asyncio.run(refresh_level("room", level, Scripted(), model="fake-model"))
+    unowned = [item for item in run.findings if item.concept == "Capture"]
+    assert len(unowned) == 1
+    assert unowned[0].sentence == sentence
+    assert "does not own" in unowned[0].explanation
+    assert not any(item.concept == "Remnant" and item.invariant == "prescription" for item in run.findings)
+
+
+def test_regex_and_model_disagree_on_a_write(cache):
+    level = _level()
+    level["Objects"] = {"ChessClock": {"state": "Active side: White"}}
+    level["Behaviors"]["Quiet"] = "The active side flips on ChessClock after a legal move."
+    level["RuleContracts"]["Quiet"] = {"When": "always", "Prescribes": []}
+    sentence = level["Behaviors"]["Quiet"]
+
+    class Scripted(FakeClient):
+        async def generate_with_usage(self, prompt, model=None, reasoning_effort=None):
+            self.calls.append(prompt)
+            if "flips on ChessClock" in prompt and "Classify every mention" in prompt:
+                reply = json.dumps({
+                    "mentions": [
+                        {"name": "ChessClock", "relation": "prescription", "sentence": sentence},
+                    ]
+                })
+            elif "Update ChessClock" in prompt and "Classify every mention" in prompt:
+                reply = json.dumps({
+                    "mentions": [
+                        {
+                            "name": "ChessClock",
+                            "relation": "read",
+                            "sentence": "Update ChessClock after the move.",
+                        },
+                    ]
+                })
+            else:
+                reply = '{"findings": []}'
+            return LLMResult(
+                text=reply,
+                usage=LLMUsage(model=model or "fake", input_tokens=2, output_tokens=1),
+            )
+
+    level["Behaviors"]["Capture"] = "Update ChessClock after the move."
+    run = asyncio.run(refresh_level("room", level, Scripted(), model="fake-model"))
+    missed = [item for item in run.findings if item.sentence.startswith("The active side flips")]
+    assert missed and "does not own" in missed[0].explanation
+    read_as_owner = [item for item in run.findings if item.invariant == "read"]
+    assert read_as_owner and "owns ChessClock" in read_as_owner[0].explanation
+
+
+def test_analysis_settings_ignore_the_game_turn_env(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setenv("CELERIS_MODEL", "celeris-1")
+    monkeypatch.setenv("CELERIS_REASONING_EFFORT", "low")
+    monkeypatch.setenv("CELERIS_THINKING", "off")
+    monkeypatch.setenv("CELERIS_API_URL", "https://inference.celeris.ai/celeris-1/v1")
+    monkeypatch.setenv("CELERIS_API_KEY", "test-key")
+    monkeypatch.delenv("PROMPT_AS_CODE_LLM_MODEL", raising=False)
+    monkeypatch.delenv("PROMPT_AS_CODE_LLM_REASONING", raising=False)
+    monkeypatch.delenv("PROMPT_AS_CODE_LLM_PROVIDER", raising=False)
+    assert default_model() == "celeris-1-magnus"
+    assert default_reasoning() == "xhigh"
+    client = analysis_client()
+    try:
+        assert client.default_model == "celeris-1-magnus"
+        assert client.api_url == "https://inference.celeris.ai/celeris-1-magnus/v1"
+        body = client._body(
+            "celeris-1-magnus",
+            [{"role": "user", "content": "hi"}],
+            None,
+            default_reasoning(),
+        )
+        assert body["model"] == "celeris-1-magnus"
+        assert body["reasoning_effort"] == "xhigh"
+        assert "enable_thinking" not in json.dumps(body)
+    finally:
+        asyncio.run(client.close())
+    monkeypatch.setenv("PROMPT_AS_CODE_LLM_REASONING", "high")
+    assert default_reasoning() == "xhigh"
+    monkeypatch.setenv("PROMPT_AS_CODE_LLM_REASONING", "medium")
+    assert default_reasoning() == "medium"
+    monkeypatch.setenv("PROMPT_AS_CODE_LLM_MODEL", "celeris-1")
+    assert default_model() == "celeris-1"
 
 
 def test_pair_key_ignores_rule_order():
