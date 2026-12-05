@@ -110,7 +110,10 @@ def test_when_near_miss_and_terms_in_when_text():
     }
     level["Behaviors"]["Removal"] = "Leave it."
     findings = check_level(level)
-    assert any("close to the static guard" in item.message and "tick" in item.message for item in findings)
+    assert not any("close to the static guard" in item.message for item in findings)
+    level["RuleContracts"]["Removal"]["When"] = "alwasy"
+    findings = check_level(level)
+    assert any("alwasy" in item.message and "always" in item.message for item in findings)
     level["RuleContracts"]["Removal"]["When"] = "nevr"
     findings = check_level(level)
     assert any("nevr" in item.message and "never" in item.message for item in findings)

@@ -190,9 +190,10 @@ def test_static_false_guards_are_dropped_and_dynamic_guards_stay():
     }
     turn = compile_program(behaviors, {}, contracts, mode="turn")
     tick = compile_program(behaviors, {}, contracts, mode="tick")
-    assert "stay" in turn and "gone" not in turn and "only on a tick" not in turn
+    assert "stay" in turn and "gone" not in turn and "only on a tick" in turn
     assert "depends on the turn" in turn
     assert "only on a tick" in tick and "gone" not in tick
+    assert "When: when the mode is tick" in turn
     kept = compile_program(
         behaviors,
         {},
@@ -203,15 +204,18 @@ def test_static_false_guards_are_dropped_and_dynamic_guards_stay():
     assert "gone" in kept and "only on a tick" in kept
     capture_guard = "when a piece enters another piece's square"
     assert guard_is_static_false(capture_guard, mode="turn") is False
+    assert guard_is_static_false("when the mode is tick", mode="turn") is False
+    assert guard_is_static_false("when the mode is turn", mode="tick") is False
     assert guard_is_static_false("never", mode="tick") is True
-    assert guard_is_static_false("nunca", mode="turn") is True
+    assert guard_is_static_false("nunca", mode="turn") is False
     legacy = compile_program(
-        {"Old": "still dropped"},
+        {"Old": "kept as prose"},
         {},
         {"Old": {"Quando": "nunca", "Prescreve": []}},
         mode="turn",
     )
-    assert "still dropped" not in legacy
+    assert "kept as prose" in legacy
+    assert "When: nunca" in legacy
 
 
 def test_terms_come_before_rules_and_headers_can_hide():

@@ -15,22 +15,10 @@ from typing import Any, Mapping
 
 from .config import PromptAsCodeConfig
 
-# Whole-guard facts. Anything else is dynamic and is kept: dropping on a guess
-# would delete a rule the model still needs.
-_ALWAYS = {"", "sempre", "always"}
-_NEVER = {"nunca", "never"}
-_TICK_GUARDS = {
-    "quando o modo é tick",
-    "quando o modo e tick",
-    "when the mode is tick",
-    "when mode is tick",
-}
-_TURN_GUARDS = {
-    "quando o modo é turno",
-    "quando o modo e turno",
-    "when the mode is turn",
-    "when mode is turn",
-}
+# The only guards the compiler decides. Anything else, including a sentence
+# about tick or turn, is prose and stays. `always` only hides the When line.
+_ALWAYS = {"", "always"}
+_NEVER = {"never"}
 
 _PROSE_FIELDS = ("definition", "role", "definition_en", "role_en")
 _LIST_FIELDS = ("invariants", "invariants_en")
@@ -118,8 +106,9 @@ def _merged_renames(
 ) -> tuple[tuple[str, str], ...]:
     """Glossary scope resolutions, then explicit pairs. A later pair wins on the same term.
 
-    A resolution equal to the term is identity and is not applied. Turn mode is
-    identity when the glossary says the term stays 'turn'.
+    `mode` is only the key of this compile pass. The term and its replacement
+    both come from that concept's `scoped` object. A target equal to the term
+    is identity and is not applied.
     """
     chosen: dict[str, str] = {}
     for entry in concepts.values():
@@ -139,8 +128,8 @@ def _merged_renames(
 
 
 def static_guard_phrases() -> frozenset[str]:
-    """Guards the compiler can decide without the turn. Empty means always."""
-    return frozenset(_ALWAYS | _NEVER | _TICK_GUARDS | _TURN_GUARDS) - {""}
+    """The two guards the compiler decides. Empty When is the same as always."""
+    return frozenset({"always", "never"})
 
 
 def cached_program(
@@ -172,18 +161,11 @@ def cached_program(
     return text
 
 
-def guard_is_static_false(quando: str, *, mode: str) -> bool:
-    """True only when the whole guard is false without looking at this turn."""
+def guard_is_static_false(quando: str, *, mode: str = "turn") -> bool:
+    """True only when When is the word never. The compile pass does not matter."""
+    del mode
     key = " ".join((quando or "").strip().lower().split())
-    if key in _ALWAYS:
-        return False
-    if key in _NEVER:
-        return True
-    if key in _TICK_GUARDS:
-        return mode != "tick"
-    if key in _TURN_GUARDS:
-        return mode != "turn"
-    return False
+    return key in _NEVER
 
 
 def _plain_program(rules: list[tuple[str, str]], rename: tuple[tuple[str, str], ...]) -> str:

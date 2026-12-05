@@ -1,8 +1,8 @@
 """Deterministic checks for a prompt-as-code level. No model calls.
 
-When is prose for the model. Only the static phrases in compile.py are
-machine-decidable, so a prose guard is never an error. A guard that is one or
-two edits from a static phrase is a warning: the compiler would keep the rule.
+When is prose for the model. The compiler decides only the words always and
+never, so a prose guard is never an error. A guard that is one or two edits
+from always or never is a warning: the compiler would keep the rule.
 """
 
 from __future__ import annotations
