@@ -464,6 +464,23 @@ async def refresh_level(
             by_rule.setdefault(unit.rule, []).extend(exposed)
     _by_level[level_name] = by_rule
     findings = [item for items in by_rule.values() for item in items]
+    from .log import write_findings
+
+    write_findings(
+        level_name,
+        [
+            {
+                "rule": item.rule,
+                "concept": item.concept,
+                "invariant": item.invariant,
+                "sentence": item.sentence,
+                "explanation": item.explanation,
+                "severity": item.severity,
+            }
+            for item in findings
+        ],
+        analysis=True,
+    )
     if calls:
         logger.info(
             "prompt-as-code llm check %s: %d findings, %d calls, %d cached, model=%s",

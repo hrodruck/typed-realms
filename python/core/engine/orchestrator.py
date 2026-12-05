@@ -749,9 +749,9 @@ class TurnOrchestrator:
         before_objects: Optional[Dict[str, Any]] = None,
         before_grid: Optional[List[Any]] = None,
     ) -> None:
-        """Append one JSONL turn record. A logging failure does not change the turn."""
+        """Append the parsed result next to the existing llm_logs turn files."""
         try:
-            from ..prompt_as_code.log import log_turn
+            from ..logging.llm_interactions import log_turn_outcome
 
             after_objects = self.session.current_objects or {}
             after_grid = self.session.current_grid or []
@@ -759,25 +759,15 @@ class TurnOrchestrator:
                 name for name in set(before_objects or {}) | set(after_objects)
                 if (before_objects or {}).get(name) != after_objects.get(name)
             )
-            grid_changed = before_grid != after_grid
-            usage = None
-            if self.llm_client is not None:
-                usage = getattr(self.llm_client, "last_usage", None)
-            log_turn(
-                session_id=self.session_id or "",
-                level=self.session.current_level_name or "",
+            log_turn_outcome(
+                self.session_id or "",
+                turn=self._llm_turn,
                 command=player_input,
-                prompt=str(call.get("prompt") or result.get("prompt_sent") or ""),
-                response=str(call.get("response_text") or result.get("simulator_response") or ""),
+                level=self.session.current_level_name or "",
                 parsed=parsed,
-                state_diff={"objects": changed, "grid_changed": bool(grid_changed)},
+                state_diff={"objects": changed, "grid_changed": before_grid != after_grid},
                 errors=errors,
                 latency_ms=result.get("game_llm_latency_ms"),
-                usage=usage,
-                model=getattr(self.llm_client, "default_model", None) if self.llm_client else None,
-                provider=getattr(self.llm_client, "provider", None) if self.llm_client else None,
-                params={"chain": bool(call.get("chain")), "tick": call.get("tick_info") or {}},
-                kind="tick" if call.get("chain") else "turn",
             )
         except Exception:
             return

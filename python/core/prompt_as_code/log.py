@@ -1,9 +1,22 @@
-"""JSONL logs for turns and for compile-time checks.
+"""Compile-time logs for the prompt-as-code checker and LLM analyses.
 
-Files live under PROMPT_AS_CODE_ANALYSIS_CACHE_DIR/logs (on the dev service,
-/data/prompt_as_code_cache/logs). One JSONL per session, one for compile-time
-events, and prompt bodies stored once per SHA-256. A file that grows past the
-cap is renamed to a single backup and started again.
+Turn prompts and replies stay in the existing session logs
+(PERSISTENT_DATA_DIR/llm_logs/<session_id>/, which is /data/llm_logs/<session_id>/
+when the Render disk is mounted at /data). This module only records compile-time
+events, under PROMPT_AS_CODE_ANALYSIS_CACHE_DIR:
+
+  <cache>/logs/compile.jsonl
+      checker runs, analysis calls, cache hits, and skips (missing API key)
+  <cache>/findings/<level>.json
+      latest deterministic checker findings for that level
+  <cache>/findings/<level>_analysis.json
+      latest LLM analysis findings for that level
+  <cache>/<sha256>.json
+      one verdict file per analysis cache key (written by llm_check)
+
+On the dev service the cache dir is /data/prompt_as_code_cache.
+With the variable unset, the cache is python/.cache/prompt_as_code_analysis.
+A JSONL that grows past the cap is renamed to a single .1 backup.
 """
 
 from __future__ import annotations
@@ -30,51 +43,27 @@ def logs_dir() -> Path:
     return base / "logs"
 
 
-def session_log_path(session_id: str) -> Path:
-    return logs_dir() / "sessions" / f"{_safe(session_id)}.jsonl"
-
-
 def compile_log_path() -> Path:
     return logs_dir() / "compile.jsonl"
 
 
-def log_turn(
-    *,
-    session_id: str,
-    level: str,
-    command: str,
-    prompt: str,
-    response: str,
-    parsed: dict[str, Any] | None = None,
-    state_diff: dict[str, Any] | None = None,
-    errors: list[str] | None = None,
-    latency_ms: float | None = None,
-    usage: Any = None,
-    model: str | None = None,
-    provider: str | None = None,
-    params: dict[str, Any] | None = None,
-    kind: str = "turn",
-) -> None:
-    """Append one turn or tick. Never raises."""
+def findings_path(level: str, analysis: bool = False) -> Path:
+    name = _safe(level or "unknown")
+    if analysis:
+        name += "_analysis"
+    return logs_dir().parent / "findings" / f"{name}.json"
+
+
+def write_findings(level: str, findings: Any, *, analysis: bool = False) -> None:
+    """Replace the latest findings file for a level. Never raises."""
     try:
-        digest = _store_prompt(prompt or "")
-        _append(session_log_path(session_id), {
-            "ts": _now(),
-            "kind": kind,
-            "session_id": session_id,
-            "level": level,
-            "command": command,
-            "prompt_sha256": digest,
-            "model": model or "",
-            "provider": provider or "",
-            "params": params or {},
-            "response": response or "",
-            "parsed": parsed or {},
-            "state_diff": state_diff or {},
-            "errors": errors or [],
-            "latency_ms": latency_ms,
-            "usage": _usage(usage),
-        })
+        path = findings_path(level, analysis=analysis)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        payload = {"level": level, "ts": _now(), "findings": findings}
+        text = json.dumps(payload, ensure_ascii=False, default=str, indent=2) + "\n"
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(text, encoding="utf-8")
+        os.replace(tmp, path)
     except Exception:
         return
 
@@ -163,16 +152,3 @@ def _safe(value: str) -> str:
     cleaned = _SAFE_ID.sub("_", value or "unknown").strip("._")
     return cleaned or "unknown"
 
-
-def _usage(usage: Any) -> dict[str, int]:
-    if usage is None:
-        return {"input_tokens": 0, "output_tokens": 0}
-    if isinstance(usage, dict):
-        return {
-            "input_tokens": int(usage.get("input_tokens") or 0),
-            "output_tokens": int(usage.get("output_tokens") or 0),
-        }
-    return {
-        "input_tokens": int(getattr(usage, "input_tokens", 0) or 0),
-        "output_tokens": int(getattr(usage, "output_tokens", 0) or 0),
-    }

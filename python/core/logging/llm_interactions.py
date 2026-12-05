@@ -323,3 +323,55 @@ def log_llm_interaction(
         *extra,
     ]
     _write_text_safely(prefix.with_name(prefix.name + "_meta.txt"), "\n".join(meta_lines) + "\n")
+
+
+def log_turn_outcome(
+    session_id: str,
+    *,
+    turn: int,
+    command: str = "",
+    level: str = "",
+    parsed: Optional[dict] = None,
+    state_diff: Optional[dict] = None,
+    errors: Optional[list] = None,
+    latency_ms: Optional[float] = None,
+) -> None:
+    """Append the parsed result of a turn to the same session log as the prompt.
+
+    Writes into llm_logs/<session_id>/interactions.log and
+    llm_logs/<session_id>/turns/NNN_<command>_applied.txt.
+    """
+    import json
+
+    if not session_id:
+        session_id = "unknown"
+    log_dir = get_session_log_dir(session_id)
+    turns_dir = log_dir / "turns"
+    turns_dir.mkdir(parents=True, exist_ok=True)
+    ts = datetime.now(timezone.utc).isoformat(timespec="milliseconds")
+    cmd = (command or "").strip()
+    cmd_label = _sanitize_for_fs(cmd, max_len=48) if cmd else "start"
+    payload = {
+        "timestamp": ts,
+        "session_id": session_id,
+        "turn": turn,
+        "level": level,
+        "command": cmd or "(start)",
+        "latency_ms": None if latency_ms is None else round(float(latency_ms), 2),
+        "errors": errors or [],
+        "parsed": parsed or {},
+        "state_diff": state_diff or {},
+    }
+    body = json.dumps(payload, ensure_ascii=False, default=str, indent=2) + "\n"
+    prefix = turns_dir / f"{turn:03d}_{cmd_label}"
+    _write_text_safely(prefix.with_name(prefix.name + "_applied.txt"), body)
+    block = (
+        f"\n{'='*70}\n"
+        f"[{ts}] SESSION={session_id} TURN={turn} APPLIED"
+        + (f" CMD={cmd!r}" if cmd else "")
+        + (f" LEVEL={level}" if level else "")
+        + "\n"
+        + body
+        + "--- END APPLIED ---\n"
+    )
+    _write_text_safely(log_dir / "interactions.log", block)

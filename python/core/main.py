@@ -69,12 +69,7 @@ from .api.behaviors_validation import BehaviorsValidationError, validate_behavio
 from .api.level_validation import LevelStructureError, validate_level_structure
 from .api.level_sync import level_record, register_library_levels
 from .api.session_store import SessionStore, restore_into as _session_store_restore
-from .api.models import (
-    PlayFromStartRequest,
-    PlayFromStartResponse,
-    RuleFindingResponse,
-    RuleFindingsResponse,
-)
+from .api.models import PlayFromStartRequest, PlayFromStartResponse
 from core.levels.dungeon import (
     DUNGEON_MAX_LEVELS,
     check_dungeon_change,
@@ -1688,20 +1683,6 @@ def _require_game_token(
         raise HTTPException(status_code=401, detail="Invalid client token")
 
 
-def _require_sensitive_token(
-    x_game_token: str | None,
-    x_game_token_header: str | None,
-) -> None:
-    """Logs and rule-findings. Always closed unless the token matches.
-
-    An unset GAME_CLIENT_TOKEN does not leave these routes open: they carry
-    prompts, model replies, and game state.
-    """
-    provided = (x_game_token or x_game_token_header or "").strip()
-    if not GAME_CLIENT_TOKEN or provided != GAME_CLIENT_TOKEN:
-        raise HTTPException(status_code=401, detail="Invalid client token")
-
-
 @app.get("/sessions/{session_id}/level-snapshot", response_model=LevelSnapshotResponse)
 async def get_level_snapshot(
     session_id: str,
@@ -1722,69 +1703,8 @@ async def get_level_snapshot(
     return LevelSnapshotResponse(**snap)
 
 
-@app.get("/sessions/{session_id}/level/rule-findings", response_model=RuleFindingsResponse)
-async def get_rule_findings(
-    session_id: str,
-    x_game_token: str | None = None,
-    x_game_token_header: str | None = Header(default=None, alias="X-Game-Token"),
-) -> RuleFindingsResponse:
-    """Latest compile-time semantic notes. Empty until a background run finishes."""
-    _require_sensitive_token(x_game_token, x_game_token_header)
-    if _find_session(session_id) is None:
-        raise HTTPException(status_code=404, detail="Unknown session_id")
-    entry = _sessions[session_id]
-    entry["last_activity"] = time.time()
-    from .prompt_as_code.llm_check import latest_findings
-
-    name = entry["orchestrator"].session.current_level_name or ""
-    return RuleFindingsResponse(
-        level_name=name,
-        findings=[
-            RuleFindingResponse(
-                rule=item.rule,
-                concept=item.concept,
-                invariant=item.invariant,
-                sentence=item.sentence,
-                explanation=item.explanation,
-                severity=item.severity,
-            )
-            for item in latest_findings(name)
-        ],
-    )
-
-
-@app.get("/sessions/{session_id}/logs")
-async def get_session_logs(
-    session_id: str,
-    limit: int = 200,
-    x_game_token: str | None = None,
-    x_game_token_header: str | None = Header(default=None, alias="X-Game-Token"),
-) -> dict:
-    """Turn and tick JSONL for one session. Requires the client token."""
-    _require_sensitive_token(x_game_token, x_game_token_header)
-    from .prompt_as_code.log import read_jsonl, session_log_path
-
-    return {
-        "session_id": session_id,
-        "records": read_jsonl(session_log_path(session_id), limit=min(limit, 500)),
-    }
-
-
-@app.get("/prompt-as-code/compile-logs")
-async def get_compile_logs(
-    limit: int = 200,
-    x_game_token: str | None = None,
-    x_game_token_header: str | None = Header(default=None, alias="X-Game-Token"),
-) -> dict:
-    """Checker findings and LLM analysis events. Requires the client token."""
-    _require_sensitive_token(x_game_token, x_game_token_header)
-    from .prompt_as_code.log import compile_log_path, read_jsonl
-
-    return {"records": read_jsonl(compile_log_path(), limit=min(limit, 500))}
-
-
 def _log_checker(session_id: str, level_name: str, findings: list) -> None:
-    from .prompt_as_code.log import log_compile
+    from .prompt_as_code.log import log_compile, write_findings
 
     log_compile(
         "checker",
@@ -1792,6 +1712,7 @@ def _log_checker(session_id: str, level_name: str, findings: list) -> None:
         level=level_name,
         findings=findings,
     )
+    write_findings(level_name, findings, analysis=False)
 
 
 @app.post("/sessions/{session_id}/level/validate", response_model=LevelValidateResponse)

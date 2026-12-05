@@ -141,28 +141,6 @@ class LevelApplyRequest(BaseModel):
     RuleContracts: Dict[str, Any] = Field(default_factory=dict)
 
 
-class RuleFindingResponse(BaseModel):
-    """One compile-time note from the semantic checker. Not part of the level file."""
-
-    rule: str
-    concept: str
-    invariant: str
-    sentence: str
-    explanation: str
-    severity: str
-
-
-class RuleFindingsResponse(BaseModel):
-    """Latest semantic findings for the session's current level.
-
-    Kept off the level snapshot on purpose: the snapshot is saved back as the
-    level, and these notes are not part of the program.
-    """
-
-    level_name: str = ""
-    findings: List[RuleFindingResponse] = Field(default_factory=list)
-
-
 class LevelCatalogEntry(BaseModel):
     """One level available for play or linking."""
 
