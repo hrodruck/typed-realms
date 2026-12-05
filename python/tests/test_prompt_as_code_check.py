@@ -216,11 +216,10 @@ def test_cli_exits_nonzero_only_for_errors(tmp_path: Path):
     assert main([str(good)]) == 0
     assert main([str(bad)]) == 1
     chess = next(iter(check_paths([LEVELS / "03_chess.json"]).values()))
-    errors = [item for item in chess if item.severity == "error"]
-    assert len(errors) == 1
-    assert errors[0].where == "MatchStatus"
-    assert "Checkmate" in errors[0].message and "Stalemate" in errors[0].message
+    assert not any(item.severity == "error" for item in chess)
     writers = object_writers(json.loads((LEVELS / "03_chess.json").read_text(encoding="utf-8")))
-    assert writers["MatchStatus"] == ["Checkmate", "Stalemate"]
+    assert writers["MatchStatus"] == ["MatchResult"]
+    assert "Checkmate" not in writers["MatchStatus"]
+    assert "Stalemate" not in writers["MatchStatus"]
     assert writers["ChessClock"] == ["ChessTurnSystem"]
     assert writers["CheckStatus"] == ["Check"]

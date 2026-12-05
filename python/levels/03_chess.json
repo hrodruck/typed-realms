@@ -16,8 +16,9 @@
     "King": "A king moves exactly 1 square in any direction, orthogonal or diagonal. Castling is allowed if the king and the chosen rook have not moved, no pieces stand between them, the king is not in check, and the king does not pass through or land on an attacked square. When castling, the king shifts 2 toward the rook, and the rook jumps to the other side of the king.",
     "Capture": "When a piece lands on a square occupied by an enemy piece that is not the king, remove the captured instance from that Grid cell, set that captured object's in_grid to false, and set its state to captured by White or Black. The moving piece occupies the destination cell.",
     "Check": "If a king is under attack by an enemy piece with a legal next move to the king square, set CheckStatus.state so that color's record is 'in check: yes', and update that king's state so it mentions in check. Otherwise set that color's record to 'in check: no'.",
-    "Checkmate": "If a king is in check and no legal move can remove the check, that side is checkmated. Set MatchStatus.state to 'checkmate - White checkmated' or 'checkmate - Black checkmated', naming the losing color. Set Ending Status HasEnded true. Set HasWon true for the side that delivered checkmate. Set HasLost true for the checkmated side. Its in_grid remains true. Its state becomes in checkmate.",
-    "Stalemate": "If the active side is not in check but has no legal moves, set MatchStatus.state to 'stalemate', which is a draw. Set HasEnded true. Set HasWon false and set HasLost false.",
+    "Checkmate": "If a king is in check and no legal move can remove the check, that side is checkmated. Its in_grid remains true. Its state becomes in checkmate.",
+    "Stalemate": "If the active side is not in check but has no legal moves, the position is a draw.",
+    "MatchResult": "When the position is Checkmate, set MatchStatus.state to 'checkmate - White checkmated' or 'checkmate - Black checkmated', naming the losing color. Set Ending Status HasEnded true. Set HasWon true for the side that delivered Checkmate. Set HasLost true for the checkmated side. When the position is Stalemate, set MatchStatus.state to 'stalemate'. Set Ending Status HasEnded true. Set HasWon false and set HasLost false.",
     "Movement": "LightSquare and DarkSquare are permanent floor objects on each cell. The floors stay LightSquare or DarkSquare, and you never rewrite them or swap them. Each board cell is LightSquare or DarkSquare, optionally with a piece suffix written ;PieceKey. On a move, read the current Grid cell at the source and the current Grid cell at the destination. The vacated cell keeps the floor it already had, so it becomes a bare LightSquare or DarkSquare matching what was already there. The destination is that same floor plus the piece, written {same floor as before};{PieceKey}.",
     "RigidBody": "At most 1 chess piece may occupy a square.",
     "General": "Keep Grid, Objects, and the object names consistent across turns.",
@@ -391,6 +392,13 @@
       "When": "when the active side is not in Check and has no legal move",
       "Prescribes": [
         "Stalemate"
+      ]
+    },
+    "MatchResult": {
+      "Name": "MatchResult",
+      "When": "when the position is Checkmate or Stalemate",
+      "Prescribes": [
+        "MatchStatus"
       ]
     },
     "Movement": {
