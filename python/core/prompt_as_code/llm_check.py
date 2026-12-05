@@ -7,10 +7,10 @@ its invariant are verbatim substrings of the rule and the glossary.
 Verdicts are one JSON file per analysis key, under PROMPT_AS_CODE_ANALYSIS_CACHE_DIR
 (or python/.cache/prompt_as_code_analysis when that variable is unset). A process
 keeps a memory index of those files. The deterministic compile cache stays in
-memory and is not written here. The key is the unit alone: one rule, one
-read-vs-prescribe rule, or one invariant. Cache misses of the same kind may share
-a model call, but the key does not depend on which other units are in that call.
-A missing or malformed id is asked again and is not stored.
+memory and is not written here. The key is the unit alone: one rule or one
+invariant. Cache misses of the same kind may share a model call, but the key
+does not depend on which other units are in that call. A missing or malformed
+id is asked again and is not stored.
 """
 
 from __future__ import annotations
@@ -36,7 +36,6 @@ from core.llm.usage import LLMUsage
 logger = logging.getLogger("core.prompt_as_code")
 
 ANALYSIS_PROMPT_VERSION = "1"
-READ_PRESCRIBE_VERSION = "2"
 ENTAILMENT_VERSION = "2"
 SCHEMA_VERSION = 1
 
@@ -57,28 +56,6 @@ Reply with one JSON object and nothing else, in this shape:
 severity is "warning" or "error".
 Copy invariant and sentence exactly from the material above.
 If nothing contradicts or weakens an invariant, return {{"findings": []}}.
-"""
-
-READ_PRESCRIBE_PROMPT = """You check one rule of a natural-language game program.
-You do not rewrite the rule. You do not invent sentences.
-A sentence writes when following it changes some state of the world after the turn.
-Which sentences, if followed, change some state after the turn that this rule's owned concepts do not cover?
-For each, copy the sentence exactly from When or Text, and name what it writes: a concept from the glossary if one fits, otherwise the object or state in the rule's words.
-
-Rule: {rule}
-When: {when}
-Text:
-{text}
-
-Owned concepts:
-{owned}
-
-Glossary:
-{glossary}
-
-Reply with one JSON object and nothing else:
-{{"writes": [{{"sentence": "verbatim sentence from When or Text", "writes": "what that sentence writes"}}]}}
-If none, return {{"writes": []}}.
 """
 
 ENTAILMENT_PROMPT = """You check whether rule text guarantees one invariant of a concept.
@@ -339,48 +316,6 @@ def plan_rule_units(level: Mapping[str, Any], model: str) -> list[tuple[Analysis
         material = {"when": when, "text": raw, "glossary": relevant}
         unit = AnalysisUnit("rule", (str(rule),), material)
         planned.append((unit, analysis_key("rule", unit.identity, material, model)))
-    return planned
-
-
-def plan_read_units(level: Mapping[str, Any], model: str) -> list[tuple[AnalysisUnit, str]]:
-    """One unit per rule. The key is that rule's text, the concepts it owns, and the glossary."""
-    from .check import object_writers
-
-    behaviors = _dict(level.get("Behaviors", level.get("behaviors")))
-    glossary = _dict(level.get("Glossary", level.get("glossary")))
-    contracts = _dict(level.get("RuleContracts", level.get("rule_contracts")))
-    writers = object_writers(level)
-    glossary_ref = [
-        {"name": str(name), "definition": str(entry.get("definition") or "")}
-        for name, entry in glossary.items()
-        if isinstance(entry, dict)
-    ]
-    planned: list[tuple[AnalysisUnit, str]] = []
-    for rule, raw in behaviors.items():
-        if not isinstance(raw, str) or not raw.strip():
-            continue
-        contract = contracts.get(rule) if isinstance(contracts.get(rule), dict) else {}
-        when = _when(contract)
-        owned_names: list[str] = []
-        for name in _prescribes(contract):
-            if name not in owned_names:
-                owned_names.append(name)
-        for obj, rules in writers.items():
-            if str(rule) in rules and obj not in owned_names:
-                owned_names.append(obj)
-        material = {
-            "when": when,
-            "text": raw,
-            "owned": [_owned_entry(name, glossary) for name in owned_names],
-            "glossary": glossary_ref,
-        }
-        unit = AnalysisUnit("read_vs_prescribe", (str(rule),), material)
-        planned.append((
-            unit,
-            analysis_key(
-                "read_vs_prescribe", unit.identity, material, model, version=READ_PRESCRIBE_VERSION
-            ),
-        ))
     return planned
 
 
@@ -787,42 +722,22 @@ async def refresh_level(
     reasoning = reasoning or default_reasoning()
     directory = directory if directory is not None else analysis_cache_dir()
     passes = (
-        (plan_rule_units(level, model), _prompt, _filter, False),
-        (plan_read_units(level, model), _read_prompt, _filter_mentions, True),
-        (plan_entailment_units(level, model), _entailment_prompt, _filter_entailment, False),
+        (plan_rule_units(level, model), _prompt, _filter),
+        (plan_entailment_units(level, model), _entailment_prompt, _filter_entailment),
     )
     totals = _Totals()
     by_rule: dict[str, list[LlmFinding]] = {}
-    for planned, prompter, accept, report_ownership in passes:
+    for planned, prompter, accept in passes:
         resolved = await _resolve_pass(
             level_name, client, model, reasoning, directory, planned, prompter, accept, totals,
         )
         for unit, stored in resolved:
-            exposed = _ownership_report(unit.rule, stored, unit.material) if report_ownership else stored
-            by_rule.setdefault(unit.rule, []).extend(exposed)
+            by_rule.setdefault(unit.rule, []).extend(stored)
     calls = totals.calls
     cached = totals.cached
     input_tokens = totals.input_tokens
     output_tokens = totals.output_tokens
-    _by_level[level_name] = by_rule
-    findings = [item for items in by_rule.values() for item in items]
-    from .log import write_findings
-
-    write_findings(
-        level_name,
-        [
-            {
-                "rule": item.rule,
-                "concept": item.concept,
-                "invariant": item.invariant,
-                "sentence": item.sentence,
-                "explanation": item.explanation,
-                "severity": item.severity,
-            }
-            for item in findings
-        ],
-        analysis=True,
-    )
+    findings = _publish_analysis(level_name, by_rule)
     if calls:
         logger.info(
             "prompt-as-code llm check %s: %d findings, %d calls, %d cached, model=%s",
@@ -937,8 +852,10 @@ def schedule_level_analysis(
             return
 
         # Warm cache, or no key: still record the pass. Hits are logged here;
-        # a background refresh logs them when it actually runs.
+        # a background refresh logs them when it actually runs. The findings
+        # file is replaced from the analyses this code still runs.
         _log_cached_hits(level_name, snapshot, model, directory)
+        _publish_cached_analysis(level_name, snapshot, model, directory)
         wall_ms = round((time.perf_counter() - started) * 1000, 2)
         _log_pass(
             "compile_end", level_name, trigger, program_sha, glossary_sha, counts,
@@ -1066,112 +983,6 @@ def _filter_entailment(rule: str, material: Mapping[str, Any], reply: str) -> li
     return [LlmFinding(concept, concept, invariant, "", explanation, "warning")]
 
 
-def _owned_entry(name: str, glossary: Mapping[str, Any]) -> dict[str, Any]:
-    entry = glossary.get(name) if isinstance(glossary.get(name), dict) else {}
-    return {
-        "name": name,
-        "definition": str(entry.get("definition") or ""),
-        "invariants": _invariants(entry) if entry else [],
-    }
-
-
-def _coverage_owned_text(owned: Any) -> str:
-    if not isinstance(owned, list) or not owned:
-        return "(none)"
-    lines: list[str] = []
-    for item in owned:
-        if isinstance(item, str):
-            lines.append(f"- {item}")
-            continue
-        if not isinstance(item, dict):
-            continue
-        name = str(item.get("name") or "")
-        definition = str(item.get("definition") or "")
-        lines.append(f"- {name}: {definition}" if definition else f"- {name}")
-        for bullet in item.get("invariants") or []:
-            lines.append(f"  - {bullet}")
-    return "\n".join(lines) or "(none)"
-
-
-def _coverage_glossary_text(glossary: Any) -> str:
-    if not isinstance(glossary, list) or not glossary:
-        return "(none)"
-    lines: list[str] = []
-    for item in glossary:
-        if not isinstance(item, dict):
-            continue
-        name = str(item.get("name") or "")
-        definition = str(item.get("definition") or "")
-        lines.append(f"- {name}: {definition}" if definition else f"- {name}")
-    return "\n".join(lines) or "(none)"
-
-
-def _owned_names(material: Mapping[str, Any]) -> set[str]:
-    names: set[str] = set()
-    for item in material.get("owned") or []:
-        if isinstance(item, dict):
-            name = str(item.get("name") or "")
-        else:
-            name = str(item or "")
-        if name:
-            names.add(name)
-    return names
-
-
-def _read_prompt(rule: str, material: Mapping[str, Any]) -> str:
-    return READ_PRESCRIBE_PROMPT.format(
-        rule=rule,
-        when=material.get("when") or "always",
-        text=material.get("text") or "",
-        owned=_coverage_owned_text(material.get("owned")),
-        glossary=_coverage_glossary_text(material.get("glossary")),
-    )
-
-
-def _filter_mentions(rule: str, material: Mapping[str, Any], reply: str) -> list[LlmFinding]:
-    """Keep writes whose sentence is a verbatim substring of When or Text."""
-    parsed = parse_json_object(reply or "")
-    rows = parsed.get("writes") if isinstance(parsed, dict) else None
-    if not isinstance(rows, list):
-        return []
-    source = f"{material.get('when') or ''}\n{material.get('text') or ''}"
-    kept: list[LlmFinding] = []
-    seen: set[tuple[str, str]] = set()
-    for row in rows:
-        if not isinstance(row, dict):
-            continue
-        sentence = str(row.get("sentence") or "")
-        target = str(row.get("writes") or "").strip()
-        if not target or not sentence or sentence not in source:
-            continue
-        key = (target, sentence)
-        if key in seen:
-            continue
-        seen.add(key)
-        kept.append(LlmFinding(rule, target, "", sentence, "", "warning"))
-    return kept
-
-
-def _ownership_report(
-    rule: str, classified: list[LlmFinding], material: Mapping[str, Any]
-) -> list[LlmFinding]:
-    """Drop a write the rule's owned concepts already cover. A read is never a violation."""
-    owned = _owned_names(material)
-    reported: list[LlmFinding] = []
-    for item in classified:
-        if item.concept in owned:
-            continue
-        reported.append(LlmFinding(
-            rule,
-            item.concept,
-            "",
-            item.sentence,
-            f"Writes {item.concept}, which the concepts this rule owns do not cover.",
-            "warning",
-        ))
-    return reported
-
-
 def _prompt(rule: str, material: Mapping[str, Any]) -> str:
     blocks: list[str] = []
     glossary = material.get("glossary") or {}
@@ -1252,6 +1063,12 @@ def _invariants(entry: Mapping[str, Any]) -> list[str]:
 
 
 def _prescribes(contract: Mapping[str, Any]) -> list[str]:
+    """Concepts whose invariants this rule is responsible for.
+
+    Prescribes names the concepts whose invariants this rule is responsible for.
+    It does not make the rule the only writer: other rules may change that state
+    as long as they do not contradict the invariants.
+    """
     raw = contract.get("Prescribes", contract.get("prescribes", []))
     if isinstance(raw, list):
         return [str(item).strip() for item in raw if str(item).strip()]
@@ -1285,9 +1102,51 @@ def _behaviors_glossary_contracts(level: Mapping[str, Any]) -> tuple[dict, dict 
 def _planned_by_kind(level: Mapping[str, Any], model: str) -> dict[str, list[tuple[AnalysisUnit, str]]]:
     return {
         "rule": plan_rule_units(level, model),
-        "read_vs_prescribe": plan_read_units(level, model),
         "invariant_entailment": plan_entailment_units(level, model),
     }
+
+
+def _finding_payload(item: LlmFinding) -> dict[str, str]:
+    return {
+        "rule": item.rule,
+        "concept": item.concept,
+        "invariant": item.invariant,
+        "sentence": item.sentence,
+        "explanation": item.explanation,
+        "severity": item.severity,
+    }
+
+
+def _publish_analysis(level_name: str, by_rule: dict[str, list[LlmFinding]]) -> list[LlmFinding]:
+    """Replace the level's analysis findings with this pass.
+
+    The file is rewritten from the findings just collected. It is not merged
+    with the previous file, so a removed analysis cannot leave rows behind.
+    """
+    _by_level[level_name] = by_rule
+    findings = [item for items in by_rule.values() for item in items]
+    from .log import write_findings
+
+    write_findings(level_name, [_finding_payload(item) for item in findings], analysis=True)
+    return findings
+
+
+def _publish_cached_analysis(
+    level_name: str, level: Mapping[str, Any], model: str, directory: Path,
+) -> None:
+    """Rewrite the findings file from cached rule and entailment verdicts.
+
+    Units with no cached verdict are omitted. Files left by an analysis this
+    planner no longer runs are never read.
+    """
+    by_rule: dict[str, list[LlmFinding]] = {}
+    for units in _planned_by_kind(level, model).values():
+        for unit, key in units:
+            stored = _lookup(key, directory)
+            if stored is None:
+                continue
+            by_rule.setdefault(unit.rule, []).extend(stored)
+    _publish_analysis(level_name, by_rule)
 
 
 def _pass_identity(

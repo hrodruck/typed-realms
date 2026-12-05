@@ -305,6 +305,7 @@ def test_chess_program_snapshot_and_declaration_order():
     assert "Name:" not in program
     assert "Prescribes:" not in program
     assert "Owner:" not in program
+    assert "whose invariants this rule is responsible for" not in program
     assert "When: when the active side is White" in program
     assert "When: always" not in program
     assert "### Rule Removal" not in program

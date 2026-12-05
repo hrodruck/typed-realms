@@ -45,7 +45,7 @@ def group_misses(kind: str, items: Sequence[tuple]) -> list[list[tuple]]:
 
     `items` are (unit, key, single_prompt). Entailment groups by concept, so
     every invariant of one concept shares the owner rule text until the cap
-    splits them. Rule and read-vs-prescribe misses stay in plan order.
+    splits them. Rule misses stay in plan order.
     The cap is measured on the shared prompt, not on copies of the single prompt.
     """
     if kind == "invariant_entailment":
@@ -105,12 +105,6 @@ def batch_prompt(kind: str, numbered: Sequence[tuple[str, tuple]]) -> str:
             '{"units": [{"id": "u1", "guaranteed": false, "rule": "", '
             '"invariant": "the invariant for that id", "sentence": "", "sentences": []}]}'
         )
-    elif kind == "read_vs_prescribe":
-        body = _read_body(numbered)
-        shape = (
-            '{"units": [{"id": "u1", "writes": [{"sentence": "verbatim sentence from that unit", '
-            '"writes": "what that sentence writes"}]}]}'
-        )
     else:
         body = _rule_body(numbered)
         shape = (
@@ -154,39 +148,6 @@ def _rule_body(numbered: Sequence[tuple[str, tuple]]) -> str:
                 for bullet in bullets or []:
                     lines.append(f"- {bullet}")
         blocks.append("\n".join(lines))
-    return "\n\n".join(blocks)
-
-
-def _read_body(numbered: Sequence[tuple[str, tuple]]) -> str:
-    from .llm_check import _coverage_glossary_text, _coverage_owned_text
-
-    glossary = "(none)"
-    if numbered:
-        glossary = _coverage_glossary_text(numbered[0][1][0].material.get("glossary"))
-    blocks = [
-        "A sentence writes when following it changes some state of the world after the turn. "
-        "For each unit, which sentences, if followed, change some state after the turn that "
-        "the unit's owned concepts do not cover? "
-        "Copy each sentence exactly from that unit's When or Text. "
-        "Name what it writes: a concept from the glossary if one fits, otherwise the object or state in the rule's words. "
-        "If none, writes is [].",
-        "Glossary:",
-        glossary,
-    ]
-    for unit_id, item in numbered:
-        unit = item[0]
-        material = unit.material
-        blocks.append(
-            "\n".join([
-                f"### {unit_id}",
-                f"Rule: {unit.rule}",
-                f"When: {material.get('when') or 'always'}",
-                "Text:",
-                str(material.get("text") or ""),
-                "Owned concepts:",
-                _coverage_owned_text(material.get("owned")),
-            ])
-        )
     return "\n\n".join(blocks)
 
 
@@ -248,8 +209,6 @@ def verdict_ok(kind: str, obj: Any) -> bool:
         return False
     if kind == "rule":
         return isinstance(obj.get("findings"), list)
-    if kind == "read_vs_prescribe":
-        return isinstance(obj.get("writes"), list)
     if kind == "invariant_entailment":
         has_quote = isinstance(obj.get("sentence"), str) or isinstance(obj.get("sentences"), list)
         return isinstance(obj.get("guaranteed"), bool) and has_quote
