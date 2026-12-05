@@ -117,6 +117,9 @@ class LevelSnapshotResponse(BaseModel):
     InitialMessage: str = ""
     PlayerInstructions: str = ""
     Entrypoint: bool = False
+    # Prompt-as-code program. Empty on levels that have no glossary.
+    Glossary: Dict[str, Any] = Field(default_factory=dict)
+    RuleContracts: Dict[str, Any] = Field(default_factory=dict)
 
 
 class LevelApplyRequest(BaseModel):
@@ -133,6 +136,9 @@ class LevelApplyRequest(BaseModel):
     InitialMessage: str = Field(default="", max_length=2048)
     PlayerInstructions: str = Field(default="", max_length=2048)
     Entrypoint: bool = False
+    # Kept on editor save. Levels without a program send empty objects.
+    Glossary: Dict[str, Any] = Field(default_factory=dict)
+    RuleContracts: Dict[str, Any] = Field(default_factory=dict)
 
 
 class LevelCatalogEntry(BaseModel):

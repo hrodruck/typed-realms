@@ -15,6 +15,25 @@ from .level_validation import validate_level_structure
 from .models import LevelApplyRequest
 
 
+def level_record(body: LevelApplyRequest, behaviors: dict) -> dict[str, Any]:
+    """The level dict stored by register, sync, and apply.
+
+    Glossary and RuleContracts travel with the level. An older client that
+    omits them stores empty objects.
+    """
+    return {
+        "level_name": body.level_name,
+        "Behaviors": behaviors,
+        "Objects": body.Objects,
+        "Grid": body.Grid,
+        "InitialMessage": body.InitialMessage,
+        "PlayerInstructions": body.PlayerInstructions,
+        "Entrypoint": body.Entrypoint,
+        "Glossary": body.Glossary or {},
+        "RuleContracts": body.RuleContracts or {},
+    }
+
+
 def register_library_levels(
     session: GameSession,
     levels: Mapping[str, Any] | None,
@@ -33,15 +52,7 @@ def register_library_levels(
             req = LevelApplyRequest.model_validate(payload)
             validate_level_structure(req, require_name=True)
             normalized_behaviors = validate_behaviors_dict(req.Behaviors or {})
-            ok = session.register_level(name, {
-                "level_name": name,
-                "Behaviors": normalized_behaviors,
-                "Objects": req.Objects,
-                "Grid": req.Grid,
-                "InitialMessage": req.InitialMessage,
-                "PlayerInstructions": req.PlayerInstructions,
-                "Entrypoint": req.Entrypoint,
-            })
+            ok = session.register_level(name, level_record(req, normalized_behaviors))
             if ok:
                 registered.append(name)
             else:

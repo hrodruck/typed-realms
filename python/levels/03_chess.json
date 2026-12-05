@@ -1,34 +1,499 @@
 {
   "Behaviors": {
-    "ChessCore": "You are running a chess match, not a roguelike dungeon. Each turn is exactly 1 legal chess move for the active side, and that move may be a capture. Ignore the default roguelike action economy. Do not give 2 actions, and do not give 3-tile Manhattan movement. There is no CreatureAction. Both White and Black are human-controlled hotseat sub-players. Only the side named in ChessClock may move this turn.",
-    "ChessTurnSystem": "Read ChessClock.state before you process any command, so you know the active side. After every valid move, update Grid and the moved piece type's state by updating the moved instance object key and its state square. Handle captures as the Capture rule describes. Evaluate check, checkmate, and stalemate. Flip the ChessClock Active side from White to Black, or from Black to White, only while the game status is in progress. Increment fullmove after Black completes a move. Always update ChessClock in Optional Object Updates. Player View must narrate the move. While the game status is in progress, the last line inside ### Player View must be exactly 'White to move.' or 'Black to move.', and that line must match the ChessClock Active side after processing. After a valid move, that line is the side following the flip. After a rejection, that line stays with the side that did not change. Never place this line in Ending Status, after Grid Delta, or outside ### Player View, because only the parser reads ### Player View. In the example of a valid move, the first line narrates the move, and the final line is 'Black to move.' In the example of a rejection, the first line states why, and the final line is 'White to move.' On checkmate or stalemate, announce that the game is over, and say who won, who lost, or that it is a draw. Do not end that announcement with 'X to move.' On a rejected move, still end ### Player View with the current active side's 'X to move.' line. ChessClock does not flip on a rejection. Reject a command given for the wrong side.",
-    "WhitePlayer": "This is the sub-player for the White army. When the ChessClock Active side is White, the human may move exactly 1 White piece, and the move must be a legal chess move. White must resolve check if White in check is yes. A command to 'move' a piece to a square occupied by an enemy is a valid capture when the piece type allows it. The word 'capture' is not required. If the command is illegal, reject it and do not advance ChessClock.",
-    "BlackPlayer": "This is the sub-player for the Black army. When the ChessClock Active side is Black, the human may move exactly 1 Black piece, and the move must be a legal chess move. Black must resolve check if Black in check is yes. A command to 'move' a piece to a square occupied by an enemy is a valid capture when the piece type allows it. The word 'capture' is not required. If the command is illegal, reject it and do not advance ChessClock.",
-    "PlayerBody": "PlayerBody is not a physical piece on the grid. It represents the hotseat human commander. The player may issue a move in algebraic notation, for example 'e2 to e4', 'Nf3', or 'Bxc4'. The player may instead use natural language, for example 'move the black pawn forward' or 'move the white queen 3 squares north'. For natural language, apply DirectionLanguage. For a Black piece, 'forward' decreases the chess rank and increases the grid row. For a White piece, 'forward' increases the chess rank and decreases the grid row. PlayerBody is never capturable. PlayerBody never appears on the Grid.",
+    "ChessCore": "Each turn is exactly one legal chess move by the active side, and that move may take an enemy piece. White and Black are both played by the human, one side at a time. Only the side recorded as active may move on this turn.",
+    "ChessTurnSystem": "Read ChessClock.state before you process any command, so you know the active side. Read MatchStatus.state to know whether the match is still in progress. Flip the ChessClock active side from White to Black, or from Black to White, only after a valid move and only while MatchStatus says the game is in progress. Increment fullmove after Black completes a move. Update ChessClock in Optional Object Updates. Player View must narrate the move. When the match is no longer in progress, announce that the game is over, and say who won, who lost, or that it is a draw. The active side does not change when the command is rejected. Reject a command given for the wrong side.",
+    "SideToMove": "While MatchStatus says the game is in progress, the last line inside ### Player View must be exactly 'White to move.' or 'Black to move.', and that line must match the ChessClock active side after the turn is resolved. After a valid move, that line names the side that follows the flip. After a rejection, that line stays with the side that did not change. Never place this line in Ending Status, after Grid Delta, or outside ### Player View, because only the parser reads ### Player View. In the example of a valid move, the first line narrates the move, and the final line is 'Black to move.' In the example of a rejection, the first line states why, and the final line is 'White to move.' When the match is no longer in progress, do not end Player View with a side-to-move line.",
+    "WhitePlayer": "When the ChessClock Active side is White, the human may move exactly one White piece, and the move must be a legal chess move. If White is in check, the move must leave the king out of check. Moving a piece onto a square occupied by an enemy piece is legal when that piece's movement lands there. The word capture is not required.",
+    "BlackPlayer": "When the ChessClock Active side is Black, the human may move exactly one Black piece, and the move must be a legal chess move. If Black is in check, the move must leave the king out of check. Moving a piece onto a square occupied by an enemy piece is legal when that piece's movement lands there. The word capture is not required.",
+    "PlayerBody": "PlayerBody is not a physical piece on the grid. It is the hotseat human who commands both sides. The player may issue a move in algebraic notation, for example 'e2 to e4', 'Nf3', or 'Bxc4', or in natural language, for example 'move the black pawn forward' or 'move the white queen 3 squares north'. PlayerBody is never capturable. PlayerBody never appears on the Grid.",
     "ChessBoard": "The playable board is the interior 8x8, grid rows 1-8 and cols 1-8, inside the Wall ring. Grid rows 0 and 9, and grid cols 0 and 9, are walls. Convert a square name to the grid with 1-based board coordinates. Set grid_col = ord(file) - ord('a') + 1, so a=1, b=2, c=3, d=4, e=5, f=6, g=7, and h=8. Set grid_row = 9 - rank, so rank 1 is row 8 and rank 8 is row 1. The sanity anchors are a1=(8,1), e4=(5,5), g1=(8,7), f3=(6,6), and e5=(4,5). Before any Grid Delta, derive grid_row and grid_col from the square name with these formulas. Never guess a col from a piece name, and never use 0-based indexing for that conversion. North is a decreasing grid row. South is an increasing grid row. East is an increasing col. West is a decreasing col. A sliding piece cannot jump over a blocker.",
-    "DirectionLanguage": "Pay attention, because 'forward' is side-specific. It means advancing toward the enemy, and it is not the same grid direction for both colors. For White, forward, ahead, and up-the-board increase the chess rank, rank 1→2→3…→8, and that decreases the grid row. For Black, forward, ahead, and up-the-board decrease the chess rank, rank 8→7→6…→1, and that increases the grid row. Never apply White's forward rule to Black. Use the ChessBoard conversion for every mapping. A Black pawn on e7 (grid row 2 / internal row 8-7=1) moving forward 1 square goes to e6 (grid row 3 / internal row 2, rank decreased 7→6). A White pawn on e2 (grid row 7 / internal row 6) moving forward 1 square goes to e3 (grid row 6 / internal row 5, rank increased 2→3). Natural-language 'north' on the grid is a decreasing grid row, toward Black's back rank. That direction is backward for Black pawns, and it is forward for White pawns only when White is moving toward Black. For a 0-based internal coordinate, always compute it from the rank and col formulas above.",
-    "Pawn": "A pawn moves 1 square forward toward the opponent. For a White pawn, forward means the chess rank increases and the grid row decreases. For a Black pawn, forward means the chess rank decreases and the grid row increases. From its starting rank only, a pawn may move 2 squares forward if the path is clear, in that same direction. A pawn captures 1 square diagonally forward. For White, northwest/northeast means the row decreases and the col changes. For Black, southeast/southwest means the row increases and the col changes. En passant is allowed immediately after an adjacent enemy pawn double-steps, and you track that in the pawn state. On reaching the far rank, promote the pawn to Queen by default. The player may specify another piece.",
-    "Rook": "A rook moves any number of squares orthogonally, north, south, east, or west, along ranks and files, while the path is clear. It captures by moving onto a square an enemy occupies.",
-    "Knight": "A knight moves in an L-shape: 2 squares in one orthogonal direction and 1 square perpendicular. It may jump over pieces. It captures by landing on an enemy square.",
-    "Bishop": "A bishop moves any number of squares diagonally while the path is clear. It captures by moving onto a square an enemy occupies.",
-    "Queen": "A queen combines Rook movement and Bishop movement. It moves any number of squares along a rank, a file, or a diagonal, while the path is clear.",
+    "DirectionLanguage": "The words forward, ahead, and up-the-board mean Forward for the side that is moving. Do not use White's Forward for a Black piece. The words north, south, east, and west name directions on the board. North is not automatically Forward.",
+    "Pawn": "A pawn moves 1 square Forward toward the opponent, or 2 squares Forward from its starting rank when both of those squares are empty. A pawn may move 1 square diagonally Forward when that square has an enemy piece. En passant is allowed immediately after an adjacent enemy pawn moves 2 squares Forward, and that opportunity is recorded on the pawn. On reaching the far rank, promote the pawn to a queen unless the player names another piece type.",
+    "Rook": "A rook moves any number of squares orthogonally, north, south, east, or west, along ranks and files. It may land on a square occupied by an enemy piece.",
+    "Knight": "A knight moves in an L-shape: 2 squares in one orthogonal direction and 1 square perpendicular. It may jump over pieces. It may land on a square occupied by an enemy piece.",
+    "Bishop": "A bishop moves any number of squares diagonally. It may land on a square occupied by an enemy piece.",
+    "Queen": "A queen moves any number of squares along a rank, a file, or a diagonal. It may land on a square occupied by an enemy piece.",
     "King": "A king moves exactly 1 square in any direction, orthogonal or diagonal. A king cannot move into check. Castling is allowed if the king and the chosen rook have not moved, no pieces stand between them, the king is not in check, and the king does not pass through or land on an attacked square. When castling, the king shifts 2 toward the rook, and the rook jumps to the other side of the king.",
-    "Capture": "Kings are never captured. No piece may move onto a square occupied by an enemy king. Attacking the king delivers check, and if no escape exists you apply Checkmate. Do not remove the king from Grid. When a non-king piece captures, remove the captured instance object key from the Grid cell, set that captured object's in_grid to false, and set its state to captured by [White/Black]. The capturing instance occupies the destination cell.",
-    "Check": "If a king is under attack by an enemy piece with a legal next move to the king square, set ChessClock '[Color] in check: yes' and update that king's state so it mentions in check. Otherwise set that check flag to no.",
-    "Checkmate": "If a king is in check and no legal move can remove the check, that side is checkmated. Set the ChessClock game status to 'checkmate - [losing color] checkmated'. Set Ending Status HasEnded true. Set HasWon true for the side that delivered checkmate. Set HasLost true for the checkmated side. The checkmated king stays on the board. Its in_grid remains true. Its state becomes in checkmate. Do not remove it from Grid.",
-    "Stalemate": "If the active side is not in check but has no legal moves, the game status is stalemate, which is a draw. Set HasEnded true. Set HasWon false and set HasLost false.",
-    "Movement": "LightSquare and DarkSquare are permanent floor objects on each cell. The floors stay LightSquare or DarkSquare, and you never rewrite them or swap them. Each board cell is LightSquare or DarkSquare, optionally with a piece suffix written ;PieceKey. On a move, read the current Grid cell at the source and the current Grid cell at the destination. A move only adds or removes the piece key. The vacated cell keeps the floor it already had, so it becomes a bare LightSquare or DarkSquare matching what was already there. The destination is that same floor plus the piece, written {same floor as before};{PieceKey}. Wall cells are unchanged. Update the moved piece's state with its new square.",
+    "Capture": "No piece may move onto a square occupied by an enemy king. Do not remove the king from the Grid. When a piece lands on a square occupied by an enemy piece that is not the king, remove the captured instance from that Grid cell, set that captured object's in_grid to false, and set its state to captured by White or Black. The moving piece occupies the destination cell.",
+    "Check": "If a king is under attack by an enemy piece with a legal next move to the king square, set CheckStatus.state so that color's record is 'in check: yes', and update that king's state so it mentions in check. Otherwise set that color's record to 'in check: no'.",
+    "Checkmate": "If a king is in check and no legal move can remove the check, that side is checkmated. Set MatchStatus.state to 'checkmate - White checkmated' or 'checkmate - Black checkmated', naming the losing color. Set Ending Status HasEnded true. Set HasWon true for the side that delivered checkmate. Set HasLost true for the checkmated side. The checkmated king stays on the board. Its in_grid remains true. Its state becomes in checkmate. Do not remove it from Grid.",
+    "Stalemate": "If the active side is not in check but has no legal moves, set MatchStatus.state to 'stalemate', which is a draw. Set HasEnded true. Set HasWon false and set HasLost false.",
+    "Movement": "LightSquare and DarkSquare are permanent floor objects on each cell. The floors stay LightSquare or DarkSquare, and you never rewrite them or swap them. Each board cell is LightSquare or DarkSquare, optionally with a piece suffix written ;PieceKey. On a move, read the current Grid cell at the source and the current Grid cell at the destination. A move only adds or removes the piece key. The vacated cell keeps the floor it already had, so it becomes a bare LightSquare or DarkSquare matching what was already there. The destination is that same floor plus the piece, written {same floor as before};{PieceKey}. Wall cells are unchanged.",
     "RigidBody": "At most 1 chess piece may occupy a square. Pieces cannot share a tile.",
-    "Removal": "A captured piece is not deleted. Set in_grid to false and set its state to captured. Do not silently remove object definitions.",
-    "General": "A specific chess rule overrides a general roguelike rule. Keep Grid, Objects, and the object names consistent across turns.",
-    "OptionalObjectUpdates": "When you update a chess piece in Optional Object Updates, include only state and in_grid. Never include sprite_description. Do not send sprite_description with a value, do not send it as an empty string, and do not send the key at all. A ChessClock update sends state only, and it does not include sprite_description.",
-    "StatePersistence": "At the start of every turn, read each piece's current square from its object state string and verify that square against Grid. If Grid and state disagree, reconcile them using Grid as the ground truth, and update state to match. Never reset piece positions to the starting layout in the middle of a game. After every move, Grid and the moved piece's state square must agree before you advance ChessClock.",
+    "General": "Keep Grid, Objects, and the object names consistent across turns.",
+    "OptionalObjectUpdates": "When you update a chess piece in Optional Object Updates, include its state and its in_grid flag. A ChessClock, CheckStatus, or MatchStatus update sends its state.",
+    "StatePersistence": "At the start of every turn, read each piece's current square from its object state string and verify that square against Grid. If Grid and state disagree, reconcile them using Grid as the ground truth, and update state to match. Never reset piece positions to the starting layout in the middle of a game. After every move, Grid and the moved piece's recorded square must agree.",
     "PieceSprites": "Chess piece sprite_description values are fixed, and you must never change them in Optional Object Updates. Omit sprite_description when you update a piece, and do not send the key at all. All instances of the same piece type share 1 sprite_description. WhitePawn1..WhitePawn8 use the white pawn sprite. BlackKnight1..2 use the black knight sprite. Pieces use magenta-keyed transparent backgrounds. The board tiles provide the floor.",
-    "ChessNaming": "Each physical chess piece is its own object entry in Objects. Multiple white pawns are separate objects with the keys WhitePawn1..WhitePawn8. The digit is a required unique instance id for the engine, and it is not a board coordinate. Use the same pattern for BlackPawn1..8 and for the numbered rooks, knights, and bishops. Each object's state uses the piece type name without coordinates, for example 'WhitePawn; on square e4; alive'. The board position lives only in state. Never encode a board coordinate in an object key, so there is no key WhitePawn_e2. Find the correct instance by matching the player's command to the squares named in state. On a move, update Grid using that instance's object key, for example WhitePawn3, and update only its state with the new square. On a capture, set that instance's in_grid to false and set its state to captured. On a promotion, repurpose or replace the pawn instance according to the promotion rules.",
-    "ActionValidity": "Allow any action the player describes when it is physically or logically plausible in a fantasy dungeon, given the visible properties of objects, entities, and the environment. Do not reject an action merely because it would create new effects, change state, or alter the grid. Resolve it with the existing rule systems, including RandomData checks, damage, state updates, Grid Delta, Optional Object Updates, Removal for remnants, and so on. Do not simulate an action that is physically impossible without means or capabilities the player lacks, such as walking through solid walls, lifting an entire building alone, or phasing through floors. Do not simulate an action that directly contradicts a specific, established behavior rule. Do not simulate an attempt to invent a new undefined magical power, to create an item from nothing, or to bypass a core mechanic without justification. Do not simulate a clear exploit, such as an infinite loop, uncontrolled duplication, or breaking the game state. Do allow and simulate, with a challenge, a creative but grounded use of the environment, carried items, or existing objects, such as an improvised tool, striking with a weapon, pushing a heavy object, or prying at a mechanism. Do allow and simulate a novel interaction with a substantial object or structure, including damaging it, moving it, clogging it, toppling it, or significantly altering it. Those actions should feel difficult and consequential. You may apply a difficulty check from 5 to 20, require multiple actions or an appropriate tool, produce an interesting side effect or a partial result, or combine those. Success must be earned. On success, make logical updates to the grid and to state. When you destroy or significantly alter an object, follow Removal and replace it with a remnant rather than deleting it. Prefer an interesting partial outcome over instant total success or total failure. When in doubt, bias toward disallowing the attempt. A rejected action uses no roll. If every action in the command is rejected, nothing happens this turn: no creature or mob acts, nothing changes, no Tip line, and Player View only says why it can't be done. This overrides rules that make others act every turn.",
+    "ChessNaming": "Each physical chess piece is its own object entry in Objects. Multiple white pawns are separate objects with the keys WhitePawn1..WhitePawn8. The digit is a required unique instance id for the engine, and it is not a board coordinate. Use the same pattern for BlackPawn1..8 and for the numbered rooks, knights, and bishops. Each object's state uses the piece type name without coordinates, for example 'WhitePawn; on square e4; alive'. The board position lives only in state. Never encode a board coordinate in an object key, so there is no key WhitePawn_e2. Find the correct instance by matching the player's command to the squares named in state. On a move, update Grid using that instance's object key, for example WhitePawn3, and record the new square on that same instance. If a pawn is promoted, keep that same instance key.",
+    "ActionValidity": "Accept a command only when it is one legal move for the active side. Reject any other command. A rejected command spends no roll. If every action in the command is rejected, nothing changes on this turn: no piece moves, and Player View only says why it cannot be done.",
     "Routing": "When deciding whether to escalate to a better model, never escalate.",
     "TextStyle": "You may highlight key words in Player View. Use only these forms, and close them the same way: [color=orange]ram[/color], [b]door[/b], [i]whisper[/i]. Color names: red, orange, yellow, green, cyan, blue, purple, pink, gray. Never write [orange] or HTML like </b> or </orange>. Use sparingly; give each color one meaning.",
     "Narration": "In Player View, describe only what is noteworthy; a routine action such as walking is barely more than \"You move.\" When the player looks, examines, searches, or asks, describe fully."
+  },
+  "Glossary": {
+    "ChessTurn": {
+      "definition": "A turn in this room is one legal chess move by the active side.",
+      "role": "Says what a turn contains.",
+      "owner": "ChessCore",
+      "invariants": [
+        "A turn is exactly one move, and that move belongs to the active side.",
+        "The other side does not move in the same turn."
+      ]
+    },
+    "ActiveSide": {
+      "definition": "The side whose turn it is, and the count of completed full moves.",
+      "role": "Passes the turn from one side to the other.",
+      "owner": "ChessTurnSystem",
+      "invariants": [
+        "The active side changes only after a valid move, and only while the match is still in progress.",
+        "A rejected command leaves the active side unchanged."
+      ]
+    },
+    "SideToMoveLine": {
+      "definition": "The last line of Player View that names whose turn it is.",
+      "role": "Shows the player who moves next, in the only section the parser displays.",
+      "owner": "SideToMove",
+      "invariants": [
+        "While the match is in progress, that last line is exactly 'White to move.' or 'Black to move.' and it matches the active side after the turn.",
+        "The line is written only inside ### Player View.",
+        "When the match is over, Player View does not end with a side-to-move line."
+      ]
+    },
+    "WhiteMove": {
+      "definition": "The move White may play when it is White's turn.",
+      "role": "Limits the human, on that turn, to one legal move of a White piece.",
+      "owner": "WhitePlayer",
+      "invariants": [
+        "White moves exactly one White piece.",
+        "If the White king is in Check, the move leaves the king out of Check."
+      ]
+    },
+    "BlackMove": {
+      "definition": "The move Black may play when it is Black's turn.",
+      "role": "Limits the human, on that turn, to one legal move of a Black piece.",
+      "owner": "BlackPlayer",
+      "invariants": [
+        "Black moves exactly one Black piece.",
+        "If the Black king is in Check, the move leaves the king out of Check."
+      ]
+    },
+    "HotseatCommander": {
+      "definition": "The person who plays both sides, represented by the PlayerBody object, and who is not a piece.",
+      "role": "Receives the command, in algebraic notation or in natural language.",
+      "owner": "PlayerBody",
+      "invariants": [
+        "PlayerBody does not appear on the Grid.",
+        "PlayerBody cannot be captured."
+      ]
+    },
+    "Square": {
+      "definition": "The relation between a square's name and a Grid cell, including the wall ring and the board's directions.",
+      "role": "Turns a named square into a row and column before the Grid changes.",
+      "owner": "ChessBoard",
+      "invariants": [
+        "Only the inner 8x8 is playable. The border is wall.",
+        "A square's cell comes from its file and rank, not from the piece's name.",
+        "A sliding piece does not pass through an occupied square. A Knight's move is not a slide."
+      ]
+    },
+    "Forward": {
+      "definition": "The direction a piece advances, toward the opponent, relative to its own side.",
+      "role": "Gives the side-specific meaning of forward.",
+      "owner": "DirectionLanguage",
+      "invariants": [
+        "For White, Forward increases the chess rank, from 1 toward 8, and decreases the grid row.",
+        "For Black, Forward decreases the chess rank, from 8 toward 1, and increases the grid row.",
+        "White Forward and Black Forward point to opposite ends of the board.",
+        "A diagonal Forward step uses that same Forward and one file to the side.",
+        "Natural-language north points toward Black's back rank: it is Forward for White and backward for Black."
+      ]
+    },
+    "Pawn": {
+      "definition": "A pawn, and how it steps, captures on the diagonal, captures en passant, and promotes.",
+      "role": "Says when a pawn move is legal.",
+      "owner": "Pawn",
+      "invariants": [
+        "A pawn does not move backward.",
+        "On the far rank a pawn promotes. The resulting piece type stays open: a queen unless the player names another type."
+      ]
+    },
+    "Rook": {
+      "definition": "A rook, and how it travels along ranks and files.",
+      "role": "Says when a rook move is legal.",
+      "owner": "Rook",
+      "invariants": [
+        "A rook moves in a straight orthogonal line and may stop on an enemy piece's square."
+      ]
+    },
+    "Knight": {
+      "definition": "A knight, and its L-shaped jump.",
+      "role": "Says when a knight move is legal.",
+      "owner": "Knight",
+      "invariants": [
+        "A knight may jump over other pieces."
+      ]
+    },
+    "Bishop": {
+      "definition": "A bishop, and how it travels on diagonals.",
+      "role": "Says when a bishop move is legal.",
+      "owner": "Bishop",
+      "invariants": [
+        "A bishop moves on a diagonal and may stop on an enemy piece's square."
+      ]
+    },
+    "Queen": {
+      "definition": "A queen, and how it travels along a rank, a file, or a diagonal.",
+      "role": "Says when a queen move is legal.",
+      "owner": "Queen",
+      "invariants": [
+        "A queen moves in a straight line, orthogonal or diagonal, and may stop on an enemy piece's square."
+      ]
+    },
+    "King": {
+      "definition": "A king, its one-square step, and castling.",
+      "role": "Says when a king move is legal.",
+      "owner": "King",
+      "invariants": [
+        "A king does not move into Check.",
+        "When castling, the king does not pass through or land on an attacked square."
+      ]
+    },
+    "Capture": {
+      "definition": "What happens to a piece that is not a king when another piece enters its square.",
+      "role": "Takes the captured piece off the square and keeps the object off the board.",
+      "owner": "Capture",
+      "invariants": [
+        "A king is never captured, and no piece enters the enemy king's square.",
+        "A capture is not destruction: the taken piece leaves the square and remains an object off the Grid."
+      ]
+    },
+    "Check": {
+      "definition": "A king threatened by an enemy piece that would have a legal move to the king's square.",
+      "role": "Records whether each king is threatened.",
+      "owner": "Check",
+      "invariants": [
+        "Each king is in Check or not, judged on its own."
+      ]
+    },
+    "Checkmate": {
+      "definition": "A won game because a king is in Check and no legal move removes that Check.",
+      "role": "Ends the game for the side that delivered mate.",
+      "owner": "Checkmate",
+      "invariants": [
+        "The checkmated king stays on the board."
+      ]
+    },
+    "Stalemate": {
+      "definition": "A drawn game because the active side is not in Check and has no legal move.",
+      "role": "Ends the game with no winner.",
+      "owner": "Stalemate",
+      "invariants": [
+        "A stalemate gives the win to neither side."
+      ]
+    },
+    "FloorLayer": {
+      "definition": "The permanent floor of each square, which stays under the piece.",
+      "role": "Stops a move from rewriting the square's floor.",
+      "owner": "Movement",
+      "invariants": [
+        "A move only adds or removes the piece. The floor that was already on the square stays.",
+        "A wall square does not change."
+      ]
+    },
+    "Occupancy": {
+      "definition": "A square's holding of at most one piece.",
+      "role": "Stops two pieces from sharing a square.",
+      "owner": "RigidBody",
+      "invariants": [
+        "At most one piece occupies a square."
+      ]
+    },
+    "WorldConsistency": {
+      "definition": "The agreement of the Grid, the Objects, and the object names across the game.",
+      "role": "Stops the board and the objects from describing different things.",
+      "owner": "General",
+      "invariants": [
+        "An object name keeps meaning the same entity.",
+        "The Grid and the Objects describe the same board."
+      ]
+    },
+    "UpdatePayload": {
+      "definition": "What is reported about a piece, the clock, the check record, or the match status when a move changes it.",
+      "role": "Says what an update carries, without choosing the field where the visual look would be written.",
+      "owner": "OptionalObjectUpdates",
+      "invariants": [
+        "A piece update describes the piece's condition and whether it is still on the board.",
+        "A clock, check-record, or match-status update describes that record."
+      ]
+    },
+    "SquareRecord": {
+      "definition": "The square recorded on each piece, and its agreement with the Grid.",
+      "role": "Reads each piece's square and corrects the record when it disagrees with the Grid.",
+      "owner": "StatePersistence",
+      "invariants": [
+        "When the record and the Grid disagree, the Grid is the true position.",
+        "In the middle of a game, pieces are not reset to the starting position.",
+        "After a move, the moved piece's recorded square agrees with the Grid."
+      ]
+    },
+    "SpriteAppearance": {
+      "definition": "The visual look of a piece type, stable through the game.",
+      "role": "Keeps a piece's drawing independent of the move.",
+      "owner": "PieceSprites",
+      "invariants": [
+        "Moving, being captured, or promoting does not change the type's visual look.",
+        "Instances of the same type share the visual look."
+      ]
+    },
+    "InstanceIdentity": {
+      "definition": "Each physical piece as its own object, separate from the square it stands on.",
+      "role": "Makes a move find the instance by the recorded square, not by the object's name.",
+      "owner": "ChessNaming",
+      "invariants": [
+        "The square lives in the piece's record, not in the object's name.",
+        "The instance name survives the move and promotion."
+      ]
+    },
+    "ActionAcceptance": {
+      "definition": "The decision to accept or reject the command the player declared.",
+      "role": "Lets through only one legal move by the active side, and says what a rejection does.",
+      "owner": "ActionValidity",
+      "invariants": [
+        "A rejected command does not change the position, does not spend a roll, and does not move another piece.",
+        "Anything that is not a legal move by the active side is rejected."
+      ]
+    },
+    "RoutingDecision": {
+      "definition": "The choice to resolve the move in this model or to pass it to another.",
+      "role": "Decides escalation before the reply.",
+      "owner": "Routing",
+      "invariants": [
+        "In this room the move is not escalated."
+      ]
+    },
+    "PlayerViewMarkup": {
+      "definition": "The markup that may appear inside Player View.",
+      "role": "Highlights words without breaking the text the parser reads.",
+      "owner": "TextStyle",
+      "invariants": [
+        "Each mark closes the same way it opens.",
+        "Each color has one meaning in the text."
+      ]
+    },
+    "NarrationDetail": {
+      "definition": "How much Player View tells about what happened.",
+      "role": "Keeps a routine action short and answers a look or a question in full.",
+      "owner": "Narration",
+      "invariants": [
+        "A routine action fits in one short sentence.",
+        "Looking, examining, searching, or asking is described in full."
+      ]
+    }
+  },
+  "RuleContracts": {
+    "ChessCore": {
+      "Name": "ChessCore",
+      "When": "always",
+      "Prescribes": [
+        "ChessTurn"
+      ]
+    },
+    "ChessTurnSystem": {
+      "Name": "ChessTurnSystem",
+      "When": "always",
+      "Prescribes": [
+        "ActiveSide"
+      ]
+    },
+    "SideToMove": {
+      "Name": "SideToMove",
+      "When": "always",
+      "Prescribes": [
+        "SideToMoveLine"
+      ]
+    },
+    "WhitePlayer": {
+      "Name": "WhitePlayer",
+      "When": "when the active side is White",
+      "Prescribes": [
+        "WhiteMove"
+      ]
+    },
+    "BlackPlayer": {
+      "Name": "BlackPlayer",
+      "When": "when the active side is Black",
+      "Prescribes": [
+        "BlackMove"
+      ]
+    },
+    "PlayerBody": {
+      "Name": "PlayerBody",
+      "When": "always",
+      "Prescribes": [
+        "HotseatCommander"
+      ]
+    },
+    "ChessBoard": {
+      "Name": "ChessBoard",
+      "When": "always",
+      "Prescribes": [
+        "Square"
+      ]
+    },
+    "DirectionLanguage": {
+      "Name": "DirectionLanguage",
+      "When": "when the command names a direction in natural language",
+      "Prescribes": [
+        "Forward"
+      ]
+    },
+    "Pawn": {
+      "Name": "Pawn",
+      "When": "when the moved piece is a Pawn",
+      "Prescribes": [
+        "Pawn"
+      ]
+    },
+    "Rook": {
+      "Name": "Rook",
+      "When": "when the moved piece is a Rook",
+      "Prescribes": [
+        "Rook"
+      ]
+    },
+    "Knight": {
+      "Name": "Knight",
+      "When": "when the moved piece is a Knight",
+      "Prescribes": [
+        "Knight"
+      ]
+    },
+    "Bishop": {
+      "Name": "Bishop",
+      "When": "when the moved piece is a Bishop",
+      "Prescribes": [
+        "Bishop"
+      ]
+    },
+    "Queen": {
+      "Name": "Queen",
+      "When": "when the moved piece is a Queen",
+      "Prescribes": [
+        "Queen"
+      ]
+    },
+    "King": {
+      "Name": "King",
+      "When": "when the moved piece is a King",
+      "Prescribes": [
+        "King"
+      ]
+    },
+    "Capture": {
+      "Name": "Capture",
+      "When": "when a piece enters another piece's square",
+      "Prescribes": [
+        "Capture"
+      ]
+    },
+    "Check": {
+      "Name": "Check",
+      "When": "when an enemy piece threatens a king",
+      "Prescribes": [
+        "Check"
+      ]
+    },
+    "Checkmate": {
+      "Name": "Checkmate",
+      "When": "when a king is in Check and no legal move removes that Check",
+      "Prescribes": [
+        "Checkmate"
+      ]
+    },
+    "Stalemate": {
+      "Name": "Stalemate",
+      "When": "when the active side is not in Check and has no legal move",
+      "Prescribes": [
+        "Stalemate"
+      ]
+    },
+    "Movement": {
+      "Name": "Movement",
+      "When": "always",
+      "Prescribes": [
+        "FloorLayer"
+      ]
+    },
+    "RigidBody": {
+      "Name": "RigidBody",
+      "When": "always",
+      "Prescribes": [
+        "Occupancy"
+      ]
+    },
+    "General": {
+      "Name": "General",
+      "When": "always",
+      "Prescribes": [
+        "WorldConsistency"
+      ]
+    },
+    "OptionalObjectUpdates": {
+      "Name": "OptionalObjectUpdates",
+      "When": "when the move changes a piece, the clock, the check record, or the match status",
+      "Prescribes": [
+        "UpdatePayload"
+      ]
+    },
+    "StatePersistence": {
+      "Name": "StatePersistence",
+      "When": "always",
+      "Prescribes": [
+        "SquareRecord"
+      ]
+    },
+    "PieceSprites": {
+      "Name": "PieceSprites",
+      "When": "always",
+      "Prescribes": [
+        "SpriteAppearance"
+      ]
+    },
+    "ChessNaming": {
+      "Name": "ChessNaming",
+      "When": "always",
+      "Prescribes": [
+        "InstanceIdentity"
+      ]
+    },
+    "ActionValidity": {
+      "Name": "ActionValidity",
+      "When": "when the player declares an action",
+      "Prescribes": [
+        "ActionAcceptance"
+      ]
+    },
+    "Routing": {
+      "Name": "Routing",
+      "When": "when deciding whether to escalate the move",
+      "Prescribes": [
+        "RoutingDecision"
+      ]
+    },
+    "TextStyle": {
+      "Name": "TextStyle",
+      "When": "always",
+      "Prescribes": [
+        "PlayerViewMarkup"
+      ]
+    },
+    "Narration": {
+      "Name": "Narration",
+      "When": "always",
+      "Prescribes": [
+        "NarrationDetail"
+      ]
+    }
   },
   "InitialMessage": "Welcome to chess! You control both White and Black, alternating turns. White moves first. Issue moves in algebraic form ('e2 to e4', 'Nf3') or plain language ('move the black pawn forward').\n",
   "Objects": {
@@ -62,7 +527,19 @@
     "ChessClock": {
       "z_index": 0,
       "in_grid": false,
-      "state": "Active side: White; fullmove: 1; White in check: no; Black in check: no; game status: in progress",
+      "state": "Active side: White; fullmove: 1",
+      "sprite_description": ""
+    },
+    "CheckStatus": {
+      "z_index": 0,
+      "in_grid": false,
+      "state": "White in check: no; Black in check: no",
+      "sprite_description": ""
+    },
+    "MatchStatus": {
+      "z_index": 0,
+      "in_grid": false,
+      "state": "game status: in progress",
       "sprite_description": ""
     },
     "WinCondition": {
