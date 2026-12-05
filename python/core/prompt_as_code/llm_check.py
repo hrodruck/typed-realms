@@ -36,7 +36,7 @@ from core.llm.usage import LLMUsage
 logger = logging.getLogger("core.prompt_as_code")
 
 ANALYSIS_PROMPT_VERSION = "1"
-READ_PRESCRIBE_VERSION = "1"
+READ_PRESCRIBE_VERSION = "2"
 ENTAILMENT_VERSION = "2"
 SCHEMA_VERSION = 1
 
@@ -59,24 +59,26 @@ Copy invariant and sentence exactly from the material above.
 If nothing contradicts or weakens an invariant, return {{"findings": []}}.
 """
 
-READ_PRESCRIBE_PROMPT = """You classify mentions in one rule of a natural-language game program.
-You do not rewrite the rule. You do not invent names or sentences.
-A prescription writes that concept or that object's state. A read only consults the name.
-Classify every mention of a listed name in Text and When.
+READ_PRESCRIBE_PROMPT = """You check one rule of a natural-language game program.
+You do not rewrite the rule. You do not invent sentences.
+A sentence writes when following it changes some state of the world after the turn.
+Which sentences, if followed, change some state after the turn that this rule's owned concepts do not cover?
+For each, copy the sentence exactly from When or Text, and name what it writes: a concept from the glossary if one fits, otherwise the object or state in the rule's words.
 
 Rule: {rule}
 When: {when}
 Text:
 {text}
 
-Names:
-{names}
+Owned concepts:
+{owned}
+
+Glossary:
+{glossary}
 
 Reply with one JSON object and nothing else:
-{{"mentions": [{{"name": "one name from Names", "relation": "read", "sentence": "verbatim sentence from Text or When"}}]}}
-relation is "read" or "prescription".
-Copy name exactly from Names. Copy sentence exactly from Text or When.
-If none of those names are mentioned, return {{"mentions": []}}.
+{{"writes": [{{"sentence": "verbatim sentence from When or Text", "writes": "what that sentence writes"}}]}}
+If none, return {{"writes": []}}.
 """
 
 ENTAILMENT_PROMPT = """You check whether rule text guarantees one invariant of a concept.
@@ -341,31 +343,37 @@ def plan_rule_units(level: Mapping[str, Any], model: str) -> list[tuple[Analysis
 
 
 def plan_read_units(level: Mapping[str, Any], model: str) -> list[tuple[AnalysisUnit, str]]:
-    """Each rule that mentions a concept or object, keyed without asking the model who owns it."""
+    """One unit per rule. The key is that rule's text, the concepts it owns, and the glossary."""
     from .check import object_writers
 
     behaviors = _dict(level.get("Behaviors", level.get("behaviors")))
     glossary = _dict(level.get("Glossary", level.get("glossary")))
     contracts = _dict(level.get("RuleContracts", level.get("rule_contracts")))
-    objects = list(_dict(level.get("Objects", level.get("objects"))))
     writers = object_writers(level)
+    glossary_ref = [
+        {"name": str(name), "definition": str(entry.get("definition") or "")}
+        for name, entry in glossary.items()
+        if isinstance(entry, dict)
+    ]
     planned: list[tuple[AnalysisUnit, str]] = []
     for rule, raw in behaviors.items():
-        if not isinstance(raw, str):
+        if not isinstance(raw, str) or not raw.strip():
             continue
         contract = contracts.get(rule) if isinstance(contracts.get(rule), dict) else {}
         when = _when(contract)
-        names = _mentioned_names(when, raw, list(glossary), objects)
-        if not names:
-            continue
-        owned: list[str] = []
+        owned_names: list[str] = []
         for name in _prescribes(contract):
-            if name not in owned:
-                owned.append(name)
+            if name not in owned_names:
+                owned_names.append(name)
         for obj, rules in writers.items():
-            if str(rule) in rules and obj not in owned:
-                owned.append(obj)
-        material = {"when": when, "text": raw, "names": names, "owned": owned}
+            if str(rule) in rules and obj not in owned_names:
+                owned_names.append(obj)
+        material = {
+            "when": when,
+            "text": raw,
+            "owned": [_owned_entry(name, glossary) for name in owned_names],
+            "glossary": glossary_ref,
+        }
         unit = AnalysisUnit("read_vs_prescribe", (str(rule),), material)
         planned.append((
             unit,
@@ -1058,78 +1066,110 @@ def _filter_entailment(rule: str, material: Mapping[str, Any], reply: str) -> li
     return [LlmFinding(concept, concept, invariant, "", explanation, "warning")]
 
 
+def _owned_entry(name: str, glossary: Mapping[str, Any]) -> dict[str, Any]:
+    entry = glossary.get(name) if isinstance(glossary.get(name), dict) else {}
+    return {
+        "name": name,
+        "definition": str(entry.get("definition") or ""),
+        "invariants": _invariants(entry) if entry else [],
+    }
+
+
+def _coverage_owned_text(owned: Any) -> str:
+    if not isinstance(owned, list) or not owned:
+        return "(none)"
+    lines: list[str] = []
+    for item in owned:
+        if isinstance(item, str):
+            lines.append(f"- {item}")
+            continue
+        if not isinstance(item, dict):
+            continue
+        name = str(item.get("name") or "")
+        definition = str(item.get("definition") or "")
+        lines.append(f"- {name}: {definition}" if definition else f"- {name}")
+        for bullet in item.get("invariants") or []:
+            lines.append(f"  - {bullet}")
+    return "\n".join(lines) or "(none)"
+
+
+def _coverage_glossary_text(glossary: Any) -> str:
+    if not isinstance(glossary, list) or not glossary:
+        return "(none)"
+    lines: list[str] = []
+    for item in glossary:
+        if not isinstance(item, dict):
+            continue
+        name = str(item.get("name") or "")
+        definition = str(item.get("definition") or "")
+        lines.append(f"- {name}: {definition}" if definition else f"- {name}")
+    return "\n".join(lines) or "(none)"
+
+
+def _owned_names(material: Mapping[str, Any]) -> set[str]:
+    names: set[str] = set()
+    for item in material.get("owned") or []:
+        if isinstance(item, dict):
+            name = str(item.get("name") or "")
+        else:
+            name = str(item or "")
+        if name:
+            names.add(name)
+    return names
+
+
 def _read_prompt(rule: str, material: Mapping[str, Any]) -> str:
-    names = material.get("names") or []
     return READ_PRESCRIBE_PROMPT.format(
         rule=rule,
         when=material.get("when") or "always",
         text=material.get("text") or "",
-        names="\n".join(f"- {name}" for name in names) or "(none)",
+        owned=_coverage_owned_text(material.get("owned")),
+        glossary=_coverage_glossary_text(material.get("glossary")),
     )
 
 
 def _filter_mentions(rule: str, material: Mapping[str, Any], reply: str) -> list[LlmFinding]:
-    """Keep classifications whose name and sentence are copied from the rule. Relation lives in invariant."""
+    """Keep writes whose sentence is a verbatim substring of When or Text."""
     parsed = parse_json_object(reply or "")
-    rows = parsed.get("mentions") if isinstance(parsed, dict) else None
+    rows = parsed.get("writes") if isinstance(parsed, dict) else None
     if not isinstance(rows, list):
         return []
     source = f"{material.get('when') or ''}\n{material.get('text') or ''}"
-    allowed = {str(name) for name in (material.get("names") or [])}
     kept: list[LlmFinding] = []
+    seen: set[tuple[str, str]] = set()
     for row in rows:
         if not isinstance(row, dict):
             continue
-        name = str(row.get("name") or "")
         sentence = str(row.get("sentence") or "")
-        relation = str(row.get("relation") or "").strip().lower()
-        if name not in allowed or relation not in {"read", "prescription"}:
+        target = str(row.get("writes") or "").strip()
+        if not target or not sentence or sentence not in source:
             continue
-        if not sentence or sentence not in source:
+        key = (target, sentence)
+        if key in seen:
             continue
-        if not re.search(rf"(?<![A-Za-z0-9_]){re.escape(name)}(?![A-Za-z0-9_])", sentence):
-            continue
-        kept.append(LlmFinding(rule, name, relation, sentence, relation, "warning"))
+        seen.add(key)
+        kept.append(LlmFinding(rule, target, "", sentence, "", "warning"))
     return kept
 
 
 def _ownership_report(
     rule: str, classified: list[LlmFinding], material: Mapping[str, Any]
 ) -> list[LlmFinding]:
-    """Unowned prescriptions, and reads of a name the deterministic checker says this rule owns."""
-    owned = {str(name) for name in (material.get("owned") or [])}
+    """Drop a write the rule's owned concepts already cover. A read is never a violation."""
+    owned = _owned_names(material)
     reported: list[LlmFinding] = []
     for item in classified:
-        if item.invariant == "prescription" and item.concept not in owned:
-            reported.append(LlmFinding(
-                rule,
-                item.concept,
-                "prescription",
-                item.sentence,
-                f"Prescribes {item.concept}, which this rule does not own.",
-                "warning",
-            ))
-        elif item.invariant == "read" and item.concept in owned:
-            reported.append(LlmFinding(
-                rule,
-                item.concept,
-                "read",
-                item.sentence,
-                f"Classified as a read, but this rule owns {item.concept}.",
-                "warning",
-            ))
-    return reported
-
-
-def _mentioned_names(when: str, text: str, concepts: Sequence[str], objects: Sequence[str]) -> list[str]:
-    blob = f"{when}\n{text}"
-    names: list[str] = []
-    for name in list(concepts) + list(objects):
-        if name in names:
+        if item.concept in owned:
             continue
-        if re.search(rf"(?<![A-Za-z0-9_]){re.escape(str(name))}(?![A-Za-z0-9_])", blob):
-            names.append(str(name))
-    return names
+        reported.append(LlmFinding(
+            rule,
+            item.concept,
+            "",
+            item.sentence,
+            f"Writes {item.concept}, which the concepts this rule owns do not cover.",
+            "warning",
+        ))
+    return reported
 
 
 def _prompt(rule: str, material: Mapping[str, Any]) -> str:

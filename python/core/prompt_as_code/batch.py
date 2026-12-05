@@ -108,8 +108,8 @@ def batch_prompt(kind: str, numbered: Sequence[tuple[str, tuple]]) -> str:
     elif kind == "read_vs_prescribe":
         body = _read_body(numbered)
         shape = (
-            '{"units": [{"id": "u1", "mentions": [{"name": "from that unit\'s Names", '
-            '"relation": "read", "sentence": "verbatim sentence from that unit"}]}]}'
+            '{"units": [{"id": "u1", "writes": [{"sentence": "verbatim sentence from that unit", '
+            '"writes": "what that sentence writes"}]}]}'
         )
     else:
         body = _rule_body(numbered)
@@ -158,17 +158,24 @@ def _rule_body(numbered: Sequence[tuple[str, tuple]]) -> str:
 
 
 def _read_body(numbered: Sequence[tuple[str, tuple]]) -> str:
+    from .llm_check import _coverage_glossary_text, _coverage_owned_text
+
+    glossary = "(none)"
+    if numbered:
+        glossary = _coverage_glossary_text(numbered[0][1][0].material.get("glossary"))
     blocks = [
-        "Classify every mention of a listed name in that unit's Text and When. "
-        "A prescription writes that concept or that object's state. A read only consults the name. "
-        "Copy name and sentence exactly. relation is \"read\" or \"prescription\". "
-        "If none of the names are mentioned, mentions is []."
+        "A sentence writes when following it changes some state of the world after the turn. "
+        "For each unit, which sentences, if followed, change some state after the turn that "
+        "the unit's owned concepts do not cover? "
+        "Copy each sentence exactly from that unit's When or Text. "
+        "Name what it writes: a concept from the glossary if one fits, otherwise the object or state in the rule's words. "
+        "If none, writes is [].",
+        "Glossary:",
+        glossary,
     ]
     for unit_id, item in numbered:
         unit = item[0]
         material = unit.material
-        names = material.get("names") or []
-        listed = "\n".join(f"- {name}" for name in names) or "(none)"
         blocks.append(
             "\n".join([
                 f"### {unit_id}",
@@ -176,8 +183,8 @@ def _read_body(numbered: Sequence[tuple[str, tuple]]) -> str:
                 f"When: {material.get('when') or 'always'}",
                 "Text:",
                 str(material.get("text") or ""),
-                "Names:",
-                listed,
+                "Owned concepts:",
+                _coverage_owned_text(material.get("owned")),
             ])
         )
     return "\n\n".join(blocks)
@@ -242,7 +249,7 @@ def verdict_ok(kind: str, obj: Any) -> bool:
     if kind == "rule":
         return isinstance(obj.get("findings"), list)
     if kind == "read_vs_prescribe":
-        return isinstance(obj.get("mentions"), list)
+        return isinstance(obj.get("writes"), list)
     if kind == "invariant_entailment":
         has_quote = isinstance(obj.get("sentence"), str) or isinstance(obj.get("sentences"), list)
         return isinstance(obj.get("guaranteed"), bool) and has_quote
