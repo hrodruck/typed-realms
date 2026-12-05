@@ -191,6 +191,26 @@ def test_when_near_miss_and_terms_in_when_text():
     assert not any("close to the static guard" in item.message for item in findings)
 
 
+def test_a_mentioned_concept_does_not_need_an_owner():
+    level = _level()
+    level["Glossary"]["Witness"] = {
+        "definition": "a witness",
+        "role": "notes",
+        "invariants": ["A witness stays."],
+    }
+    level["Behaviors"]["Removal"] = "See Capture and leave a Remnant. A Witness watches."
+    findings = check_level(level)
+    assert not any(item.where == "Witness" and item.severity == "error" for item in findings)
+    assert not any(item.where == "Witness" and "Dead concept" in item.message for item in findings)
+    level["RuleContracts"]["Capture"]["Prescribes"] = ["Capture", "Witness"]
+    level["Behaviors"]["Removal"] = "See Capture and leave a Remnant."
+    findings = check_level(level)
+    assert not any(item.where == "Witness" and "Dead concept" in item.message for item in findings)
+    level["RuleContracts"]["Capture"]["Prescribes"] = ["Capture"]
+    findings = check_level(level)
+    assert any(item.where == "Witness" and item.severity == "warning" and "Dead concept" in item.message for item in findings)
+
+
 def test_alias_dead_concept_closed_list_and_rule_name():
     level = _level()
     level["Glossary"]["ActiveSide"] = {
@@ -214,7 +234,7 @@ def test_alias_dead_concept_closed_list_and_rule_name():
     messages = [item.message for item in findings]
     assert any("side to move line" in message and "SideToMoveLine" in message for message in messages)
     assert any("ActiveSede" in message for message in messages)
-    assert any(item.where == "Unused" and "No rule prescribes" in item.message for item in findings)
+    assert any(item.where == "Unused" and "Dead concept" in item.message for item in findings)
     assert any(item.where == "Palette" and "closed list" in item.message for item in findings)
     assert any("mentions rule Capture" in item.message for item in findings)
 

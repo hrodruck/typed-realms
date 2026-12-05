@@ -147,10 +147,12 @@ def check_level(level: Mapping[str, Any]) -> list[Finding]:
                 f"Prescribed by more than one rule ({joined}).",
             ))
         mentioned = _mentioned(name, behaviors, contracts)
+        # Prescribes counts as a mention. A concept with no owner is allowed
+        # when some rule's When or Text names it.
         if not owners and not mentioned:
             findings.append(Finding(
                 "warning", name,
-                "No rule prescribes or mentions this concept.",
+                "Dead concept. No rule names it in When, Text, or Prescribes.",
             ))
         definition = ""
         if isinstance(entry, dict) and isinstance(entry.get("definition"), str):
