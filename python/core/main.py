@@ -1835,7 +1835,18 @@ async def sync_session_levels(
     entry["last_activity"] = time.time()
 
     registered, failed = register_library_levels(orchestrator.session, body.levels)
-    return LevelSyncResponse(registered=registered, failed=failed)
+    overlay = orchestrator.session.get_registered_levels()
+    from .prompt_as_code.check import finding_records
+
+    return LevelSyncResponse(
+        registered=registered,
+        failed=failed,
+        checker=[
+            {"level_name": name, "findings": finding_records(overlay[name])}
+            for name in registered
+            if name in overlay
+        ],
+    )
 
 
 @app.post("/levels/play-from-start", response_model=PlayFromStartResponse)
@@ -1910,7 +1921,11 @@ async def register_session_level(
     ok = orchestrator.session.register_level(name, record)
     if not ok:
         raise HTTPException(status_code=400, detail="Failed to register level.")
-    return LevelRegisterResponse(ok=True, level_name=name)
+    from .prompt_as_code.check import finding_records
+
+    return LevelRegisterResponse(
+        ok=True, level_name=name, checker=finding_records(record)
+    )
 
 
 @app.post("/sessions/{session_id}/level/apply")
@@ -1959,14 +1974,21 @@ async def apply_level(
             content=BehaviorsRejectedResponse(detail=detail).model_dump(),
         )
 
-    # All checks passed — apply
-    orchestrator.session.apply_level_data(level_record(body, normalized_behaviors))
+    # All checks passed — apply. Checker notes are reported; they do not reject the save.
+    record = level_record(body, normalized_behaviors)
+    orchestrator.session.apply_level_data(record)
 
     # Editor apply replaces the live level — show its intro as the player-facing narrative.
     entry["last_narrative"] = body.InitialMessage or ""
     orchestrator._last_response_text = ""
 
-    return {"ok": True, "level_name": orchestrator.session.current_level_name or ""}
+    from .prompt_as_code.check import finding_records
+
+    return {
+        "ok": True,
+        "level_name": orchestrator.session.current_level_name or "",
+        "checker": finding_records(record),
+    }
 
 
 _assistant_clients: Dict[str, CelerisClient] = {}

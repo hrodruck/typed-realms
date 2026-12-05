@@ -5,7 +5,9 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from core.prompt_as_code.check import check_level, check_paths, main, object_writers
+import pytest
+
+from core.prompt_as_code.check import check_level, check_paths, finding_records, main, object_writers
 
 LEVELS = Path(__file__).resolve().parents[1] / "levels"
 
@@ -150,6 +152,51 @@ def test_alias_dead_concept_closed_list_and_rule_name():
     assert any(item.where == "Unused" and "No rule prescribes" in item.message for item in findings)
     assert any(item.where == "Palette" and "closed list" in item.message for item in findings)
     assert any("mentions rule Capture" in item.message for item in findings)
+
+
+@pytest.mark.asyncio
+async def test_register_reports_checker_findings_and_still_saves(monkeypatch: pytest.MonkeyPatch):
+    from httpx import ASGITransport, AsyncClient
+
+    import core.main as main_module
+    from core.api.behaviors_moderation import ModerationResult
+
+    monkeypatch.setattr(main_module, "GAME_CLIENT_TOKEN", None)
+
+    async def approve(behaviors, on_usage=None):
+        return ModerationResult(approved=True, reason="")
+
+    monkeypatch.setattr(main_module, "moderate_behaviors", approve)
+    body = {
+        "level_name": "checker_room",
+        "Behaviors": {
+            "Checkmate": "Set MatchStatus.state to 'checkmate'.",
+            "Stalemate": "Set MatchStatus.state to 'stalemate'.",
+        },
+        "Objects": {
+            "PlayerBody": {"z_index": 500, "in_grid": True, "state": "ok", "sprite_description": "knight"},
+            "Floor": {"z_index": 10, "in_grid": True, "state": "stone", "sprite_description": "floor"},
+            "MatchStatus": {"z_index": 0, "in_grid": False, "state": "in progress", "sprite_description": ""},
+        },
+        "Grid": [["Floor;PlayerBody", "Floor"]],
+        "InitialMessage": "Room.",
+        "PlayerInstructions": "",
+        "Entrypoint": False,
+        "Glossary": {},
+        "RuleContracts": {
+            "Checkmate": {"When": "always", "Prescribes": []},
+            "Stalemate": {"When": "always", "Prescribes": []},
+        },
+    }
+    transport = ASGITransport(app=main_module.app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        sid = (await client.post("/sessions")).json()["session_id"]
+        response = await client.post(f"/sessions/{sid}/levels/register", json=body)
+    assert response.status_code == 200, response.text
+    payload = response.json()
+    assert payload["ok"] is True
+    assert any(item["where"] == "MatchStatus" and item["severity"] == "error" for item in payload["checker"])
+    assert finding_records(body)[0]["where"] == "MatchStatus"
 
 
 def test_cli_exits_nonzero_only_for_errors(tmp_path: Path):

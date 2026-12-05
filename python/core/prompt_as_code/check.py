@@ -157,6 +157,14 @@ def check_level(level: Mapping[str, Any]) -> list[Finding]:
     return _sorted(findings, rules, list(glossary), list(object_table))
 
 
+def finding_records(level: Mapping[str, Any]) -> list[dict[str, str]]:
+    """Checker notes as plain dicts for an API response. Never rejects a save."""
+    return [
+        {"severity": item.severity, "where": item.where, "message": item.message}
+        for item in check_level(level)
+    ]
+
+
 def check_paths(paths: Sequence[str | Path]) -> dict[str, list[Finding]]:
     reports: dict[str, list[Finding]] = {}
     for raw in paths:
