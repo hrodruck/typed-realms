@@ -114,6 +114,46 @@ async def test_llm_log_writes_call_timings_and_tick_fields(tmp_path, monkeypatch
     assert totals["reasoning_tokens"] == "11"  # 0 + 8 + 3
 
 
+def test_fal_image_charge_lands_in_the_session_totals(tmp_path, monkeypatch):
+    monkeypatch.setattr("core.headless.paths.LLM_LOGS_DIR", tmp_path)
+    from core.logging.llm_interactions import record_paid_call
+
+    record_paid_call(
+        source="sprite_fal",
+        model="fal-ai/flux-2",
+        provider="fal",
+        session_id="play-1",
+        cost_usd=0.012,
+        cost_status="priced",
+        images=1,
+        note="per successful image; FAL did not report failed attempts as billed",
+    )
+    record_paid_call(
+        source="sprite_fal",
+        model="fal-ai/flux-2",
+        provider="fal",
+        session_id="play-1",
+        cost_usd=0.0,
+        cost_status="not_billed",
+        images=0,
+        error="HTTP 500",
+        note="no image returned; FAL did not report this attempt as billed",
+    )
+    totals = _meta_map(_read(tmp_path / "play-1" / "usage_totals.txt"))
+    assert totals["images"] == "1"
+    assert totals["cost_usd"] == "0.01200000"
+    assert totals["calls"] == "1"
+    ledger = (tmp_path / "costs.jsonl").read_text(encoding="utf-8").strip().splitlines()
+    assert len(ledger) == 2
+    import json
+    priced = json.loads(ledger[0])
+    skipped = json.loads(ledger[1])
+    assert priced["cost_usd"] == 0.012
+    assert priced["images"] == 1
+    assert skipped["cost_status"] == "not_billed"
+    assert skipped["cost_usd"] == 0.0
+
+
 def test_llm_log_writes_null_tokens_when_usage_is_missing_or_estimated(tmp_path, monkeypatch):
     monkeypatch.setattr("core.headless.paths.LLM_LOGS_DIR", tmp_path)
     sid = "null-usage"

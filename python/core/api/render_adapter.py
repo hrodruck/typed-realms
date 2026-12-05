@@ -69,17 +69,23 @@ def build_render_state(
     sprite_high_urls: dict[str, str] = {}
 
     if get_sprite_manager is not None:
+        from core.sprites.sprite_manager import bind_sprite_session, reset_sprite_session
+
         mgr = get_sprite_manager()
-        for obj_name, obj in (objects or {}).items():
-            desc = obj.get("sprite_description", "") if isinstance(obj, dict) else getattr(obj, "sprite_description", "")
-            if desc and str(desc).strip():
-                # A designer-picked sprite needs no generation (see core/sprites/preview.py).
-                if pick_paths_for(obj) is None:
-                    mgr.ensure(obj_name, str(desc))
-                # Future endpoints will be /sessions/{id}/sprites/{name}/64 and /256
-                # For now we emit the planned shape so the contract and client can evolve.
-                sprite_urls[obj_name] = f"/sessions/{session_id}/sprites/{obj_name}/64"
-                sprite_high_urls[obj_name] = f"/sessions/{session_id}/sprites/{obj_name}/256"
+        session_token = bind_sprite_session(session_id)
+        try:
+            for obj_name, obj in (objects or {}).items():
+                desc = obj.get("sprite_description", "") if isinstance(obj, dict) else getattr(obj, "sprite_description", "")
+                if desc and str(desc).strip():
+                    # A designer-picked sprite needs no generation (see core/sprites/preview.py).
+                    if pick_paths_for(obj) is None:
+                        mgr.ensure(obj_name, str(desc))
+                    # Future endpoints will be /sessions/{id}/sprites/{name}/64 and /256
+                    # For now we emit the planned shape so the contract and client can evolve.
+                    sprite_urls[obj_name] = f"/sessions/{session_id}/sprites/{obj_name}/64"
+                    sprite_high_urls[obj_name] = f"/sessions/{session_id}/sprites/{obj_name}/256"
+        finally:
+            reset_sprite_session(session_token)
 
     state = RenderState(
         session_id=session_id,

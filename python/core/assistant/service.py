@@ -417,6 +417,17 @@ async def run_assistant(
         except Exception:
             pass
         quota.record(result.usage)
+        try:
+            from core.logging.llm_interactions import record_paid_call
+
+            record_paid_call(
+                source="level_assistant",
+                model=model,
+                usage=result.usage,
+                provider=getattr(client, "provider", None),
+            )
+        except Exception:
+            pass
         return result.text
 
     raw = await ask(messages)

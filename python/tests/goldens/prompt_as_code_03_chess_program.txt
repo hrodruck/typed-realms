@@ -23,7 +23,7 @@ The playable board is the interior 8x8, grid rows 1-8 and cols 1-8, inside the W
 
 ### Rule DirectionLanguage
 When: when the command names a direction in natural language
-The words forward, ahead, and up-the-board mean Forward for the side that is moving. Do not use White's Forward for a Black piece. For White, Forward increases the chess rank, from 1 toward 8, and decreases the grid row. For Black, Forward decreases the chess rank, from 8 toward 1, and increases the grid row. White Forward and Black Forward point to opposite ends of the board. A diagonal Forward step uses that same Forward and one file to the side. Natural-language north points toward Black's back rank: it is Forward for White and backward for Black. The words north, south, east, and west name directions on the board. North is not automatically Forward.
+The words forward, ahead, and up-the-board mean Forward for the side that is moving. Do not use White's Forward for a Black piece. For White, Forward increases the chess rank, from 1 toward 8, and decreases the grid row. For Black, Forward decreases the chess rank, from 8 toward 1, and increases the grid row. White Forward and Black Forward point to opposite ends of the board. A diagonal Forward step uses that same Forward and one file to the side. Natural-language north points toward Black's back rank: it is Forward for White and backward for Black. The words north, south, east, and west name directions on the board.
 
 ### Rule Pawn
 When: when the moved piece is a Pawn
@@ -50,12 +50,12 @@ When: when the moved piece is a King
 A king moves exactly 1 square in any direction, orthogonal or diagonal. A king cannot move into check. Castling is allowed if the king and the chosen rook have not moved, no pieces stand between them, the king is not in check, and the king does not pass through or land on an attacked square. When castling, the king shifts 2 toward the rook, and the rook jumps to the other side of the king.
 
 ### Rule Capture
-When: when a piece enters another piece's square
+When: when a piece lands on a square occupied by an enemy piece
 No piece may move onto a square occupied by an enemy king. Do not remove the king from the Grid. A king is never captured, and no piece enters the enemy king's square. When a piece lands on a square occupied by an enemy piece that is not the king, remove the captured instance from that Grid cell, set that captured object's in_grid to false, and set its state to captured by White or Black. The moving piece occupies the destination cell.
 
 ### Rule Check
-When: when an enemy piece threatens a king
-If a king is under attack by an enemy piece with a legal next move to the king square, set CheckStatus.state so that color's record is 'in check: yes', and update that king's state so it mentions in check. Otherwise set that color's record to 'in check: no'.
+When: after every accepted move
+After every accepted move, judge White's king and Black's king separately. A king is under attack when an enemy piece's movement reaches that king's square, even if that enemy piece is pinned. If that king is under attack, set CheckStatus.state so that color's record is 'in check: yes', and update that king's state so it mentions in check. If that king is not under attack, set that color's record to 'in check: no'.
 
 ### Rule Checkmate
 When: when a king is in Check and no legal move removes that Check
@@ -93,7 +93,7 @@ Each physical chess piece is its own object entry in Objects. Multiple white paw
 
 ### Rule ActionValidity
 When: when the player declares an action
-Accept a command only when it is one legal move for the active side. Reject any other command. A rejected command spends no roll. If every action in the command is rejected, nothing changes on this turn: no piece moves, and Player View only says why it cannot be done.
+Accept a command only when it is one legal move for the active side. Reject any other command. A rejected command spends no roll. A rejected command changes nothing: no piece moves, and Player View only says why it cannot be done.
 
 ### Rule Routing
 When: when deciding whether to escalate the move

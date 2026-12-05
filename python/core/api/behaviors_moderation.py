@@ -184,6 +184,17 @@ async def moderate_behaviors(
             ) from e
         if on_usage is not None:
             on_usage(usage or estimate_usage(model, prompt, text))
+        try:
+            from core.logging.llm_interactions import record_paid_call
+
+            record_paid_call(
+                source="moderation",
+                model=model,
+                usage=usage or estimate_usage(model, prompt, text),
+                provider="celeris",
+            )
+        except Exception:
+            pass
         return text
 
     prompt = base_prompt
