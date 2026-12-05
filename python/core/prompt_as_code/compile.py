@@ -34,14 +34,7 @@ _TURN_GUARDS = {
 _PROSE_FIELDS = ("definition", "role", "definition_en", "role_en")
 _LIST_FIELDS = ("invariants", "invariants_en")
 
-_PROGRAM_INTRO = (
-    "### Program\n"
-    "This is the whole program for this call. A rule is inert outside its When. "
-    'When "always" means the rule is always active. '
-    "A concept is not a closed list of values; the world may hold instances the text never names. "
-    "Only the owner of a concept may prescribe it. Any other rule may read it and must preserve "
-    "its invariants."
-)
+_TERMS_HEADER = "### Terms"
 
 _PLAIN_INTRO = (
     "### Program\n"
@@ -98,23 +91,19 @@ def compile_program(
 
     concepts = _renamed_glossary(concepts, config.rename)
     kept = _kept_rules(rules, contract_map, mode=mode, config=config)
-    if config.show_headers:
-        blocks = [_PROGRAM_INTRO]
-    else:
-        blocks = [
-            "### Program\n"
-            "This is the whole program for this call. A concept is not a closed list of values; "
-            "the world may hold instances the text never names."
-        ]
-    declared: set[str] = set()
-    names = list(concepts)
-    for name, quando, prescribes, text in kept:
-        for concept in _needs(name, quando, prescribes, text, concepts):
-            _emit_concept(concept, concepts, names, declared, blocks, config, set())
-        blocks.append(_rule_block(name, quando, prescribes, text, config.show_headers))
-    if len(blocks) == 1:
+    blocks: list[str] = []
+    if concepts:
+        blocks.append(_terms_block(concepts, config.glossary_prose))
+    for name, quando, _prescribes, text in kept:
+        blocks.append(_rule_block(name, quando, text, config.show_headers))
+    if not blocks:
         blocks.append("(no rules)")
     return "\n\n".join(blocks) + "\n"
+
+
+def static_guard_phrases() -> frozenset[str]:
+    """Guards the compiler can decide without the turn. Empty means always."""
+    return frozenset(_ALWAYS | _NEVER | _TICK_GUARDS | _TURN_GUARDS) - {""}
 
 
 def cached_program(
@@ -209,82 +198,26 @@ def _prescribes(raw: Any) -> list[str]:
     return []
 
 
-def _needs(
-    rule_name: str,
-    quando: str,
-    prescribes: list[str],
-    text: str,
-    concepts: Mapping[str, dict[str, Any]],
-) -> list[str]:
-    needed: list[str] = []
+def _is_always(quando: str) -> bool:
+    return " ".join((quando or "").strip().lower().split()) in _ALWAYS
 
-    def add(name: str) -> None:
-        if name in concepts and name not in needed:
-            needed.append(name)
 
-    for name in prescribes:
-        add(name)
+def _terms_block(concepts: Mapping[str, dict[str, Any]], prose: str) -> str:
+    lines = [_TERMS_HEADER]
     for name, entry in concepts.items():
-        if entry.get("owner") == rule_name:
-            add(name)
-    for name in _mentions(f"{quando}\n{text}", list(concepts)):
-        add(name)
-    return needed
-
-
-def _emit_concept(
-    name: str,
-    concepts: Mapping[str, dict[str, Any]],
-    names: list[str],
-    declared: set[str],
-    blocks: list[str],
-    config: PromptAsCodeConfig,
-    stack: set[str],
-) -> None:
-    if name in declared or name in stack or name not in concepts:
-        return
-    stack.add(name)
-    entry = concepts[name]
-    prose = _prose_for_mentions(entry, config.glossary_prose)
-    for dep in _mentions(prose, names):
-        if dep != name:
-            _emit_concept(dep, concepts, names, declared, blocks, config, stack)
-    stack.remove(name)
-    if name in declared:
-        return
-    blocks.append(_concept_block(name, entry, config.glossary_prose))
-    declared.add(name)
-
-
-def _concept_block(name: str, entry: Mapping[str, Any], prose: str) -> str:
-    lines = [
-        f"### Concept {name}",
-        f"Definition: {_as_text(_prose_value(entry, 'definition', prose))}",
-        f"Role: {_as_text(_prose_value(entry, 'role', prose))}",
-    ]
-    invariants = _prose_list(entry, "invariants", prose)
-    if invariants:
-        lines.append("Invariants:")
-        lines.extend(f"- {item}" for item in invariants)
-    owner = entry.get("owner", "")
-    lines.append(f"Owner: {owner if isinstance(owner, str) else ''}")
+        definition = _as_text(_prose_value(entry, "definition", prose))
+        lines.append(f"- {name}: {definition}")
+        for item in _prose_list(entry, "invariants", prose):
+            lines.append(f"  - {item}")
     return "\n".join(lines)
 
 
-def _rule_block(
-    name: str, quando: str, prescribes: list[str], text: str, show_headers: bool
-) -> str:
-    body = text.strip()
-    if not show_headers:
-        return f"### Rule {name}\n{body}"
-    listed = ", ".join(prescribes)
-    return (
-        f"### Rule {name}\n"
-        f"Name: {name}\n"
-        f"When: {quando}\n"
-        f"Prescribes: {listed}\n"
-        f"Text:\n{body}"
-    )
+def _rule_block(name: str, quando: str, text: str, show_headers: bool) -> str:
+    lines = [f"### Rule {name}"]
+    if show_headers and not _is_always(quando):
+        lines.append(f"When: {quando}")
+    lines.append(text.strip())
+    return "\n".join(lines)
 
 
 def _renamed_glossary(
@@ -329,32 +262,6 @@ def _prose_list(entry: Mapping[str, Any], field: str, prose: str) -> list[str]:
     if not isinstance(raw, list):
         return []
     return [str(item).strip() for item in raw if str(item).strip()]
-
-
-def _prose_for_mentions(entry: Mapping[str, Any], prose: str) -> str:
-    parts = [
-        _as_text(_prose_value(entry, "definition", prose)),
-        _as_text(_prose_value(entry, "role", prose)),
-        " ".join(_prose_list(entry, "invariants", prose)),
-    ]
-    return "\n".join(parts)
-
-
-def _mentions(text: str, names: list[str]) -> list[str]:
-    if not text or not names:
-        return []
-    ordered = sorted(set(names), key=len, reverse=True)
-    pattern = re.compile(
-        "|".join(rf"(?<![A-Za-z0-9_]){re.escape(name)}(?![A-Za-z0-9_])" for name in ordered)
-    )
-    found: list[str] = []
-    seen: set[str] = set()
-    for match in pattern.finditer(text):
-        name = match.group(0)
-        if name not in seen:
-            seen.add(name)
-            found.append(name)
-    return found
 
 
 def _rule_pairs(behaviors: Mapping[str, Any] | None) -> list[tuple[str, str]]:

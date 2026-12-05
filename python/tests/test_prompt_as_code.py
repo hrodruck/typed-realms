@@ -86,10 +86,10 @@ def test_turn_prompt_is_deterministic_and_prefix_stops_at_the_command():
     assert first == second
     marker = "\n- Command: "
     assert first.split(marker, 1)[0] == other.split(marker, 1)[0]
-    assert first.index("### Program") < first.index(marker)
+    assert first.index("### Terms") < first.index(marker)
     assert "- Command: e2 to e4\n" in first
     assert "- Command: Nf3\n" in other
-    assert first.index("### Program") < first.index("\nData:\n")
+    assert first.index("### Terms") < first.index("\nData:\n")
     assert first.index("\nData:\n") < first.index("- Object Names:")
     assert first.index("- Object Names:") < first.index("- Objects:")
     assert first.index("- Objects:") < first.index("- Grid:")
@@ -186,32 +186,35 @@ def test_static_false_guards_are_dropped_and_dynamic_guards_stay():
     assert "still dropped" not in legacy
 
 
-def test_glossary_is_declared_once_next_to_first_use_and_headers_can_hide():
+def test_terms_come_before_rules_and_headers_can_hide():
     glossary = {
         "Remnant": {
-            "definition": "o que resta",
-            "role": "marcar o fato",
-            "owner": "Removal",
-            "invariants": ["uma entidade destruída deixa um Remnant"],
+            "definition": "what remains",
+            "role": "author note only",
+            "invariants": ["a destroyed thing leaves a Remnant"],
         },
         "Capture": {
-            "definition": "a tomada",
-            "role": "tirar a peça da casa",
-            "owner": "Capture",
-            "invariants": ["Captura não deixa um Remnant na casa."],
+            "definition": "a capture",
+            "role": "author note only",
+            "invariants": ["a capture does not leave a Remnant"],
         },
     }
     behaviors = {"Capture": "take the piece", "Removal": "leave a Remnant"}
     contracts = {
         "Capture": {"When": "always", "Prescribes": ["Capture"]},
-        "Removal": {"When": "always", "Prescribes": ["Remnant"]},
+        "Removal": {"When": "when something is taken", "Prescribes": ["Remnant"]},
     }
     program = compile_program(behaviors, glossary, contracts)
-    assert program.index("### Concept Remnant") < program.index("### Concept Capture")
-    assert program.index("### Concept Capture") < program.index("### Rule Capture")
-    capture_body = program[program.index("### Concept Capture") : program.index("### Rule Capture")]
-    assert "### Rule" not in capture_body
-    assert program.count("### Concept Remnant\n") == 1
+    assert program.startswith("### Terms\n")
+    assert program.index("- Remnant: what remains") < program.index("- Capture: a capture")
+    assert program.index("- Capture: a capture") < program.index("### Rule Capture")
+    assert "  - a destroyed thing leaves a Remnant" in program
+    assert "author note only" not in program
+    assert "Owner:" not in program
+    assert "Name:" not in program
+    assert "Prescribes:" not in program
+    assert "When: when something is taken" in program
+    assert "When: always" not in program
     hidden = compile_program(
         behaviors,
         glossary,
@@ -220,7 +223,7 @@ def test_glossary_is_declared_once_next_to_first_use_and_headers_can_hide():
     )
     assert "When:" not in hidden
     assert "take the piece" in hidden
-    assert "### Concept Remnant" in hidden
+    assert "- Remnant: what remains" in hidden
 
 
 def test_english_glossary_prose_is_opt_in_and_falls_back():
@@ -242,11 +245,12 @@ def test_english_glossary_prose_is_opt_in_and_falls_back():
         contracts,
         config=PromptAsCodeConfig(glossary_prose="en"),
     )
-    assert "Definition: pedra" in stored
+    assert "- Gem: pedra" in stored
     assert "a stone" not in stored
-    assert "Definition: a stone" in english
-    assert "Definition: pedra" not in english
-    assert "Role: papel" in english
+    assert "- Gem: a stone" in english
+    assert "- Gem: pedra" not in english
+    assert "papel" not in english
+    assert "  - fica no mundo" in english
 
 
 def test_chess_program_snapshot_and_declaration_order():
@@ -255,28 +259,28 @@ def test_chess_program_snapshot_and_declaration_order():
     level = _level("03_chess")
     for name in level["behaviors"]:
         assert f"### Rule {name}\n" in program
-    assert "Name: Capture" in program
+    assert "Name:" not in program
+    assert "Prescribes:" not in program
+    assert "Owner:" not in program
     assert "When: when the active side is White" in program
+    assert "When: always" not in program
     assert "### Rule Removal" not in program
-    assert "Remnant" not in program
     assert "### Rule SideToMove" in program
     assert "'White to move.'" in program
     clock_rule = program.split("### Rule ChessTurnSystem\n", 1)[1].split("\n### ", 1)[0]
     assert "White to move." not in clock_rule
-    forward = program.index("### Concept Forward")
-    direction = program.index("### Rule DirectionLanguage")
-    pawn = program.index("### Rule Pawn")
-    assert forward < direction < pawn
-    assert "decreases the grid row" in program[forward:direction]
-    assert "grid row" not in program[direction:pawn]
-    assert program.index("### Concept Knight") < program.index("### Concept Square")
-    assert program.index("### Concept Square") < program.index("### Rule ChessBoard")
-    assert program.count("### Concept ActiveSide\n") == 1
+    assert program.index("### Terms") < program.index("### Rule ")
+    assert program.index("- Forward:") < program.index("### Rule DirectionLanguage")
+    assert "decreases the grid row" in program
+    direction = program.split("### Rule DirectionLanguage\n", 1)[1].split("\n### ", 1)[0]
+    assert "grid row" not in direction
+    assert program.index("- Square:") < program.index("- Knight:")
+    assert program.count("- ActiveSide:") == 1
     assert "overrides" not in program.lower()
     prompt = _turn(level, "e2 to e4")
     assert prompt == GOLDEN_PROMPT.read_text(encoding="utf-8")
     assert "You are a fast, strict roguelike state updater" not in prompt
-    assert "### Program" in prompt
+    assert "### Terms" in prompt
     assert "- Command: e2 to e4\n" in prompt
     assert "- RandomData: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]\n" in prompt
 
@@ -288,8 +292,8 @@ def test_chain_mode_adds_next_actions_and_keeps_a_stable_program_for_chess():
     assert "### Next Actions" in tick
     assert "### Next Actions" not in turn
     assert "first atomic action" in tick
-    turn_program = turn[turn.index("### Program") : turn.index("\nData:\n")]
-    tick_program = tick[tick.index("### Program") : tick.index("\nData:\n")]
+    turn_program = turn[turn.index("### Terms") : turn.index("\nData:\n")]
+    tick_program = tick[tick.index("### Terms") : tick.index("\nData:\n")]
     assert turn_program == tick_program
 
 
@@ -335,8 +339,9 @@ def test_flag_selects_the_builder_and_chess_glossary_survives_a_return(monkeypat
     session.load_level("01_treasure_dungeon")
     assert session._restore_room_state("03_chess") is True
     chess = session.build_turn_prompt("e2 to e4")
-    assert "### Concept Capture" in chess
-    assert "Name: ChessCore" in chess
+    assert "- Capture:" in chess
+    assert "### Rule ChessCore" in chess
+    assert "Name:" not in chess
     assert "- Command: e2 to e4\n" in chess
 
 
@@ -349,7 +354,9 @@ def test_editor_save_round_trip_keeps_glossary_and_contracts(session):
     assert again["Glossary"] == snap["Glossary"]
     assert again["RuleContracts"] == snap["RuleContracts"]
     echoed = LevelSnapshotResponse(**again).model_dump()
-    assert echoed["Glossary"]["Forward"]["owner"] == "DirectionLanguage"
+    assert "owner" not in echoed["Glossary"]["Forward"]
+    assert echoed["Glossary"]["Forward"]["invariants"]
+    assert echoed["RuleContracts"]["DirectionLanguage"]["Prescribes"] == ["Forward"]
     assert echoed["RuleContracts"]["SideToMove"]["When"] == "always"
     assert "Removal" not in echoed["Behaviors"]
 

@@ -34,7 +34,6 @@
     "ChessTurn": {
       "definition": "A turn in this room is one legal chess move by the active side.",
       "role": "Says what a turn contains.",
-      "owner": "ChessCore",
       "invariants": [
         "A turn is exactly one move, and that move belongs to the active side.",
         "The other side does not move in the same turn."
@@ -43,7 +42,6 @@
     "ActiveSide": {
       "definition": "The side whose turn it is, and the count of completed full moves.",
       "role": "Passes the turn from one side to the other.",
-      "owner": "ChessTurnSystem",
       "invariants": [
         "The active side changes only after a valid move, and only while the match is still in progress.",
         "A rejected command leaves the active side unchanged."
@@ -52,7 +50,6 @@
     "SideToMoveLine": {
       "definition": "The last line of Player View that names whose turn it is.",
       "role": "Shows the player who moves next, in the only section the parser displays.",
-      "owner": "SideToMove",
       "invariants": [
         "While the match is in progress, that last line is exactly 'White to move.' or 'Black to move.' and it matches the active side after the turn.",
         "The line is written only inside ### Player View.",
@@ -62,7 +59,6 @@
     "WhiteMove": {
       "definition": "The move White may play when it is White's turn.",
       "role": "Limits the human, on that turn, to one legal move of a White piece.",
-      "owner": "WhitePlayer",
       "invariants": [
         "White moves exactly one White piece.",
         "If the White king is in Check, the move leaves the king out of Check."
@@ -71,7 +67,6 @@
     "BlackMove": {
       "definition": "The move Black may play when it is Black's turn.",
       "role": "Limits the human, on that turn, to one legal move of a Black piece.",
-      "owner": "BlackPlayer",
       "invariants": [
         "Black moves exactly one Black piece.",
         "If the Black king is in Check, the move leaves the king out of Check."
@@ -80,7 +75,6 @@
     "HotseatCommander": {
       "definition": "The person who plays both sides, represented by the PlayerBody object, and who is not a piece.",
       "role": "Receives the command, in algebraic notation or in natural language.",
-      "owner": "PlayerBody",
       "invariants": [
         "PlayerBody does not appear on the Grid.",
         "PlayerBody cannot be captured."
@@ -89,7 +83,6 @@
     "Square": {
       "definition": "The relation between a square's name and a Grid cell, including the wall ring and the board's directions.",
       "role": "Turns a named square into a row and column before the Grid changes.",
-      "owner": "ChessBoard",
       "invariants": [
         "Only the inner 8x8 is playable. The border is wall.",
         "A square's cell comes from its file and rank, not from the piece's name.",
@@ -99,7 +92,6 @@
     "Forward": {
       "definition": "The direction a piece advances, toward the opponent, relative to its own side.",
       "role": "Gives the side-specific meaning of forward.",
-      "owner": "DirectionLanguage",
       "invariants": [
         "For White, Forward increases the chess rank, from 1 toward 8, and decreases the grid row.",
         "For Black, Forward decreases the chess rank, from 8 toward 1, and increases the grid row.",
@@ -111,7 +103,6 @@
     "Pawn": {
       "definition": "A pawn, and how it steps, captures on the diagonal, captures en passant, and promotes.",
       "role": "Says when a pawn move is legal.",
-      "owner": "Pawn",
       "invariants": [
         "A pawn does not move backward.",
         "On the far rank a pawn promotes. The resulting piece type stays open: a queen unless the player names another type."
@@ -120,7 +111,6 @@
     "Rook": {
       "definition": "A rook, and how it travels along ranks and files.",
       "role": "Says when a rook move is legal.",
-      "owner": "Rook",
       "invariants": [
         "A rook moves in a straight orthogonal line and may stop on an enemy piece's square."
       ]
@@ -128,7 +118,6 @@
     "Knight": {
       "definition": "A knight, and its L-shaped jump.",
       "role": "Says when a knight move is legal.",
-      "owner": "Knight",
       "invariants": [
         "A knight may jump over other pieces."
       ]
@@ -136,7 +125,6 @@
     "Bishop": {
       "definition": "A bishop, and how it travels on diagonals.",
       "role": "Says when a bishop move is legal.",
-      "owner": "Bishop",
       "invariants": [
         "A bishop moves on a diagonal and may stop on an enemy piece's square."
       ]
@@ -144,7 +132,6 @@
     "Queen": {
       "definition": "A queen, and how it travels along a rank, a file, or a diagonal.",
       "role": "Says when a queen move is legal.",
-      "owner": "Queen",
       "invariants": [
         "A queen moves in a straight line, orthogonal or diagonal, and may stop on an enemy piece's square."
       ]
@@ -152,7 +139,6 @@
     "King": {
       "definition": "A king, its one-square step, and castling.",
       "role": "Says when a king move is legal.",
-      "owner": "King",
       "invariants": [
         "A king does not move into Check.",
         "When castling, the king does not pass through or land on an attacked square."
@@ -161,7 +147,6 @@
     "Capture": {
       "definition": "What happens to a piece that is not a king when another piece enters its square.",
       "role": "Takes the captured piece off the square and keeps the object off the board.",
-      "owner": "Capture",
       "invariants": [
         "A king is never captured, and no piece enters the enemy king's square.",
         "A capture is not destruction: the taken piece leaves the square and remains an object off the Grid."
@@ -170,7 +155,6 @@
     "Check": {
       "definition": "A king threatened by an enemy piece that would have a legal move to the king's square.",
       "role": "Records whether each king is threatened.",
-      "owner": "Check",
       "invariants": [
         "Each king is in Check or not, judged on its own."
       ]
@@ -178,7 +162,6 @@
     "Checkmate": {
       "definition": "A won game because a king is in Check and no legal move removes that Check.",
       "role": "Ends the game for the side that delivered mate.",
-      "owner": "Checkmate",
       "invariants": [
         "The checkmated king stays on the board."
       ]
@@ -186,7 +169,6 @@
     "Stalemate": {
       "definition": "A drawn game because the active side is not in Check and has no legal move.",
       "role": "Ends the game with no winner.",
-      "owner": "Stalemate",
       "invariants": [
         "A stalemate gives the win to neither side."
       ]
@@ -194,7 +176,6 @@
     "FloorLayer": {
       "definition": "The permanent floor of each square, which stays under the piece.",
       "role": "Stops a move from rewriting the square's floor.",
-      "owner": "Movement",
       "invariants": [
         "A move only adds or removes the piece. The floor that was already on the square stays.",
         "A wall square does not change."
@@ -203,7 +184,6 @@
     "Occupancy": {
       "definition": "A square's holding of at most one piece.",
       "role": "Stops two pieces from sharing a square.",
-      "owner": "RigidBody",
       "invariants": [
         "At most one piece occupies a square."
       ]
@@ -211,7 +191,6 @@
     "WorldConsistency": {
       "definition": "The agreement of the Grid, the Objects, and the object names across the game.",
       "role": "Stops the board and the objects from describing different things.",
-      "owner": "General",
       "invariants": [
         "An object name keeps meaning the same entity.",
         "The Grid and the Objects describe the same board."
@@ -220,7 +199,6 @@
     "UpdatePayload": {
       "definition": "What is reported about a piece, the clock, the check record, or the match status when a move changes it.",
       "role": "Says what an update carries, without choosing the field where the visual look would be written.",
-      "owner": "OptionalObjectUpdates",
       "invariants": [
         "A piece update describes the piece's condition and whether it is still on the board.",
         "A clock, check-record, or match-status update describes that record."
@@ -229,7 +207,6 @@
     "SquareRecord": {
       "definition": "The square recorded on each piece, and its agreement with the Grid.",
       "role": "Reads each piece's square and corrects the record when it disagrees with the Grid.",
-      "owner": "StatePersistence",
       "invariants": [
         "When the record and the Grid disagree, the Grid is the true position.",
         "In the middle of a game, pieces are not reset to the starting position.",
@@ -239,7 +216,6 @@
     "SpriteAppearance": {
       "definition": "The visual look of a piece type, stable through the game.",
       "role": "Keeps a piece's drawing independent of the move.",
-      "owner": "PieceSprites",
       "invariants": [
         "Moving, being captured, or promoting does not change the type's visual look.",
         "Instances of the same type share the visual look."
@@ -248,7 +224,6 @@
     "InstanceIdentity": {
       "definition": "Each physical piece as its own object, separate from the square it stands on.",
       "role": "Makes a move find the instance by the recorded square, not by the object's name.",
-      "owner": "ChessNaming",
       "invariants": [
         "The square lives in the piece's record, not in the object's name.",
         "The instance name survives the move and promotion."
@@ -257,7 +232,6 @@
     "ActionAcceptance": {
       "definition": "The decision to accept or reject the command the player declared.",
       "role": "Lets through only one legal move by the active side, and says what a rejection does.",
-      "owner": "ActionValidity",
       "invariants": [
         "A rejected command does not change the position, does not spend a roll, and does not move another piece.",
         "Anything that is not a legal move by the active side is rejected."
@@ -266,7 +240,6 @@
     "RoutingDecision": {
       "definition": "The choice to resolve the move in this model or to pass it to another.",
       "role": "Decides escalation before the reply.",
-      "owner": "Routing",
       "invariants": [
         "In this room the move is not escalated."
       ]
@@ -274,7 +247,6 @@
     "PlayerViewMarkup": {
       "definition": "The markup that may appear inside Player View.",
       "role": "Highlights words without breaking the text the parser reads.",
-      "owner": "TextStyle",
       "invariants": [
         "Each mark closes the same way it opens.",
         "Each color has one meaning in the text."
@@ -283,7 +255,6 @@
     "NarrationDetail": {
       "definition": "How much Player View tells about what happened.",
       "role": "Keeps a routine action short and answers a look or a question in full.",
-      "owner": "Narration",
       "invariants": [
         "A routine action fits in one short sentence.",
         "Looking, examining, searching, or asking is described in full."
