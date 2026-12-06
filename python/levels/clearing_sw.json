@@ -7,7 +7,7 @@
       "z_index": 500,
       "in_grid": true,
       "state": "Curious teenager in a patched green tunic (health 10/10)",
-      "sprite_description": "teenager with messy brown hair, patched green tunic, sturdy boots, one single item, three-quarter top-down view, colors muted"
+      "sprite_description": "teenager with messy brown hair, patched green tunic, sturdy boots, one single item, three-quarter top-down view"
     },
     "Inventory": {
       "z_index": 0,
@@ -20,7 +20,7 @@
       "in_grid": true,
       "fill_cell": true,
       "state": "dense dark forest ringing the farm; trees too thick to enter; Grampa said it is dangerous",
-      "sprite_description": "dense dark green forest canopy seen from above, tree tops, seamless flat texture seen straight on, fills the whole frame edge to edge, no border, colors muted"
+      "sprite_description": "dense dark green forest canopy seen from above, tree tops, seamless flat texture seen straight on, fills the whole frame edge to edge, no border"
     },
     "Grass": {
       "z_index": 10,
@@ -40,13 +40,13 @@
       "z_index": 250,
       "in_grid": true,
       "state": "tall dark pine; rough wood, sticky resin; low branches; burns slowly",
-      "sprite_description": "tall dark green pine tree, one single item, three-quarter top-down view, colors muted"
+      "sprite_description": "tall dark green pine tree, one single item, three-quarter top-down view"
     },
     "Mushrooms": {
       "z_index": 300,
       "in_grid": true,
       "state": "red-capped mushrooms; not safe to eat",
-      "sprite_description": "small red-capped mushrooms, one single item, three-quarter top-down view, colors muted"
+      "sprite_description": "small red-capped mushrooms, one single item, three-quarter top-down view"
     },
     "EastEdge": {
       "z_index": 11,
@@ -60,62 +60,62 @@
       "in_grid": true,
       "fill_cell": true,
       "state": "big stack of split logs; wood, heavy, burns well; logs can be taken one by one",
-      "sprite_description": "stack of split firewood logs seen end-on, tan and brown, seamless flat texture seen straight on, fills the whole frame edge to edge, no border, colors muted"
+      "sprite_description": "stack of split firewood logs seen end-on, tan and brown, seamless flat texture seen straight on, fills the whole frame edge to edge, no border"
     },
     "ShedRoof": {
       "z_index": 240,
       "in_grid": true,
       "fill_cell": true,
       "state": "tin-sheet roof of the tool shed; metal, rattles in the rain",
-      "sprite_description": "grey corrugated metal roof sheets, seamless flat texture seen straight on, fills the whole frame edge to edge, no border, colors muted"
+      "sprite_description": "grey corrugated metal roof sheets, seamless flat texture seen straight on, fills the whole frame edge to edge, no border"
     },
     "Workbench": {
       "z_index": 285,
       "in_grid": true,
       "state": "sturdy workbench; heavy wood; tools lie on it",
-      "sprite_description": "heavy wooden workbench, one single item, three-quarter top-down view, colors muted"
+      "sprite_description": "heavy wooden workbench, one single item, three-quarter top-down view"
     },
     "Hammer": {
       "z_index": 300,
       "in_grid": true,
       "state": "iron hammer with a wooden handle; metal and wood; heavy-ish; drives nails",
-      "sprite_description": "hammer with wooden handle, one single item, three-quarter top-down view, colors muted"
+      "sprite_description": "hammer with wooden handle, one single item, three-quarter top-down view"
     },
     "Saw": {
       "z_index": 300,
       "in_grid": true,
       "state": "hand saw with a toothed steel blade; metal, sharp, cuts wood",
-      "sprite_description": "hand saw, one single item, three-quarter top-down view, colors muted"
+      "sprite_description": "hand saw, one single item, three-quarter top-down view"
     },
     "NailJar": {
       "z_index": 300,
       "in_grid": true,
       "state": "glass jar of iron nails; glass breaks, nails are sharp and metal",
-      "sprite_description": "glass jar of iron nails, one single item, three-quarter top-down view, colors muted"
+      "sprite_description": "glass jar of iron nails, one single item, three-quarter top-down view"
     },
     "Grindstone": {
       "z_index": 285,
       "in_grid": true,
       "state": "stone grindstone on a wooden frame with a pedal; sharpens metal",
-      "sprite_description": "round grindstone on wooden frame, one single item, three-quarter top-down view, colors muted"
+      "sprite_description": "round grindstone on wooden frame, one single item, three-quarter top-down view"
     },
     "Anvil": {
       "z_index": 285,
       "in_grid": true,
       "state": "iron anvil; metal, very heavy, rings loudly when hit",
-      "sprite_description": "black iron anvil, one single item, three-quarter top-down view, colors muted"
+      "sprite_description": "black iron anvil, one single item, three-quarter top-down view"
     },
     "Log": {
       "z_index": 300,
       "in_grid": true,
       "state": "thick log; wood, heavy, needs both hands, floats",
-      "sprite_description": "thick cut log, one single item, three-quarter top-down view, colors muted"
+      "sprite_description": "thick cut log, one single item, three-quarter top-down view"
     },
     "Firewood": {
       "z_index": 300,
       "in_grid": true,
       "state": "small stack of split firewood; dry, light, burns well",
-      "sprite_description": "small stack of split firewood, one single item, three-quarter top-down view, colors muted"
+      "sprite_description": "small stack of split firewood, one single item, three-quarter top-down view"
     },
     "Path": {
       "z_index": 14,
@@ -135,67 +135,67 @@
       "z_index": 285,
       "in_grid": true,
       "state": "wall rack of tools: shovel, rake and a wooden mallet; wood and metal",
-      "sprite_description": "tool rack with shovel and rake, one single item, three-quarter top-down view, colors muted"
+      "sprite_description": "tool rack with shovel and rake, one single item, three-quarter top-down view"
     },
     "SawHorse": {
       "z_index": 280,
       "in_grid": true,
       "state": "wooden sawhorse; holds a log while it is sawed",
-      "sprite_description": "wooden sawhorse, one single item, three-quarter top-down view, colors muted"
+      "sprite_description": "wooden sawhorse, one single item, three-quarter top-down view"
     },
     "Stump": {
       "z_index": 260,
       "in_grid": true,
       "state": "old tree stump; flat top, solid wood",
-      "sprite_description": "old cut tree stump, one single item, three-quarter top-down view, colors muted"
+      "sprite_description": "old cut tree stump, one single item, three-quarter top-down view"
     },
     "Hatchet": {
       "z_index": 300,
       "in_grid": true,
       "state": "small hatchet; metal head, wooden handle, light and sharp; splits kindling",
-      "sprite_description": "small hatchet, one single item, three-quarter top-down view, colors muted"
+      "sprite_description": "small hatchet, one single item, three-quarter top-down view"
     },
     "Bush": {
       "z_index": 240,
       "in_grid": true,
       "state": "leafy green bush; hides small things",
-      "sprite_description": "round leafy green bush, one single item, three-quarter top-down view, colors muted"
+      "sprite_description": "round leafy green bush, one single item, three-quarter top-down view"
     },
     "Outhouse": {
       "z_index": 285,
       "in_grid": true,
       "state": "small wooden outhouse with a crescent moon cut in the door; the door creaks and does not lock well; private and smelly; the player can go in and out",
-      "sprite_description": "small wooden outhouse with a crescent moon on the door, one single item, three-quarter top-down view, colors muted"
+      "sprite_description": "small wooden outhouse with a crescent moon on the door, one single item, three-quarter top-down view"
     },
     "NailKeg": {
       "z_index": 280,
       "in_grid": true,
       "state": "small barrel of iron nails; wood and metal, heavy",
-      "sprite_description": "small wooden keg, one single item, three-quarter top-down view, colors muted"
+      "sprite_description": "small wooden keg, one single item, three-quarter top-down view"
     },
     "Rock": {
       "z_index": 300,
       "in_grid": true,
       "state": "fist-sized stone; hard, heavy-ish, good for throwing",
-      "sprite_description": "small grey stone, one single item, three-quarter top-down view, colors muted"
+      "sprite_description": "small grey stone, one single item, three-quarter top-down view"
     },
     "Crate": {
       "z_index": 300,
       "in_grid": true,
       "state": "wooden crate; light-ish, breaks if smashed",
-      "sprite_description": "plain wooden crate, one single item, three-quarter top-down view, colors muted"
+      "sprite_description": "plain wooden crate, one single item, three-quarter top-down view"
     },
     "Lantern": {
       "z_index": 300,
       "in_grid": true,
       "state": "iron lantern with a glass pane; a fire source when lit with a match; glass breaks",
-      "sprite_description": "iron oil lantern with glass, one single item, three-quarter top-down view, colors muted"
+      "sprite_description": "iron oil lantern with glass, one single item, three-quarter top-down view"
     },
     "Bucket": {
       "z_index": 300,
       "in_grid": true,
       "state": "wooden bucket with rope handle; holds water; light when empty",
-      "sprite_description": "wooden bucket with rope handle, one single item, three-quarter top-down view, colors muted"
+      "sprite_description": "wooden bucket with rope handle, one single item, three-quarter top-down view"
     }
   },
   "Grid": [

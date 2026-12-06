@@ -7,7 +7,7 @@
       "z_index": 500,
       "in_grid": true,
       "state": "Curious teenager in a patched green tunic (health 10/10)",
-      "sprite_description": "teenager with messy brown hair, patched green tunic, sturdy boots, one single item, three-quarter top-down view, colors muted"
+      "sprite_description": "teenager with messy brown hair, patched green tunic, sturdy boots, one single item, three-quarter top-down view"
     },
     "Inventory": {
       "z_index": 0,
@@ -20,7 +20,7 @@
       "in_grid": true,
       "fill_cell": true,
       "state": "dense dark forest ringing the farm; trees too thick to enter; Grampa said it is dangerous",
-      "sprite_description": "dense dark green forest canopy seen from above, tree tops, seamless flat texture seen straight on, fills the whole frame edge to edge, no border, colors muted"
+      "sprite_description": "dense dark green forest canopy seen from above, tree tops, seamless flat texture seen straight on, fills the whole frame edge to edge, no border"
     },
     "Grass": {
       "z_index": 10,
@@ -33,19 +33,19 @@
       "z_index": 300,
       "in_grid": true,
       "state": "red-capped mushrooms; not safe to eat",
-      "sprite_description": "small red-capped mushrooms, one single item, three-quarter top-down view, colors muted"
+      "sprite_description": "small red-capped mushrooms, one single item, three-quarter top-down view"
     },
     "Hammock": {
       "z_index": 285,
       "in_grid": true,
       "state": "rope hammock between two trees; cloth and rope; a good place to rest",
-      "sprite_description": "rope hammock slung between trees, one single item, three-quarter top-down view, colors muted"
+      "sprite_description": "rope hammock slung between trees, one single item, three-quarter top-down view"
     },
     "Bench": {
       "z_index": 280,
       "in_grid": true,
       "state": "wooden bench for two; sturdy",
-      "sprite_description": "simple wooden bench, one single item, three-quarter top-down view, colors muted"
+      "sprite_description": "simple wooden bench, one single item, three-quarter top-down view"
     },
     "EastEdge": {
       "z_index": 11,
@@ -58,97 +58,97 @@
       "z_index": 250,
       "in_grid": true,
       "state": "apple tree heavy with red apples; branches low enough to reach; apples can be picked or shaken down",
-      "sprite_description": "apple tree full of red apples, one single item, three-quarter top-down view, colors muted"
+      "sprite_description": "apple tree full of red apples, one single item, three-quarter top-down view"
     },
     "Flowers": {
       "z_index": 300,
       "in_grid": true,
       "state": "wild flowers; light, soft, smell sweet",
-      "sprite_description": "cluster of colorful wild flowers, one single item, three-quarter top-down view, colors muted"
+      "sprite_description": "cluster of colorful wild flowers, one single item, three-quarter top-down view"
     },
     "EmptyBasket": {
       "z_index": 300,
       "in_grid": true,
       "state": "empty wicker basket; wicker, light, holds a few things",
-      "sprite_description": "empty wicker basket, one single item, three-quarter top-down view, colors muted"
+      "sprite_description": "empty wicker basket, one single item, three-quarter top-down view"
     },
     "FallenApple": {
       "z_index": 300,
       "in_grid": true,
       "state": "red apple on the ground; light, edible, bruises",
-      "sprite_description": "single red apple, one single item, three-quarter top-down view, colors muted"
+      "sprite_description": "single red apple, one single item, three-quarter top-down view"
     },
     "Ladder": {
       "z_index": 300,
       "in_grid": true,
       "state": "tall wooden ladder; wood, light enough to carry, leans on trees and walls",
-      "sprite_description": "tall wooden ladder, one single item, three-quarter top-down view, colors muted"
+      "sprite_description": "tall wooden ladder, one single item, three-quarter top-down view"
     },
     "Stump": {
       "z_index": 260,
       "in_grid": true,
       "state": "old tree stump; flat top, solid wood",
-      "sprite_description": "old cut tree stump, one single item, three-quarter top-down view, colors muted"
+      "sprite_description": "old cut tree stump, one single item, three-quarter top-down view"
     },
     "Squirrel": {
       "z_index": 400,
       "in_grid": true,
       "state": "small red squirrel, quick and shy; likes nuts and apple cores; climbs trees",
-      "sprite_description": "small red squirrel on its hind legs, one single item, three-quarter top-down view, colors muted"
+      "sprite_description": "small red squirrel on its hind legs, one single item, three-quarter top-down view"
     },
     "Stick": {
       "z_index": 300,
       "in_grid": true,
       "state": "dry stick; light wood, burns well",
-      "sprite_description": "dry brown stick, one single item, three-quarter top-down view, colors muted"
+      "sprite_description": "dry brown stick, one single item, three-quarter top-down view"
     },
     "Rock": {
       "z_index": 300,
       "in_grid": true,
       "state": "fist-sized stone; hard, heavy-ish, good for throwing",
-      "sprite_description": "small grey stone, one single item, three-quarter top-down view, colors muted"
+      "sprite_description": "small grey stone, one single item, three-quarter top-down view"
     },
     "AppleBasket": {
       "z_index": 300,
       "in_grid": true,
       "state": "wicker basket of red apples; wicker, light, apples can be taken out",
-      "sprite_description": "wicker basket full of red apples, one single item, three-quarter top-down view, colors muted"
+      "sprite_description": "wicker basket full of red apples, one single item, three-quarter top-down view"
     },
     "BirdBath": {
       "z_index": 285,
       "in_grid": true,
       "state": "stone bird bath with a little water; stone, heavy, birds visit",
-      "sprite_description": "stone bird bath with water, one single item, three-quarter top-down view, colors muted"
+      "sprite_description": "stone bird bath with water, one single item, three-quarter top-down view"
     },
     "Bucket": {
       "z_index": 300,
       "in_grid": true,
       "state": "wooden bucket with rope handle; holds water; light when empty",
-      "sprite_description": "wooden bucket with rope handle, one single item, three-quarter top-down view, colors muted"
+      "sprite_description": "wooden bucket with rope handle, one single item, three-quarter top-down view"
     },
     "CiderPress": {
       "z_index": 285,
       "in_grid": true,
       "state": "wooden cider press with an iron screw; wood and metal, heavy; squeezes apples into juice with a bucket",
-      "sprite_description": "wooden cider press with iron screw, one single item, three-quarter top-down view, colors muted"
+      "sprite_description": "wooden cider press with iron screw, one single item, three-quarter top-down view"
     },
     "Bush": {
       "z_index": 240,
       "in_grid": true,
       "state": "leafy green bush; hides small things",
-      "sprite_description": "round leafy green bush, one single item, three-quarter top-down view, colors muted"
+      "sprite_description": "round leafy green bush, one single item, three-quarter top-down view"
     },
     "Wheelbarrow": {
       "z_index": 300,
       "in_grid": true,
       "state": "wooden wheelbarrow with one iron-rimmed wheel; carries heavy things; can tip",
-      "sprite_description": "old wooden wheelbarrow, one single item, three-quarter top-down view, colors muted"
+      "sprite_description": "old wooden wheelbarrow, one single item, three-quarter top-down view"
     },
     "Crate": {
       "z_index": 300,
       "in_grid": true,
       "state": "wooden crate; light-ish, breaks if smashed",
-      "sprite_description": "plain wooden crate, one single item, three-quarter top-down view, colors muted"
+      "sprite_description": "plain wooden crate, one single item, three-quarter top-down view"
     },
     "SouthEdge": {
       "z_index": 11,
@@ -161,7 +161,7 @@
       "z_index": 250,
       "in_grid": true,
       "state": "tall dark pine; rough wood, sticky resin; low branches; burns slowly",
-      "sprite_description": "tall dark green pine tree, one single item, three-quarter top-down view, colors muted"
+      "sprite_description": "tall dark green pine tree, one single item, three-quarter top-down view"
     }
   },
   "Grid": [

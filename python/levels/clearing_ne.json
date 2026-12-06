@@ -7,7 +7,7 @@
       "z_index": 500,
       "in_grid": true,
       "state": "Curious teenager in a patched green tunic (health 10/10)",
-      "sprite_description": "teenager with messy brown hair, patched green tunic, sturdy boots, one single item, three-quarter top-down view, colors muted"
+      "sprite_description": "teenager with messy brown hair, patched green tunic, sturdy boots, one single item, three-quarter top-down view"
     },
     "Inventory": {
       "z_index": 0,
@@ -20,7 +20,7 @@
       "in_grid": true,
       "fill_cell": true,
       "state": "dense dark forest ringing the farm; trees too thick to enter; Grampa said it is dangerous",
-      "sprite_description": "dense dark green forest canopy seen from above, tree tops, seamless flat texture seen straight on, fills the whole frame edge to edge, no border, colors muted"
+      "sprite_description": "dense dark green forest canopy seen from above, tree tops, seamless flat texture seen straight on, fills the whole frame edge to edge, no border"
     },
     "Grass": {
       "z_index": 10,
@@ -40,19 +40,19 @@
       "z_index": 300,
       "in_grid": true,
       "state": "wild flowers; light, soft, smell sweet",
-      "sprite_description": "cluster of colorful wild flowers, one single item, three-quarter top-down view, colors muted"
+      "sprite_description": "cluster of colorful wild flowers, one single item, three-quarter top-down view"
     },
     "RaspberryBush": {
       "z_index": 250,
       "in_grid": true,
       "state": "raspberry bush with ripe red berries; thorns scratch; berries can be picked",
-      "sprite_description": "raspberry bush with red berries, one single item, three-quarter top-down view, colors muted"
+      "sprite_description": "raspberry bush with red berries, one single item, three-quarter top-down view"
     },
     "Beehive": {
       "z_index": 280,
       "in_grid": true,
       "state": "wooden beehive box on legs, humming; bees defend it; honey inside can be taken once the bees are calmed with smoke",
-      "sprite_description": "wooden beehive box on legs, one single item, three-quarter top-down view, colors muted"
+      "sprite_description": "wooden beehive box on legs, one single item, three-quarter top-down view"
     },
     "Wildflowers": {
       "z_index": 30,
@@ -65,91 +65,91 @@
       "z_index": 400,
       "in_grid": true,
       "state": "cloud of bees around the hives; calm if left alone; a disturbed hive sends them to sting for 1 health; smoke calms them",
-      "sprite_description": "small cloud of bees, one single item, three-quarter top-down view, colors muted"
+      "sprite_description": "small cloud of bees, one single item, three-quarter top-down view"
     },
     "Butterfly": {
       "z_index": 400,
       "in_grid": true,
       "state": "yellow butterfly fluttering over the flowers; tiny, quick",
-      "sprite_description": "small yellow butterfly, one single item, three-quarter top-down view, colors muted"
+      "sprite_description": "small yellow butterfly, one single item, three-quarter top-down view"
     },
     "Smoker": {
       "z_index": 300,
       "in_grid": true,
       "state": "bee smoker: small tin can with a bellows; metal; when lit with a match it makes calming smoke",
-      "sprite_description": "tin bee smoker with leather bellows, one single item, three-quarter top-down view, colors muted"
+      "sprite_description": "tin bee smoker with leather bellows, one single item, three-quarter top-down view"
     },
     "BlueberryBush": {
       "z_index": 250,
       "in_grid": true,
       "state": "blueberry bush with ripe blue berries; berries can be picked",
-      "sprite_description": "blueberry bush with blue berries, one single item, three-quarter top-down view, colors muted"
+      "sprite_description": "blueberry bush with blue berries, one single item, three-quarter top-down view"
     },
     "Bush": {
       "z_index": 240,
       "in_grid": true,
       "state": "leafy green bush; hides small things",
-      "sprite_description": "round leafy green bush, one single item, three-quarter top-down view, colors muted"
+      "sprite_description": "round leafy green bush, one single item, three-quarter top-down view"
     },
     "PicnicBlanket": {
       "z_index": 25,
       "in_grid": true,
       "state": "red checked cloth blanket on the grass; cloth, soft; a good place to sit",
-      "sprite_description": "red checkered picnic blanket, flat, one single item, three-quarter top-down view, colors muted"
+      "sprite_description": "red checkered picnic blanket, flat, one single item, three-quarter top-down view"
     },
     "PicnicBasket": {
       "z_index": 300,
       "in_grid": true,
       "state": "wicker picnic basket with bread, cheese and a jug of juice; light",
-      "sprite_description": "wicker picnic basket with a cloth, one single item, three-quarter top-down view, colors muted"
+      "sprite_description": "wicker picnic basket with a cloth, one single item, three-quarter top-down view"
     },
     "HoneyJar": {
       "z_index": 300,
       "in_grid": true,
       "state": "glass jar of golden honey; glass breaks; sticky and sweet",
-      "sprite_description": "glass jar of golden honey, one single item, three-quarter top-down view, colors muted"
+      "sprite_description": "glass jar of golden honey, one single item, three-quarter top-down view"
     },
     "Boulder": {
       "z_index": 260,
       "in_grid": true,
       "state": "big grey boulder; stone, very heavy, cannot be moved",
-      "sprite_description": "big rounded grey boulder, one single item, three-quarter top-down view, colors muted"
+      "sprite_description": "big rounded grey boulder, one single item, three-quarter top-down view"
     },
     "Stick": {
       "z_index": 300,
       "in_grid": true,
       "state": "dry stick; light wood, burns well",
-      "sprite_description": "dry brown stick, one single item, three-quarter top-down view, colors muted"
+      "sprite_description": "dry brown stick, one single item, three-quarter top-down view"
     },
     "Stump": {
       "z_index": 260,
       "in_grid": true,
       "state": "old tree stump; flat top, solid wood",
-      "sprite_description": "old cut tree stump, one single item, three-quarter top-down view, colors muted"
+      "sprite_description": "old cut tree stump, one single item, three-quarter top-down view"
     },
     "BeeVeil": {
       "z_index": 300,
       "in_grid": true,
       "state": "hat with a net veil; cloth, light; keeps bees off your face",
-      "sprite_description": "straw hat with a net veil, one single item, three-quarter top-down view, colors muted"
+      "sprite_description": "straw hat with a net veil, one single item, three-quarter top-down view"
     },
     "Mushrooms": {
       "z_index": 300,
       "in_grid": true,
       "state": "red-capped mushrooms; not safe to eat",
-      "sprite_description": "small red-capped mushrooms, one single item, three-quarter top-down view, colors muted"
+      "sprite_description": "small red-capped mushrooms, one single item, three-quarter top-down view"
     },
     "Rock": {
       "z_index": 300,
       "in_grid": true,
       "state": "fist-sized stone; hard, heavy-ish, good for throwing",
-      "sprite_description": "small grey stone, one single item, three-quarter top-down view, colors muted"
+      "sprite_description": "small grey stone, one single item, three-quarter top-down view"
     },
     "Pine": {
       "z_index": 250,
       "in_grid": true,
       "state": "tall dark pine; rough wood, sticky resin; low branches; burns slowly",
-      "sprite_description": "tall dark green pine tree, one single item, three-quarter top-down view, colors muted"
+      "sprite_description": "tall dark green pine tree, one single item, three-quarter top-down view"
     },
     "SouthEdge": {
       "z_index": 11,

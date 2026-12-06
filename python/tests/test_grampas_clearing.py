@@ -133,7 +133,9 @@ def test_magic_and_fire_travel_with_the_player(level_repo: LevelRepository):
 
 def test_a_burned_cabin_stays_ruins(level_repo: LevelRepository):
     levels = _levels(level_repo)
-    assert "interior can never be entered again" in levels[HOME]["Behaviors"]["Cabin"]
+    cabin = levels[HOME]["Behaviors"]["Cabin"]
+    assert "interior can never be entered again" in cabin
+    assert "saves it from the ashes" not in cabin and "scorched" not in cabin
     assert "ruins" in levels[HOME]["Behaviors"]["HouseDoor"]
     assert "'04_grampas_clearing'" in levels[HOUSE]["Behaviors"]["HouseFire"]
 
@@ -141,12 +143,18 @@ def test_a_burned_cabin_stays_ruins(level_repo: LevelRepository):
 def test_tiles_are_seamless_muted_textures_and_props_are_single_items(level_repo: LevelRepository):
     textures = {"Grass", "Path", "Dirt", "Planks", "Porch", "CabinWall", "CabinWindow", "HouseDoor", "CabinRoof",
                 "StoneWall", "ShallowWater", "DeepWater", "DeepForest", "NorthEdge", "EastEdge"}
+    ground = {"Grass", "Path", "Dirt", "Mud", "Soil", "Sawdust", "Wheat", "Wildflowers",
+              "Planks", "Dock", "FootBridge", "ShallowWater", "DeepWater",
+              "NorthEdge", "EastEdge", "SouthEdge", "WestEdge"}
     for name, data in _levels(level_repo).items():
         for obj, spec in data["Objects"].items():
             desc = spec.get("sprite_description")
             if not desc:
                 continue
-            assert "colors muted" in desc, (name, obj)
+            if obj in ground:
+                assert "colors muted" in desc, (name, obj)
+            else:
+                assert "colors muted" not in desc, (name, obj)
             if obj in textures:
                 assert spec.get("fill_cell") is True and "seamless flat texture" in desc, (name, obj)
                 assert "grass" not in desc or obj in ("Grass", "NorthEdge", "EastEdge"), (name, obj)

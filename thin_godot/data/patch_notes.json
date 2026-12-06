@@ -5,7 +5,8 @@
 			"version": "0.5.3",
 			"date": "2026-12-01",
 			"items": [
-				"Grampa's Clearing art: tiles are now plain, muted textures that fit together edge to edge (grass, dirt, planks, log walls, roof, water), the path no longer points north-south, and props are single items on top.",
+				"Grampa's Clearing art: ground tiles (grass, dirt, planks, water) are now plain, muted textures that fit together edge to edge, the path no longer points north-south, and props and cabin pieces are single items on top.",
+				"New sprites are no longer generated with vibrant colors.",
 				"Grampa's Clearing: it is your birthday, and Grampa says there is a present under your bed: an old spellbook with six spells. Say them as written, or rephrase them with the book's own words. Fire spreads, animals flee it, and a cabin that burns down stays in ruins. Grampa reacts to the magic and mischief he sees.",
 				"New realm: Grampa's Clearing. You live with Grampa in a small house in the middle of the forest. Wander ten open scenes of farm and woods, talk to Grampa, and play with whatever you find. There is nothing to win.",
 				"Don't Wake the Dragon: the dragon's habits are now separate, precise rules that don't pull against each other.",

@@ -7,7 +7,7 @@
       "z_index": 500,
       "in_grid": true,
       "state": "Curious teenager in a patched green tunic (health 10/10)",
-      "sprite_description": "teenager with messy brown hair, patched green tunic, sturdy boots, one single item, three-quarter top-down view, colors muted"
+      "sprite_description": "teenager with messy brown hair, patched green tunic, sturdy boots, one single item, three-quarter top-down view"
     },
     "Inventory": {
       "z_index": 0,
@@ -20,7 +20,7 @@
       "in_grid": true,
       "fill_cell": true,
       "state": "dense dark forest ringing the farm; trees too thick to enter; Grampa said it is dangerous",
-      "sprite_description": "dense dark green forest canopy seen from above, tree tops, seamless flat texture seen straight on, fills the whole frame edge to edge, no border, colors muted"
+      "sprite_description": "dense dark green forest canopy seen from above, tree tops, seamless flat texture seen straight on, fills the whole frame edge to edge, no border"
     },
     "Grass": {
       "z_index": 10,
@@ -40,13 +40,13 @@
       "z_index": 250,
       "in_grid": true,
       "state": "tall dark pine; rough wood, sticky resin; low branches; burns slowly",
-      "sprite_description": "tall dark green pine tree, one single item, three-quarter top-down view, colors muted"
+      "sprite_description": "tall dark green pine tree, one single item, three-quarter top-down view"
     },
     "Fence": {
       "z_index": 270,
       "in_grid": true,
       "state": "wooden fence section; wood, breakable with effort, can be climbed",
-      "sprite_description": "wooden fence section with two rails and a post, spanning left to right, one single item, three-quarter top-down view, colors muted"
+      "sprite_description": "wooden fence section with two rails and a post, spanning left to right, one single item, three-quarter top-down view"
     },
     "EastEdge": {
       "z_index": 11,
@@ -66,109 +66,109 @@
       "z_index": 280,
       "in_grid": true,
       "state": "row of carrots; the green tops show; pull them up to eat",
-      "sprite_description": "row of leafy carrot tops, one single item, three-quarter top-down view, colors muted"
+      "sprite_description": "row of leafy carrot tops, one single item, three-quarter top-down view"
     },
     "TomatoVines": {
       "z_index": 285,
       "in_grid": true,
       "state": "tomato vines on wooden stakes; ripe red tomatoes can be picked; stakes are wood",
-      "sprite_description": "tomato vines on stakes with red tomatoes, one single item, three-quarter top-down view, colors muted"
+      "sprite_description": "tomato vines on stakes with red tomatoes, one single item, three-quarter top-down view"
     },
     "ChickenCoop": {
       "z_index": 285,
       "in_grid": true,
       "state": "wooden chicken coop on short legs with a ramp; wood; hens sleep and lay inside",
-      "sprite_description": "wooden chicken coop with ramp, one single item, three-quarter top-down view, colors muted"
+      "sprite_description": "wooden chicken coop with ramp, one single item, three-quarter top-down view"
     },
     "Eggs": {
       "z_index": 300,
       "in_grid": true,
       "state": "fresh brown eggs in a nest; eggshell breaks easily; edible",
-      "sprite_description": "three brown eggs in a small straw nest, one single item, three-quarter top-down view, colors muted"
+      "sprite_description": "three brown eggs in a small straw nest, one single item, three-quarter top-down view"
     },
     "Scarecrow": {
       "z_index": 280,
       "in_grid": true,
       "state": "straw scarecrow in an old hat and coat; cloth and straw burn; birds ignore it",
-      "sprite_description": "scarecrow in a ragged hat and coat on a pole, one single item, three-quarter top-down view, colors muted"
+      "sprite_description": "scarecrow in a ragged hat and coat on a pole, one single item, three-quarter top-down view"
     },
     "Hen": {
       "z_index": 400,
       "in_grid": true,
       "state": "brown hen pecking at the ground; clucks, runs off if chased, lays eggs",
-      "sprite_description": "brown hen, one single item, three-quarter top-down view, colors muted"
+      "sprite_description": "brown hen, one single item, three-quarter top-down view"
     },
     "ChickenFeed": {
       "z_index": 300,
       "in_grid": true,
       "state": "tin bowl of cracked corn; light, hens come running to it",
-      "sprite_description": "tin bowl of yellow cracked corn, one single item, three-quarter top-down view, colors muted"
+      "sprite_description": "tin bowl of yellow cracked corn, one single item, three-quarter top-down view"
     },
     "CabbageRow": {
       "z_index": 280,
       "in_grid": true,
       "state": "row of round green cabbages; heavy-ish, edible",
-      "sprite_description": "row of green cabbages, one single item, three-quarter top-down view, colors muted"
+      "sprite_description": "row of green cabbages, one single item, three-quarter top-down view"
     },
     "PumpkinPatch": {
       "z_index": 280,
       "in_grid": true,
       "state": "orange pumpkins on vines; heavy; can be carved or smashed",
-      "sprite_description": "orange pumpkins on green vines, one single item, three-quarter top-down view, colors muted"
+      "sprite_description": "orange pumpkins on green vines, one single item, three-quarter top-down view"
     },
     "Rooster": {
       "z_index": 400,
       "in_grid": true,
       "state": "proud red rooster; crows loudly, struts, flaps if teased",
-      "sprite_description": "red rooster with tall tail, one single item, three-quarter top-down view, colors muted"
+      "sprite_description": "red rooster with tall tail, one single item, three-quarter top-down view"
     },
     "WateringCan": {
       "z_index": 300,
       "in_grid": true,
       "state": "tin watering can; metal, holds water, waters plants",
-      "sprite_description": "tin watering can, one single item, three-quarter top-down view, colors muted"
+      "sprite_description": "tin watering can, one single item, three-quarter top-down view"
     },
     "Hoe": {
       "z_index": 300,
       "in_grid": true,
       "state": "long hoe with an iron blade; wood and metal; loosens soil",
-      "sprite_description": "garden hoe leaning up, one single item, three-quarter top-down view, colors muted"
+      "sprite_description": "garden hoe leaning up, one single item, three-quarter top-down view"
     },
     "BeanPoles": {
       "z_index": 285,
       "in_grid": true,
       "state": "tall poles with green bean vines; wood poles, beans can be picked",
-      "sprite_description": "tall bean poles with green vines, one single item, three-quarter top-down view, colors muted"
+      "sprite_description": "tall bean poles with green vines, one single item, three-quarter top-down view"
     },
     "Bush": {
       "z_index": 240,
       "in_grid": true,
       "state": "leafy green bush; hides small things",
-      "sprite_description": "round leafy green bush, one single item, three-quarter top-down view, colors muted"
+      "sprite_description": "round leafy green bush, one single item, three-quarter top-down view"
     },
     "Wheelbarrow": {
       "z_index": 300,
       "in_grid": true,
       "state": "wooden wheelbarrow with one iron-rimmed wheel; carries heavy things; can tip",
-      "sprite_description": "old wooden wheelbarrow, one single item, three-quarter top-down view, colors muted"
+      "sprite_description": "old wooden wheelbarrow, one single item, three-quarter top-down view"
     },
     "CompostHeap": {
       "z_index": 270,
       "in_grid": true,
       "state": "steaming compost heap; smelly, soft, good for plants",
-      "sprite_description": "heap of compost and leaves, one single item, three-quarter top-down view, colors muted"
+      "sprite_description": "heap of compost and leaves, one single item, three-quarter top-down view"
     },
     "Bucket": {
       "z_index": 300,
       "in_grid": true,
       "state": "wooden bucket with rope handle; holds water; light when empty",
-      "sprite_description": "wooden bucket with rope handle, one single item, three-quarter top-down view, colors muted"
+      "sprite_description": "wooden bucket with rope handle, one single item, three-quarter top-down view"
     },
     "Flowers": {
       "z_index": 300,
       "in_grid": true,
       "state": "wild flowers; light, soft, smell sweet",
-      "sprite_description": "cluster of colorful wild flowers, one single item, three-quarter top-down view, colors muted"
+      "sprite_description": "cluster of colorful wild flowers, one single item, three-quarter top-down view"
     },
     "SouthEdge": {
       "z_index": 11,
