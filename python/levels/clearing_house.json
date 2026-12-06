@@ -7,7 +7,7 @@
       "z_index": 500,
       "in_grid": true,
       "state": "Curious teenager in a patched green tunic (health 10/10)",
-      "sprite_description": "teenager with messy brown hair, patched green tunic, sturdy boots"
+      "sprite_description": "teenager with messy brown hair, patched green tunic, sturdy boots, one single item, three-quarter top-down view, colors muted"
     },
     "Inventory": {
       "z_index": 0,
@@ -15,240 +15,242 @@
       "state": "[]",
       "sprite_description": ""
     },
-    "LogWall": {
-      "z_index": 200,
+    "CabinWall": {
+      "z_index": 230,
       "in_grid": true,
       "fill_cell": true,
       "state": "thick log wall; solid and warm",
-      "sprite_description": "wall of stacked round logs"
+      "sprite_description": "wall of horizontal stacked round logs, warm brown, seamless flat texture seen straight on, fills the whole frame edge to edge, no border, colors muted"
     },
-    "Window": {
+    "CabinWindow": {
       "z_index": 230,
       "in_grid": true,
-      "state": "log wall window with glass and curtains; glass breaks; gentle light comes in",
-      "sprite_description": "log wall window with white curtains"
+      "fill_cell": true,
+      "state": "small cabin window with glass; glass breaks; gentle light comes in",
+      "sprite_description": "wall of horizontal stacked round logs, warm brown, with one small glass window with muted blue shutters in the middle, seamless flat texture seen straight on, fills the whole frame edge to edge, no border, colors muted"
     },
     "Planks": {
       "z_index": 10,
       "in_grid": true,
       "fill_cell": true,
       "state": "wooden floorboards; creak underfoot",
-      "sprite_description": "warm wooden floorboards"
+      "sprite_description": "warm brown wooden floorboards running left to right, seamless flat texture seen straight on, fills the whole frame edge to edge, no border, colors muted"
     },
     "GrampasBed": {
       "z_index": 285,
       "in_grid": true,
       "state": "Grampa's big wooden bed with a quilt; tidy; soft; resting here is fine if Grampa says so",
-      "sprite_description": "wooden bed with a blue quilt"
+      "sprite_description": "wooden bed with a blue quilt, one single item, three-quarter top-down view, colors muted"
     },
     "NightStand": {
       "z_index": 285,
       "in_grid": true,
       "state": "small wooden table with a candle and Grampa's spectacles; glass breaks, candle is a fire source when lit",
-      "sprite_description": "small bedside table with candle and glasses"
+      "sprite_description": "small bedside table with candle and glasses, one single item, three-quarter top-down view, colors muted"
     },
     "LogBasket": {
       "z_index": 285,
       "in_grid": true,
       "state": "basket of firewood by the hearth; wood, light, burns",
-      "sprite_description": "wicker basket of firewood"
+      "sprite_description": "wicker basket of firewood, one single item, three-quarter top-down view, colors muted"
     },
     "Hearth": {
       "z_index": 285,
       "in_grid": true,
       "state": "stone fireplace with a low fire; a fire source; warm; a black iron pot hangs over it; hot, do not touch the embers",
-      "sprite_description": "stone fireplace with a low fire and iron pot"
+      "sprite_description": "stone fireplace with a low fire and iron pot, one single item, three-quarter top-down view, colors muted"
     },
     "Stove": {
       "z_index": 285,
       "in_grid": true,
       "state": "black iron stove with a hot flat top; metal, a fire source; stays hot after cooking; a kettle sits on it",
-      "sprite_description": "black iron cookstove"
+      "sprite_description": "black iron cookstove, one single item, three-quarter top-down view, colors muted"
     },
     "Kettle": {
       "z_index": 300,
       "in_grid": true,
       "state": "iron kettle; metal, holds water, whistles when boiling; hot on the stove",
-      "sprite_description": "black iron kettle"
+      "sprite_description": "black iron kettle, one single item, three-quarter top-down view, colors muted"
     },
     "KitchenCounter": {
       "z_index": 285,
       "in_grid": true,
       "state": "wooden counter with a cutting board, a bread loaf and a knife; wood, sturdy",
-      "sprite_description": "wooden kitchen counter"
+      "sprite_description": "wooden kitchen counter, one single item, three-quarter top-down view, colors muted"
     },
     "BreadLoaf": {
       "z_index": 300,
       "in_grid": true,
       "state": "fresh loaf of bread; light, edible, crumbles",
-      "sprite_description": "round loaf of bread"
+      "sprite_description": "round loaf of bread, one single item, three-quarter top-down view, colors muted"
     },
     "Knife": {
       "z_index": 300,
       "in_grid": true,
       "state": "kitchen knife; metal, sharp, cuts food and rope",
-      "sprite_description": "kitchen knife"
+      "sprite_description": "kitchen knife, one single item, three-quarter top-down view, colors muted"
     },
     "Armchair": {
       "z_index": 285,
       "in_grid": true,
       "state": "worn armchair with a cushion; soft, cloth, a good seat",
-      "sprite_description": "worn red armchair"
+      "sprite_description": "worn red armchair, one single item, three-quarter top-down view, colors muted"
     },
     "Cat": {
       "z_index": 400,
       "in_grid": true,
       "state": "grey cat curled asleep on the armchair; purrs, wakes when petted, flees when startled",
-      "sprite_description": "grey cat curled up asleep"
+      "sprite_description": "grey cat curled up asleep, one single item, three-quarter top-down view, colors muted"
     },
     "Rug": {
       "z_index": 12,
       "in_grid": true,
       "state": "woven wool rug; cloth, soft, burns",
-      "sprite_description": "round woven rug in warm colors"
+      "sprite_description": "round woven rug in warm colors, flat, one single item, three-quarter top-down view, colors muted"
     },
     "PictureFrame": {
       "z_index": 300,
       "in_grid": true,
       "state": "framed drawing of the farm in spring; wood and paper, light",
-      "sprite_description": "framed drawing of a farmhouse"
+      "sprite_description": "framed drawing of a farmhouse, one single item, three-quarter top-down view, colors muted"
     },
     "WashBasin": {
       "z_index": 285,
       "in_grid": true,
       "state": "white basin with water on a stand; water, light enamel metal",
-      "sprite_description": "white washing basin on a stand"
+      "sprite_description": "white washing basin on a stand, one single item, three-quarter top-down view, colors muted"
     },
     "Cupboard": {
       "z_index": 285,
       "in_grid": true,
       "state": "wooden cupboard of clay plates and cups; clay breaks if dropped",
-      "sprite_description": "wooden cupboard with plates"
+      "sprite_description": "wooden cupboard with plates, one single item, three-quarter top-down view, colors muted"
     },
     "Wardrobe": {
       "z_index": 285,
       "in_grid": true,
       "state": "tall wooden wardrobe with clothes; doors creak; heavy",
-      "sprite_description": "tall wooden wardrobe"
+      "sprite_description": "tall wooden wardrobe, one single item, three-quarter top-down view, colors muted"
     },
     "PantryShelf": {
       "z_index": 285,
       "in_grid": true,
       "state": "pantry shelves of jars of jam, pickles and flour; glass and clay break, flour spills",
-      "sprite_description": "pantry shelves with jars"
+      "sprite_description": "pantry shelves with jars, one single item, three-quarter top-down view, colors muted"
     },
     "Bookshelf": {
       "z_index": 285,
       "in_grid": true,
       "state": "wooden shelves of old books and a few jars; books are paper and burn",
-      "sprite_description": "wooden bookshelf full of books"
+      "sprite_description": "wooden bookshelf full of books, one single item, three-quarter top-down view, colors muted"
     },
     "Chair": {
       "z_index": 285,
       "in_grid": true,
       "state": "plain wooden chair; light, sturdy",
-      "sprite_description": "plain wooden chair"
+      "sprite_description": "plain wooden chair, one single item, three-quarter top-down view, colors muted"
     },
     "KitchenTable": {
       "z_index": 285,
       "in_grid": true,
       "state": "long wooden kitchen table with a bowl of apples; sturdy wood",
-      "sprite_description": "long wooden kitchen table with a bowl of apples"
+      "sprite_description": "long wooden kitchen table with a bowl of apples, one single item, three-quarter top-down view, colors muted"
     },
     "WaterBarrel": {
       "z_index": 280,
       "in_grid": true,
       "state": "wooden barrel of fresh drinking water with a ladle; heavy",
-      "sprite_description": "wooden water barrel with ladle"
+      "sprite_description": "wooden water barrel with ladle, one single item, three-quarter top-down view, colors muted"
     },
     "OldClock": {
       "z_index": 285,
       "in_grid": true,
       "state": "tall old clock that ticks loudly; wood and brass, heavy; chimes on the hour",
-      "sprite_description": "tall wooden grandfather clock"
+      "sprite_description": "tall wooden grandfather clock, one single item, three-quarter top-down view, colors muted"
     },
     "SideTable": {
       "z_index": 285,
       "in_grid": true,
       "state": "small round side table with an old fiddle; the fiddle is wood and strings, can be played badly",
-      "sprite_description": "small table with an old fiddle"
+      "sprite_description": "small table with an old fiddle, one single item, three-quarter top-down view, colors muted"
     },
     "SpinningWheel": {
       "z_index": 285,
       "in_grid": true,
       "state": "old wooden spinning wheel; wood, wool thread, turns with a creak",
-      "sprite_description": "old wooden spinning wheel"
+      "sprite_description": "old wooden spinning wheel, one single item, three-quarter top-down view, colors muted"
     },
     "YourBed": {
       "z_index": 285,
       "in_grid": true,
       "state": "your small wooden bed with a patched green blanket; messy; resting here restores health",
-      "sprite_description": "small wooden bed with a green blanket"
+      "sprite_description": "small wooden bed with a green blanket, one single item, three-quarter top-down view, colors muted"
     },
     "YourChest": {
       "z_index": 285,
       "in_grid": true,
       "state": "your wooden chest with an iron latch; closed; inside: a pocketknife, a bag of marbles and a small notebook; heavy when full",
-      "sprite_description": "wooden chest with iron latch"
+      "sprite_description": "wooden chest with iron latch, one single item, three-quarter top-down view, colors muted"
     },
     "Present": {
       "z_index": 5,
       "in_grid": true,
       "state": "hidden under your bed: a box in brown paper tied with red string and a card that says 'Happy birthday, kid'; inside is an old spellbook",
-      "sprite_description": "box wrapped in brown paper with red string and a small card"
+      "sprite_description": "box wrapped in brown paper with red string and a small card, one single item, three-quarter top-down view, colors muted"
     },
     "CoatHooks": {
       "z_index": 285,
       "in_grid": true,
       "state": "wall hooks with a rain coat and a wool scarf; cloth, light",
-      "sprite_description": "wall hooks with rain coat and scarf"
+      "sprite_description": "wall hooks with rain coat and scarf, one single item, three-quarter top-down view, colors muted"
     },
     "Doormat": {
       "z_index": 12,
       "in_grid": true,
       "state": "rough straw doormat; cloth, light",
-      "sprite_description": "straw doormat"
+      "sprite_description": "straw doormat, flat, one single item, three-quarter top-down view, colors muted"
     },
     "Boots": {
       "z_index": 300,
       "in_grid": true,
       "state": "pair of muddy leather boots; leather, heavy-ish",
-      "sprite_description": "pair of muddy leather boots"
+      "sprite_description": "pair of muddy leather boots, one single item, three-quarter top-down view, colors muted"
     },
     "Broom": {
       "z_index": 300,
       "in_grid": true,
       "state": "straw broom; wood and straw, light, burns",
-      "sprite_description": "straw broom"
+      "sprite_description": "straw broom, one single item, three-quarter top-down view, colors muted"
     },
-    "FrontDoor": {
+    "HouseDoor": {
       "z_index": 235,
       "in_grid": true,
-      "state": "front door of the cabin, wooden, open a little; leads out to the porch",
-      "sprite_description": "wooden cabin front door with brass latch"
+      "fill_cell": true,
+      "state": "front door of the cabin, wooden, open a little; connects the porch and the inside",
+      "sprite_description": "wall of horizontal stacked round logs, warm brown, with one plain wooden plank door in the middle, seamless flat texture seen straight on, fills the whole frame edge to edge, no border, colors muted"
     },
     "Spellbook": {
       "z_index": 300,
       "in_grid": false,
       "state": "old leather spellbook with a brass clasp; six spells, one to a page, in a faint hand; paper, burns; the owner's name on the first page is rubbed out",
-      "sprite_description": "old leather spellbook with brass clasp"
+      "sprite_description": "old leather spellbook with brass clasp, one single item, three-quarter top-down view, colors muted"
     }
   },
   "Grid": [
     [
-      "LogWall",
-      "LogWall",
-      "LogWall;Window",
-      "LogWall",
-      "LogWall",
-      "LogWall",
-      "LogWall",
-      "LogWall;Window",
-      "LogWall",
-      "LogWall"
+      "CabinWall",
+      "CabinWall",
+      "CabinWall;CabinWindow",
+      "CabinWall",
+      "CabinWall",
+      "CabinWall",
+      "CabinWall",
+      "CabinWall;CabinWindow",
+      "CabinWall",
+      "CabinWall"
     ],
     [
-      "LogWall",
+      "CabinWall",
       "Planks;GrampasBed",
       "Planks;NightStand",
       "Planks;LogBasket",
@@ -257,10 +259,10 @@
       "Planks",
       "Planks;Stove;Kettle",
       "Planks;KitchenCounter;BreadLoaf;Knife",
-      "LogWall"
+      "CabinWall"
     ],
     [
-      "LogWall",
+      "CabinWall",
       "Planks;GrampasBed",
       "Planks",
       "Planks;Armchair;Cat",
@@ -269,10 +271,10 @@
       "Planks;PictureFrame",
       "Planks;WashBasin",
       "Planks;Cupboard",
-      "LogWall"
+      "CabinWall"
     ],
     [
-      "LogWall",
+      "CabinWall",
       "Planks;Wardrobe",
       "Planks",
       "Planks;Rug",
@@ -281,10 +283,10 @@
       "Planks",
       "Planks",
       "Planks;PantryShelf",
-      "LogWall"
+      "CabinWall"
     ],
     [
-      "LogWall",
+      "CabinWall",
       "Planks;Bookshelf",
       "Planks",
       "Planks",
@@ -293,10 +295,10 @@
       "Planks;KitchenTable",
       "Planks;Chair",
       "Planks;PantryShelf",
-      "LogWall"
+      "CabinWall"
     ],
     [
-      "LogWall",
+      "CabinWall",
       "Planks;Bookshelf",
       "Planks",
       "Planks",
@@ -305,10 +307,10 @@
       "Planks",
       "Planks",
       "Planks;WaterBarrel",
-      "LogWall;Window"
+      "CabinWall;CabinWindow"
     ],
     [
-      "LogWall",
+      "CabinWall",
       "Planks;OldClock",
       "Planks",
       "Planks",
@@ -317,10 +319,10 @@
       "Planks",
       "Planks;SpinningWheel",
       "Planks",
-      "LogWall"
+      "CabinWall"
     ],
     [
-      "LogWall;Window",
+      "CabinWall;CabinWindow",
       "Planks;YourBed",
       "Planks;YourChest",
       "Planks",
@@ -329,10 +331,10 @@
       "Planks",
       "Planks",
       "Planks",
-      "LogWall"
+      "CabinWall"
     ],
     [
-      "LogWall",
+      "CabinWall",
       "Planks;YourBed;Present",
       "Planks",
       "Planks",
@@ -341,19 +343,19 @@
       "Planks;Boots",
       "Planks;Broom",
       "Planks",
-      "LogWall"
+      "CabinWall"
     ],
     [
-      "LogWall",
-      "LogWall",
-      "LogWall",
-      "LogWall",
-      "LogWall",
-      "LogWall;FrontDoor",
-      "LogWall",
-      "LogWall",
-      "LogWall",
-      "LogWall"
+      "CabinWall",
+      "CabinWall",
+      "CabinWall",
+      "CabinWall",
+      "CabinWall",
+      "CabinWall;HouseDoor",
+      "CabinWall",
+      "CabinWall",
+      "CabinWall",
+      "CabinWall"
     ]
   ],
   "Behaviors": {
@@ -383,7 +385,7 @@
     "Arrival": "A player arriving from another scene stands just inside the edge or door they came through, in line with where they left. Describe it in a line.",
     "Spellbook": "The Spellbook is the old book from the Present. The name on its first page is rubbed out; nobody says whose it was. Reading it shows exactly these six spells:\nLantern: \"Small light, wake and stay close.\" A soft light floats beside you.\nInvisibility: \"That thing, go unseen.\" What you point at fades from sight.\nBurning: \"Small fire, wake on that thing.\" What you point at catches fire.\nMimic: \"Hear that sound, say it back.\" You copy a sound you just heard, exactly.\nFar Shout: \"Big voice, go far.\" Your words carry far across the farm.\nAir Walk: \"Feet, walk on air.\" You walk on the air for a while, up and over things, even onto a roof.",
     "Casting": "Only a player carrying the Spellbook can cast; before that the words are only words. Speaking a spell as written casts it, and it always works: no roll, no cost. The player may also rephrase or recombine, using only words that appear in the Spellbook. Each word means what it plainly says, every part is understood, and Player View shows briefly how each part was taken. Little words like and, a, the and to are ignored. Any other word makes the spell fizzle in a harmless puff. Small effects are gentle and big ones are larger. Magic lasts a short while, except what burns, which follows Fire.",
-    "FrontDoor": "FrontDoor leads out to the porch: set NewLevel to '04_grampas_clearing', PersistencyKeys PlayerBody and Inventory, and say in MessageToNewLevel that the player came out of the house.",
+    "HouseDoor": "HouseDoor leads out to the porch: set NewLevel to '04_grampas_clearing', PersistencyKeys PlayerBody and Inventory, and say in MessageToNewLevel that the player came out of the house.",
     "Beds": "Beds are for resting. Lying down restores health. Grampa does not mind if his bed is used when asked.",
     "Present": "The Present lies under YourBed, hidden until the player looks or reaches under the bed. It is Grampa's birthday gift. Opening it gives the Spellbook: add \"Spellbook\" to Inventory.state; the wrapping stays behind.",
     "HouseFire": "If the cabin burns down while the player is inside, they flee to the porch at once: set NewLevel to '04_grampas_clearing', PersistencyKeys PlayerBody and Inventory, and say in MessageToNewLevel that the cabin burned down and is ruins for good."

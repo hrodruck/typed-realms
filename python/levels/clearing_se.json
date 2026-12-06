@@ -7,7 +7,7 @@
       "z_index": 500,
       "in_grid": true,
       "state": "Curious teenager in a patched green tunic (health 10/10)",
-      "sprite_description": "teenager with messy brown hair, patched green tunic, sturdy boots"
+      "sprite_description": "teenager with messy brown hair, patched green tunic, sturdy boots, one single item, three-quarter top-down view, colors muted"
     },
     "Inventory": {
       "z_index": 0,
@@ -20,144 +20,145 @@
       "in_grid": true,
       "fill_cell": true,
       "state": "soft green grass, quiet to walk on",
-      "sprite_description": "bright green meadow grass"
+      "sprite_description": "short meadow grass in soft green, seamless flat texture seen straight on, fills the whole frame edge to edge, no border, colors muted"
     },
     "Pine": {
       "z_index": 250,
       "in_grid": true,
       "state": "tall dark pine; rough wood, sticky resin; low branches; burns slowly",
-      "sprite_description": "tall dark green pine tree"
+      "sprite_description": "tall dark green pine tree, one single item, three-quarter top-down view, colors muted"
     },
     "NorthEdge": {
       "z_index": 11,
       "in_grid": true,
       "fill_cell": true,
       "state": "open grass; the way on to the north",
-      "sprite_description": "green meadow grass with a few small white flowers"
+      "sprite_description": "short meadow grass in soft green, seamless flat texture seen straight on, fills the whole frame edge to edge, no border, colors muted"
     },
     "DeepForest": {
       "z_index": 200,
       "in_grid": true,
       "fill_cell": true,
       "state": "dense dark forest ringing the farm; trees too thick to enter; Grampa said it is dangerous",
-      "sprite_description": "dense dark green pine forest from above, tangled trees in deep shadow"
+      "sprite_description": "dense dark green forest canopy seen from above, tree tops, seamless flat texture seen straight on, fills the whole frame edge to edge, no border, colors muted"
     },
     "WestEdge": {
       "z_index": 11,
       "in_grid": true,
       "fill_cell": true,
       "state": "open grass; the way on to the west",
-      "sprite_description": "green meadow grass with a few small white flowers"
+      "sprite_description": "short meadow grass in soft green, seamless flat texture seen straight on, fills the whole frame edge to edge, no border, colors muted"
     },
     "Flowers": {
       "z_index": 300,
       "in_grid": true,
       "state": "wild flowers; light, soft, smell sweet",
-      "sprite_description": "cluster of colorful wild flowers"
+      "sprite_description": "cluster of colorful wild flowers, one single item, three-quarter top-down view, colors muted"
     },
     "Reeds": {
       "z_index": 270,
       "in_grid": true,
       "state": "tall reeds and cattails; hide frogs and ducks",
-      "sprite_description": "tall green reeds and cattails"
+      "sprite_description": "tall green reeds and cattails, one single item, three-quarter top-down view, colors muted"
     },
     "ShallowWater": {
       "z_index": 16,
       "in_grid": true,
       "fill_cell": true,
       "state": "ankle-deep clear water; cold; can be waded; light things drift away",
-      "sprite_description": "clear shallow water over pebbles"
+      "sprite_description": "clear shallow water with small ripples, pale blue-green, seamless flat texture seen straight on, fills the whole frame edge to edge, no border, colors muted"
     },
     "Frog": {
       "z_index": 400,
       "in_grid": true,
       "state": "small green frog on the bank; jumps into water when scared",
-      "sprite_description": "small green frog"
+      "sprite_description": "small green frog, one single item, three-quarter top-down view, colors muted"
     },
     "OldOak": {
       "z_index": 250,
       "in_grid": true,
       "state": "huge old oak; thick trunk, wide shade; lowest branch within reach",
-      "sprite_description": "huge old oak tree with wide green crown"
+      "sprite_description": "huge old oak tree with wide green crown, one single item, three-quarter top-down view, colors muted"
     },
     "DeepWater": {
       "z_index": 16,
       "in_grid": true,
       "fill_cell": true,
       "state": "deep cold pond water; the rim can be waded but not crossed on foot; heavy things sink, wood floats",
-      "sprite_description": "deep blue-green pond water"
+      "sprite_description": "deep calm pond water with small ripples, dark blue-green, seamless flat texture seen straight on, fills the whole frame edge to edge, no border, colors muted"
     },
     "Duck": {
       "z_index": 400,
       "in_grid": true,
       "state": "brown duck paddling; quacks, dives, swims off if chased",
-      "sprite_description": "brown duck"
+      "sprite_description": "brown duck, one single item, three-quarter top-down view, colors muted"
     },
     "RopeSwing": {
       "z_index": 285,
       "in_grid": true,
       "state": "rope with a wooden seat from the old oak, over the water; swings out and back",
-      "sprite_description": "rope swing with wooden seat"
+      "sprite_description": "rope swing with wooden seat, one single item, three-quarter top-down view, colors muted"
     },
     "Bush": {
       "z_index": 240,
       "in_grid": true,
       "state": "leafy green bush; hides small things",
-      "sprite_description": "round leafy green bush"
+      "sprite_description": "round leafy green bush, one single item, three-quarter top-down view, colors muted"
     },
     "LilyPads": {
       "z_index": 18,
       "in_grid": true,
       "state": "round lily pads with a pink flower; light, float",
-      "sprite_description": "green lily pads with a pink flower"
+      "sprite_description": "a few green lily pads with a pink flower, flat, one single item, three-quarter top-down view, colors muted"
     },
     "Dock": {
       "z_index": 17,
       "in_grid": true,
+      "fill_cell": true,
       "state": "short wooden dock over the water; wood, wet and slippery at the end",
-      "sprite_description": "wooden dock planks"
+      "sprite_description": "dark weathered wooden boards running left to right, seamless flat texture seen straight on, fills the whole frame edge to edge, no border, colors muted"
     },
     "FishingRod": {
       "z_index": 300,
       "in_grid": true,
       "state": "bamboo fishing rod with line and hook; light; metal hook is sharp",
-      "sprite_description": "bamboo fishing rod with line"
+      "sprite_description": "bamboo fishing rod with line, one single item, three-quarter top-down view, colors muted"
     },
     "Fish": {
       "z_index": 400,
       "in_grid": true,
       "state": "silver fish shadows under the water; quick; can be caught with rod and line",
-      "sprite_description": "silver fish under the water"
+      "sprite_description": "silver fish, side view, one single item, three-quarter top-down view, colors muted"
     },
     "Oars": {
       "z_index": 300,
       "in_grid": true,
       "state": "pair of wooden oars; wood, light, float",
-      "sprite_description": "pair of wooden oars"
+      "sprite_description": "pair of wooden oars, one single item, three-quarter top-down view, colors muted"
     },
     "Rowboat": {
       "z_index": 290,
       "in_grid": true,
       "state": "small wooden rowboat; floats, needs oars; tied with a rope",
-      "sprite_description": "small wooden rowboat"
+      "sprite_description": "small wooden rowboat, one single item, three-quarter top-down view, colors muted"
     },
     "FishingNet": {
       "z_index": 300,
       "in_grid": true,
       "state": "cloth fishing net on a pole; light, catches small fish and frogs",
-      "sprite_description": "fishing net on a pole"
+      "sprite_description": "fishing net on a pole, one single item, three-quarter top-down view, colors muted"
     },
     "Towel": {
       "z_index": 300,
       "in_grid": true,
       "state": "rough cloth towel; cloth, dries things",
-      "sprite_description": "folded cloth towel"
+      "sprite_description": "folded cloth towel, one single item, three-quarter top-down view, colors muted"
     },
     "Rock": {
       "z_index": 300,
       "in_grid": true,
       "state": "fist-sized stone; hard, heavy-ish, good for throwing",
-      "sprite_description": "small grey stone"
+      "sprite_description": "small grey stone, one single item, three-quarter top-down view, colors muted"
     }
   },
   "Grid": [

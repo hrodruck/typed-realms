@@ -59,14 +59,14 @@ def test_outdoor_scenes_have_no_walls_and_forest_only_on_the_outer_ring(level_re
     levels = _levels(level_repo)
     for (r, c), name in MAP.items():
         data = levels[name]
-        assert "Wall" not in data["Objects"] and "LogWall" not in data["Objects"], name
+        assert "Wall" not in data["Objects"] and ("CabinWall" in data["Objects"]) == (name == HOME), name
         forest_sides = {"North": r == 0, "South": r == 2, "West": c == 0, "East": c == 2}
         placed = _placed(data)
         assert ("DeepForest" in placed) == any(forest_sides.values()), name
         assert ("DeepForest" in data["Behaviors"]) == any(forest_sides.values()), name
         for side, (dr, dc) in STEPS.items():
             assert (f"{side}Edge" in placed) == ((r + dr, c + dc) in MAP), (name, side)
-    assert "LogWall" in levels[HOUSE]["Objects"]
+    assert "CabinWall" in levels[HOUSE]["Objects"]
 
 
 def test_it_is_a_toy_with_no_ending(level_repo: LevelRepository):
@@ -83,7 +83,7 @@ def test_grampa_porch_house_and_outhouse(level_repo: LevelRepository):
     assert "Porch" in _placed(home) and "HouseDoor" in _placed(home)
     assert "'clearing_house'" in home["Behaviors"]["HouseDoor"]
     house = levels[HOUSE]["Objects"]
-    for need in ("GrampasBed", "YourBed", "Stove", "KitchenTable", "Hearth", "YourChest", "FrontDoor"):
+    for need in ("GrampasBed", "YourBed", "Stove", "KitchenTable", "Hearth", "YourChest", "HouseDoor"):
         assert need in house, need
     assert sum(_placed(d).count("Outhouse") > 0 for d in levels.values()) == 1
     assert "Outhouse" in _placed(levels["clearing_sw"])
@@ -136,3 +136,23 @@ def test_a_burned_cabin_stays_ruins(level_repo: LevelRepository):
     assert "interior can never be entered again" in levels[HOME]["Behaviors"]["Cabin"]
     assert "ruins" in levels[HOME]["Behaviors"]["HouseDoor"]
     assert "'04_grampas_clearing'" in levels[HOUSE]["Behaviors"]["HouseFire"]
+
+
+def test_tiles_are_seamless_muted_textures_and_props_are_single_items(level_repo: LevelRepository):
+    textures = {"Grass", "Path", "Dirt", "Planks", "Porch", "CabinWall", "CabinWindow", "HouseDoor", "CabinRoof",
+                "StoneWall", "ShallowWater", "DeepWater", "DeepForest", "NorthEdge", "EastEdge"}
+    for name, data in _levels(level_repo).items():
+        for obj, spec in data["Objects"].items():
+            desc = spec.get("sprite_description")
+            if not desc:
+                continue
+            assert "colors muted" in desc, (name, obj)
+            if obj in textures:
+                assert spec.get("fill_cell") is True and "seamless flat texture" in desc, (name, obj)
+                assert "grass" not in desc or obj in ("Grass", "NorthEdge", "EastEdge"), (name, obj)
+            elif spec.get("fill_cell") is not True:
+                assert "one single item" in desc, (name, obj)
+    objects = _levels(level_repo)[HOME]["Objects"]
+    assert objects["Path"]["sprite_description"].split(",")[0] == "bare trampled earth"  # no direction in the path
+    assert "north" not in objects["Path"]["sprite_description"]
+    assert "Window" not in _levels(level_repo)[HOUSE]["Objects"]  # one window and one door tile, shared with the cabin
