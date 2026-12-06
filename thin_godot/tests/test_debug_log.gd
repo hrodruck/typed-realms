@@ -1,0 +1,63 @@
+extends SceneTree
+
+## Headless test: the debug panel's per-run log (kept in the browser) and the panel itself.
+##   godot --headless --path thin_godot --script res://tests/test_debug_log.gd
+
+const DebugLog := preload("res://scripts/debug_log.gd")
+
+var _failures := 0
+
+
+func _check(cond: bool, what: String) -> void:
+	if not cond:
+		_failures += 1
+		printerr("FAIL: " + what)
+
+
+func _initialize() -> void:
+	DebugLog.clear()
+	_check(DebugLog.all().is_empty(), "a new run starts with an empty log")
+
+	# A response carries its own calls; missed ticks come first, and the state is left without "debug".
+	var state := {
+		"turn_number": 4,
+		"debug": [{"kind": "tick", "role": "router", "command": "go east", "model": "m-r", "prompt": "P1", "response": "R1",
+			"latency_ms": 420.0, "escalated": false, "usage": {"input_tokens": 10, "output_tokens": 5, "reasoning_tokens": 2}, "error": ""}],
+		"missed_ticks": [{"turn_number": 3, "debug": [{"kind": "tick", "role": "solver", "command": "wait", "prompt": "P0", "response": "R0"}]}],
+	}
+	DebugLog.take_from_state(state)
+	var calls := DebugLog.all()
+	_check(calls.size() == 2, "both responses' calls are kept, got %d" % calls.size())
+	_check(calls[0]["turn"] == 3 and calls[0]["role"] == "solver", "missed ticks come first")
+	_check(calls[1]["turn"] == 4 and calls[1]["prompt"] == "P1", "the state's own calls come last")
+	_check(not state.has("debug") and not state["missed_ticks"][0].has("debug"), "debug is taken out of the state")
+	DebugLog.take_from_state({"turn_number": 5})
+	_check(DebugLog.all().size() == 2, "a response without debug adds nothing")
+
+	_check(DebugLog.label(calls[1]) == "T4 · router · go east", "list label is turn, role and command, got %s" % DebugLog.label(calls[1]))
+	var detail := DebugLog.detail(calls[1])
+	_check(detail.contains("Model: m-r") and detail.contains("Latency: 420 ms") and detail.contains("reasoning 2"), "detail has model, latency and tokens")
+	_check(detail.find("R1") < detail.find("P1"), "the reply comes before the prompt")
+
+	# It survives a reload (saved in user://), and the newest MAX_CALLS are kept.
+	DebugLog._loaded = false
+	_check(DebugLog.all().size() == 2, "the log is restored from storage")
+	var many: Array = []
+	for i in range(DebugLog.MAX_CALLS + 5):
+		many.append({"kind": "tick", "command": "c%d" % i})
+	DebugLog.add(many, 9)
+	_check(DebugLog.all().size() == DebugLog.MAX_CALLS and DebugLog.all()[-1]["command"] == "c%d" % (DebugLog.MAX_CALLS + 4), "only the newest calls are kept")
+
+	var scene: PackedScene = load("res://scenes/panels/DebugScreen.tscn")
+	var screen = scene.instantiate()
+	root.add_child(screen)
+	await process_frame
+	screen.open()
+	_check(screen.turn_list.item_count == DebugLog.MAX_CALLS, "the panel lists the run's calls")
+	_check(screen.response_edit.text.contains("c%d" % (DebugLog.MAX_CALLS + 4)), "the newest call is shown")
+	DebugLog.clear()
+	screen.open()
+	_check(screen.turn_list.item_count == 0 and screen.status_label.visible, "an empty log says so")
+
+	print("debug log test failures: %d" % _failures)
+	quit(1 if _failures > 0 else 0)

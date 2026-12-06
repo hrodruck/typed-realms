@@ -48,13 +48,13 @@ theme_override_constants/separation = 10
 [node name="TitleLabel" type="Label" parent="Panel/Margin/VBox"]
 layout_mode = 2
 theme_override_font_sizes/font_size = 28
-text = "LLM Debug — Turn Log"
+text = "Debug — Your Run"
 horizontal_alignment = 1
 
 [node name="HintLabel" type="Label" parent="Panel/Margin/VBox"]
 layout_mode = 2
 theme_override_colors/font_color = Color(0.75, 0.75, 0.8, 1)
-text = "Inner simulator response per turn (content between response tags, tags omitted)."
+text = "Each model call of your own run: reply (with its reasoning) and prompt. Kept in this browser only; it can reveal hidden details of the realm."
 autowrap_mode = 2
 
 [node name="ContentRow" type="HBoxContainer" parent="Panel/Margin/VBox"]

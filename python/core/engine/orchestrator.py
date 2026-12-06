@@ -2,7 +2,8 @@
 TurnOrchestrator - Coordinates one turn: prompt → (mocked) LLM → parse → apply state.
 
 Real LLM calls (when client provided) are logged per-session to llm_logs/
-under the python root. These logs never leak to thin clients or players.
+under the python root. These logs never leak to thin clients or players. A player's own
+calls are also kept in debug_calls and returned with that player's turn (see player_debug).
 """
 
 from typing import Dict, Any, Callable, List, Optional
@@ -14,6 +15,7 @@ import time
 from datetime import datetime, timezone
 
 from .session import GameSession
+from .player_debug import debug_call, player_debug_enabled
 from ..parser import ResponseParser
 from ..prompt_as_code import build_arrival_prompt as build_arrival_prompt_pac
 from ..prompt_as_code import enabled as prompt_as_code_enabled
@@ -135,6 +137,8 @@ class TurnOrchestrator:
         # (The public turn number exposed to thin clients is managed by the API layer.)
         self._llm_turn: int = 0
         self._logged_turn_for_apply: Optional[int] = None
+        # This session's own model calls since the last response (see api.player_debug).
+        self.debug_calls: List[Dict[str, Any]] = []
         self._program_sha: str = ""
         # Post-turn snapshots for human `snapshot` command.
         # _last_completed_turn_snapshot = most recent turn that finished
@@ -821,6 +825,12 @@ class TurnOrchestrator:
         try:
             if model is None:
                 model = getattr(self.llm_client, "default_model", None) if self.llm_client else None
+            if player_debug_enabled():
+                self.debug_calls.append(debug_call(
+                    kind=kind, command=command, role=role, model=model, prompt=prompt,
+                    response=response, error=error, latency_ms=latency_ms,
+                    escalated=escalated, usage=usage,
+                ))
             log_llm_interaction(
                 self.session_id,
                 turn=self._llm_turn,

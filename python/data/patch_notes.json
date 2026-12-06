@@ -5,6 +5,7 @@
 			"version": "0.5.3",
 			"date": "2026-12-01",
 			"items": [
+				"Patch notes now come from the server. The Debug panel is back and shows only your own run: each model call's prompt, reply and reasoning, kept in your browser. It can reveal hidden details of a realm.",
 				"Grampa's Clearing: the spellbook is gone. Your birthday present is a gem etched with one concept, and Grampa hid four more around the farm for an egg hunt. To cast, argue how the gem's concept connects to what you want; the closer the link, the faster the spell. Big spells take several ticks of concentration, with a countdown, and use the gem's charges; a gem recharges next to what it stands for.",
 				"Grampa's Clearing art: ground tiles (grass, dirt, planks, water) are now plain, muted textures that fit together edge to edge, the path no longer points north-south, and props and cabin pieces are single items on top.",
 				"New sprites are no longer generated with vibrant colors.",

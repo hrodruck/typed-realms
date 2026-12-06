@@ -9,8 +9,8 @@ up to TICK_CHAIN_MAX ticks, with a short reaction window between ticks for the p
 Routing per tick: the router model (Celeris Magnus, thinking off) gets the normal turn prompt
 plus a short instruction: follow this room's Routing rule, and to escalate, return only "True".
 A resolved tick comes back as a full <response> and is used as is; any reply without <response>
-is re-asked to the solver (Magnus, thinking on, effort low). Chain ticks drop the debug-only
-reasoning sections unless TICK_REASONING_SECTION=on.
+is re-asked to the solver (Magnus, thinking on, effort low). Chain ticks keep the debug-only
+reasoning sections (router and solver) unless TICK_REASONING_SECTION=off.
 
 Multiplayer later: one tick = one call per room, with every actor's next action in it
 (in random order); singleplayer only for now.

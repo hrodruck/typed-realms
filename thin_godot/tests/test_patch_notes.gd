@@ -25,10 +25,11 @@ func _initialize() -> void:
 		{"version": "1.2.0", "date": "2026-11-28", "items": ["new"]},
 		{"version": "", "date": "2026-11-28", "items": ["ignored"]},
 	]}
+	# The last good server answer is cached, and an empty or unreadable one never replaces it.
 	var tmp := "user://patch_notes_test.json"
-	var file := FileAccess.open(tmp, FileAccess.WRITE)
-	file.store_string(JSON.stringify(shuffled))
-	file.close()
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(tmp))
+	_check(PatchNotes.load_data(tmp)["entries"].is_empty(), "no cache gives empty notes")
+	PatchNotes.save_cache(shuffled, tmp)
 	var sorted := PatchNotes.load_data(tmp)
 	var versions: Array = []
 	for entry in sorted["entries"]:
@@ -36,34 +37,11 @@ func _initialize() -> void:
 	_check(sorted["client_version"] == "1.2.0", "client version is read")
 	_check(versions == ["1.2.0", "1.1.0", "1.0.0"], "newest first, got %s" % [versions])
 	_check(PatchNotes.heading(sorted["entries"][0]) == "1.2.0 — 28 Nov 2026", "heading is version and date")
-
-	var data := PatchNotes.load_data()
-	_check(not str(data.get("client_version", "")).is_empty(), "shipped notes have a client version")
-	_check(data["entries"].size() >= 2, "shipped notes have more than one entry")
-	var prev := {"date": "9999-99-99", "version": "999.0.0"}
-	var blob := ""
-	for i in range(data["entries"].size()):
-		var entry: Dictionary = data["entries"][i]
-		_check(str(entry.get("version", "")) != "" and str(entry.get("date", "")) != "", "entry %d has version and date" % i)
-		_check(entry["items"].size() > 0, "entry %s has items" % entry.get("version"))
-		_check(PatchNotes._newer_first(prev, entry) or i == 0, "shipped notes are newest first at %s" % entry.get("version"))
-		prev = entry
-		for line in entry["items"]:
-			blob += str(line).to_lower() + "\n"
-	_check(str(data.get("client_version", "")) == "0.5.3", "visible client version is 0.5.3")
-	_check(data["entries"][0]["version"] == "0.5.3", "0.5.3 is listed first")
-	_check(blob.contains("instead of an arch"), "notes mention the Gallery darkness fix")
-	_check(blob.contains("discord"), "notes mention the Discord button")
-	_check(blob.contains("grid") and blob.contains("brush") and blob.contains("undo"), "notes mention the grid tools")
-	_check(blob.contains("start screen"), "notes mention the redesigned start screen")
-	_check(blob.contains("4000"), "notes mention the 4000-character rule limit")
-	_check(not blob.contains("2000"), "notes no longer mention the old 2000-character cap")
-	_check(blob.contains("command history"), "notes mention command history")
-	_check(blob.contains("realm picker") or blob.contains("start-card"), "notes mention the start-card realm picker")
-	_check(blob.contains("long-rule") or blob.contains("long rule") or blob.contains("very long rules"), "notes mention long-rule levels")
-	_check(blob.contains("realm") and blob.contains("scene"), "notes mention realm/scene wording")
-	_check(blob.contains("combat") and blob.contains("action"), "notes mention the combat damage cap")
-	_check(blob.contains("bold") or blob.contains("**bold**"), "notes mention bold rendering")
+	PatchNotes.save_cache({"client_version": "", "entries": []}, tmp)
+	_check(PatchNotes.load_data(tmp)["entries"].size() == 3, "an empty answer keeps the cached notes")
+	_check(PatchNotes.parse("not a dictionary")["entries"].is_empty(), "unreadable notes are empty")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(tmp))
+	var data := sorted
 
 	var scene: PackedScene = load("res://scenes/panels/PlayLevelPicker.tscn")
 	_check(scene != null, "picker scene loads")
@@ -74,9 +52,17 @@ func _initialize() -> void:
 	picker.size = Vector2(1600, 700)
 	await process_frame
 	picker.open_picker()
+	picker.show_patch_notes(data)
 	_check(picker.visible and picker.patch_notes_panel != null and picker.patch_notes_panel.is_visible_in_tree(), "patch notes panel is on the start card")
 	_check(picker.client_version_label != null and picker.client_version_label.is_visible_in_tree(), "client version is visible")
-	_check(str(picker.client_version_label.text).contains(str(data["client_version"])), "visible version matches the data file")
+	_check(str(picker.client_version_label.text).contains(str(data["client_version"])), "visible version matches the notes")
+	var notes_list = picker.patch_notes_panel.find_child("NotesList", true, false)
+	_check(notes_list != null and notes_list.get_child_count() >= 3, "the notes are listed")
+	# No notes at all (server out of reach, nothing cached): a short line instead of an empty box.
+	picker.show_patch_notes(PatchNotes.parse(null))
+	await process_frame
+	_check(notes_list.get_child_count() == 1 and notes_list.get_child(0) is Label, "empty notes show an unavailable line")
+	picker.show_patch_notes(data)
 	var scroll = picker.patch_notes_panel.find_child("NotesScroll", true, false)
 	_check(scroll is ScrollContainer, "notes are in a scroll container")
 	_check(picker.find_child("HoverPreview", true, false) == null, "no hover preview on the start screen")
