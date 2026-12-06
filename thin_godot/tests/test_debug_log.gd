@@ -44,7 +44,7 @@ func _initialize() -> void:
 	_check(DebugLog.all().size() == 2, "the log is restored from storage")
 	var many: Array = []
 	for i in range(DebugLog.MAX_CALLS + 5):
-		many.append({"kind": "tick", "command": "c%d" % i})
+		many.append({"kind": "tick", "command": "c%d" % i, "response": "resp%d" % i})
 	DebugLog.add(many, 9)
 	_check(DebugLog.all().size() == DebugLog.MAX_CALLS and DebugLog.all()[-1]["command"] == "c%d" % (DebugLog.MAX_CALLS + 4), "only the newest calls are kept")
 
@@ -54,7 +54,7 @@ func _initialize() -> void:
 	await process_frame
 	screen.open()
 	_check(screen.turn_list.item_count == DebugLog.MAX_CALLS, "the panel lists the run's calls")
-	_check(screen.response_edit.text.contains("c%d" % (DebugLog.MAX_CALLS + 4)), "the newest call is shown")
+	_check(screen.response_edit.text.contains("resp%d" % (DebugLog.MAX_CALLS + 4)), "the newest call is shown")
 	DebugLog.clear()
 	screen.open()
 	_check(screen.turn_list.item_count == 0 and screen.status_label.visible, "an empty log says so")
