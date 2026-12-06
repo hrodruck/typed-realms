@@ -87,3 +87,52 @@ def test_grampa_porch_house_and_outhouse(level_repo: LevelRepository):
         assert need in house, need
     assert sum(_placed(d).count("Outhouse") > 0 for d in levels.values()) == 1
     assert "Outhouse" in _placed(levels["clearing_sw"])
+
+
+def _spells(levels: dict) -> dict:
+    lines = [l for l in levels[HOME]["Behaviors"]["Spellbook"].split("\n")[1:] if l.strip()]
+    return {l.split(":", 1)[0]: l for l in lines}
+
+
+def test_birthday_present_and_spellbook(level_repo: LevelRepository):
+    levels = _levels(level_repo)
+    assert "birthday" in levels[HOME]["InitialMessage"]
+    grampa = levels[HOME]["Behaviors"]["Grampa"]
+    assert "present under the player's bed" in grampa and "says it again" in grampa
+    house = levels[HOUSE]
+    # The present lies hidden on a bed cell and holds the book; the book is not in the grid.
+    cells = [c for row in house["Grid"] for c in row if "Present" in _names(c)]
+    assert len(cells) == 1 and "YourBed" in _names(cells[0])
+    assert house["Objects"]["Present"]["z_index"] < 10 and house["Objects"]["Present"]["state"].startswith("hidden")
+    assert house["Objects"]["Spellbook"]["in_grid"] is False
+    assert "Spellbook" in house["Behaviors"]["Present"]
+
+
+def test_six_spells_share_words_and_have_no_clauses(level_repo: LevelRepository):
+    spells = _spells(_levels(level_repo))
+    assert list(spells) == ["Lantern", "Invisibility", "Burning", "Mimic", "Far Shout", "Air Walk"]
+    words = {}
+    for name, line in spells.items():
+        incantation = line.split('"')[1].lower()
+        assert " when " not in f" {incantation} " and " if " not in f" {incantation} ", name
+        words[name] = {w.strip(",.") for w in incantation.split()}
+    shared = {w for w in set().union(*words.values()) if sum(w in v for v in words.values()) > 1}
+    assert {"small", "that", "thing", "go", "wake", "on"} <= shared
+
+
+def test_magic_and_fire_travel_with_the_player(level_repo: LevelRepository):
+    levels = _levels(level_repo)
+    first = {k: levels[HOME]["Behaviors"][k] for k in ("Spellbook", "Casting", "Fire")}
+    for name, data in levels.items():
+        for key, text in first.items():
+            assert data["Behaviors"][key] == text, (name, key)  # every scene knows the same magic and fire
+        assert "never set HasEnded, HasWon or HasLost" in data["Behaviors"]["Toy"], name
+    casting = first["Casting"]
+    assert "Only a player carrying the Spellbook can cast" in casting and "fizzle" in casting and "no roll" in casting
+
+
+def test_a_burned_cabin_stays_ruins(level_repo: LevelRepository):
+    levels = _levels(level_repo)
+    assert "interior can never be entered again" in levels[HOME]["Behaviors"]["Cabin"]
+    assert "ruins" in levels[HOME]["Behaviors"]["HouseDoor"]
+    assert "'04_grampas_clearing'" in levels[HOUSE]["Behaviors"]["HouseFire"]
