@@ -138,12 +138,12 @@ def test_magic_and_fire_travel_with_the_player(level_repo: LevelRepository):
     gems = first["Gems"]
     examples = [l for l in gems.split("\n")[1:] if l.strip()]
     assert 4 <= len(examples) <= 6
-    assert all("is direct" in l and "weak but valid" in l and "fails" in l for l in examples)
+    assert all("is direct" in l and "weaker" in l and "fails" in l for l in examples)
     for gem, (scene, _) in GEMS.items():  # calibration examples never use the realm's own concepts
         concept = levels[scene]["Objects"][gem]["state"].split("etched with '")[1].rsplit("';", 1)[0]
         assert concept not in gems, gem
     assert "20 charges" in first["Charges"] and "1-tick spell costs none" in first["Charges"]
-    assert "up to 10" in first["Casting"] and "ticks left" in first["Casting"] and "stop" in first["Casting"]
+    assert "up to 10" in first["Casting"] and "how weak the link is" in first["Casting"] and "ticks left" in first["Casting"] and "stop" in first["Casting"]
 
 
 def test_a_burned_cabin_stays_ruins(level_repo: LevelRepository):
