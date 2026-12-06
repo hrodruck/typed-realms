@@ -7,7 +7,7 @@
       "z_index": 500,
       "in_grid": true,
       "state": "Curious teenager in a patched green tunic (health 10/10)",
-      "sprite_description": "teenager with messy brown hair, patched green tunic, sturdy boots"
+      "sprite_description": "teenager with messy brown hair, patched green tunic, sturdy boots, one single item, three-quarter top-down view"
     },
     "Inventory": {
       "z_index": 0,
@@ -20,162 +20,162 @@
       "in_grid": true,
       "fill_cell": true,
       "state": "dense dark forest ringing the farm; trees too thick to enter; Grampa said it is dangerous",
-      "sprite_description": "dense dark green pine forest from above, tangled trees in deep shadow"
+      "sprite_description": "dense dark green forest canopy seen from above, tree tops, seamless flat texture seen straight on, fills the whole frame edge to edge, no border"
     },
     "Grass": {
       "z_index": 10,
       "in_grid": true,
       "fill_cell": true,
       "state": "soft green grass, quiet to walk on",
-      "sprite_description": "bright green meadow grass"
+      "sprite_description": "short meadow grass in soft green, seamless flat texture seen straight on, fills the whole frame edge to edge, no border, colors muted"
     },
     "NorthEdge": {
       "z_index": 11,
       "in_grid": true,
       "fill_cell": true,
       "state": "open grass; the way on to the north",
-      "sprite_description": "green meadow grass with a few small white flowers"
+      "sprite_description": "short meadow grass in soft green, seamless flat texture seen straight on, fills the whole frame edge to edge, no border, colors muted"
     },
     "Pine": {
       "z_index": 250,
       "in_grid": true,
       "state": "tall dark pine; rough wood, sticky resin; low branches; burns slowly",
-      "sprite_description": "tall dark green pine tree"
+      "sprite_description": "tall dark green pine tree, one single item, three-quarter top-down view"
     },
     "Fence": {
       "z_index": 270,
       "in_grid": true,
       "state": "wooden fence section; wood, breakable with effort, can be climbed",
-      "sprite_description": "short wooden rail fence"
+      "sprite_description": "wooden fence section with two rails and a post, spanning left to right, one single item, three-quarter top-down view"
     },
     "EastEdge": {
       "z_index": 11,
       "in_grid": true,
       "fill_cell": true,
       "state": "open grass; the way on to the east",
-      "sprite_description": "green meadow grass with a few small white flowers"
+      "sprite_description": "short meadow grass in soft green, seamless flat texture seen straight on, fills the whole frame edge to edge, no border, colors muted"
     },
     "Soil": {
       "z_index": 18,
       "in_grid": true,
       "fill_cell": true,
       "state": "dark tilled soil in rows; can be dug, planted and watered",
-      "sprite_description": "dark tilled garden soil in rows"
+      "sprite_description": "dark crumbly tilled soil, even, no rows, seamless flat texture seen straight on, fills the whole frame edge to edge, no border, colors muted"
     },
     "CarrotRow": {
       "z_index": 280,
       "in_grid": true,
       "state": "row of carrots; the green tops show; pull them up to eat",
-      "sprite_description": "row of carrot tops in soil"
+      "sprite_description": "row of leafy carrot tops, one single item, three-quarter top-down view"
     },
     "TomatoVines": {
       "z_index": 285,
       "in_grid": true,
       "state": "tomato vines on wooden stakes; ripe red tomatoes can be picked; stakes are wood",
-      "sprite_description": "tomato vines on stakes with red tomatoes"
+      "sprite_description": "tomato vines on stakes with red tomatoes, one single item, three-quarter top-down view"
     },
     "ChickenCoop": {
       "z_index": 285,
       "in_grid": true,
       "state": "wooden chicken coop on short legs with a ramp; wood; hens sleep and lay inside",
-      "sprite_description": "wooden chicken coop with ramp"
+      "sprite_description": "wooden chicken coop with ramp, one single item, three-quarter top-down view"
     },
     "Eggs": {
       "z_index": 300,
       "in_grid": true,
       "state": "fresh brown eggs in a nest; eggshell breaks easily; edible",
-      "sprite_description": "three brown eggs in straw"
+      "sprite_description": "three brown eggs in a small straw nest, one single item, three-quarter top-down view"
     },
     "Scarecrow": {
       "z_index": 280,
       "in_grid": true,
       "state": "straw scarecrow in an old hat and coat; cloth and straw burn; birds ignore it",
-      "sprite_description": "scarecrow in a ragged hat and coat on a pole"
+      "sprite_description": "scarecrow in a ragged hat and coat on a pole, one single item, three-quarter top-down view"
     },
     "Hen": {
       "z_index": 400,
       "in_grid": true,
       "state": "brown hen pecking at the ground; clucks, runs off if chased, lays eggs",
-      "sprite_description": "brown hen"
+      "sprite_description": "brown hen, one single item, three-quarter top-down view"
     },
     "ChickenFeed": {
       "z_index": 300,
       "in_grid": true,
       "state": "tin bowl of cracked corn; light, hens come running to it",
-      "sprite_description": "tin bowl of yellow cracked corn"
+      "sprite_description": "tin bowl of yellow cracked corn, one single item, three-quarter top-down view"
     },
     "CabbageRow": {
       "z_index": 280,
       "in_grid": true,
       "state": "row of round green cabbages; heavy-ish, edible",
-      "sprite_description": "row of green cabbages"
+      "sprite_description": "row of green cabbages, one single item, three-quarter top-down view"
     },
     "PumpkinPatch": {
       "z_index": 280,
       "in_grid": true,
       "state": "orange pumpkins on vines; heavy; can be carved or smashed",
-      "sprite_description": "orange pumpkins on green vines"
+      "sprite_description": "orange pumpkins on green vines, one single item, three-quarter top-down view"
     },
     "Rooster": {
       "z_index": 400,
       "in_grid": true,
       "state": "proud red rooster; crows loudly, struts, flaps if teased",
-      "sprite_description": "red rooster with tall tail"
+      "sprite_description": "red rooster with tall tail, one single item, three-quarter top-down view"
     },
     "WateringCan": {
       "z_index": 300,
       "in_grid": true,
       "state": "tin watering can; metal, holds water, waters plants",
-      "sprite_description": "tin watering can"
+      "sprite_description": "tin watering can, one single item, three-quarter top-down view"
     },
     "Hoe": {
       "z_index": 300,
       "in_grid": true,
       "state": "long hoe with an iron blade; wood and metal; loosens soil",
-      "sprite_description": "garden hoe leaning up"
+      "sprite_description": "garden hoe leaning up, one single item, three-quarter top-down view"
     },
     "BeanPoles": {
       "z_index": 285,
       "in_grid": true,
       "state": "tall poles with green bean vines; wood poles, beans can be picked",
-      "sprite_description": "tall bean poles with green vines"
+      "sprite_description": "tall bean poles with green vines, one single item, three-quarter top-down view"
     },
     "Bush": {
       "z_index": 240,
       "in_grid": true,
       "state": "leafy green bush; hides small things",
-      "sprite_description": "round leafy green bush"
+      "sprite_description": "round leafy green bush, one single item, three-quarter top-down view"
     },
     "Wheelbarrow": {
       "z_index": 300,
       "in_grid": true,
       "state": "wooden wheelbarrow with one iron-rimmed wheel; carries heavy things; can tip",
-      "sprite_description": "old wooden wheelbarrow"
+      "sprite_description": "old wooden wheelbarrow, one single item, three-quarter top-down view"
     },
     "CompostHeap": {
       "z_index": 270,
       "in_grid": true,
       "state": "steaming compost heap; smelly, soft, good for plants",
-      "sprite_description": "heap of compost and leaves"
+      "sprite_description": "heap of compost and leaves, one single item, three-quarter top-down view"
     },
     "Bucket": {
       "z_index": 300,
       "in_grid": true,
       "state": "wooden bucket with rope handle; holds water; light when empty",
-      "sprite_description": "wooden bucket with rope handle"
+      "sprite_description": "wooden bucket with rope handle, one single item, three-quarter top-down view"
     },
     "Flowers": {
       "z_index": 300,
       "in_grid": true,
       "state": "wild flowers; light, soft, smell sweet",
-      "sprite_description": "cluster of colorful wild flowers"
+      "sprite_description": "cluster of colorful wild flowers, one single item, three-quarter top-down view"
     },
     "SouthEdge": {
       "z_index": 11,
       "in_grid": true,
       "fill_cell": true,
       "state": "open grass; the way on to the south",
-      "sprite_description": "green meadow grass with a few small white flowers"
+      "sprite_description": "short meadow grass in soft green, seamless flat texture seen straight on, fills the whole frame edge to edge, no border, colors muted"
     }
   },
   "Grid": [
@@ -321,9 +321,12 @@
     "TextStyle": "You may highlight key words in Player View. Use only these forms, and close them the same way: [color=orange]ram[/color], [b]door[/b], [i]whisper[/i]. Color names: red, orange, yellow, green, cyan, blue, purple, pink, gray. Never write [orange] or HTML like </b> or </orange>. Use sparingly; give each color one meaning.",
     "Narration": "Use very simple words and short sentences, warm and light. In Player View, describe only what is noteworthy; walking is barely more than \"You move.\" When the player looks, examines, searches or asks, describe fully.",
     "Toy": "This realm is a goal-less sandbox. Nothing ends the game: never set HasEnded, HasWon or HasLost. Harm is mild, 1 or 2 health at most, and rest or food restores it; the player cannot die.",
-    "Materials": "Things act by what they are made of. Wood burns and floats, metal clangs and rusts, glass and clay break, cloth tears and burns, stone is heavy, and water puts out fire and carries light things away. Light things are carried freely; heavy things need both hands or a cart. Fire sources can light dry things, and fire spreads to dry grass, hay and wood.",
-    "Animals": "Animals are tame, with simple moods: they eat, wander, startle, and come to food or a calm voice. They flee rather than fight and are never killed.",
+    "Materials": "Things act by what they are made of. Wood burns and floats, metal clangs and rusts, glass and clay break, cloth tears and burns, stone is heavy, and water puts out fire and carries light things away. Light things are carried freely; heavy things need both hands or a cart.",
+    "Fire": "Fire is allowed everywhere. Fire sources (a stove, a hearth, a lit lantern, matches, the Burning spell) can light dry things: grass, hay, wheat, wood, cloth, paper. Over the following ticks a fire spreads to what burns beside it, grows or dies out, and water, mud or wet ground stops it. It hurts the player 1 health at most per tick in or at the flames, and they can always step away. Burnt things become ash or charred remnants.",
+    "Animals": "Animals are tame, with simple moods: they eat, wander, startle, and come to food or a calm voice. They flee rather than fight and are never killed. They flee fire and answer a Mimic of their own call.",
     "Arrival": "A player arriving from another scene stands just inside the edge or door they came through, in line with where they left. Describe it in a line.",
+    "Spellbook": "The Spellbook is the old book from the Present. The name on its first page is rubbed out; nobody says whose it was. Reading it shows exactly these six spells:\nLantern: \"Small light, wake and stay close.\" A soft light floats beside you.\nInvisibility: \"That thing, go unseen.\" What you point at fades from sight.\nBurning: \"Small fire, wake on that thing.\" What you point at catches fire.\nMimic: \"Hear that sound, say it back.\" You copy a sound you just heard, exactly.\nFar Shout: \"Big voice, go far.\" Your words carry far across the farm.\nAir Walk: \"Feet, walk on air.\" You walk on the air for a while, up and over things, even onto a roof.",
+    "Casting": "Only a player carrying the Spellbook can cast; before that the words are only words. Speaking a spell as written casts it, and it always works: no roll, no cost. The player may also rephrase or recombine, using only words that appear in the Spellbook. Each word means what it plainly says, every part is understood, and Player View shows briefly how each part was taken. Little words like and, a, the and to are ignored. Any other word makes the spell fizzle in a harmless puff. Small effects are gentle and big ones are larger. Magic lasts a short while, except what burns, which follows Fire.",
     "Exits": "The open edge tiles lead on: NorthEdge to 'clearing_nw', EastEdge to '04_grampas_clearing', SouthEdge to 'clearing_sw'. Walking onto one leaves this scene: set NewLevel to that scene, PersistencyKeys PlayerBody and Inventory (plus any behavior that governs what the player carries), and say in MessageToNewLevel which edge they crossed. The way back is always open.",
     "DeepForest": "DeepForest is the dense dark forest that rings the farm. The player will not go in, because Grampa said it is dangerous: trying stops them at its edge with a thought of his warning. No roll, no harm; it leads nowhere.",
     "Crops": "Crops can be picked when ripe. Seeds planted in tilled Soil sprout and ripen after a few turns of watering."

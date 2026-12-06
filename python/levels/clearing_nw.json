@@ -7,7 +7,7 @@
       "z_index": 500,
       "in_grid": true,
       "state": "Curious teenager in a patched green tunic (health 10/10)",
-      "sprite_description": "teenager with messy brown hair, patched green tunic, sturdy boots"
+      "sprite_description": "teenager with messy brown hair, patched green tunic, sturdy boots, one single item, three-quarter top-down view"
     },
     "Inventory": {
       "z_index": 0,
@@ -20,148 +20,148 @@
       "in_grid": true,
       "fill_cell": true,
       "state": "dense dark forest ringing the farm; trees too thick to enter; Grampa said it is dangerous",
-      "sprite_description": "dense dark green pine forest from above, tangled trees in deep shadow"
+      "sprite_description": "dense dark green forest canopy seen from above, tree tops, seamless flat texture seen straight on, fills the whole frame edge to edge, no border"
     },
     "Grass": {
       "z_index": 10,
       "in_grid": true,
       "fill_cell": true,
       "state": "soft green grass, quiet to walk on",
-      "sprite_description": "bright green meadow grass"
+      "sprite_description": "short meadow grass in soft green, seamless flat texture seen straight on, fills the whole frame edge to edge, no border, colors muted"
     },
     "Mushrooms": {
       "z_index": 300,
       "in_grid": true,
       "state": "red-capped mushrooms; not safe to eat",
-      "sprite_description": "small red-capped mushrooms"
+      "sprite_description": "small red-capped mushrooms, one single item, three-quarter top-down view"
     },
     "Hammock": {
       "z_index": 285,
       "in_grid": true,
       "state": "rope hammock between two trees; cloth and rope; a good place to rest",
-      "sprite_description": "rope hammock slung between trees"
+      "sprite_description": "rope hammock slung between trees, one single item, three-quarter top-down view"
     },
     "Bench": {
       "z_index": 280,
       "in_grid": true,
       "state": "wooden bench for two; sturdy",
-      "sprite_description": "simple wooden bench"
+      "sprite_description": "simple wooden bench, one single item, three-quarter top-down view"
     },
     "EastEdge": {
       "z_index": 11,
       "in_grid": true,
       "fill_cell": true,
       "state": "open grass; the way on to the east",
-      "sprite_description": "green meadow grass with a few small white flowers"
+      "sprite_description": "short meadow grass in soft green, seamless flat texture seen straight on, fills the whole frame edge to edge, no border, colors muted"
     },
     "AppleTree": {
       "z_index": 250,
       "in_grid": true,
       "state": "apple tree heavy with red apples; branches low enough to reach; apples can be picked or shaken down",
-      "sprite_description": "apple tree full of red apples"
+      "sprite_description": "apple tree full of red apples, one single item, three-quarter top-down view"
     },
     "Flowers": {
       "z_index": 300,
       "in_grid": true,
       "state": "wild flowers; light, soft, smell sweet",
-      "sprite_description": "cluster of colorful wild flowers"
+      "sprite_description": "cluster of colorful wild flowers, one single item, three-quarter top-down view"
     },
     "EmptyBasket": {
       "z_index": 300,
       "in_grid": true,
       "state": "empty wicker basket; wicker, light, holds a few things",
-      "sprite_description": "empty wicker basket"
+      "sprite_description": "empty wicker basket, one single item, three-quarter top-down view"
     },
     "FallenApple": {
       "z_index": 300,
       "in_grid": true,
       "state": "red apple on the ground; light, edible, bruises",
-      "sprite_description": "single red apple"
+      "sprite_description": "single red apple, one single item, three-quarter top-down view"
     },
     "Ladder": {
       "z_index": 300,
       "in_grid": true,
       "state": "tall wooden ladder; wood, light enough to carry, leans on trees and walls",
-      "sprite_description": "tall wooden ladder"
+      "sprite_description": "tall wooden ladder, one single item, three-quarter top-down view"
     },
     "Stump": {
       "z_index": 260,
       "in_grid": true,
       "state": "old tree stump; flat top, solid wood",
-      "sprite_description": "old cut tree stump"
+      "sprite_description": "old cut tree stump, one single item, three-quarter top-down view"
     },
     "Squirrel": {
       "z_index": 400,
       "in_grid": true,
       "state": "small red squirrel, quick and shy; likes nuts and apple cores; climbs trees",
-      "sprite_description": "small red squirrel on its hind legs"
+      "sprite_description": "small red squirrel on its hind legs, one single item, three-quarter top-down view"
     },
     "Stick": {
       "z_index": 300,
       "in_grid": true,
       "state": "dry stick; light wood, burns well",
-      "sprite_description": "dry brown stick"
+      "sprite_description": "dry brown stick, one single item, three-quarter top-down view"
     },
     "Rock": {
       "z_index": 300,
       "in_grid": true,
       "state": "fist-sized stone; hard, heavy-ish, good for throwing",
-      "sprite_description": "small grey stone"
+      "sprite_description": "small grey stone, one single item, three-quarter top-down view"
     },
     "AppleBasket": {
       "z_index": 300,
       "in_grid": true,
       "state": "wicker basket of red apples; wicker, light, apples can be taken out",
-      "sprite_description": "wicker basket full of red apples"
+      "sprite_description": "wicker basket full of red apples, one single item, three-quarter top-down view"
     },
     "BirdBath": {
       "z_index": 285,
       "in_grid": true,
       "state": "stone bird bath with a little water; stone, heavy, birds visit",
-      "sprite_description": "stone bird bath with water"
+      "sprite_description": "stone bird bath with water, one single item, three-quarter top-down view"
     },
     "Bucket": {
       "z_index": 300,
       "in_grid": true,
       "state": "wooden bucket with rope handle; holds water; light when empty",
-      "sprite_description": "wooden bucket with rope handle"
+      "sprite_description": "wooden bucket with rope handle, one single item, three-quarter top-down view"
     },
     "CiderPress": {
       "z_index": 285,
       "in_grid": true,
       "state": "wooden cider press with an iron screw; wood and metal, heavy; squeezes apples into juice with a bucket",
-      "sprite_description": "wooden cider press with iron screw"
+      "sprite_description": "wooden cider press with iron screw, one single item, three-quarter top-down view"
     },
     "Bush": {
       "z_index": 240,
       "in_grid": true,
       "state": "leafy green bush; hides small things",
-      "sprite_description": "round leafy green bush"
+      "sprite_description": "round leafy green bush, one single item, three-quarter top-down view"
     },
     "Wheelbarrow": {
       "z_index": 300,
       "in_grid": true,
       "state": "wooden wheelbarrow with one iron-rimmed wheel; carries heavy things; can tip",
-      "sprite_description": "old wooden wheelbarrow"
+      "sprite_description": "old wooden wheelbarrow, one single item, three-quarter top-down view"
     },
     "Crate": {
       "z_index": 300,
       "in_grid": true,
       "state": "wooden crate; light-ish, breaks if smashed",
-      "sprite_description": "plain wooden crate"
+      "sprite_description": "plain wooden crate, one single item, three-quarter top-down view"
     },
     "SouthEdge": {
       "z_index": 11,
       "in_grid": true,
       "fill_cell": true,
       "state": "open grass; the way on to the south",
-      "sprite_description": "green meadow grass with a few small white flowers"
+      "sprite_description": "short meadow grass in soft green, seamless flat texture seen straight on, fills the whole frame edge to edge, no border, colors muted"
     },
     "Pine": {
       "z_index": 250,
       "in_grid": true,
       "state": "tall dark pine; rough wood, sticky resin; low branches; burns slowly",
-      "sprite_description": "tall dark green pine tree"
+      "sprite_description": "tall dark green pine tree, one single item, three-quarter top-down view"
     }
   },
   "Grid": [
@@ -307,9 +307,12 @@
     "TextStyle": "You may highlight key words in Player View. Use only these forms, and close them the same way: [color=orange]ram[/color], [b]door[/b], [i]whisper[/i]. Color names: red, orange, yellow, green, cyan, blue, purple, pink, gray. Never write [orange] or HTML like </b> or </orange>. Use sparingly; give each color one meaning.",
     "Narration": "Use very simple words and short sentences, warm and light. In Player View, describe only what is noteworthy; walking is barely more than \"You move.\" When the player looks, examines, searches or asks, describe fully.",
     "Toy": "This realm is a goal-less sandbox. Nothing ends the game: never set HasEnded, HasWon or HasLost. Harm is mild, 1 or 2 health at most, and rest or food restores it; the player cannot die.",
-    "Materials": "Things act by what they are made of. Wood burns and floats, metal clangs and rusts, glass and clay break, cloth tears and burns, stone is heavy, and water puts out fire and carries light things away. Light things are carried freely; heavy things need both hands or a cart. Fire sources can light dry things, and fire spreads to dry grass, hay and wood.",
-    "Animals": "Animals are tame, with simple moods: they eat, wander, startle, and come to food or a calm voice. They flee rather than fight and are never killed.",
+    "Materials": "Things act by what they are made of. Wood burns and floats, metal clangs and rusts, glass and clay break, cloth tears and burns, stone is heavy, and water puts out fire and carries light things away. Light things are carried freely; heavy things need both hands or a cart.",
+    "Fire": "Fire is allowed everywhere. Fire sources (a stove, a hearth, a lit lantern, matches, the Burning spell) can light dry things: grass, hay, wheat, wood, cloth, paper. Over the following ticks a fire spreads to what burns beside it, grows or dies out, and water, mud or wet ground stops it. It hurts the player 1 health at most per tick in or at the flames, and they can always step away. Burnt things become ash or charred remnants.",
+    "Animals": "Animals are tame, with simple moods: they eat, wander, startle, and come to food or a calm voice. They flee rather than fight and are never killed. They flee fire and answer a Mimic of their own call.",
     "Arrival": "A player arriving from another scene stands just inside the edge or door they came through, in line with where they left. Describe it in a line.",
+    "Spellbook": "The Spellbook is the old book from the Present. The name on its first page is rubbed out; nobody says whose it was. Reading it shows exactly these six spells:\nLantern: \"Small light, wake and stay close.\" A soft light floats beside you.\nInvisibility: \"That thing, go unseen.\" What you point at fades from sight.\nBurning: \"Small fire, wake on that thing.\" What you point at catches fire.\nMimic: \"Hear that sound, say it back.\" You copy a sound you just heard, exactly.\nFar Shout: \"Big voice, go far.\" Your words carry far across the farm.\nAir Walk: \"Feet, walk on air.\" You walk on the air for a while, up and over things, even onto a roof.",
+    "Casting": "Only a player carrying the Spellbook can cast; before that the words are only words. Speaking a spell as written casts it, and it always works: no roll, no cost. The player may also rephrase or recombine, using only words that appear in the Spellbook. Each word means what it plainly says, every part is understood, and Player View shows briefly how each part was taken. Little words like and, a, the and to are ignored. Any other word makes the spell fizzle in a harmless puff. Small effects are gentle and big ones are larger. Magic lasts a short while, except what burns, which follows Fire.",
     "Exits": "The open edge tiles lead on: EastEdge to 'clearing_n', SouthEdge to 'clearing_w'. Walking onto one leaves this scene: set NewLevel to that scene, PersistencyKeys PlayerBody and Inventory (plus any behavior that governs what the player carries), and say in MessageToNewLevel which edge they crossed. The way back is always open.",
     "DeepForest": "DeepForest is the dense dark forest that rings the farm. The player will not go in, because Grampa said it is dangerous: trying stops them at its edge with a thought of his warning. No roll, no harm; it leads nowhere.",
     "Cider": "The CiderPress turns apples into cider with a bucket under it; it takes several turns of turning the screw."

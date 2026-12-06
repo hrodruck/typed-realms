@@ -1,13 +1,13 @@
 {
   "Entrypoint": true,
-  "InitialMessage": "You live with Grampa in a small house in the middle of the forest. He is on the porch, rocking in his chair. The farm lies all around you, and no walls keep you in. Far past it, the deep forest. Grampa says it is dangerous, so you stay out. The rest is yours to explore.",
+  "InitialMessage": "You live with Grampa in a small house in the middle of the forest. Today is your birthday. He is on the porch, rocking in his chair. The farm lies all around you, and no walls keep you in. Far past it, the deep forest. Grampa says it is dangerous, so you stay out. The rest is yours to explore.",
   "PlayerInstructions": "Type what you do, like \"say hi to Grampa\" or \"pick an apple\".\nYou can move up to 3 tiles and touch things next to you.",
   "Objects": {
     "PlayerBody": {
       "z_index": 500,
       "in_grid": true,
       "state": "Curious teenager in a patched green tunic (health 10/10)",
-      "sprite_description": "teenager with messy brown hair, patched green tunic, sturdy boots"
+      "sprite_description": "teenager with messy brown hair, patched green tunic, sturdy boots, one single item, three-quarter top-down view"
     },
     "Inventory": {
       "z_index": 0,
@@ -20,241 +20,246 @@
       "in_grid": true,
       "fill_cell": true,
       "state": "soft green grass, quiet to walk on",
-      "sprite_description": "bright green meadow grass"
+      "sprite_description": "short meadow grass in soft green, seamless flat texture seen straight on, fills the whole frame edge to edge, no border, colors muted"
     },
     "Pine": {
       "z_index": 250,
       "in_grid": true,
       "state": "tall dark pine; rough wood, sticky resin; low branches; burns slowly",
-      "sprite_description": "tall dark green pine tree"
+      "sprite_description": "tall dark green pine tree, one single item, three-quarter top-down view"
     },
     "NorthEdge": {
       "z_index": 11,
       "in_grid": true,
       "fill_cell": true,
       "state": "open grass; the way on to the north",
-      "sprite_description": "green meadow grass with a few small white flowers"
+      "sprite_description": "short meadow grass in soft green, seamless flat texture seen straight on, fills the whole frame edge to edge, no border, colors muted"
     },
     "WestEdge": {
       "z_index": 11,
       "in_grid": true,
       "fill_cell": true,
       "state": "open grass; the way on to the west",
-      "sprite_description": "green meadow grass with a few small white flowers"
+      "sprite_description": "short meadow grass in soft green, seamless flat texture seen straight on, fills the whole frame edge to edge, no border, colors muted"
     },
     "OldOak": {
       "z_index": 250,
       "in_grid": true,
       "state": "huge old oak; thick trunk, wide shade; lowest branch within reach",
-      "sprite_description": "huge old oak tree with wide green crown"
+      "sprite_description": "huge old oak tree with wide green crown, one single item, three-quarter top-down view"
     },
     "Flowers": {
       "z_index": 300,
       "in_grid": true,
       "state": "wild flowers; light, soft, smell sweet",
-      "sprite_description": "cluster of colorful wild flowers"
+      "sprite_description": "cluster of colorful wild flowers, one single item, three-quarter top-down view"
     },
     "CabinRoof": {
       "z_index": 240,
       "in_grid": true,
+      "fill_cell": true,
       "state": "shingled wooden roof; wood, steep; too high to climb from here",
-      "sprite_description": "wooden shingle roof seen from the front, dark brown"
+      "sprite_description": "dark brown wooden roof shingles in overlapping rows, seamless flat texture seen straight on, fills the whole frame edge to edge, no border"
     },
     "EastEdge": {
       "z_index": 11,
       "in_grid": true,
       "fill_cell": true,
       "state": "open grass; the way on to the east",
-      "sprite_description": "green meadow grass with a few small white flowers"
+      "sprite_description": "short meadow grass in soft green, seamless flat texture seen straight on, fills the whole frame edge to edge, no border, colors muted"
     },
     "TireSwing": {
       "z_index": 285,
       "in_grid": true,
       "state": "old tire hung from the oak on a rope; rubber, sways; a good seat",
-      "sprite_description": "old black tire swing hanging from a rope"
+      "sprite_description": "old black tire swing hanging from a rope, one single item, three-quarter top-down view"
     },
     "Bush": {
       "z_index": 240,
       "in_grid": true,
       "state": "leafy green bush; hides small things",
-      "sprite_description": "round leafy green bush"
+      "sprite_description": "round leafy green bush, one single item, three-quarter top-down view"
     },
     "CabinWindow": {
       "z_index": 230,
       "in_grid": true,
-      "state": "small cabin window with glass and blue shutters; glass breaks",
-      "sprite_description": "log cabin window with blue shutters"
+      "fill_cell": true,
+      "state": "small cabin window with glass; glass breaks; gentle light comes in",
+      "sprite_description": "wall of horizontal stacked round logs, warm brown, with one small glass window with muted blue shutters in the middle, seamless flat texture seen straight on, fills the whole frame edge to edge, no border"
     },
     "HouseDoor": {
       "z_index": 235,
       "in_grid": true,
-      "state": "front door of the cabin, wooden, open a little; leads inside",
-      "sprite_description": "wooden cabin front door standing slightly open"
+      "fill_cell": true,
+      "state": "front door of the cabin, wooden, open a little; connects the porch and the inside",
+      "sprite_description": "wall of horizontal stacked round logs, warm brown, with one plain wooden plank door in the middle, seamless flat texture seen straight on, fills the whole frame edge to edge, no border"
     },
     "CabinWall": {
       "z_index": 230,
       "in_grid": true,
-      "state": "log cabin wall; solid logs",
-      "sprite_description": "log cabin front wall, golden logs"
+      "fill_cell": true,
+      "state": "thick log wall; solid and warm",
+      "sprite_description": "wall of horizontal stacked round logs, warm brown, seamless flat texture seen straight on, fills the whole frame edge to edge, no border"
     },
     "Doghouse": {
       "z_index": 285,
       "in_grid": true,
       "state": "small wooden doghouse, empty and dry; wood, roof can be sat on",
-      "sprite_description": "small wooden doghouse"
+      "sprite_description": "small wooden doghouse, one single item, three-quarter top-down view"
     },
     "Porch": {
       "z_index": 12,
       "in_grid": true,
       "fill_cell": true,
       "state": "wooden porch boards, worn smooth",
-      "sprite_description": "worn wooden porch boards"
+      "sprite_description": "grey-brown weathered wooden boards running left to right, seamless flat texture seen straight on, fills the whole frame edge to edge, no border"
     },
     "FlowerPot": {
       "z_index": 300,
       "in_grid": true,
       "state": "clay pot of red geraniums; clay breaks, soil spills",
-      "sprite_description": "clay pot with red flowers"
+      "sprite_description": "clay pot with red flowers, one single item, three-quarter top-down view"
     },
     "RockingChair": {
       "z_index": 290,
       "in_grid": true,
       "state": "old wooden rocking chair with a patchwork cushion; creaks as it rocks",
-      "sprite_description": "old wooden rocking chair with patchwork cushion"
+      "sprite_description": "old wooden rocking chair with a patchwork cushion, empty, one single item, three-quarter top-down view"
     },
     "Grampa": {
       "z_index": 400,
       "in_grid": true,
-      "state": "Grampa: kind old man with a white beard and a flannel shirt, rocking on the porch; has always taken care of you; warm, gruff and patient. Remembers: (nothing yet)",
-      "sprite_description": "kind old man with white beard and flannel shirt sitting in a rocking chair"
+      "state": "Grampa: kind old man with a white beard and a flannel shirt, rocking on the porch; has always taken care of you; warm, gruff and patient; today is your birthday. Remembers: (nothing yet)",
+      "sprite_description": "kind old man with white beard and flannel shirt, sitting, one single item, three-quarter top-down view"
     },
     "PorchTable": {
       "z_index": 285,
       "in_grid": true,
       "state": "small wooden table with a chipped teapot and two cups; clay breaks",
-      "sprite_description": "small wooden table with teapot and cups"
+      "sprite_description": "small wooden table with teapot and cups, one single item, three-quarter top-down view"
     },
     "Biscuit": {
       "z_index": 400,
       "in_grid": true,
       "state": "Biscuit, an old brown dog, dozing on the porch; gentle, wags its tail, likes food and scratches",
-      "sprite_description": "old brown dog curled up asleep"
+      "sprite_description": "old brown dog curled up asleep, one single item, three-quarter top-down view"
     },
     "Lamppost": {
       "z_index": 285,
       "in_grid": true,
       "state": "iron lamp post with an oil lamp; metal, glass; a fire source when lit",
-      "sprite_description": "iron lamp post with oil lantern"
+      "sprite_description": "iron lamp post with oil lantern, one single item, three-quarter top-down view"
     },
     "RainBarrel": {
       "z_index": 280,
       "in_grid": true,
       "state": "wooden rain barrel half full of water; heavy; water puts out fire",
-      "sprite_description": "wooden rain barrel"
+      "sprite_description": "wooden rain barrel, one single item, three-quarter top-down view"
     },
     "Path": {
       "z_index": 14,
       "in_grid": true,
       "fill_cell": true,
       "state": "a worn dirt path, easy to follow",
-      "sprite_description": "worn dirt footpath through grass"
+      "sprite_description": "bare trampled earth, even tan-brown, seamless flat texture seen straight on, fills the whole frame edge to edge, no border, colors muted"
     },
     "PorchStep": {
       "z_index": 20,
       "in_grid": true,
+      "fill_cell": true,
       "state": "wide wooden step up to the porch",
-      "sprite_description": "wide wooden porch step"
+      "sprite_description": "light brown short weathered wooden boards running left to right, seamless flat texture seen straight on, fills the whole frame edge to edge, no border"
     },
     "Bench": {
       "z_index": 280,
       "in_grid": true,
       "state": "wooden bench for two; sturdy",
-      "sprite_description": "simple wooden bench"
+      "sprite_description": "simple wooden bench, one single item, three-quarter top-down view"
     },
     "Log": {
       "z_index": 300,
       "in_grid": true,
       "state": "thick log; wood, heavy, needs both hands, floats",
-      "sprite_description": "thick cut log"
+      "sprite_description": "thick cut log, one single item, three-quarter top-down view"
     },
     "ChoppingBlock": {
       "z_index": 270,
       "in_grid": true,
       "state": "thick wooden chopping block with an axe-scarred top",
-      "sprite_description": "round wooden chopping block"
+      "sprite_description": "round wooden chopping block, one single item, three-quarter top-down view"
     },
     "Axe": {
       "z_index": 300,
       "in_grid": true,
       "state": "wood-handled axe with an iron head; metal and wood; chops wood well; fairly heavy; sharp",
-      "sprite_description": "axe with wooden handle and iron head"
+      "sprite_description": "axe with wooden handle and iron head, one single item, three-quarter top-down view"
     },
     "Firewood": {
       "z_index": 300,
       "in_grid": true,
       "state": "small stack of split firewood; dry, light, burns well",
-      "sprite_description": "small stack of split firewood"
+      "sprite_description": "small stack of split firewood, one single item, three-quarter top-down view"
     },
     "Stick": {
       "z_index": 300,
       "in_grid": true,
       "state": "dry stick; light wood, burns well",
-      "sprite_description": "dry brown stick"
+      "sprite_description": "dry brown stick, one single item, three-quarter top-down view"
     },
     "FirePit": {
       "z_index": 40,
       "in_grid": true,
       "state": "ring of stones with ash; a fire can be lit here with dry wood and a match; a fire source",
-      "sprite_description": "ring of stones with ashes and a few charred logs"
+      "sprite_description": "ring of stones with ashes and a few charred logs, one single item, three-quarter top-down view"
     },
     "Clothesline": {
       "z_index": 285,
       "in_grid": true,
       "state": "rope between two posts with bed sheets; cloth blows in the wind, tears or burns easily",
-      "sprite_description": "clothesline with white sheets hanging"
+      "sprite_description": "clothesline with white sheets hanging, one single item, three-quarter top-down view"
     },
     "HandCart": {
       "z_index": 285,
       "in_grid": true,
       "state": "two-wheeled wooden hand cart; carries heavy loads; pushing is easy when empty",
-      "sprite_description": "wooden two-wheeled hand cart"
+      "sprite_description": "wooden two-wheeled hand cart, one single item, three-quarter top-down view"
     },
     "Bucket": {
       "z_index": 300,
       "in_grid": true,
       "state": "wooden bucket with rope handle; holds water; light when empty",
-      "sprite_description": "wooden bucket with rope handle"
+      "sprite_description": "wooden bucket with rope handle, one single item, three-quarter top-down view"
     },
     "LaundryTub": {
       "z_index": 285,
       "in_grid": true,
       "state": "tin laundry tub of soapy water; metal, water spills when tipped",
-      "sprite_description": "round tin laundry tub with soap bubbles"
+      "sprite_description": "round tin laundry tub with soap bubbles, one single item, three-quarter top-down view"
     },
     "Mailbox": {
       "z_index": 285,
       "in_grid": true,
       "state": "old tin mailbox on a post; empty; metal, rusty hinge squeaks",
-      "sprite_description": "rusty tin mailbox on a wooden post"
+      "sprite_description": "rusty tin mailbox on a wooden post, one single item, three-quarter top-down view"
     },
     "Rope": {
       "z_index": 300,
       "in_grid": true,
       "state": "coil of rope; light, strong, can tie or climb",
-      "sprite_description": "coil of brown rope"
+      "sprite_description": "coil of brown rope, one single item, three-quarter top-down view"
     },
     "Rock": {
       "z_index": 300,
       "in_grid": true,
       "state": "fist-sized stone; hard, heavy-ish, good for throwing",
-      "sprite_description": "small grey stone"
+      "sprite_description": "small grey stone, one single item, three-quarter top-down view"
     },
     "SouthEdge": {
       "z_index": 11,
       "in_grid": true,
       "fill_cell": true,
       "state": "open grass; the way on to the south",
-      "sprite_description": "green meadow grass with a few small white flowers"
+      "sprite_description": "short meadow grass in soft green, seamless flat texture seen straight on, fills the whole frame edge to edge, no border, colors muted"
     }
   },
   "Grid": [
@@ -400,11 +405,15 @@
     "TextStyle": "You may highlight key words in Player View. Use only these forms, and close them the same way: [color=orange]ram[/color], [b]door[/b], [i]whisper[/i]. Color names: red, orange, yellow, green, cyan, blue, purple, pink, gray. Never write [orange] or HTML like </b> or </orange>. Use sparingly; give each color one meaning.",
     "Narration": "Use very simple words and short sentences, warm and light. In Player View, describe only what is noteworthy; walking is barely more than \"You move.\" When the player looks, examines, searches or asks, describe fully.",
     "Toy": "This realm is a goal-less sandbox. Nothing ends the game: never set HasEnded, HasWon or HasLost. Harm is mild, 1 or 2 health at most, and rest or food restores it; the player cannot die.",
-    "Materials": "Things act by what they are made of. Wood burns and floats, metal clangs and rusts, glass and clay break, cloth tears and burns, stone is heavy, and water puts out fire and carries light things away. Light things are carried freely; heavy things need both hands or a cart. Fire sources can light dry things, and fire spreads to dry grass, hay and wood.",
-    "Animals": "Animals are tame, with simple moods: they eat, wander, startle, and come to food or a calm voice. They flee rather than fight and are never killed.",
+    "Materials": "Things act by what they are made of. Wood burns and floats, metal clangs and rusts, glass and clay break, cloth tears and burns, stone is heavy, and water puts out fire and carries light things away. Light things are carried freely; heavy things need both hands or a cart.",
+    "Fire": "Fire is allowed everywhere. Fire sources (a stove, a hearth, a lit lantern, matches, the Burning spell) can light dry things: grass, hay, wheat, wood, cloth, paper. Over the following ticks a fire spreads to what burns beside it, grows or dies out, and water, mud or wet ground stops it. It hurts the player 1 health at most per tick in or at the flames, and they can always step away. Burnt things become ash or charred remnants.",
+    "Animals": "Animals are tame, with simple moods: they eat, wander, startle, and come to food or a calm voice. They flee rather than fight and are never killed. They flee fire and answer a Mimic of their own call.",
     "Arrival": "A player arriving from another scene stands just inside the edge or door they came through, in line with where they left. Describe it in a line.",
+    "Spellbook": "The Spellbook is the old book from the Present. The name on its first page is rubbed out; nobody says whose it was. Reading it shows exactly these six spells:\nLantern: \"Small light, wake and stay close.\" A soft light floats beside you.\nInvisibility: \"That thing, go unseen.\" What you point at fades from sight.\nBurning: \"Small fire, wake on that thing.\" What you point at catches fire.\nMimic: \"Hear that sound, say it back.\" You copy a sound you just heard, exactly.\nFar Shout: \"Big voice, go far.\" Your words carry far across the farm.\nAir Walk: \"Feet, walk on air.\" You walk on the air for a while, up and over things, even onto a roof.",
+    "Casting": "Only a player carrying the Spellbook can cast; before that the words are only words. Speaking a spell as written casts it, and it always works: no roll, no cost. The player may also rephrase or recombine, using only words that appear in the Spellbook. Each word means what it plainly says, every part is understood, and Player View shows briefly how each part was taken. Little words like and, a, the and to are ignored. Any other word makes the spell fizzle in a harmless puff. Small effects are gentle and big ones are larger. Magic lasts a short while, except what burns, which follows Fire.",
     "Exits": "The open edge tiles lead on: NorthEdge to 'clearing_n', EastEdge to 'clearing_e', SouthEdge to 'clearing_s', WestEdge to 'clearing_w'. Walking onto one leaves this scene: set NewLevel to that scene, PersistencyKeys PlayerBody and Inventory (plus any behavior that governs what the player carries), and say in MessageToNewLevel which edge they crossed. The way back is always open.",
-    "Grampa": "Grampa is the old man who raised the player and loves them. He speaks in short plain sentences, calls the player \"kid\", and answers whatever is said or done near him. He keeps to his porch and wants the player safe. He worries about the deep forest: it is dangerous, and he says so kindly when it comes up.",
-    "HouseDoor": "HouseDoor is the cabin's front door. Going through it leads inside: set NewLevel to 'clearing_house', PersistencyKeys PlayerBody and Inventory, and say in MessageToNewLevel that the player came in from the porch."
+    "Grampa": "Grampa is the old man who raised the player and loves them. Today is the player's birthday, the day they come of age. He speaks in short plain sentences and calls the player \"kid\". He says there is a present under the player's bed in the house, and says it again, gently, every few turns and whenever he talks to them, until the Present is found; then he is delighted and asks nothing more. Asked whose the book was, he goes quiet and says it can wait. He is an audience: he notices the magic and mischief around him and reacts with surprise, worry, laughter or scolding, never with harm or lasting anger. He keeps to his porch and wants the player safe, and he worries about the deep forest: it is dangerous.",
+    "HouseDoor": "HouseDoor is the cabin's front door. Going through it leads inside: set NewLevel to 'clearing_house', PersistencyKeys PlayerBody and Inventory, and say in MessageToNewLevel that the player came in from the porch. It leads nowhere once the Cabin is ruins.",
+    "Cabin": "The cabin's logs, roof and porch are wood and can burn. Once fire takes hold it burns for several ticks, then the cabin is ruins: show CabinWall, CabinRoof, Porch and HouseDoor as charred ruins. Ruins are permanent and the interior can never be entered again. Grampa is never hurt; he shouts, fetches water and stays safe."
   }
 }

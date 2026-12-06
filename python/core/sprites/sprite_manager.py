@@ -698,7 +698,7 @@ class SpriteManager:
             "Generate a single isolated game sprite of the concept, perfectly centered. "
             "The main object must be LARGE, BOLD, and fill the entire frame, perfectly centered, "
             "with no outer borders, no empty padding, and no background elements outside the object. "
-            "Crisp fantasy illustration style, sharp lines, vibrant colors. "
+            "Crisp fantasy illustration style, sharp lines. "
             "**Use a perfectly uniform solid background in color #FF00FF, with ZERO variation, noise, gradients or anti-aliasing on the background.** "
             "Solid magenta background only. No shadows, no gradients, no checkered background. "
             "No floor, no ground, no tile, no base, no room or scenery around or under the object, "

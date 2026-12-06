@@ -7,7 +7,7 @@
       "z_index": 500,
       "in_grid": true,
       "state": "Curious teenager in a patched green tunic (health 10/10)",
-      "sprite_description": "teenager with messy brown hair, patched green tunic, sturdy boots"
+      "sprite_description": "teenager with messy brown hair, patched green tunic, sturdy boots, one single item, three-quarter top-down view"
     },
     "Inventory": {
       "z_index": 0,
@@ -20,156 +20,157 @@
       "in_grid": true,
       "fill_cell": true,
       "state": "soft green grass, quiet to walk on",
-      "sprite_description": "bright green meadow grass"
+      "sprite_description": "short meadow grass in soft green, seamless flat texture seen straight on, fills the whole frame edge to edge, no border, colors muted"
     },
     "Pine": {
       "z_index": 250,
       "in_grid": true,
       "state": "tall dark pine; rough wood, sticky resin; low branches; burns slowly",
-      "sprite_description": "tall dark green pine tree"
+      "sprite_description": "tall dark green pine tree, one single item, three-quarter top-down view"
     },
     "NorthEdge": {
       "z_index": 11,
       "in_grid": true,
       "fill_cell": true,
       "state": "open grass; the way on to the north",
-      "sprite_description": "green meadow grass with a few small white flowers"
+      "sprite_description": "short meadow grass in soft green, seamless flat texture seen straight on, fills the whole frame edge to edge, no border, colors muted"
     },
     "DeepForest": {
       "z_index": 200,
       "in_grid": true,
       "fill_cell": true,
       "state": "dense dark forest ringing the farm; trees too thick to enter; Grampa said it is dangerous",
-      "sprite_description": "dense dark green pine forest from above, tangled trees in deep shadow"
+      "sprite_description": "dense dark green forest canopy seen from above, tree tops, seamless flat texture seen straight on, fills the whole frame edge to edge, no border"
     },
     "WestEdge": {
       "z_index": 11,
       "in_grid": true,
       "fill_cell": true,
       "state": "open grass; the way on to the west",
-      "sprite_description": "green meadow grass with a few small white flowers"
+      "sprite_description": "short meadow grass in soft green, seamless flat texture seen straight on, fills the whole frame edge to edge, no border, colors muted"
     },
     "Fence": {
       "z_index": 270,
       "in_grid": true,
       "state": "wooden fence section; wood, breakable with effort, can be climbed",
-      "sprite_description": "short wooden rail fence"
+      "sprite_description": "wooden fence section with two rails and a post, spanning left to right, one single item, three-quarter top-down view"
     },
     "Sheep": {
       "z_index": 400,
       "in_grid": true,
       "state": "fluffy white sheep grazing; gentle, follows a flock, wool is soft",
-      "sprite_description": "fluffy white sheep"
+      "sprite_description": "fluffy white sheep, one single item, three-quarter top-down view"
     },
     "Flowers": {
       "z_index": 300,
       "in_grid": true,
       "state": "wild flowers; light, soft, smell sweet",
-      "sprite_description": "cluster of colorful wild flowers"
+      "sprite_description": "cluster of colorful wild flowers, one single item, three-quarter top-down view"
     },
     "SaltLick": {
       "z_index": 285,
       "in_grid": true,
       "state": "block of pink salt on a post; stone-hard, animals lick it",
-      "sprite_description": "pink salt block on a post"
+      "sprite_description": "pink salt block on a post, one single item, three-quarter top-down view"
     },
     "Bush": {
       "z_index": 240,
       "in_grid": true,
       "state": "leafy green bush; hides small things",
-      "sprite_description": "round leafy green bush"
+      "sprite_description": "round leafy green bush, one single item, three-quarter top-down view"
     },
     "Lamb": {
       "z_index": 400,
       "in_grid": true,
       "state": "small wobbly lamb; playful, stays near the sheep",
-      "sprite_description": "small white lamb"
+      "sprite_description": "small white lamb, one single item, three-quarter top-down view"
     },
     "WillowTree": {
       "z_index": 250,
       "in_grid": true,
       "state": "weeping willow; long trailing branches; wood is soft and bends",
-      "sprite_description": "weeping willow tree with long trailing branches"
+      "sprite_description": "weeping willow tree with long trailing branches, one single item, three-quarter top-down view"
     },
     "Frog": {
       "z_index": 400,
       "in_grid": true,
       "state": "small green frog on the bank; jumps into water when scared",
-      "sprite_description": "small green frog"
+      "sprite_description": "small green frog, one single item, three-quarter top-down view"
     },
     "Reeds": {
       "z_index": 270,
       "in_grid": true,
       "state": "tall reeds and cattails; hide frogs and ducks",
-      "sprite_description": "tall green reeds and cattails"
+      "sprite_description": "tall green reeds and cattails, one single item, three-quarter top-down view"
     },
     "FishingRod": {
       "z_index": 300,
       "in_grid": true,
       "state": "bamboo fishing rod with line and hook; light; metal hook is sharp",
-      "sprite_description": "bamboo fishing rod with line"
+      "sprite_description": "bamboo fishing rod with line, one single item, three-quarter top-down view"
     },
     "MossyRocks": {
       "z_index": 260,
       "in_grid": true,
       "state": "mossy rocks where the stream starts to sink; slippery stone, heavy",
-      "sprite_description": "pile of mossy rocks"
+      "sprite_description": "pile of mossy rocks, one single item, three-quarter top-down view"
     },
     "ShallowWater": {
       "z_index": 16,
       "in_grid": true,
       "fill_cell": true,
       "state": "ankle-deep clear water; cold; can be waded; light things drift away",
-      "sprite_description": "clear shallow water over pebbles"
+      "sprite_description": "clear shallow water with small ripples, pale blue-green, seamless flat texture seen straight on, fills the whole frame edge to edge, no border, colors muted"
     },
     "FootBridge": {
       "z_index": 17,
       "in_grid": true,
+      "fill_cell": true,
       "state": "plank footbridge over the stream; wood, creaks, dry footing",
-      "sprite_description": "wooden plank footbridge"
+      "sprite_description": "dark weathered wooden boards running left to right, seamless flat texture seen straight on, fills the whole frame edge to edge, no border, colors muted"
     },
     "WashingRock": {
       "z_index": 270,
       "in_grid": true,
       "state": "big flat rock by the water; stone, smooth, good for scrubbing cloth",
-      "sprite_description": "big flat grey rock by water"
+      "sprite_description": "big flat grey rock, one single item, three-quarter top-down view"
     },
     "Crook": {
       "z_index": 300,
       "in_grid": true,
       "state": "wooden shepherd's crook; long, light, hooks things and animals' necks gently",
-      "sprite_description": "wooden shepherd's crook"
+      "sprite_description": "wooden shepherd's crook, one single item, three-quarter top-down view"
     },
     "Stick": {
       "z_index": 300,
       "in_grid": true,
       "state": "dry stick; light wood, burns well",
-      "sprite_description": "dry brown stick"
+      "sprite_description": "dry brown stick, one single item, three-quarter top-down view"
     },
     "HayFeeder": {
       "z_index": 275,
       "in_grid": true,
       "state": "wooden rack of hay for sheep; wood, light hay inside",
-      "sprite_description": "wooden hay rack"
+      "sprite_description": "wooden hay rack, one single item, three-quarter top-down view"
     },
     "Boulder": {
       "z_index": 260,
       "in_grid": true,
       "state": "big grey boulder; stone, very heavy, cannot be moved",
-      "sprite_description": "big rounded grey boulder"
+      "sprite_description": "big rounded grey boulder, one single item, three-quarter top-down view"
     },
     "WaterTrough": {
       "z_index": 270,
       "in_grid": true,
       "state": "long wooden trough full of water; heavy; animals drink here",
-      "sprite_description": "long wooden water trough"
+      "sprite_description": "long wooden water trough, one single item, three-quarter top-down view"
     },
     "SouthEdge": {
       "z_index": 11,
       "in_grid": true,
       "fill_cell": true,
       "state": "open grass; the way on to the south",
-      "sprite_description": "green meadow grass with a few small white flowers"
+      "sprite_description": "short meadow grass in soft green, seamless flat texture seen straight on, fills the whole frame edge to edge, no border, colors muted"
     }
   },
   "Grid": [
@@ -315,9 +316,12 @@
     "TextStyle": "You may highlight key words in Player View. Use only these forms, and close them the same way: [color=orange]ram[/color], [b]door[/b], [i]whisper[/i]. Color names: red, orange, yellow, green, cyan, blue, purple, pink, gray. Never write [orange] or HTML like </b> or </orange>. Use sparingly; give each color one meaning.",
     "Narration": "Use very simple words and short sentences, warm and light. In Player View, describe only what is noteworthy; walking is barely more than \"You move.\" When the player looks, examines, searches or asks, describe fully.",
     "Toy": "This realm is a goal-less sandbox. Nothing ends the game: never set HasEnded, HasWon or HasLost. Harm is mild, 1 or 2 health at most, and rest or food restores it; the player cannot die.",
-    "Materials": "Things act by what they are made of. Wood burns and floats, metal clangs and rusts, glass and clay break, cloth tears and burns, stone is heavy, and water puts out fire and carries light things away. Light things are carried freely; heavy things need both hands or a cart. Fire sources can light dry things, and fire spreads to dry grass, hay and wood.",
-    "Animals": "Animals are tame, with simple moods: they eat, wander, startle, and come to food or a calm voice. They flee rather than fight and are never killed.",
+    "Materials": "Things act by what they are made of. Wood burns and floats, metal clangs and rusts, glass and clay break, cloth tears and burns, stone is heavy, and water puts out fire and carries light things away. Light things are carried freely; heavy things need both hands or a cart.",
+    "Fire": "Fire is allowed everywhere. Fire sources (a stove, a hearth, a lit lantern, matches, the Burning spell) can light dry things: grass, hay, wheat, wood, cloth, paper. Over the following ticks a fire spreads to what burns beside it, grows or dies out, and water, mud or wet ground stops it. It hurts the player 1 health at most per tick in or at the flames, and they can always step away. Burnt things become ash or charred remnants.",
+    "Animals": "Animals are tame, with simple moods: they eat, wander, startle, and come to food or a calm voice. They flee rather than fight and are never killed. They flee fire and answer a Mimic of their own call.",
     "Arrival": "A player arriving from another scene stands just inside the edge or door they came through, in line with where they left. Describe it in a line.",
+    "Spellbook": "The Spellbook is the old book from the Present. The name on its first page is rubbed out; nobody says whose it was. Reading it shows exactly these six spells:\nLantern: \"Small light, wake and stay close.\" A soft light floats beside you.\nInvisibility: \"That thing, go unseen.\" What you point at fades from sight.\nBurning: \"Small fire, wake on that thing.\" What you point at catches fire.\nMimic: \"Hear that sound, say it back.\" You copy a sound you just heard, exactly.\nFar Shout: \"Big voice, go far.\" Your words carry far across the farm.\nAir Walk: \"Feet, walk on air.\" You walk on the air for a while, up and over things, even onto a roof.",
+    "Casting": "Only a player carrying the Spellbook can cast; before that the words are only words. Speaking a spell as written casts it, and it always works: no roll, no cost. The player may also rephrase or recombine, using only words that appear in the Spellbook. Each word means what it plainly says, every part is understood, and Player View shows briefly how each part was taken. Little words like and, a, the and to are ignored. Any other word makes the spell fizzle in a harmless puff. Small effects are gentle and big ones are larger. Magic lasts a short while, except what burns, which follows Fire.",
     "Exits": "The open edge tiles lead on: NorthEdge to 'clearing_ne', SouthEdge to 'clearing_se', WestEdge to '04_grampas_clearing'. Walking onto one leaves this scene: set NewLevel to that scene, PersistencyKeys PlayerBody and Inventory (plus any behavior that governs what the player carries), and say in MessageToNewLevel which edge they crossed. The way back is always open.",
     "DeepForest": "DeepForest is the dense dark forest that rings the farm. The player will not go in, because Grampa said it is dangerous: trying stops them at its edge with a thought of his warning. No roll, no harm; it leads nowhere.",
     "Stream": "The Stream is shallow and can be waded; the FootBridge keeps feet dry. Things dropped in drift downstream and out of sight."
