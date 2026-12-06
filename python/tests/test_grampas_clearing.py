@@ -179,3 +179,13 @@ def test_tiles_are_seamless_muted_textures_and_props_are_single_items(level_repo
     assert objects["Path"]["sprite_description"].split(",")[0] == "bare trampled earth"  # no direction in the path
     assert "north" not in objects["Path"]["sprite_description"]
     assert "Window" not in _levels(level_repo)[HOUSE]["Objects"]  # one window and one door tile, shared with the cabin
+
+
+def test_grampa_has_a_plain_clue_for_every_hidden_gem(level_repo: LevelRepository):
+    levels = _levels(level_repo)
+    clues = levels[HOME]["Behaviors"]["GemClues"].lower()
+    assert "GemClues" in levels[HOME]["Behaviors"]["Grampa"]
+    words = {"Mailbox": "mailbox", "ChickenCoop": "chicken coop", "PicnicBasket": "picnic basket", "Haystack": "haystack"}
+    for gem, (scene, host) in GEMS.items():
+        if host:
+            assert words[host] in clues, gem
