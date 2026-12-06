@@ -26,6 +26,7 @@ import threading
 import time
 import uuid
 from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
@@ -33,50 +34,13 @@ from core.llm.factory import create_llm_client, llm_key_env_for_provider
 from core.llm.json_extract import parse_json_object
 from core.llm.usage import LLMUsage
 
+from . import prompts
+
 logger = logging.getLogger("core.prompt_as_code")
 
 ANALYSIS_PROMPT_VERSION = "1"
 ENTAILMENT_VERSION = "2"
 SCHEMA_VERSION = 1
-
-ANALYSIS_PROMPT = """You analyze one rule of a natural-language game program at compile time.
-You do not rewrite the rule. You do not invent sentences or invariants.
-Report a sentence from this rule's Text or When only when that sentence contradicts or weakens one of the invariants below.
-
-Rule: {rule}
-When: {when}
-Text:
-{text}
-
-Invariants:
-{invariants}
-
-Reply with one JSON object and nothing else, in this shape:
-{{"findings": [{{"rule": "{rule}", "concept": "concept name", "invariant": "verbatim invariant bullet", "sentence": "verbatim sentence from Text or When", "explanation": "one short sentence", "severity": "warning"}}]}}
-severity is "warning" or "error".
-Copy invariant and sentence exactly from the material above.
-If nothing contradicts or weakens an invariant, return {{"findings": []}}.
-"""
-
-ENTAILMENT_PROMPT = """You check whether rule text guarantees one invariant of a concept.
-You do not rewrite the rules. You do not invent sentences or invariants.
-The When and Text together guarantee the invariant when they imply it, even if no sentence is a copy of the invariant.
-Copy the invariant exactly. Support a guarantee with one or more verbatim sentences copied from When or Text.
-
-Concept: {concept}
-Invariant:
-{invariant}
-Owned by: {owners}
-
-Rules:
-{rules}
-
-Reply with one JSON object and nothing else:
-{{"guaranteed": true, "rule": "rule name", "invariant": "{invariant}", "sentence": "one verbatim sentence from When or Text", "sentences": ["another verbatim sentence from When or Text"]}}
-guaranteed is true only when the rule text implies the invariant and every supporting sentence is copied exactly from When or Text.
-Put one contiguous quote in sentence. Put any further quotes in sentences.
-If the text does not imply the invariant, or you have no verbatim support, return {{"guaranteed": false, "rule": "", "invariant": "{invariant}", "sentence": "", "sentences": []}}.
-"""
 
 # key -> filtered findings. Shared by the CLI and the background trigger.
 _verdicts: dict[str, list["LlmFinding"]] = {}
@@ -179,28 +143,74 @@ def client_configured() -> bool:
     return bool(os.getenv(env_name, "").strip())
 
 
+@lru_cache(maxsize=None)
+def template_digest(kind: str) -> str:
+    """Hash of the wording a unit of this kind is asked with, single and batched.
+
+    The digest is of rendered prompts for fixed sample material, so any edit to
+    an instruction, a label, a shape or the context header changes it. A kind with
+    no template, such as the pair analysis, hashes to the empty string.
+    """
+    from .batch import batch_prompt
+
+    if kind == "rule":
+        material = {
+            "when": "WHEN", "text": "TEXT",
+            "glossary": {"CONCEPT": {"invariants": ["INVARIANT"]}},
+        }
+        unit = AnalysisUnit("rule", ("RULE",), material)
+        item = (unit, "", "")
+        rendered = [_prompt("RULE", material), batch_prompt(kind, [("u1", item), ("u2", item)])]
+    elif kind == "invariant_entailment":
+        rules = [{"rule": "RULE", "when": "WHEN", "text": "TEXT"}]
+        related = [{"rule": "OTHER", "concept": "NAMED", "when": "WHEN", "text": "TEXT"}]
+        rendered = []
+        for extra in ({}, {"related": related}):
+            material = {
+                "concept": "CONCEPT", "invariant": "INVARIANT", "owned": True,
+                "rules": rules, **extra,
+            }
+            item = (AnalysisUnit("invariant_entailment", ("CONCEPT",), material), "", "")
+            rendered.append(_entailment_prompt("", material))
+            rendered.append(batch_prompt(kind, [("u1", item), ("u2", item)]))
+    else:
+        return ""
+    return hashlib.sha256("\x1f".join(rendered).encode("utf-8")).hexdigest()[:16]
+
+
 def analysis_key(
     kind: str,
     identity: tuple[str, ...],
     material: Mapping[str, Any],
     model: str,
+    reasoning: str | None = None,
     version: str | None = None,
 ) -> str:
+    """Key of one verdict. It changes with everything that can change the verdict.
+
+    That is the unit's material, the model, the reasoning effort, the wording of
+    the prompt (hashed from the rendered templates) and the version of the code
+    that reads the reply. Old entries simply stop matching. There is no migration.
+    """
     payload = {
         "version": version or ANALYSIS_PROMPT_VERSION,
         "kind": kind,
         "identity": identity,
         "material": material,
         "model": model,
+        "reasoning": reasoning or default_reasoning(),
+        "template": template_digest(kind),
     }
     encoded = json.dumps(payload, ensure_ascii=False, separators=(",", ":"), sort_keys=True, default=str)
     return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
 
-def pair_key(rule_a: str, rule_b: str, material: Mapping[str, Any], model: str) -> str:
+def pair_key(
+    rule_a: str, rule_b: str, material: Mapping[str, Any], model: str, reasoning: str | None = None,
+) -> str:
     """Stable key for a future pairwise analysis. Order of the two names does not matter."""
     identity = tuple(sorted((rule_a, rule_b)))
-    return analysis_key("pair", identity, material, model)
+    return analysis_key("pair", identity, material, model, reasoning)
 
 
 def clear_llm_cache() -> None:
@@ -299,7 +309,9 @@ def latest_findings(level_name: str) -> list[LlmFinding]:
     return findings
 
 
-def plan_rule_units(level: Mapping[str, Any], model: str) -> list[tuple[AnalysisUnit, str]]:
+def plan_rule_units(
+    level: Mapping[str, Any], model: str, reasoning: str | None = None,
+) -> list[tuple[AnalysisUnit, str]]:
     """Each rule that touches an invariant, with the key of its current material."""
     behaviors = _dict(level.get("Behaviors", level.get("behaviors")))
     glossary = _dict(level.get("Glossary", level.get("glossary")))
@@ -315,11 +327,13 @@ def plan_rule_units(level: Mapping[str, Any], model: str) -> list[tuple[Analysis
             continue
         material = {"when": when, "text": raw, "glossary": relevant}
         unit = AnalysisUnit("rule", (str(rule),), material)
-        planned.append((unit, analysis_key("rule", unit.identity, material, model)))
+        planned.append((unit, analysis_key("rule", unit.identity, material, model, reasoning)))
     return planned
 
 
-def plan_entailment_units(level: Mapping[str, Any], model: str) -> list[tuple[AnalysisUnit, str]]:
+def plan_entailment_units(
+    level: Mapping[str, Any], model: str, reasoning: str | None = None,
+) -> list[tuple[AnalysisUnit, str]]:
     """One unit per invariant. The key is that invariant plus the rule text the model sees."""
     behaviors = _dict(level.get("Behaviors", level.get("behaviors")))
     glossary = _dict(level.get("Glossary", level.get("glossary")))
@@ -357,6 +371,12 @@ def plan_entailment_units(level: Mapping[str, Any], model: str) -> list[tuple[An
                 "owned": bool(owner_rules),
                 "rules": rules_material,
             }
+            related = _related_rules(
+                str(concept), invariant, glossary, owners, owner_rules, behaviors, contracts,
+            )
+            if related:
+                # Added only when present, so a unit with no references keeps its key.
+                material["related"] = related
             unit = AnalysisUnit("invariant_entailment", (str(concept),), material)
             planned.append((
                 unit,
@@ -365,10 +385,44 @@ def plan_entailment_units(level: Mapping[str, Any], model: str) -> list[tuple[An
                     (str(concept), invariant),
                     material,
                     model,
+                    reasoning,
                     version=ENTAILMENT_VERSION,
                 ),
             ))
     return planned
+
+
+def _related_rules(
+    concept: str,
+    invariant: str,
+    glossary: Mapping[str, Any],
+    owners: Mapping[str, list[str]],
+    owner_rules: Sequence[str],
+    behaviors: Mapping[str, Any],
+    contracts: Mapping[str, Any],
+) -> list[dict[str, str]]:
+    """Owner rules of the other concepts this invariant names. Context, not support.
+
+    The invariant is written against the glossary, so a concept it names is part
+    of what it means. A named concept that no rule owns adds nothing.
+    """
+    others = [str(name) for name in glossary if str(name) != concept]
+    related: list[dict[str, str]] = []
+    seen = set(owner_rules)
+    for name in _names_in(invariant, others):
+        for rule in owners.get(name, []):
+            if rule in seen:
+                continue
+            seen.add(rule)
+            contract = contracts.get(rule) if isinstance(contracts.get(rule), dict) else {}
+            text = behaviors.get(rule)
+            related.append({
+                "rule": rule,
+                "concept": name,
+                "when": _when(contract),
+                "text": text if isinstance(text, str) else "",
+            })
+    return related
 
 
 class _Totals:
@@ -722,8 +776,8 @@ async def refresh_level(
     reasoning = reasoning or default_reasoning()
     directory = directory if directory is not None else analysis_cache_dir()
     passes = (
-        (plan_rule_units(level, model), _prompt, _filter),
-        (plan_entailment_units(level, model), _entailment_prompt, _filter_entailment),
+        (plan_rule_units(level, model, reasoning), _prompt, _filter),
+        (plan_entailment_units(level, model, reasoning), _entailment_prompt, _filter_entailment),
     )
     totals = _Totals()
     by_rule: dict[str, list[LlmFinding]] = {}
@@ -909,20 +963,11 @@ async def analyze_paths(paths: Sequence[str]) -> LlmRun:
 
 def _entailment_prompt(rule: str, material: Mapping[str, Any]) -> str:
     del rule
-    blocks: list[str] = []
-    for item in material.get("rules") or []:
-        blocks.append(f"### {item.get('rule')}")
-        blocks.append(f"When: {item.get('when') or 'always'}")
-        blocks.append(str(item.get("text") or ""))
-    owners = "none" if not material.get("owned") else ", ".join(
-        str(item.get("rule")) for item in (material.get("rules") or [])
-    )
-    invariant = str(material.get("invariant") or "")
-    return ENTAILMENT_PROMPT.format(
-        concept=material.get("concept") or "",
-        invariant=invariant,
-        owners=owners,
-        rules="\n".join(blocks) or "(no rules)",
+    return (
+        f"{prompts.ENTAILMENT_INSTRUCTIONS}\n\n"
+        f"{prompts.entailment_material(material)}\n\n"
+        f"Invariant:\n{material.get('invariant') or ''}\n\n"
+        f"{prompts.SINGLE_REPLY}{prompts.ENTAILMENT_SHAPE}\n"
     )
 
 
@@ -984,17 +1029,10 @@ def _filter_entailment(rule: str, material: Mapping[str, Any], reply: str) -> li
 
 
 def _prompt(rule: str, material: Mapping[str, Any]) -> str:
-    blocks: list[str] = []
-    glossary = material.get("glossary") or {}
-    for name, entry in glossary.items():
-        blocks.append(f"Concept {name}")
-        for bullet in entry.get("invariants") or []:
-            blocks.append(f"- {bullet}")
-    return ANALYSIS_PROMPT.format(
-        rule=rule,
-        when=material.get("when") or "always",
-        text=material.get("text") or "",
-        invariants="\n".join(blocks) or "(none)",
+    return (
+        f"{prompts.RULE_INSTRUCTIONS}\n\n"
+        f"{prompts.rule_unit_block(rule, material)}\n\n"
+        f"{prompts.SINGLE_REPLY}{prompts.RULE_SHAPE}\n"
     )
 
 
@@ -1029,6 +1067,36 @@ def _filter(rule: str, material: Mapping[str, Any], reply: str) -> list[LlmFindi
     return kept
 
 
+def _name_pattern(name: str, *, fold: bool) -> "re.Pattern[str]":
+    """Whole-term pattern. Spaces inside a multi-word name match any run of whitespace.
+
+    Word boundaries stop the name at letters, digits and underscores, so Check
+    never matches inside checkmate, Checks or CheckStatus. No stemming.
+    """
+    body = r"\s+".join(re.escape(part) for part in str(name).split())
+    return re.compile(rf"(?<![A-Za-z0-9_]){body}(?![A-Za-z0-9_])", re.I if fold else 0)
+
+
+def _names_in(text: str, names: Sequence[str]) -> list[str]:
+    """Which glossary names a piece of prose mentions, in the order of `names`.
+
+    The exact spelling is searched in the raw text. The same word in another
+    case is searched with quoted strings and {placeholders} blanked, so an
+    example of what a player types is not a mention. Case never matches a
+    different word, only a different spelling of the same word.
+    """
+    from .check import _blank_spans
+
+    blanked = _blank_spans(text)
+    found: list[str] = []
+    for name in names:
+        if not str(name).strip():
+            continue
+        if _name_pattern(name, fold=False).search(text) or _name_pattern(name, fold=True).search(blanked):
+            found.append(name)
+    return found
+
+
 def _relevant(
     when: str, text: str, contract: Mapping[str, Any], glossary: Mapping[str, Any]
 ) -> dict[str, Any]:
@@ -1036,12 +1104,9 @@ def _relevant(
     for name in _prescribes(contract):
         if name in glossary and name not in names:
             names.append(name)
-    blob = f"{when}\n{text}"
-    for name in glossary:
-        if name in names:
-            continue
-        if re.search(rf"(?<![A-Za-z0-9_]){re.escape(str(name))}(?![A-Za-z0-9_])", blob):
-            names.append(str(name))
+    for name in _names_in(f"{when}\n{text}", [str(item) for item in glossary]):
+        if name not in names:
+            names.append(name)
     selected: dict[str, Any] = {}
     for name in names:
         entry = glossary[name]
@@ -1099,10 +1164,12 @@ def _behaviors_glossary_contracts(level: Mapping[str, Any]) -> tuple[dict, dict 
     )
 
 
-def _planned_by_kind(level: Mapping[str, Any], model: str) -> dict[str, list[tuple[AnalysisUnit, str]]]:
+def _planned_by_kind(
+    level: Mapping[str, Any], model: str, reasoning: str | None = None,
+) -> dict[str, list[tuple[AnalysisUnit, str]]]:
     return {
-        "rule": plan_rule_units(level, model),
-        "invariant_entailment": plan_entailment_units(level, model),
+        "rule": plan_rule_units(level, model, reasoning),
+        "invariant_entailment": plan_entailment_units(level, model, reasoning),
     }
 
 

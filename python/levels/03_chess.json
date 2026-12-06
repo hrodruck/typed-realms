@@ -70,7 +70,8 @@
       "role": "Limits the human, on that turn, to one legal move of a White piece.",
       "invariants": [
         "White moves exactly one White piece.",
-        "If the White king is in Check, the move leaves the king out of Check."
+        "If the White king is in Check, the move leaves the king out of Check.",
+        "No accepted White move leaves the White king in Check."
       ]
     },
     "BlackMove": {
@@ -78,7 +79,8 @@
       "role": "Limits the human, on that turn, to one legal move of a Black piece.",
       "invariants": [
         "Black moves exactly one Black piece.",
-        "If the Black king is in Check, the move leaves the king out of Check."
+        "If the Black king is in Check, the move leaves the king out of Check.",
+        "No accepted Black move leaves the Black king in Check."
       ]
     },
     "HotseatCommander": {

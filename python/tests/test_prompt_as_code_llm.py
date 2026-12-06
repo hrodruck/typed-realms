@@ -31,7 +31,7 @@ PYTHON = Path(__file__).resolve().parents[1]
 
 
 def _empty_verdict(prompt: str) -> dict:
-    if "guarantees one invariant" in prompt:
+    if "guarantees an invariant" in prompt:
         return {"guaranteed": False, "sentence": ""}
     return {"findings": []}
 
@@ -347,6 +347,188 @@ def test_a_missing_batch_id_is_retried_and_not_guessed(cache):
 
     client = DropSecond()
     asyncio.run(refresh_level("room", level, client, model="fake-model"))
-    rule_prompts = [prompt for prompt in client.calls if "You analyze one rule" in prompt and not prompt.startswith("You answer several")]
+    rule_prompts = [prompt for prompt in client.calls if "You analyze a rule" in prompt and not prompt.startswith("You answer several")]
     assert rule_prompts, "the omitted unit must be asked again on its own"
     assert any("Rule: Removal" in prompt or "Rule: Capture" in prompt for prompt in rule_prompts)
+
+
+def _material_level() -> dict:
+    return {
+        "Behaviors": {
+            "Mover": "Each turn the actor moves one step. A check of the path happens first.",
+            "Judge": "After a move, test whether the Check Status holds. Reply \"check\" to confirm.",
+            "Ender": "When the game is over, announce checkmate.",
+        },
+        "Glossary": {
+            "Check": {"definition": "a threat", "role": "notes", "invariants": ["A threat is explicit."]},
+            "Check Status": {"definition": "a flag", "role": "notes", "invariants": ["The flag is boolean."]},
+            "Checkmate": {"definition": "the end", "role": "notes", "invariants": ["The end is final."]},
+        },
+        "RuleContracts": {
+            "Mover": {"When": "always", "Prescribes": []},
+            "Judge": {"When": "always", "Prescribes": []},
+            "Ender": {"When": "always", "Prescribes": []},
+        },
+    }
+
+
+def _concepts_of(level: dict, rule: str, cache_dir) -> list[str]:
+    from core.prompt_as_code.llm_check import plan_rule_units
+
+    # A rule that mentions no concept has no unit at all.
+    unit = next((item for item, _key in plan_rule_units(level, "fake-model") if item.rule == rule), None)
+    return list((unit.material.get("glossary") or {}).keys()) if unit else []
+
+
+def test_a_lowercase_mention_resolves_but_only_as_a_whole_word(cache):
+    level = _material_level()
+    # "check of the path" resolves Check. "checkmate" is its own word and stays out.
+    assert _concepts_of(level, "Mover", cache) == ["Check"]
+    assert _concepts_of(level, "Ender", cache) == ["Checkmate"]
+
+
+def test_a_multi_word_name_resolves_in_any_case_and_a_quoted_example_does_not(cache):
+    level = _material_level()
+    # "Check Status" resolves as written, and Check matches its own word as it always did.
+    # The quoted "check" in the text is an example, not a mention.
+    assert _concepts_of(level, "Judge", cache) == ["Check", "Check Status"]
+    level["Behaviors"]["Judge"] = "Test the CHECK   status. Reply \"checkmate\" to confirm."
+    # The whitespace run and the case do not matter. Check also matches its own word, as before.
+    assert _concepts_of(level, "Judge", cache) == ["Check", "Check Status"]
+
+
+def test_material_of_an_exact_case_mention_does_not_change(cache):
+    from core.prompt_as_code.llm_check import plan_rule_units
+
+    before = {unit.rule: key for unit, key in plan_rule_units(_level(), "fake-model")}
+    after = {unit.rule: key for unit, key in plan_rule_units(_level(), "fake-model")}
+    assert before == after
+    unit = next(u for u, _ in plan_rule_units(_level(), "fake-model") if u.rule == "Capture")
+    assert list(unit.material["glossary"]) == ["Capture"]
+
+
+def _related_level() -> dict:
+    level = _level()
+    level["Glossary"]["Capture"]["invariants"] = ["A king is never captured, and a Remnant stays."]
+    return level
+
+
+def test_an_invariant_that_names_another_concept_gets_its_owner_rules_as_context(cache):
+    from core.prompt_as_code.llm_check import plan_entailment_units
+
+    planned = {
+        (unit.material["concept"], unit.material["invariant"]): (unit, key)
+        for unit, key in plan_entailment_units(_related_level(), "fake-model")
+    }
+    unit, key = planned[("Capture", "A king is never captured, and a Remnant stays.")]
+    assert [item["rule"] for item in unit.material["related"]] == ["Removal"]
+    assert [item["rule"] for item in unit.material["rules"]] == ["Capture"]
+    plain, plain_key = planned[("Remnant", "A destroyed thing leaves a Remnant.")]
+    assert "related" not in plain.material
+    assert key != plain_key
+
+
+def test_related_rules_are_read_for_meaning_and_are_never_support(cache):
+    from core.prompt_as_code.llm_check import _entailment_prompt, plan_entailment_units
+
+    unit, _key = next(
+        item for item in plan_entailment_units(_related_level(), "fake-model")
+        if item[0].material["concept"] == "Capture"
+    )
+    prompt = _entailment_prompt(unit.rule, unit.material)
+    assert "The Capture leaves a Remnant here." in prompt
+    assert "Quote support only from the Rules above" in prompt
+    assert "Owned by" in prompt and "Removal" not in prompt.split("Owned by")[1].splitlines()[0]
+    client = FakeClient()
+    asyncio.run(refresh_level("room", _related_level(), client, model="fake-model"))
+    # A lone unit goes out as a single prompt, a group as a batch. Both carry the context.
+    mine = [
+        call for call in client.calls
+        if "a Remnant stays." in call
+        and ("Analysis: invariant_entailment" in call or "guarantees an invariant" in call)
+    ]
+    assert mine
+    for call in mine:
+        assert "Context rules." in call
+        assert "Rule: Removal (owns Remnant)" in call
+
+
+def test_an_unowned_named_concept_adds_no_context(cache):
+    from core.prompt_as_code.llm_check import plan_entailment_units
+
+    level = _related_level()
+    level["RuleContracts"]["Removal"]["Prescribes"] = []
+    for unit, _key in plan_entailment_units(level, "fake-model"):
+        if unit.material["concept"] == "Capture":
+            assert "related" not in unit.material
+
+
+def test_a_quoted_example_alone_is_not_a_mention(cache):
+    level = _material_level()
+    level["Behaviors"]["Judge"] = 'Reply "check" to confirm, or "{check}" for the template.'
+    assert _concepts_of(level, "Judge", cache) == []
+
+
+def _keys(level, model="fake-model", reasoning=None):
+    from core.prompt_as_code.llm_check import plan_entailment_units, plan_rule_units
+
+    return (
+        [key for _u, key in plan_rule_units(level, model, reasoning)],
+        [key for _u, key in plan_entailment_units(level, model, reasoning)],
+    )
+
+
+def test_the_key_changes_with_the_model_and_the_reasoning_effort(cache):
+    base = _keys(_related_level(), reasoning="xhigh")
+    assert base == _keys(_related_level(), reasoning="xhigh")
+    for other in (_keys(_related_level(), reasoning="low"), _keys(_related_level(), model="other-model", reasoning="xhigh")):
+        for before, after in zip(base, other):
+            assert before and not set(before) & set(after)
+    # No argument means the configured effort, so the default planner matches it.
+    assert _keys(_related_level()) == _keys(_related_level(), reasoning=default_reasoning())
+
+
+def test_editing_the_prompt_wording_changes_the_key_without_a_version_bump(cache, monkeypatch):
+    from core.prompt_as_code import llm_check, prompts
+
+    before = _keys(_related_level(), reasoning="xhigh")
+    llm_check.template_digest.cache_clear()
+    monkeypatch.setattr(prompts, "ENTAILMENT_INSTRUCTIONS", prompts.ENTAILMENT_INSTRUCTIONS + " Be brief.")
+    try:
+        after = _keys(_related_level(), reasoning="xhigh")
+    finally:
+        llm_check.template_digest.cache_clear()
+    assert not set(before[1]) & set(after[1])
+    assert before[0] == after[0], "rule units do not use the entailment wording"
+
+
+def test_single_and_batched_prompts_say_the_same_thing(cache):
+    from core.prompt_as_code import prompts
+    from core.prompt_as_code.batch import batch_prompt
+    from core.prompt_as_code.llm_check import _entailment_prompt, _prompt, plan_entailment_units, plan_rule_units
+
+    level = _related_level()
+    entail = [(unit, "", "") for unit, _k in plan_entailment_units(level, "m", "low")]
+    capture = [item for item in entail if item[0].material["concept"] == "Capture"]
+    single = _entailment_prompt("", capture[0][0].material)
+    batch = batch_prompt("invariant_entailment", [("u1", capture[0]), ("u2", capture[0])])
+    for shared in (
+        prompts.ENTAILMENT_INSTRUCTIONS,
+        prompts.entailment_material(capture[0][0].material),
+        prompts.CONTEXT_HEADER,
+    ):
+        assert shared in single and shared in batch
+    unit = next(u for u, _k in plan_rule_units(level, "m", "low") if u.rule == "Capture")
+    rule_single = _prompt(unit.rule, unit.material)
+    rule_batch = batch_prompt("rule", [("u1", (unit, "", "")), ("u2", (unit, "", ""))])
+    for shared in (prompts.RULE_INSTRUCTIONS, prompts.rule_unit_block(unit.rule, unit.material)):
+        assert shared in rule_single and shared in rule_batch
+
+
+def test_chess_own_king_invariant_belongs_to_the_move_concepts_not_to_check():
+    data = json.loads((PYTHON / "levels" / "03_chess.json").read_text(encoding="utf-8"))
+    glossary = data["Glossary"]
+    for color, move in (("White", "WhiteMove"), ("Black", "BlackMove")):
+        sentence = f"No accepted {color} move leaves the {color} king in Check."
+        assert sentence in glossary[move]["invariants"]
+        assert not any(sentence in entry.get("invariants", []) for name, entry in glossary.items() if name != move)
