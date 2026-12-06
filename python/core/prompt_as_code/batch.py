@@ -11,6 +11,8 @@ import os
 import re
 from typing import Any, Mapping, Sequence
 
+from . import prompts
+
 _ID = re.compile(r"^u(\d+)$")
 
 
@@ -59,7 +61,12 @@ def group_misses(kind: str, items: Sequence[tuple]) -> list[list[tuple]]:
                 for rule in (unit.material.get("rules") or [])
                 if isinstance(rule, Mapping)
             )
-            key = (concept, rules)
+            related = tuple(
+                str(rule.get("rule") or "")
+                for rule in (unit.material.get("related") or [])
+                if isinstance(rule, Mapping)
+            )
+            key = (concept, rules, related)
             if key not in grouped:
                 grouped[key] = []
                 order.append(key)
@@ -101,76 +108,28 @@ def batch_prompt(kind: str, numbered: Sequence[tuple[str, tuple]]) -> str:
     """
     if kind == "invariant_entailment":
         body = _entailment_body(numbered)
-        shape = (
-            '{"units": [{"id": "u1", "guaranteed": false, "rule": "", '
-            '"invariant": "the invariant for that id", "sentence": "", "sentences": []}]}'
-        )
+        shape = prompts.BATCH_ENTAILMENT_SHAPE
     else:
         body = _rule_body(numbered)
-        shape = (
-            '{"units": [{"id": "u1", "findings": [{"rule": "that unit\'s rule", '
-            '"concept": "concept name", "invariant": "verbatim invariant", '
-            '"sentence": "verbatim sentence", "explanation": "one short sentence", '
-            '"severity": "warning"}]}]}'
-        )
-    return (
-        "You answer several analysis units in one reply.\n"
-        f"Analysis: {kind}\n"
-        "Return one JSON object and nothing else. Every id below appears once. "
-        "Do not invent a verdict for an id you skip.\n"
-        f"{shape}\n\n"
-        + body
-    )
+        shape = prompts.BATCH_RULE_SHAPE
+    return f"{prompts.BATCH_HEAD}Analysis: {kind}\n{shape}\n\n" + body
 
 
 def _rule_body(numbered: Sequence[tuple[str, tuple]]) -> str:
-    blocks = [
-        "For each unit, report a sentence from that unit's Text or When only when it "
-        "contradicts or weakens one of that unit's invariants. Copy both exactly. "
-        "If nothing does, findings is []."
-    ]
+    blocks = [prompts.RULE_INSTRUCTIONS]
     for unit_id, item in numbered:
         unit = item[0]
-        material = unit.material
-        lines = [
-            f"### {unit_id}",
-            f"Rule: {unit.rule}",
-            f"When: {material.get('when') or 'always'}",
-            "Text:",
-            str(material.get("text") or ""),
-            "Invariants:",
-        ]
-        glossary = material.get("glossary") or {}
-        if isinstance(glossary, Mapping):
-            for name, entry in glossary.items():
-                lines.append(f"Concept {name}")
-                bullets = entry.get("invariants") if isinstance(entry, Mapping) else []
-                for bullet in bullets or []:
-                    lines.append(f"- {bullet}")
-        blocks.append("\n".join(lines))
+        blocks.append(f"### {unit_id}\n" + prompts.rule_unit_block(unit.rule, unit.material))
     return "\n\n".join(blocks)
 
 
 def _entailment_body(numbered: Sequence[tuple[str, tuple]]) -> str:
-    first = numbered[0][1][0]
-    material = first.material
-    rules = []
-    for rule in material.get("rules") or []:
-        if not isinstance(rule, Mapping):
-            continue
-        rules.append(
-            f"Rule: {rule.get('rule')}\nWhen: {rule.get('when') or 'always'}\nText:\n{rule.get('text') or ''}"
-        )
-    owners = "yes" if material.get("owned") else "no"
+    material = numbered[0][1][0].material
     lines = [
-        "You check whether the rule text guarantees each invariant. "
-        "The When and Text together guarantee an invariant when they imply it. "
-        "Copy the invariant exactly. Support a guarantee with one or more verbatim sentences from When or Text. "
-        "guaranteed is true only when the text implies the invariant and every quote appears exactly in When or Text.",
-        f"Concept: {material.get('concept') or ''}",
-        f"Owned by a rule: {owners}",
-        "Rules:",
-        "\n\n".join(rules) or "(none)",
+        prompts.ENTAILMENT_INSTRUCTIONS,
+        "",
+        prompts.entailment_material(material),
+        "",
         "Invariants:",
     ]
     for unit_id, item in numbered:
