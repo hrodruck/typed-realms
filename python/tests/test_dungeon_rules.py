@@ -35,7 +35,7 @@ def chain(prefix: str, count: int, entry: bool = True) -> dict:
 
 
 def test_cap_constant_is_ten():
-    assert DUNGEON_MAX_LEVELS == 10
+    assert DUNGEON_MAX_LEVELS == 30
 
 
 def test_zero_entry_levels_allowed_but_warned():
@@ -58,20 +58,21 @@ def test_marking_a_second_entry_is_rejected():
     assert "only one entry scene" in " ".join(check_dungeon_change(["a_2"], before, after))
 
 
-def test_cap_exactly_ten_ok_eleven_rejected():
-    before = chain("a", 9)
-    ten = dict(before, a_8=lvl("a_9"), a_9=lvl())
-    assert len(dungeon_of("a_0", ten)) == 10
-    assert check_dungeon_change(["a_8", "a_9"], before, ten) == []
-    eleven = dict(ten, a_9=lvl("a_10"), a_10=lvl())
-    problems = check_dungeon_change(["a_9", "a_10"], ten, eleven)
-    assert problems and f"at most {DUNGEON_MAX_LEVELS} scenes" in problems[0] and "11 scenes" in problems[0]
+def test_cap_exactly_at_limit_ok_one_over_rejected():
+    n = DUNGEON_MAX_LEVELS
+    before = chain("a", n - 1)
+    at_cap = dict(before, **{f"a_{n-2}": lvl(f"a_{n-1}"), f"a_{n-1}": lvl()})
+    assert len(dungeon_of("a_0", at_cap)) == n
+    assert check_dungeon_change([f"a_{n-2}", f"a_{n-1}"], before, at_cap) == []
+    over = dict(at_cap, **{f"a_{n-1}": lvl(f"a_{n}"), f"a_{n}": lvl()})
+    problems = check_dungeon_change([f"a_{n-1}", f"a_{n}"], at_cap, over)
+    assert problems and f"at most {n} scenes" in problems[0] and f"{n + 1} scenes" in problems[0]
 
 
 def test_link_merging_past_the_cap_is_rejected():
-    before = {**chain("a", 6), **chain("b", 5, entry=False)}
-    after = dict(before, a_5=lvl("b_0"))
-    assert "at most 10" in " ".join(check_dungeon_change(["a_5"], before, after))
+    before = {**chain("a", 16), **chain("b", 15, entry=False)}
+    after = dict(before, a_15=lvl("b_0"))
+    assert f"at most {DUNGEON_MAX_LEVELS}" in " ".join(check_dungeon_change(["a_15"], before, after))
 
 
 def test_unlinking_splits_and_each_part_keeps_its_own_rules():

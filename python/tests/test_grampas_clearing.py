@@ -44,7 +44,7 @@ def test_every_scene_loads_and_validates(level_repo: LevelRepository):
 def test_ten_scenes_one_entry_and_the_map_is_connected(level_repo: LevelRepository):
     levels = _levels(level_repo)
     links = level_links(levels)
-    assert len(SCENES) == DUNGEON_MAX_LEVELS
+    assert len(SCENES) == 10 and len(SCENES) <= DUNGEON_MAX_LEVELS
     assert reachable_from(HOME, links) == set(SCENES)
     assert [n for n, d in levels.items() if d["Entrypoint"]] == [HOME]
     assert links[HOUSE] == {HOME}

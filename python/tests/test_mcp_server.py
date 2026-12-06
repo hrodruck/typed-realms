@@ -256,15 +256,17 @@ async def test_apply_patch_refuses_a_link_that_joins_two_entries(server, moderat
 
 
 async def test_apply_patch_counts_your_levels_for_the_cap(server, moderation):
-    chain = {f"my_r{i}": _linked(f"my_r{i}", f"my_r{i + 1}" if i < 9 else None) for i in range(1, 10)}
-    head = _linked("my_r0", "my_r1", entry=True)  # 10 levels: my_r0 .. my_r9
+    from core.levels.dungeon import DUNGEON_MAX_LEVELS
+    n = DUNGEON_MAX_LEVELS
+    chain = {f"my_r{i}": _linked(f"my_r{i}", f"my_r{i + 1}" if i < n - 1 else None) for i in range(1, n)}
+    head = _linked("my_r0", "my_r1", entry=True)  # n levels: my_r0 .. my_r{n-1}
     ok = await _call(server, "apply_patch", {"level": head, "patch": {"ops": [
-        {"op": "set_behavior", "key": "Note", "value": "Ten rooms."}]}, "levels": chain})
+        {"op": "set_behavior", "key": "Note", "value": "At the cap."}]}, "levels": chain})
     assert ok.structured_content["ok"] is True
-    grow = {"ops": [{"op": "set_behavior", "key": "Exit", "value": "EastExit leads to 'my_r10'."}]}
-    out = (await _call(server, "apply_patch", {"level": chain["my_r9"], "patch": grow,
-                                                "levels": {**chain, "my_r0": head, "my_r10": _linked("my_r10")}})).structured_content
-    assert out["ok"] is False and out["error"] == "dungeon" and "11 scenes" in out["message"]
+    grow = {"ops": [{"op": "set_behavior", "key": "Exit", "value": f"EastExit leads to 'my_r{n}'."}]}
+    out = (await _call(server, "apply_patch", {"level": chain[f"my_r{n-1}"], "patch": grow,
+                                                "levels": {**chain, "my_r0": head, f"my_r{n}": _linked(f"my_r{n}")}})).structured_content
+    assert out["ok"] is False and out["error"] == "dungeon" and f"{n + 1} scenes" in out["message"]
 
 
 async def test_validate_level_enforces_one_entry(server, moderation):

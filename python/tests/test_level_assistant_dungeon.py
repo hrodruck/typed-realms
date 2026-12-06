@@ -117,31 +117,33 @@ async def test_assistant_never_sets_entrypoint(quota):
     assert out.changes == [] and "never set Entrypoint" in out.patch_error
 
 
-def _nine_room_library() -> dict:
-    # cellar (edited) -> r1 -> ... -> r8: nine levels without pub_start (published set empty here).
-    lib = {f"r{i}": strip(room(f"r{i}", f"r{i + 1}")) for i in range(1, 8)}
-    lib["r8"] = strip(room("r8"))
+def _rooms_up_to(last: int) -> dict:
+    # cellar (edited, passed separately) -> r1 -> ... -> r{last}.
+    lib = {f"r{i}": strip(room(f"r{i}", f"r{i + 1}")) for i in range(1, last)}
+    lib[f"r{last}"] = strip(room(f"r{last}"))
     return lib
 
 
-async def test_tenth_level_ok_eleventh_rejected(quota):
+async def test_level_at_the_cap_ok_one_over_rejected(quota):
+    n = DUNGEON_MAX_LEVELS
+    last_before, at_cap, over = n - 2, n - 1, n
     level = room("cellar", "r1", entry=True)
     create = {"reply": "One more.", "levels": [
-        {"level": "r8", "ops": [link("r9")]}, {"level": "r9", "new": True, "ops": []},
+        {"level": f"r{last_before}", "ops": [link(f"r{at_cap}")]}, {"level": f"r{at_cap}", "new": True, "ops": []},
     ]}
-    out = await ask(FakeClient(create), quota, level=level, library=_nine_room_library(), published={"99_level_template": TEMPLATE})
-    assert out.patch_error == "" and len(out.dungeon) == 10
+    out = await ask(FakeClient(create), quota, level=level, library=_rooms_up_to(last_before), published={"99_level_template": TEMPLATE})
+    assert out.patch_error == "" and len(out.dungeon) == n
 
-    library = _nine_room_library()
-    library["r8"] = strip(room("r8", "r9"))
-    library["r9"] = strip(room("r9"))
-    eleventh = {"reply": "One more.", "levels": [
-        {"level": "r9", "ops": [link("r10")]}, {"level": "r10", "new": True, "ops": []},
+    library = _rooms_up_to(last_before)
+    library[f"r{last_before}"] = strip(room(f"r{last_before}", f"r{at_cap}"))
+    library[f"r{at_cap}"] = strip(room(f"r{at_cap}"))
+    one_over = {"reply": "One more.", "levels": [
+        {"level": f"r{at_cap}", "ops": [link(f"r{over}")]}, {"level": f"r{over}", "new": True, "ops": []},
     ]}
-    client = FakeClient(eleventh, eleventh)
+    client = FakeClient(one_over, one_over)
     out = await ask(client, quota, level=level, library=library, published={"99_level_template": TEMPLATE})
     assert out.changes == []
-    assert f"at most {DUNGEON_MAX_LEVELS} scenes" in out.patch_error and "11 scenes" in out.patch_error
+    assert f"at most {n} scenes" in out.patch_error and f"{n + 1} scenes" in out.patch_error
 
 
 async def test_read_round_sends_full_levels(quota):
