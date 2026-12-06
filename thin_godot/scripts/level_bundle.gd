@@ -177,7 +177,7 @@ static func level_links(levels: Dictionary) -> Dictionary:
 		var behaviors = level.get("Behaviors", {}) if level is Dictionary else {}
 		if behaviors is Dictionary:
 			for v in behaviors.values():
-				joined += str(v) + "\n"
+				joined += LevelData.rule_text(v) + "\n"
 		var targets: Array[String] = []
 		for other in levels.keys():
 			if other != source and mentions(joined, str(other)):

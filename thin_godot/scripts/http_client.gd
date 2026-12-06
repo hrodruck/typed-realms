@@ -47,6 +47,7 @@ signal narration_streamed(text: String)
 ## Answer to check_saved_session(): whether a saved run can be continued (main screen button).
 signal saved_session_checked(available: bool)
 
+const LevelData := preload("res://scripts/level_data.gd")
 const ASSISTANT_TIMEOUT_SEC := 120.0
 ## No request may wait forever: a game turn (narrator) gets 5 minutes, editor tools a minute.
 const GAME_TIMEOUT_SEC := 300.0
@@ -319,7 +320,10 @@ func resolve_play_from_start(level_name: String, last_entrypoint: String = "") -
 	for lib_name in library.keys():
 		var data = library[lib_name]
 		if data is Dictionary:
-			levels[lib_name] = {"Entrypoint": bool(data.get("Entrypoint", false)), "Behaviors": data.get("Behaviors", {})}
+			var behaviors = data.get("Behaviors", {})
+			if behaviors is Dictionary:
+				behaviors = LevelData.behaviors_as_text(behaviors)
+			levels[lib_name] = {"Entrypoint": bool(data.get("Entrypoint", false)), "Behaviors": behaviors}
 	_pending_play_from_level = level_name
 	_enqueue_tools_request(
 		"play_from_start",
@@ -415,7 +419,7 @@ func validate_level_behaviors(behaviors: Dictionary) -> void:
 	if session_id.is_empty():
 		error_occurred.emit("No active session.")
 		return
-	_enqueue_tools_request("level_validate", HTTPClient.METHOD_POST, "/sessions/%s/level/validate" % session_id, {"behaviors": behaviors})
+	_enqueue_tools_request("level_validate", HTTPClient.METHOD_POST, "/sessions/%s/level/validate" % session_id, {"behaviors": LevelData.behaviors_as_text(behaviors)})
 
 
 func apply_level(level_data: Dictionary) -> void:

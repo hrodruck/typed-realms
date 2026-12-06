@@ -72,6 +72,8 @@ that full compile.
   invariant belongs on the move concepts, not on `Check`.
 - Entailment context, case-insensitive name matching, cache-key coverage,
   and shared single/batch prompt wording, as described above.
+- The Godot client keeps a glossary, rule contracts, and any other level
+  fields it does not edit. See Client below. There is no new editor UI.
 
 `compile.py`, `builder.py`, and `check.py` are unchanged. Levels without a
 glossary still take the plain compile path.
@@ -182,9 +184,9 @@ except for the own-king invariant on the move concepts.
 - A rule that only mentions a concept, and does not own any concept the
   invariant names, is still not shown to the entailment judge.
 
-**Client (not in this branch)**
+**Client**
 
-- Godot preserving the glossary and contracts.
+- Preservation of glossary and contracts is in this branch. See Client below.
 - When / Prescribes UI and a glossary tab.
 - Showing checker and analysis findings to the designer.
 - Progressive disclosure, a glossary assistant, and one-click fixes for
@@ -196,6 +198,29 @@ except for the own-king invariant on the move concepts.
   playtests. Experiments and ablations were deferred.
 - Glossary and invariants should stay optional, so a small or disposable
   level does not have to pay the overhead.
+
+## Client
+
+The Godot client copies through every level field it does not edit. Loading,
+saving, exporting, importing, or sending a level keeps the glossary, the rule
+contracts, and any other top-level key. A rule stored as an object keeps
+every key except the prose the designer edits, so changing a rule's text
+leaves its When, Prescribes, and any other contract fields in place. A
+top-level object whose keys are all rule names (the way contracts are stored)
+follows a rename or a deletion of that rule. A glossary also names concepts
+that are not rules, so renaming a rule does not rename concepts. Levels with
+no glossary and no contracts still load and save the same fields as before.
+
+Cheat mode still edits rule text only. That request does not replace the
+glossary or the contracts stored on the session.
+
+No editor UI was added. These stay deferred:
+
+- When / Prescribes UI and a glossary tab.
+- Showing checker and analysis findings to the designer.
+- Progressive disclosure.
+- A glossary / invariant assistant.
+- One-click fixes for warnings.
 
 ## Experiment runners
 
