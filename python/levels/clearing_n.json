@@ -7,7 +7,7 @@
       "z_index": 500,
       "in_grid": true,
       "state": "Curious teenager in a patched green tunic (health 10/10)",
-      "sprite_description": "teenager with messy brown hair, patched green tunic, sturdy boots, one single item, three-quarter top-down view"
+      "sprite_description": "teenager with messy brown hair, patched green tunic, sturdy boots"
     },
     "Inventory": {
       "z_index": 0,
@@ -20,156 +20,156 @@
       "in_grid": true,
       "fill_cell": true,
       "state": "dense dark forest ringing the farm; trees too thick to enter; Grampa said it is dangerous",
-      "sprite_description": "dense dark green forest canopy seen from above, tree tops, seamless flat texture seen straight on, fills the whole frame edge to edge, no border"
+      "sprite_description": "dense dark green forest canopy, tree tops"
     },
     "Grass": {
       "z_index": 10,
       "in_grid": true,
       "fill_cell": true,
       "state": "soft green grass, quiet to walk on",
-      "sprite_description": "short meadow grass in soft green, seamless flat texture seen straight on, fills the whole frame edge to edge, no border, colors muted"
+      "sprite_description": "short, soft pale green meadow grass"
     },
     "WestEdge": {
       "z_index": 11,
       "in_grid": true,
       "fill_cell": true,
       "state": "open grass; the way on to the west",
-      "sprite_description": "short meadow grass in soft green, seamless flat texture seen straight on, fills the whole frame edge to edge, no border, colors muted"
+      "sprite_description": "short, soft pale green meadow grass"
     },
     "BarnRoof": {
       "z_index": 240,
       "in_grid": true,
       "state": "sloped wooden barn roof; wood, high above",
-      "sprite_description": "red wooden barn roof seen from the front, one single item, three-quarter top-down view"
+      "sprite_description": "red wooden barn roof"
     },
     "Fence": {
       "z_index": 270,
       "in_grid": true,
       "state": "wooden fence section; wood, breakable with effort, can be climbed",
-      "sprite_description": "wooden fence section with two rails and a post, spanning left to right, one single item, three-quarter top-down view"
+      "sprite_description": "wooden fence section with two rails and a post, spanning left to right"
     },
     "EastEdge": {
       "z_index": 11,
       "in_grid": true,
       "fill_cell": true,
       "state": "open grass; the way on to the east",
-      "sprite_description": "short meadow grass in soft green, seamless flat texture seen straight on, fills the whole frame edge to edge, no border, colors muted"
+      "sprite_description": "short, soft pale green meadow grass"
     },
     "BarnPost": {
       "z_index": 270,
       "in_grid": true,
       "state": "thick wooden post holding up the barn roof; solid wood",
-      "sprite_description": "thick wooden barn post, one single item, three-quarter top-down view"
+      "sprite_description": "thick wooden barn post"
     },
     "HayBale": {
       "z_index": 280,
       "in_grid": true,
       "state": "square hay bale; heavy, dry, can be stacked and sat on",
-      "sprite_description": "square golden hay bale, one single item, three-quarter top-down view"
+      "sprite_description": "square golden hay bale"
     },
     "Cow": {
       "z_index": 400,
       "in_grid": true,
       "state": "Daisy, a gentle brown and white cow chewing hay; can be milked into a pail with patience; moves slowly",
-      "sprite_description": "brown and white cow, one single item, three-quarter top-down view"
+      "sprite_description": "brown and white cow"
     },
     "Pitchfork": {
       "z_index": 300,
       "in_grid": true,
       "state": "long wooden pitchfork with iron tines; metal and wood; moves hay; sharp points",
-      "sprite_description": "pitchfork leaning up, one single item, three-quarter top-down view"
+      "sprite_description": "pitchfork leaning up"
     },
     "MilkPail": {
       "z_index": 300,
       "in_grid": true,
       "state": "tin milk pail; metal, light when empty; holds milk or water",
-      "sprite_description": "shiny tin milk pail, one single item, three-quarter top-down view"
+      "sprite_description": "shiny tin milk pail"
     },
     "MilkingStool": {
       "z_index": 300,
       "in_grid": true,
       "state": "three-legged wooden milking stool; light, sturdy",
-      "sprite_description": "three-legged wooden stool, one single item, three-quarter top-down view"
+      "sprite_description": "three-legged wooden stool"
     },
     "WaterTrough": {
       "z_index": 270,
       "in_grid": true,
       "state": "long wooden trough full of water; heavy; animals drink here",
-      "sprite_description": "long wooden water trough, one single item, three-quarter top-down view"
+      "sprite_description": "long wooden water trough"
     },
     "Haystack": {
       "z_index": 270,
       "in_grid": true,
       "state": "big haystack; soft, dry, burns fast, hides small things",
-      "sprite_description": "round golden haystack, one single item, three-quarter top-down view"
+      "sprite_description": "round golden haystack"
     },
     "FeedSack": {
       "z_index": 285,
       "in_grid": true,
       "state": "burlap sack of grain; heavy, cloth tears and spills grain; animals love it",
-      "sprite_description": "burlap sack of grain, one single item, three-quarter top-down view"
+      "sprite_description": "burlap sack of grain"
     },
     "Rope": {
       "z_index": 300,
       "in_grid": true,
       "state": "coil of rope; light, strong, can tie or climb",
-      "sprite_description": "coil of brown rope, one single item, three-quarter top-down view"
+      "sprite_description": "coil of brown rope"
     },
     "Wheelbarrow": {
       "z_index": 300,
       "in_grid": true,
       "state": "wooden wheelbarrow with one iron-rimmed wheel; carries heavy things; can tip",
-      "sprite_description": "old wooden wheelbarrow, one single item, three-quarter top-down view"
+      "sprite_description": "old wooden wheelbarrow"
     },
     "Mud": {
       "z_index": 18,
       "in_grid": true,
       "fill_cell": true,
       "state": "squelchy mud; slows anyone walking in it; pigs love it",
-      "sprite_description": "wet brown mud, even, seamless flat texture seen straight on, fills the whole frame edge to edge, no border, colors muted"
+      "sprite_description": "wet, dull brown mud"
     },
     "Pig": {
       "z_index": 400,
       "in_grid": true,
       "state": "round pink pig; loves mud, snuffles for food, squeals when startled",
-      "sprite_description": "round pink pig, one single item, three-quarter top-down view"
+      "sprite_description": "round pink pig"
     },
     "HayCart": {
       "z_index": 285,
       "in_grid": true,
       "state": "big wooden hay cart with spoked wheels; heavy, rolls if pushed on flat ground",
-      "sprite_description": "wooden hay cart with big wheels, one single item, three-quarter top-down view"
+      "sprite_description": "wooden hay cart with big wheels"
     },
     "Stick": {
       "z_index": 300,
       "in_grid": true,
       "state": "dry stick; light wood, burns well",
-      "sprite_description": "dry brown stick, one single item, three-quarter top-down view"
+      "sprite_description": "dry brown stick"
     },
     "Lantern": {
       "z_index": 300,
       "in_grid": true,
       "state": "iron lantern with a glass pane; a fire source when lit with a match; glass breaks",
-      "sprite_description": "iron oil lantern with glass, one single item, three-quarter top-down view"
+      "sprite_description": "iron oil lantern with glass"
     },
     "Bucket": {
       "z_index": 300,
       "in_grid": true,
       "state": "wooden bucket with rope handle; holds water; light when empty",
-      "sprite_description": "wooden bucket with rope handle, one single item, three-quarter top-down view"
+      "sprite_description": "wooden bucket with rope handle"
     },
     "Pine": {
       "z_index": 250,
       "in_grid": true,
       "state": "tall dark pine; rough wood, sticky resin; low branches; burns slowly",
-      "sprite_description": "tall dark green pine tree, one single item, three-quarter top-down view"
+      "sprite_description": "tall dark green pine tree"
     },
     "SouthEdge": {
       "z_index": 11,
       "in_grid": true,
       "fill_cell": true,
       "state": "open grass; the way on to the south",
-      "sprite_description": "short meadow grass in soft green, seamless flat texture seen straight on, fills the whole frame edge to edge, no border, colors muted"
+      "sprite_description": "short, soft pale green meadow grass"
     }
   },
   "Grid": [

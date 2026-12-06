@@ -7,7 +7,7 @@
       "z_index": 500,
       "in_grid": true,
       "state": "Curious teenager in a patched green tunic (health 10/10)",
-      "sprite_description": "teenager with messy brown hair, patched green tunic, sturdy boots, one single item, three-quarter top-down view"
+      "sprite_description": "teenager with messy brown hair, patched green tunic, sturdy boots"
     },
     "Inventory": {
       "z_index": 0,
@@ -20,252 +20,252 @@
       "in_grid": true,
       "fill_cell": true,
       "state": "soft green grass, quiet to walk on",
-      "sprite_description": "short meadow grass in soft green, seamless flat texture seen straight on, fills the whole frame edge to edge, no border, colors muted"
+      "sprite_description": "short, soft pale green meadow grass"
     },
     "Pine": {
       "z_index": 250,
       "in_grid": true,
       "state": "tall dark pine; rough wood, sticky resin; low branches; burns slowly",
-      "sprite_description": "tall dark green pine tree, one single item, three-quarter top-down view"
+      "sprite_description": "tall dark green pine tree"
     },
     "NorthEdge": {
       "z_index": 11,
       "in_grid": true,
       "fill_cell": true,
       "state": "open grass; the way on to the north",
-      "sprite_description": "short meadow grass in soft green, seamless flat texture seen straight on, fills the whole frame edge to edge, no border, colors muted"
+      "sprite_description": "short, soft pale green meadow grass"
     },
     "WestEdge": {
       "z_index": 11,
       "in_grid": true,
       "fill_cell": true,
       "state": "open grass; the way on to the west",
-      "sprite_description": "short meadow grass in soft green, seamless flat texture seen straight on, fills the whole frame edge to edge, no border, colors muted"
+      "sprite_description": "short, soft pale green meadow grass"
     },
     "OldOak": {
       "z_index": 250,
       "in_grid": true,
       "state": "huge old oak; thick trunk, wide shade; lowest branch within reach",
-      "sprite_description": "huge old oak tree with wide green crown, one single item, three-quarter top-down view"
+      "sprite_description": "huge old oak tree with wide green crown"
     },
     "Flowers": {
       "z_index": 300,
       "in_grid": true,
       "state": "wild flowers; light, soft, smell sweet",
-      "sprite_description": "cluster of colorful wild flowers, one single item, three-quarter top-down view"
+      "sprite_description": "cluster of colorful wild flowers"
     },
     "CabinRoof": {
       "z_index": 240,
       "in_grid": true,
       "fill_cell": true,
       "state": "shingled wooden roof; wood, steep; too high to climb from here",
-      "sprite_description": "dark brown wooden roof shingles in overlapping rows, seamless flat texture seen straight on, fills the whole frame edge to edge, no border"
+      "sprite_description": "dark brown wooden roof shingles in overlapping rows"
     },
     "EastEdge": {
       "z_index": 11,
       "in_grid": true,
       "fill_cell": true,
       "state": "open grass; the way on to the east",
-      "sprite_description": "short meadow grass in soft green, seamless flat texture seen straight on, fills the whole frame edge to edge, no border, colors muted"
+      "sprite_description": "short, soft pale green meadow grass"
     },
     "TireSwing": {
       "z_index": 285,
       "in_grid": true,
       "state": "old tire hung from the oak on a rope; rubber, sways; a good seat",
-      "sprite_description": "old black tire swing hanging from a rope, one single item, three-quarter top-down view"
+      "sprite_description": "old black tire swing hanging from a rope"
     },
     "Bush": {
       "z_index": 240,
       "in_grid": true,
       "state": "leafy green bush; hides small things",
-      "sprite_description": "round leafy green bush, one single item, three-quarter top-down view"
+      "sprite_description": "round leafy green bush"
     },
     "CabinWindow": {
       "z_index": 230,
       "in_grid": true,
       "fill_cell": true,
       "state": "small cabin window with glass; glass breaks; gentle light comes in",
-      "sprite_description": "wall of horizontal stacked round logs, warm brown, with one small glass window with muted blue shutters in the middle, seamless flat texture seen straight on, fills the whole frame edge to edge, no border"
+      "sprite_description": "warm brown wall of stacked round logs with a small glass window and muted blue shutters"
     },
     "HouseDoor": {
       "z_index": 235,
       "in_grid": true,
       "fill_cell": true,
       "state": "front door of the cabin, wooden, open a little; connects the porch and the inside",
-      "sprite_description": "wall of horizontal stacked round logs, warm brown, with one plain wooden plank door in the middle, seamless flat texture seen straight on, fills the whole frame edge to edge, no border"
+      "sprite_description": "warm brown wall of stacked round logs with a plain wooden plank door"
     },
     "CabinWall": {
       "z_index": 230,
       "in_grid": true,
       "fill_cell": true,
       "state": "thick log wall; solid and warm",
-      "sprite_description": "wall of horizontal stacked round logs, warm brown, seamless flat texture seen straight on, fills the whole frame edge to edge, no border"
+      "sprite_description": "warm brown wall of stacked round logs"
     },
     "Doghouse": {
       "z_index": 285,
       "in_grid": true,
       "state": "small wooden doghouse, empty and dry; wood, roof can be sat on",
-      "sprite_description": "small wooden doghouse, one single item, three-quarter top-down view"
+      "sprite_description": "small wooden doghouse"
     },
     "Porch": {
       "z_index": 12,
       "in_grid": true,
       "fill_cell": true,
       "state": "wooden porch boards, worn smooth",
-      "sprite_description": "grey-brown weathered wooden boards running left to right, seamless flat texture seen straight on, fills the whole frame edge to edge, no border"
+      "sprite_description": "grey-brown weathered wooden boards"
     },
     "FlowerPot": {
       "z_index": 300,
       "in_grid": true,
       "state": "clay pot of red geraniums; clay breaks, soil spills",
-      "sprite_description": "clay pot with red flowers, one single item, three-quarter top-down view"
+      "sprite_description": "clay pot with red flowers"
     },
     "RockingChair": {
       "z_index": 290,
       "in_grid": true,
       "state": "old wooden rocking chair with a patchwork cushion; creaks as it rocks",
-      "sprite_description": "old wooden rocking chair with a patchwork cushion, empty, one single item, three-quarter top-down view"
+      "sprite_description": "old wooden rocking chair with a patchwork cushion, empty"
     },
     "Grampa": {
       "z_index": 400,
       "in_grid": true,
       "state": "Grampa: kind old man with a white beard and a flannel shirt, rocking on the porch; has always taken care of you; warm, gruff and patient; today is your birthday. Remembers: (nothing yet)",
-      "sprite_description": "kind old man with white beard and flannel shirt, sitting, one single item, three-quarter top-down view"
+      "sprite_description": "kind old man with white beard and flannel shirt, sitting"
     },
     "PorchTable": {
       "z_index": 285,
       "in_grid": true,
       "state": "small wooden table with a chipped teapot and two cups; clay breaks",
-      "sprite_description": "small wooden table with teapot and cups, one single item, three-quarter top-down view"
+      "sprite_description": "small wooden table with teapot and cups"
     },
     "Biscuit": {
       "z_index": 400,
       "in_grid": true,
       "state": "Biscuit, an old brown dog, dozing on the porch; gentle, wags its tail, likes food and scratches",
-      "sprite_description": "old brown dog curled up asleep, one single item, three-quarter top-down view"
+      "sprite_description": "old brown dog curled up asleep"
     },
     "Lamppost": {
       "z_index": 285,
       "in_grid": true,
       "state": "iron lamp post with an oil lamp; metal, glass; a fire source when lit",
-      "sprite_description": "iron lamp post with oil lantern, one single item, three-quarter top-down view"
+      "sprite_description": "iron lamp post with oil lantern"
     },
     "RainBarrel": {
       "z_index": 280,
       "in_grid": true,
       "state": "wooden rain barrel half full of water; heavy; water puts out fire",
-      "sprite_description": "wooden rain barrel, one single item, three-quarter top-down view"
+      "sprite_description": "wooden rain barrel"
     },
     "Path": {
       "z_index": 14,
       "in_grid": true,
       "fill_cell": true,
       "state": "a worn dirt path, easy to follow",
-      "sprite_description": "bare trampled earth, even tan-brown, seamless flat texture seen straight on, fills the whole frame edge to edge, no border, colors muted"
+      "sprite_description": "bare, trampled tan earth"
     },
     "PorchStep": {
       "z_index": 20,
       "in_grid": true,
       "fill_cell": true,
       "state": "wide wooden step up to the porch",
-      "sprite_description": "light brown short weathered wooden boards running left to right, seamless flat texture seen straight on, fills the whole frame edge to edge, no border"
+      "sprite_description": "short, light brown weathered wooden boards"
     },
     "Bench": {
       "z_index": 280,
       "in_grid": true,
       "state": "wooden bench for two; sturdy",
-      "sprite_description": "simple wooden bench, one single item, three-quarter top-down view"
+      "sprite_description": "simple wooden bench"
     },
     "Log": {
       "z_index": 300,
       "in_grid": true,
       "state": "thick log; wood, heavy, needs both hands, floats",
-      "sprite_description": "thick cut log, one single item, three-quarter top-down view"
+      "sprite_description": "thick cut log"
     },
     "ChoppingBlock": {
       "z_index": 270,
       "in_grid": true,
       "state": "thick wooden chopping block with an axe-scarred top",
-      "sprite_description": "round wooden chopping block, one single item, three-quarter top-down view"
+      "sprite_description": "round wooden chopping block"
     },
     "Axe": {
       "z_index": 300,
       "in_grid": true,
       "state": "wood-handled axe with an iron head; metal and wood; chops wood well; fairly heavy; sharp",
-      "sprite_description": "axe with wooden handle and iron head, one single item, three-quarter top-down view"
+      "sprite_description": "axe with wooden handle and iron head"
     },
     "Firewood": {
       "z_index": 300,
       "in_grid": true,
       "state": "small stack of split firewood; dry, light, burns well",
-      "sprite_description": "small stack of split firewood, one single item, three-quarter top-down view"
+      "sprite_description": "small stack of split firewood"
     },
     "Stick": {
       "z_index": 300,
       "in_grid": true,
       "state": "dry stick; light wood, burns well",
-      "sprite_description": "dry brown stick, one single item, three-quarter top-down view"
+      "sprite_description": "dry brown stick"
     },
     "FirePit": {
       "z_index": 40,
       "in_grid": true,
       "state": "ring of stones with ash; a fire can be lit here with dry wood and a match; a fire source",
-      "sprite_description": "ring of stones with ashes and a few charred logs, one single item, three-quarter top-down view"
+      "sprite_description": "ring of stones with ashes and a few charred logs"
     },
     "Clothesline": {
       "z_index": 285,
       "in_grid": true,
       "state": "rope between two posts with bed sheets; cloth blows in the wind, tears or burns easily",
-      "sprite_description": "clothesline with white sheets hanging, one single item, three-quarter top-down view"
+      "sprite_description": "clothesline with white sheets hanging"
     },
     "HandCart": {
       "z_index": 285,
       "in_grid": true,
       "state": "two-wheeled wooden hand cart; carries heavy loads; pushing is easy when empty",
-      "sprite_description": "wooden two-wheeled hand cart, one single item, three-quarter top-down view"
+      "sprite_description": "wooden two-wheeled hand cart"
     },
     "Bucket": {
       "z_index": 300,
       "in_grid": true,
       "state": "wooden bucket with rope handle; holds water; light when empty",
-      "sprite_description": "wooden bucket with rope handle, one single item, three-quarter top-down view"
+      "sprite_description": "wooden bucket with rope handle"
     },
     "LaundryTub": {
       "z_index": 285,
       "in_grid": true,
       "state": "tin laundry tub of soapy water; metal, water spills when tipped",
-      "sprite_description": "round tin laundry tub with soap bubbles, one single item, three-quarter top-down view"
+      "sprite_description": "round tin laundry tub with soap bubbles"
     },
     "Mailbox": {
       "z_index": 285,
       "in_grid": true,
       "state": "old tin mailbox on a post; metal, rusty hinge squeaks",
-      "sprite_description": "rusty tin mailbox on a wooden post, one single item, three-quarter top-down view"
+      "sprite_description": "rusty tin mailbox on a wooden post"
     },
     "Rope": {
       "z_index": 300,
       "in_grid": true,
       "state": "coil of rope; light, strong, can tie or climb",
-      "sprite_description": "coil of brown rope, one single item, three-quarter top-down view"
+      "sprite_description": "coil of brown rope"
     },
     "Rock": {
       "z_index": 300,
       "in_grid": true,
       "state": "fist-sized stone; hard, heavy-ish, good for throwing",
-      "sprite_description": "small grey stone, one single item, three-quarter top-down view"
+      "sprite_description": "small grey stone"
     },
     "SouthEdge": {
       "z_index": 11,
       "in_grid": true,
       "fill_cell": true,
       "state": "open grass; the way on to the south",
-      "sprite_description": "short meadow grass in soft green, seamless flat texture seen straight on, fills the whole frame edge to edge, no border, colors muted"
+      "sprite_description": "short, soft pale green meadow grass"
     },
     "StoveGem": {
       "z_index": 5,
       "in_grid": true,
       "state": "hidden in the mailbox: a small amber gem etched with 'the warmth of a hot stove'; 20/20 charges",
-      "sprite_description": "small amber gemstone with a faint etched mark, one single item, three-quarter top-down view"
+      "sprite_description": "small amber gemstone with a faint etched mark"
     }
   },
   "Grid": [

@@ -7,7 +7,7 @@
       "z_index": 500,
       "in_grid": true,
       "state": "Curious teenager in a patched green tunic (health 10/10)",
-      "sprite_description": "teenager with messy brown hair, patched green tunic, sturdy boots, one single item, three-quarter top-down view"
+      "sprite_description": "teenager with messy brown hair, patched green tunic, sturdy boots"
     },
     "Inventory": {
       "z_index": 0,
@@ -20,157 +20,157 @@
       "in_grid": true,
       "fill_cell": true,
       "state": "soft green grass, quiet to walk on",
-      "sprite_description": "short meadow grass in soft green, seamless flat texture seen straight on, fills the whole frame edge to edge, no border, colors muted"
+      "sprite_description": "short, soft pale green meadow grass"
     },
     "Pine": {
       "z_index": 250,
       "in_grid": true,
       "state": "tall dark pine; rough wood, sticky resin; low branches; burns slowly",
-      "sprite_description": "tall dark green pine tree, one single item, three-quarter top-down view"
+      "sprite_description": "tall dark green pine tree"
     },
     "NorthEdge": {
       "z_index": 11,
       "in_grid": true,
       "fill_cell": true,
       "state": "open grass; the way on to the north",
-      "sprite_description": "short meadow grass in soft green, seamless flat texture seen straight on, fills the whole frame edge to edge, no border, colors muted"
+      "sprite_description": "short, soft pale green meadow grass"
     },
     "DeepForest": {
       "z_index": 200,
       "in_grid": true,
       "fill_cell": true,
       "state": "dense dark forest ringing the farm; trees too thick to enter; Grampa said it is dangerous",
-      "sprite_description": "dense dark green forest canopy seen from above, tree tops, seamless flat texture seen straight on, fills the whole frame edge to edge, no border"
+      "sprite_description": "dense dark green forest canopy, tree tops"
     },
     "WestEdge": {
       "z_index": 11,
       "in_grid": true,
       "fill_cell": true,
       "state": "open grass; the way on to the west",
-      "sprite_description": "short meadow grass in soft green, seamless flat texture seen straight on, fills the whole frame edge to edge, no border, colors muted"
+      "sprite_description": "short, soft pale green meadow grass"
     },
     "Fence": {
       "z_index": 270,
       "in_grid": true,
       "state": "wooden fence section; wood, breakable with effort, can be climbed",
-      "sprite_description": "wooden fence section with two rails and a post, spanning left to right, one single item, three-quarter top-down view"
+      "sprite_description": "wooden fence section with two rails and a post, spanning left to right"
     },
     "Sheep": {
       "z_index": 400,
       "in_grid": true,
       "state": "fluffy white sheep grazing; gentle, follows a flock, wool is soft",
-      "sprite_description": "fluffy white sheep, one single item, three-quarter top-down view"
+      "sprite_description": "fluffy white sheep"
     },
     "Flowers": {
       "z_index": 300,
       "in_grid": true,
       "state": "wild flowers; light, soft, smell sweet",
-      "sprite_description": "cluster of colorful wild flowers, one single item, three-quarter top-down view"
+      "sprite_description": "cluster of colorful wild flowers"
     },
     "SaltLick": {
       "z_index": 285,
       "in_grid": true,
       "state": "block of pink salt on a post; stone-hard, animals lick it",
-      "sprite_description": "pink salt block on a post, one single item, three-quarter top-down view"
+      "sprite_description": "pink salt block on a post"
     },
     "Bush": {
       "z_index": 240,
       "in_grid": true,
       "state": "leafy green bush; hides small things",
-      "sprite_description": "round leafy green bush, one single item, three-quarter top-down view"
+      "sprite_description": "round leafy green bush"
     },
     "Lamb": {
       "z_index": 400,
       "in_grid": true,
       "state": "small wobbly lamb; playful, stays near the sheep",
-      "sprite_description": "small white lamb, one single item, three-quarter top-down view"
+      "sprite_description": "small white lamb"
     },
     "WillowTree": {
       "z_index": 250,
       "in_grid": true,
       "state": "weeping willow; long trailing branches; wood is soft and bends",
-      "sprite_description": "weeping willow tree with long trailing branches, one single item, three-quarter top-down view"
+      "sprite_description": "weeping willow tree with long trailing branches"
     },
     "Frog": {
       "z_index": 400,
       "in_grid": true,
       "state": "small green frog on the bank; jumps into water when scared",
-      "sprite_description": "small green frog, one single item, three-quarter top-down view"
+      "sprite_description": "small green frog"
     },
     "Reeds": {
       "z_index": 270,
       "in_grid": true,
       "state": "tall reeds and cattails; hide frogs and ducks",
-      "sprite_description": "tall green reeds and cattails, one single item, three-quarter top-down view"
+      "sprite_description": "tall green reeds and cattails"
     },
     "FishingRod": {
       "z_index": 300,
       "in_grid": true,
       "state": "bamboo fishing rod with line and hook; light; metal hook is sharp",
-      "sprite_description": "bamboo fishing rod with line, one single item, three-quarter top-down view"
+      "sprite_description": "bamboo fishing rod with line"
     },
     "MossyRocks": {
       "z_index": 260,
       "in_grid": true,
       "state": "mossy rocks where the stream starts to sink; slippery stone, heavy",
-      "sprite_description": "pile of mossy rocks, one single item, three-quarter top-down view"
+      "sprite_description": "pile of mossy rocks"
     },
     "ShallowWater": {
       "z_index": 16,
       "in_grid": true,
       "fill_cell": true,
       "state": "ankle-deep clear water; cold; can be waded; light things drift away",
-      "sprite_description": "clear shallow water with small ripples, pale blue-green, seamless flat texture seen straight on, fills the whole frame edge to edge, no border, colors muted"
+      "sprite_description": "clear, pale blue-green shallow water with small ripples"
     },
     "FootBridge": {
       "z_index": 17,
       "in_grid": true,
       "fill_cell": true,
       "state": "plank footbridge over the stream; wood, creaks, dry footing",
-      "sprite_description": "dark weathered wooden boards running left to right, seamless flat texture seen straight on, fills the whole frame edge to edge, no border, colors muted"
+      "sprite_description": "dull, dark weathered wooden boards"
     },
     "WashingRock": {
       "z_index": 270,
       "in_grid": true,
       "state": "big flat rock by the water; stone, smooth, good for scrubbing cloth",
-      "sprite_description": "big flat grey rock, one single item, three-quarter top-down view"
+      "sprite_description": "big flat grey rock"
     },
     "Crook": {
       "z_index": 300,
       "in_grid": true,
       "state": "wooden shepherd's crook; long, light, hooks things and animals' necks gently",
-      "sprite_description": "wooden shepherd's crook, one single item, three-quarter top-down view"
+      "sprite_description": "wooden shepherd's crook"
     },
     "Stick": {
       "z_index": 300,
       "in_grid": true,
       "state": "dry stick; light wood, burns well",
-      "sprite_description": "dry brown stick, one single item, three-quarter top-down view"
+      "sprite_description": "dry brown stick"
     },
     "HayFeeder": {
       "z_index": 275,
       "in_grid": true,
       "state": "wooden rack of hay for sheep; wood, light hay inside",
-      "sprite_description": "wooden hay rack, one single item, three-quarter top-down view"
+      "sprite_description": "wooden hay rack"
     },
     "Boulder": {
       "z_index": 260,
       "in_grid": true,
       "state": "big grey boulder; stone, very heavy, cannot be moved",
-      "sprite_description": "big rounded grey boulder, one single item, three-quarter top-down view"
+      "sprite_description": "big rounded grey boulder"
     },
     "WaterTrough": {
       "z_index": 270,
       "in_grid": true,
       "state": "long wooden trough full of water; heavy; animals drink here",
-      "sprite_description": "long wooden water trough, one single item, three-quarter top-down view"
+      "sprite_description": "long wooden water trough"
     },
     "SouthEdge": {
       "z_index": 11,
       "in_grid": true,
       "fill_cell": true,
       "state": "open grass; the way on to the south",
-      "sprite_description": "short meadow grass in soft green, seamless flat texture seen straight on, fills the whole frame edge to edge, no border, colors muted"
+      "sprite_description": "short, soft pale green meadow grass"
     }
   },
   "Grid": [
