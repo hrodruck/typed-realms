@@ -65,6 +65,8 @@ from .api import (
 from .api.behaviors_validation import BehaviorsValidationError, validate_behaviors_dict
 from .api.level_validation import LevelStructureError, validate_level_structure
 from .api.level_sync import level_record, register_library_levels
+from .api.patch_notes import load_patch_notes
+from core.engine.player_debug import drain as _drain_debug
 from .api.session_store import SessionStore, restore_into as _session_store_restore
 from .api.models import PlayFromStartRequest, PlayFromStartResponse
 from core.levels.dungeon import (
@@ -715,6 +717,7 @@ async def start_session(
         has_lost=flags["has_lost"],
         new_level=result.get("new_level", ""),
     )
+    state.debug = _drain_debug(orchestrator.debug_calls)
     return state
 
 
@@ -853,7 +856,7 @@ async def _play_tick(
 
     if result.get("safety_rejected"):
         session_data = orchestrator.session.get_render_data()
-        return build_render_state(
+        state = build_render_state(
             session_id=session_id,
             turn_number=entry["turn"],
             session_data=session_data,
@@ -863,6 +866,8 @@ async def _play_tick(
             has_won=False,
             has_lost=False,
         )
+        state.debug = _drain_debug(orchestrator.debug_calls)
+        return state
 
     entry["turn"] += 1
     _apply_run_result(entry, result)
@@ -887,6 +892,7 @@ async def _play_tick(
         has_lost=flags["has_lost"],
         new_level=result.get("new_level", ""),
     )
+    state.debug = _drain_debug(orchestrator.debug_calls)
     if chain:
         next_actions = (result.get("next_actions") or "").strip()
         if next_actions and tick < tick_max_ticks() and not flags["has_ended"]:
@@ -1606,6 +1612,16 @@ def _check_dungeon_rules(session: GameSession, body: LevelApplyRequest) -> None:
     problems = check_dungeon_change([name], before, after)
     if problems:
         raise HTTPException(status_code=400, detail=" ".join(problems))
+
+
+@app.get("/patch-notes")
+async def get_patch_notes(
+    x_game_token: str | None = None,
+    x_game_token_header: str | None = Header(default=None, alias="X-Game-Token"),
+) -> JSONResponse:
+    """The start screen's patch notes (python/data/patch_notes.json), read fresh on each call."""
+    _require_game_token(x_game_token, x_game_token_header)
+    return JSONResponse(content=load_patch_notes(), headers={"Cache-Control": "no-cache"})
 
 
 @app.get("/levels/catalog", response_model=LevelCatalogResponse)

@@ -80,6 +80,9 @@ class RenderState(BaseModel):
     # Ticks the server played in the background while the client was away (hidden tab), oldest
     # first; the state itself is the newest. Earlier states only, each as a plain RenderState dict.
     missed_ticks: list[dict[str, Any]] = Field(default_factory=list)
+    # This player's own model calls for the turn (prompt, reply, model, timings), for the
+    # client's debug panel. Empty when PLAYER_DEBUG=off.
+    debug: list[dict[str, Any]] = Field(default_factory=list)
 
     # Internal/debug only — thin client should ignore these for display
     level_name: Optional[str] = None

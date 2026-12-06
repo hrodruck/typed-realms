@@ -1,19 +1,16 @@
 extends RefCounted
 
-## Load and sort the start-card patch notes (res://data/patch_notes.json).
+## Patch notes for the start card. The server owns them (GET /patch-notes, python/data/patch_notes.json);
+## the last good answer is cached in user:// for when the server cannot be reached.
 
-const DATA_PATH := "res://data/patch_notes.json"
+const CACHE_PATH := "user://patch_notes_cache.json"
 const MONTHS := ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 
 
 ## {client_version: String, entries: Array of {version, date, items}}. Newest first.
-static func load_data(path: String = DATA_PATH) -> Dictionary:
+## `parsed` is the decoded JSON; anything else gives empty notes.
+static func parse(parsed: Variant) -> Dictionary:
 	var empty := {"client_version": "", "entries": []}
-	var file := FileAccess.open(path, FileAccess.READ)
-	if file == null:
-		return empty
-	var parsed = JSON.parse_string(file.get_as_text())
-	file.close()
 	if not (parsed is Dictionary):
 		return empty
 	var version := str((parsed as Dictionary).get("client_version", "")).strip_edges()
@@ -26,6 +23,27 @@ static func load_data(path: String = DATA_PATH) -> Dictionary:
 				entries.append(entry)
 	entries.sort_custom(_newer_first)
 	return {"client_version": version, "entries": entries}
+
+
+## The notes cached from the last successful fetch (empty notes when there is none).
+static func load_data(path: String = CACHE_PATH) -> Dictionary:
+	var file := FileAccess.open(path, FileAccess.READ)
+	if file == null:
+		return parse(null)
+	var parsed = JSON.parse_string(file.get_as_text())
+	file.close()
+	return parse(parsed)
+
+
+## Keep a fetched answer for later. Only a readable answer with entries replaces the cache.
+static func save_cache(parsed: Variant, path: String = CACHE_PATH) -> void:
+	if (parse(parsed)["entries"] as Array).is_empty():
+		return
+	var file := FileAccess.open(path, FileAccess.WRITE)
+	if file == null:
+		return
+	file.store_string(JSON.stringify(parsed))
+	file.close()
 
 
 static func _normalize_entry(item: Variant) -> Dictionary:

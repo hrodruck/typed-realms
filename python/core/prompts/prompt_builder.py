@@ -156,7 +156,7 @@ Rules:
     return init_prompt
 
 
-# Thinking sections the parser never reads (kept for debugging; TURN_REASONING_SECTION=off
+# Thinking sections the parser never reads (shown in the player debug panel; TURN_REASONING_SECTION=off
 # for normal turns, TICK_REASONING_SECTION for chain ticks, drops them to cut latency).
 REASONING_SECTIONS = "### Data Interpretation\n[BEFORE reasoning about the command: 1) Scan the Grid to locate the player (look for the player object key or the main character object). 2) Note the positions of all other key objects mentioned in Objects data. 3) Verify the current state of relevant objects. 4) If this turn may trigger a level transition (NewLevel): parse Inventory.state as a JSON array of item strings; for each item, scan Rules for any behavior whose text governs that inventory item (e.g. references the item string and Inventory.state) and note the matching behavior key for PersistencyKeys. State these findings explicitly. Only THEN reason about the player's command and plan your response.]\n\n### Reasoning\n[Take into consideration the player's actions, the actions of mobs/creatures and the side effects of those actions. Coordinates are 0-based.]\nDo not accept player commands that aren't clearly allowed by the game rules. For example, drinking a potion if the player is not explicitly carrying a potion is not allowed.\nBe clear in this section about new/deleted/modified objects, including objects whose names need to be changed.\n\n"
 GRID_REASONING_SECTION = '### Grid Reasoning\n[Detailed note on grid/positioning changes. Double-check that the changes make sense.]\n\n'
@@ -175,9 +175,9 @@ def _env_flag(name: str, default: bool) -> bool:
 
 
 def reasoning_section_enabled(chain: bool = False) -> bool:
-    """Normal turns: TURN_REASONING_SECTION (default on). Chain ticks: TICK_REASONING_SECTION (default off)."""
+    """Normal turns: TURN_REASONING_SECTION (default on). Chain ticks: TICK_REASONING_SECTION (default on)."""
     if chain:
-        return _env_flag("TICK_REASONING_SECTION", False)
+        return _env_flag("TICK_REASONING_SECTION", True)
     return _env_flag("TURN_REASONING_SECTION", True)
 
 

@@ -93,7 +93,7 @@ def test_chain_prompt_only_differs_in_chain_mode():
     assert "walk" not in ROUTER_INSTRUCTION.lower() and "mov" not in ROUTER_INSTRUCTION.lower()
     assert "unsure" not in ROUTER_INSTRUCTION.lower()
     assert ROUTER_INSTRUCTION not in chained  # solver prompt stays free of the True escape
-    assert "exactly one action" in chained and "### Reasoning" not in chained  # chain default: no reasoning
+    assert "exactly one action" in chained and "### Reasoning" in chained  # chain default: reasoning on
     assert (
         "When that action needs the player somewhere else first, such as next to an object, "
         "the first action is a Move toward it, and the original action goes under ### Next Actions."
@@ -144,10 +144,13 @@ def test_reasoning_section_toggle(monkeypatch):
     monkeypatch.delenv("TURN_REASONING_SECTION", raising=False)
     monkeypatch.delenv("TICK_REASONING_SECTION", raising=False)
     assert "### Reasoning" in build_turn_prompt_v2(data, "look")
+    assert "### Reasoning" in build_turn_prompt_v2(data, "look", chain=True)  # chain default: on
     monkeypatch.setenv("TURN_REASONING_SECTION", "off")
     off = build_turn_prompt_v2(data, "look")
     assert "### Reasoning" not in off and "### Data Interpretation" not in off and "### Grid Reasoning" not in off
     assert "Do not accept player commands" in off and "### Grid Delta" in off
+    monkeypatch.setenv("TICK_REASONING_SECTION", "off")
+    assert "### Reasoning" not in build_turn_prompt_v2(data, "look", chain=True)
     monkeypatch.setenv("TICK_REASONING_SECTION", "on")
     assert "### Reasoning" in build_turn_prompt_v2(data, "look", chain=True)
     reply = _reply("You look.", "")  # a reply with no reasoning sections still parses
