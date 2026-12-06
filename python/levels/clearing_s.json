@@ -7,7 +7,7 @@
       "z_index": 500,
       "in_grid": true,
       "state": "Curious teenager in a patched green tunic (health 10/10)",
-      "sprite_description": "teenager with messy brown hair, patched green tunic, sturdy boots, one single item, three-quarter top-down view"
+      "sprite_description": "teenager with messy brown hair, patched green tunic, sturdy boots"
     },
     "Inventory": {
       "z_index": 0,
@@ -20,153 +20,153 @@
       "in_grid": true,
       "fill_cell": true,
       "state": "soft green grass, quiet to walk on",
-      "sprite_description": "short meadow grass in soft green, seamless flat texture seen straight on, fills the whole frame edge to edge, no border, colors muted"
+      "sprite_description": "short, soft pale green meadow grass"
     },
     "Pine": {
       "z_index": 250,
       "in_grid": true,
       "state": "tall dark pine; rough wood, sticky resin; low branches; burns slowly",
-      "sprite_description": "tall dark green pine tree, one single item, three-quarter top-down view"
+      "sprite_description": "tall dark green pine tree"
     },
     "NorthEdge": {
       "z_index": 11,
       "in_grid": true,
       "fill_cell": true,
       "state": "open grass; the way on to the north",
-      "sprite_description": "short meadow grass in soft green, seamless flat texture seen straight on, fills the whole frame edge to edge, no border, colors muted"
+      "sprite_description": "short, soft pale green meadow grass"
     },
     "WestEdge": {
       "z_index": 11,
       "in_grid": true,
       "fill_cell": true,
       "state": "open grass; the way on to the west",
-      "sprite_description": "short meadow grass in soft green, seamless flat texture seen straight on, fills the whole frame edge to edge, no border, colors muted"
+      "sprite_description": "short, soft pale green meadow grass"
     },
     "Bush": {
       "z_index": 240,
       "in_grid": true,
       "state": "leafy green bush; hides small things",
-      "sprite_description": "round leafy green bush, one single item, three-quarter top-down view"
+      "sprite_description": "round leafy green bush"
     },
     "Path": {
       "z_index": 14,
       "in_grid": true,
       "fill_cell": true,
       "state": "a worn dirt path, easy to follow",
-      "sprite_description": "bare trampled earth, even tan-brown, seamless flat texture seen straight on, fills the whole frame edge to edge, no border, colors muted"
+      "sprite_description": "bare, trampled tan earth"
     },
     "Flowers": {
       "z_index": 300,
       "in_grid": true,
       "state": "wild flowers; light, soft, smell sweet",
-      "sprite_description": "cluster of colorful wild flowers, one single item, three-quarter top-down view"
+      "sprite_description": "cluster of colorful wild flowers"
     },
     "EastEdge": {
       "z_index": 11,
       "in_grid": true,
       "fill_cell": true,
       "state": "open grass; the way on to the east",
-      "sprite_description": "short meadow grass in soft green, seamless flat texture seen straight on, fills the whole frame edge to edge, no border, colors muted"
+      "sprite_description": "short, soft pale green meadow grass"
     },
     "TetherPost": {
       "z_index": 275,
       "in_grid": true,
       "state": "wooden post with a rope tied to the goat; wood, solid",
-      "sprite_description": "wooden post with a short rope, one single item, three-quarter top-down view"
+      "sprite_description": "wooden post with a short rope"
     },
     "Goat": {
       "z_index": 400,
       "in_grid": true,
       "state": "friendly white goat on a long rope; eats almost anything; butts if teased for 1 health",
-      "sprite_description": "white goat with small horns, one single item, three-quarter top-down view"
+      "sprite_description": "white goat with small horns"
     },
     "Well": {
       "z_index": 285,
       "in_grid": true,
       "state": "stone well with a rope and wooden bucket; cold water far below; things dropped in splash and are lost",
-      "sprite_description": "round stone well with rope and bucket, one single item, three-quarter top-down view"
+      "sprite_description": "round stone well with rope and bucket"
     },
     "Bucket": {
       "z_index": 300,
       "in_grid": true,
       "state": "wooden bucket with rope handle; holds water; light when empty",
-      "sprite_description": "wooden bucket with rope handle, one single item, three-quarter top-down view"
+      "sprite_description": "wooden bucket with rope handle"
     },
     "Plow": {
       "z_index": 285,
       "in_grid": true,
       "state": "iron plow with wooden handles; metal and wood, very heavy; needs an animal to pull",
-      "sprite_description": "old iron plow with wooden handles, one single item, three-quarter top-down view"
+      "sprite_description": "old iron plow with wooden handles"
     },
     "SeedSack": {
       "z_index": 285,
       "in_grid": true,
       "state": "small cloth sack of wheat seed; light cloth, seed spills if torn",
-      "sprite_description": "small cloth sack of seed, one single item, three-quarter top-down view"
+      "sprite_description": "small cloth sack of seed"
     },
     "StoneWall": {
       "z_index": 270,
       "in_grid": true,
       "fill_cell": true,
       "state": "low wall of stacked field stones; heavy, can be climbed or pulled apart",
-      "sprite_description": "dry stone wall of grey fieldstones, seamless flat texture seen straight on, fills the whole frame edge to edge, no border"
+      "sprite_description": "dry stone wall of grey fieldstones"
     },
     "Wheat": {
       "z_index": 18,
       "in_grid": true,
       "fill_cell": true,
       "state": "tall golden wheat; rustles, hides small things, burns fast; walkable",
-      "sprite_description": "dense golden wheat stalks seen from above, seamless flat texture seen straight on, fills the whole frame edge to edge, no border, colors muted"
+      "sprite_description": "dense, muted golden wheat stalks"
     },
     "Crow": {
       "z_index": 400,
       "in_grid": true,
       "state": "black crow pecking at the wheat; clever, flies off with a caw if you come close",
-      "sprite_description": "black crow, one single item, three-quarter top-down view"
+      "sprite_description": "black crow"
     },
     "Scarecrow": {
       "z_index": 280,
       "in_grid": true,
       "state": "straw scarecrow in an old hat and coat; cloth and straw burn; birds ignore it",
-      "sprite_description": "scarecrow in a ragged hat and coat on a pole, one single item, three-quarter top-down view"
+      "sprite_description": "scarecrow in a ragged hat and coat on a pole"
     },
     "Rock": {
       "z_index": 300,
       "in_grid": true,
       "state": "fist-sized stone; hard, heavy-ish, good for throwing",
-      "sprite_description": "small grey stone, one single item, three-quarter top-down view"
+      "sprite_description": "small grey stone"
     },
     "Mud": {
       "z_index": 18,
       "in_grid": true,
       "fill_cell": true,
       "state": "squelchy mud; slows anyone walking in it; pigs love it",
-      "sprite_description": "wet brown mud, even, seamless flat texture seen straight on, fills the whole frame edge to edge, no border, colors muted"
+      "sprite_description": "wet, dull brown mud"
     },
     "Scythe": {
       "z_index": 300,
       "in_grid": true,
       "state": "long curved scythe; wood and sharp metal; cuts wheat and grass; handle with care",
-      "sprite_description": "long-handled scythe, one single item, three-quarter top-down view"
+      "sprite_description": "long-handled scythe"
     },
     "Haystack": {
       "z_index": 270,
       "in_grid": true,
       "state": "big haystack; soft, dry, burns fast, hides small things",
-      "sprite_description": "round golden haystack, one single item, three-quarter top-down view"
+      "sprite_description": "round golden haystack"
     },
     "DeepForest": {
       "z_index": 200,
       "in_grid": true,
       "fill_cell": true,
       "state": "dense dark forest ringing the farm; trees too thick to enter; Grampa said it is dangerous",
-      "sprite_description": "dense dark green forest canopy seen from above, tree tops, seamless flat texture seen straight on, fills the whole frame edge to edge, no border"
+      "sprite_description": "dense dark green forest canopy, tree tops"
     },
     "BucketGem": {
       "z_index": 5,
       "in_grid": true,
       "state": "hidden in the haystack: a small slate blue gem etched with 'the weight of a full bucket'; 20/20 charges",
-      "sprite_description": "small slate blue gemstone with a faint etched mark, one single item, three-quarter top-down view"
+      "sprite_description": "small slate blue gemstone with a faint etched mark"
     }
   },
   "Grid": [

@@ -7,7 +7,7 @@
       "z_index": 500,
       "in_grid": true,
       "state": "Curious teenager in a patched green tunic (health 10/10)",
-      "sprite_description": "teenager with messy brown hair, patched green tunic, sturdy boots, one single item, three-quarter top-down view"
+      "sprite_description": "teenager with messy brown hair, patched green tunic, sturdy boots"
     },
     "Inventory": {
       "z_index": 0,
@@ -20,220 +20,220 @@
       "in_grid": true,
       "fill_cell": true,
       "state": "thick log wall; solid and warm",
-      "sprite_description": "wall of horizontal stacked round logs, warm brown, seamless flat texture seen straight on, fills the whole frame edge to edge, no border"
+      "sprite_description": "warm brown wall of stacked round logs"
     },
     "CabinWindow": {
       "z_index": 230,
       "in_grid": true,
       "fill_cell": true,
       "state": "small cabin window with glass; glass breaks; gentle light comes in",
-      "sprite_description": "wall of horizontal stacked round logs, warm brown, with one small glass window with muted blue shutters in the middle, seamless flat texture seen straight on, fills the whole frame edge to edge, no border"
+      "sprite_description": "warm brown wall of stacked round logs with a small glass window and muted blue shutters"
     },
     "Planks": {
       "z_index": 10,
       "in_grid": true,
       "fill_cell": true,
       "state": "wooden floorboards; creak underfoot",
-      "sprite_description": "warm brown wooden floorboards running left to right, seamless flat texture seen straight on, fills the whole frame edge to edge, no border, colors muted"
+      "sprite_description": "soft, warm brown wooden floorboards"
     },
     "GrampasBed": {
       "z_index": 285,
       "in_grid": true,
       "state": "Grampa's big wooden bed with a quilt; tidy; soft; resting here is fine if Grampa says so",
-      "sprite_description": "wooden bed with a blue quilt, one single item, three-quarter top-down view"
+      "sprite_description": "wooden bed with a blue quilt"
     },
     "NightStand": {
       "z_index": 285,
       "in_grid": true,
       "state": "small wooden table with a candle and Grampa's spectacles; glass breaks, candle is a fire source when lit",
-      "sprite_description": "small bedside table with candle and glasses, one single item, three-quarter top-down view"
+      "sprite_description": "small bedside table with candle and glasses"
     },
     "LogBasket": {
       "z_index": 285,
       "in_grid": true,
       "state": "basket of firewood by the hearth; wood, light, burns",
-      "sprite_description": "wicker basket of firewood, one single item, three-quarter top-down view"
+      "sprite_description": "wicker basket of firewood"
     },
     "Hearth": {
       "z_index": 285,
       "in_grid": true,
       "state": "stone fireplace with a low fire; a fire source; warm; a black iron pot hangs over it; hot, do not touch the embers",
-      "sprite_description": "stone fireplace with a low fire and iron pot, one single item, three-quarter top-down view"
+      "sprite_description": "stone fireplace with a low fire and iron pot"
     },
     "Stove": {
       "z_index": 285,
       "in_grid": true,
       "state": "black iron stove with a hot flat top; metal, a fire source; stays hot after cooking; a kettle sits on it",
-      "sprite_description": "black iron cookstove, one single item, three-quarter top-down view"
+      "sprite_description": "black iron cookstove"
     },
     "Kettle": {
       "z_index": 300,
       "in_grid": true,
       "state": "iron kettle; metal, holds water, whistles when boiling; hot on the stove",
-      "sprite_description": "black iron kettle, one single item, three-quarter top-down view"
+      "sprite_description": "black iron kettle"
     },
     "KitchenCounter": {
       "z_index": 285,
       "in_grid": true,
       "state": "wooden counter with a cutting board, a bread loaf and a knife; wood, sturdy",
-      "sprite_description": "wooden kitchen counter, one single item, three-quarter top-down view"
+      "sprite_description": "wooden kitchen counter"
     },
     "BreadLoaf": {
       "z_index": 300,
       "in_grid": true,
       "state": "fresh loaf of bread; light, edible, crumbles",
-      "sprite_description": "round loaf of bread, one single item, three-quarter top-down view"
+      "sprite_description": "round loaf of bread"
     },
     "Knife": {
       "z_index": 300,
       "in_grid": true,
       "state": "kitchen knife; metal, sharp, cuts food and rope",
-      "sprite_description": "kitchen knife, one single item, three-quarter top-down view"
+      "sprite_description": "kitchen knife"
     },
     "Armchair": {
       "z_index": 285,
       "in_grid": true,
       "state": "worn armchair with a cushion; soft, cloth, a good seat",
-      "sprite_description": "worn red armchair, one single item, three-quarter top-down view"
+      "sprite_description": "worn red armchair"
     },
     "Cat": {
       "z_index": 400,
       "in_grid": true,
       "state": "grey cat curled asleep on the armchair; purrs, wakes when petted, flees when startled",
-      "sprite_description": "grey cat curled up asleep, one single item, three-quarter top-down view"
+      "sprite_description": "grey cat curled up asleep"
     },
     "Rug": {
       "z_index": 12,
       "in_grid": true,
       "state": "woven wool rug; cloth, soft, burns",
-      "sprite_description": "round woven rug in warm colors, flat, one single item, three-quarter top-down view"
+      "sprite_description": "round woven rug in warm colors, flat"
     },
     "PictureFrame": {
       "z_index": 300,
       "in_grid": true,
       "state": "framed drawing of the farm in spring; wood and paper, light",
-      "sprite_description": "framed drawing of a farmhouse, one single item, three-quarter top-down view"
+      "sprite_description": "framed drawing of a farmhouse"
     },
     "WashBasin": {
       "z_index": 285,
       "in_grid": true,
       "state": "white basin with water on a stand; water, light enamel metal",
-      "sprite_description": "white washing basin on a stand, one single item, three-quarter top-down view"
+      "sprite_description": "white washing basin on a stand"
     },
     "Cupboard": {
       "z_index": 285,
       "in_grid": true,
       "state": "wooden cupboard of clay plates and cups; clay breaks if dropped",
-      "sprite_description": "wooden cupboard with plates, one single item, three-quarter top-down view"
+      "sprite_description": "wooden cupboard with plates"
     },
     "Wardrobe": {
       "z_index": 285,
       "in_grid": true,
       "state": "tall wooden wardrobe with clothes; doors creak; heavy",
-      "sprite_description": "tall wooden wardrobe, one single item, three-quarter top-down view"
+      "sprite_description": "tall wooden wardrobe"
     },
     "PantryShelf": {
       "z_index": 285,
       "in_grid": true,
       "state": "pantry shelves of jars of jam, pickles and flour; glass and clay break, flour spills",
-      "sprite_description": "pantry shelves with jars, one single item, three-quarter top-down view"
+      "sprite_description": "pantry shelves with jars"
     },
     "Bookshelf": {
       "z_index": 285,
       "in_grid": true,
       "state": "wooden shelves of old books and a few jars; books are paper and burn",
-      "sprite_description": "wooden bookshelf full of books, one single item, three-quarter top-down view"
+      "sprite_description": "wooden bookshelf full of books"
     },
     "Chair": {
       "z_index": 285,
       "in_grid": true,
       "state": "plain wooden chair; light, sturdy",
-      "sprite_description": "plain wooden chair, one single item, three-quarter top-down view"
+      "sprite_description": "plain wooden chair"
     },
     "KitchenTable": {
       "z_index": 285,
       "in_grid": true,
       "state": "long wooden kitchen table with a bowl of apples; sturdy wood",
-      "sprite_description": "long wooden kitchen table with a bowl of apples, one single item, three-quarter top-down view"
+      "sprite_description": "long wooden kitchen table with a bowl of apples"
     },
     "WaterBarrel": {
       "z_index": 280,
       "in_grid": true,
       "state": "wooden barrel of fresh drinking water with a ladle; heavy",
-      "sprite_description": "wooden water barrel with ladle, one single item, three-quarter top-down view"
+      "sprite_description": "wooden water barrel with ladle"
     },
     "OldClock": {
       "z_index": 285,
       "in_grid": true,
       "state": "tall old clock that ticks loudly; wood and brass, heavy; chimes on the hour",
-      "sprite_description": "tall wooden grandfather clock, one single item, three-quarter top-down view"
+      "sprite_description": "tall wooden grandfather clock"
     },
     "SideTable": {
       "z_index": 285,
       "in_grid": true,
       "state": "small round side table with an old fiddle; the fiddle is wood and strings, can be played badly",
-      "sprite_description": "small table with an old fiddle, one single item, three-quarter top-down view"
+      "sprite_description": "small table with an old fiddle"
     },
     "SpinningWheel": {
       "z_index": 285,
       "in_grid": true,
       "state": "old wooden spinning wheel; wood, wool thread, turns with a creak",
-      "sprite_description": "old wooden spinning wheel, one single item, three-quarter top-down view"
+      "sprite_description": "old wooden spinning wheel"
     },
     "YourBed": {
       "z_index": 285,
       "in_grid": true,
       "state": "your small wooden bed with a patched green blanket; messy; resting here restores health",
-      "sprite_description": "small wooden bed with a green blanket, one single item, three-quarter top-down view"
+      "sprite_description": "small wooden bed with a green blanket"
     },
     "YourChest": {
       "z_index": 285,
       "in_grid": true,
       "state": "your wooden chest with an iron latch; closed; inside: a pocketknife, a bag of marbles and a small notebook; heavy when full",
-      "sprite_description": "wooden chest with iron latch, one single item, three-quarter top-down view"
+      "sprite_description": "wooden chest with iron latch"
     },
     "Present": {
       "z_index": 5,
       "in_grid": true,
       "state": "hidden under your bed: a box in brown paper tied with red string and a card that says 'Happy birthday, kid. Four more are hidden around the farm.'; inside is a small gem",
-      "sprite_description": "box wrapped in brown paper with red string and a small card, one single item, three-quarter top-down view"
+      "sprite_description": "box wrapped in brown paper with red string and a small card"
     },
     "CoatHooks": {
       "z_index": 285,
       "in_grid": true,
       "state": "wall hooks with a rain coat and a wool scarf; cloth, light",
-      "sprite_description": "wall hooks with rain coat and scarf, one single item, three-quarter top-down view"
+      "sprite_description": "wall hooks with rain coat and scarf"
     },
     "Doormat": {
       "z_index": 12,
       "in_grid": true,
       "state": "rough straw doormat; cloth, light",
-      "sprite_description": "straw doormat, flat, one single item, three-quarter top-down view"
+      "sprite_description": "straw doormat, flat"
     },
     "Boots": {
       "z_index": 300,
       "in_grid": true,
       "state": "pair of muddy leather boots; leather, heavy-ish",
-      "sprite_description": "pair of muddy leather boots, one single item, three-quarter top-down view"
+      "sprite_description": "pair of muddy leather boots"
     },
     "Broom": {
       "z_index": 300,
       "in_grid": true,
       "state": "straw broom; wood and straw, light, burns",
-      "sprite_description": "straw broom, one single item, three-quarter top-down view"
+      "sprite_description": "straw broom"
     },
     "HouseDoor": {
       "z_index": 235,
       "in_grid": true,
       "fill_cell": true,
       "state": "front door of the cabin, wooden, open a little; connects the porch and the inside",
-      "sprite_description": "wall of horizontal stacked round logs, warm brown, with one plain wooden plank door in the middle, seamless flat texture seen straight on, fills the whole frame edge to edge, no border"
+      "sprite_description": "warm brown wall of stacked round logs with a plain wooden plank door"
     },
     "NapGem": {
       "z_index": 300,
       "in_grid": false,
       "state": "a small lavender gem etched with 'the sensation of sleep after you eat a big meal'; 20/20 charges",
-      "sprite_description": "small lavender gemstone with a faint etched mark, one single item, three-quarter top-down view"
+      "sprite_description": "small lavender gemstone with a faint etched mark"
     }
   },
   "Grid": [

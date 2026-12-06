@@ -120,7 +120,7 @@ def test_four_more_gems_are_hidden_in_different_scenes(level_repo: LevelReposito
     for gem, (scene, host) in GEMS.items():
         spec = levels[scene]["Objects"][gem]
         assert "etched with '" in spec["state"] and "20/20 charges" in spec["state"], gem
-        assert "colors muted" not in spec["sprite_description"] and "one single item" in spec["sprite_description"]
+        assert "gemstone" in spec["sprite_description"] and "three-quarter" not in spec["sprite_description"] and "colors muted" not in spec["sprite_description"]
         if host:
             cells = [_names(c) for row in levels[scene]["Grid"] for c in row if gem in _names(c)]
             assert len(cells) == 1 and host in cells[0], gem
@@ -155,29 +155,30 @@ def test_a_burned_cabin_stays_ruins(level_repo: LevelRepository):
     assert "'04_grampas_clearing'" in levels[HOUSE]["Behaviors"]["HouseFire"]
 
 
-def test_tiles_are_seamless_muted_textures_and_props_are_single_items(level_repo: LevelRepository):
+TECHNICAL = ("one single item", "three-quarter", "top-down view", "seamless flat texture",
+             "fills the whole frame", "edge to edge", "no border", "colors muted",
+             "seen straight on", "seen from above", "seen from the front")
+
+
+def test_sprite_descriptions_are_player_facing(level_repo: LevelRepository):
     textures = {"Grass", "Path", "Dirt", "Planks", "Porch", "CabinWall", "CabinWindow", "HouseDoor", "CabinRoof",
                 "StoneWall", "ShallowWater", "DeepWater", "DeepForest", "NorthEdge", "EastEdge"}
-    ground = {"Grass", "Path", "Dirt", "Mud", "Soil", "Sawdust", "Wheat", "Wildflowers",
-              "Planks", "Dock", "FootBridge", "ShallowWater", "DeepWater",
-              "NorthEdge", "EastEdge", "SouthEdge", "WestEdge"}
     for name, data in _levels(level_repo).items():
         for obj, spec in data["Objects"].items():
             desc = spec.get("sprite_description")
             if not desc:
                 continue
-            if obj in ground:
-                assert "colors muted" in desc, (name, obj)
-            else:
-                assert "colors muted" not in desc, (name, obj)
+            low = desc.lower()
+            assert all(p not in low for p in TECHNICAL), (name, obj, desc)
             if obj in textures:
-                assert spec.get("fill_cell") is True and "seamless flat texture" in desc, (name, obj)
+                assert spec.get("fill_cell") is True, (name, obj)
                 assert "grass" not in desc or obj in ("Grass", "NorthEdge", "EastEdge"), (name, obj)
-            elif spec.get("fill_cell") is not True:
-                assert "one single item" in desc, (name, obj)
     objects = _levels(level_repo)[HOME]["Objects"]
-    assert objects["Path"]["sprite_description"].split(",")[0] == "bare trampled earth"  # no direction in the path
+    assert objects["Path"]["sprite_description"] == "bare, trampled tan earth"  # no direction in the path
     assert "north" not in objects["Path"]["sprite_description"]
+    assert objects["Grass"]["sprite_description"] == "short, soft pale green meadow grass"
+    assert "stacked round logs" in objects["CabinWall"]["sprite_description"]
+    assert "roof shingles" in objects["CabinRoof"]["sprite_description"]
     assert "Window" not in _levels(level_repo)[HOUSE]["Objects"]  # one window and one door tile, shared with the cabin
 
 
