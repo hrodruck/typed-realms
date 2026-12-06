@@ -63,9 +63,9 @@ func _initialize() -> void:
 	_check("Treasure Realm" in labels, "picker lists Treasure Realm")
 	_check("Scene Template" in labels, "picker keeps Scene Template")
 	_check(not ("00_one_tool" in labels), "no raw file names")
-	var order: Array[String] = ["01_treasure_dungeon", "02_dont_wake_the_dragon", "03_chess", "99_level_template", "05_poem", "my_room", "07_hall_of_inspiration", "00_one_tool"]
+	var order: Array[String] = ["01_treasure_dungeon", "02_dont_wake_the_dragon", "04_grampas_clearing", "03_chess", "99_level_template", "05_poem", "my_room", "07_hall_of_inspiration", "00_one_tool"]
 	order.sort_custom(Picker.picker_before)
-	_check(order == ["00_one_tool", "02_dont_wake_the_dragon", "07_hall_of_inspiration", "05_poem", "03_chess", "99_level_template", "01_treasure_dungeon", "my_room"], "picker order: %s" % [order])
+	_check(order == ["00_one_tool", "02_dont_wake_the_dragon", "04_grampas_clearing", "07_hall_of_inspiration", "05_poem", "03_chess", "99_level_template", "01_treasure_dungeon", "my_room"], "picker order: %s" % [order])
 	_check(labels.find("The One Tool") < labels.find("Scene Template") and labels.find("Scene Template") < labels.find("Treasure Realm"), "dropdown follows the picker order: %s" % [labels])
 	picker.level_option.select(labels.find("Treasure Realm"))
 	picker._on_play_pressed()

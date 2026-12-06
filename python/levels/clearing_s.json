@@ -1,0 +1,315 @@
+{
+  "Entrypoint": false,
+  "InitialMessage": "A field of golden wheat rustles in the wind. A stone well stands near a goat on a rope, and crows pick at the wheat. Dark forest lies to the south.",
+  "PlayerInstructions": "Type what you do, like \"say hi to Grampa\" or \"pick an apple\".\nYou can move up to 3 tiles and touch things next to you.",
+  "Objects": {
+    "PlayerBody": {
+      "z_index": 500,
+      "in_grid": true,
+      "state": "Curious teenager in a patched green tunic (health 10/10)",
+      "sprite_description": "teenager with messy brown hair, patched green tunic, sturdy boots"
+    },
+    "Inventory": {
+      "z_index": 0,
+      "in_grid": false,
+      "state": "[]",
+      "sprite_description": ""
+    },
+    "Grass": {
+      "z_index": 10,
+      "in_grid": true,
+      "fill_cell": true,
+      "state": "soft green grass, quiet to walk on",
+      "sprite_description": "bright green meadow grass"
+    },
+    "Pine": {
+      "z_index": 250,
+      "in_grid": true,
+      "state": "tall dark pine; rough wood, sticky resin; low branches; burns slowly",
+      "sprite_description": "tall dark green pine tree"
+    },
+    "NorthEdge": {
+      "z_index": 11,
+      "in_grid": true,
+      "fill_cell": true,
+      "state": "open grass; the way on to the north",
+      "sprite_description": "green meadow grass with a few small white flowers"
+    },
+    "WestEdge": {
+      "z_index": 11,
+      "in_grid": true,
+      "fill_cell": true,
+      "state": "open grass; the way on to the west",
+      "sprite_description": "green meadow grass with a few small white flowers"
+    },
+    "Bush": {
+      "z_index": 240,
+      "in_grid": true,
+      "state": "leafy green bush; hides small things",
+      "sprite_description": "round leafy green bush"
+    },
+    "Path": {
+      "z_index": 14,
+      "in_grid": true,
+      "fill_cell": true,
+      "state": "a worn dirt path, easy to follow",
+      "sprite_description": "worn dirt footpath through grass"
+    },
+    "Flowers": {
+      "z_index": 300,
+      "in_grid": true,
+      "state": "wild flowers; light, soft, smell sweet",
+      "sprite_description": "cluster of colorful wild flowers"
+    },
+    "EastEdge": {
+      "z_index": 11,
+      "in_grid": true,
+      "fill_cell": true,
+      "state": "open grass; the way on to the east",
+      "sprite_description": "green meadow grass with a few small white flowers"
+    },
+    "TetherPost": {
+      "z_index": 275,
+      "in_grid": true,
+      "state": "wooden post with a rope tied to the goat; wood, solid",
+      "sprite_description": "wooden post with rope"
+    },
+    "Goat": {
+      "z_index": 400,
+      "in_grid": true,
+      "state": "friendly white goat on a long rope; eats almost anything; butts if teased for 1 health",
+      "sprite_description": "white goat with small horns"
+    },
+    "Well": {
+      "z_index": 285,
+      "in_grid": true,
+      "state": "stone well with a rope and wooden bucket; cold water far below; things dropped in splash and are lost",
+      "sprite_description": "round stone well with rope and bucket"
+    },
+    "Bucket": {
+      "z_index": 300,
+      "in_grid": true,
+      "state": "wooden bucket with rope handle; holds water; light when empty",
+      "sprite_description": "wooden bucket with rope handle"
+    },
+    "Plow": {
+      "z_index": 285,
+      "in_grid": true,
+      "state": "iron plow with wooden handles; metal and wood, very heavy; needs an animal to pull",
+      "sprite_description": "old iron plow with wooden handles"
+    },
+    "SeedSack": {
+      "z_index": 285,
+      "in_grid": true,
+      "state": "small cloth sack of wheat seed; light cloth, seed spills if torn",
+      "sprite_description": "small cloth sack of seed"
+    },
+    "StoneWall": {
+      "z_index": 270,
+      "in_grid": true,
+      "state": "low wall of stacked field stones; heavy, can be climbed or pulled apart",
+      "sprite_description": "low wall of grey field stones"
+    },
+    "Wheat": {
+      "z_index": 18,
+      "in_grid": true,
+      "fill_cell": true,
+      "state": "tall golden wheat; rustles, hides small things, burns fast; walkable",
+      "sprite_description": "field of tall golden wheat"
+    },
+    "Crow": {
+      "z_index": 400,
+      "in_grid": true,
+      "state": "black crow pecking at the wheat; clever, flies off with a caw if you come close",
+      "sprite_description": "black crow"
+    },
+    "Scarecrow": {
+      "z_index": 280,
+      "in_grid": true,
+      "state": "straw scarecrow in an old hat and coat; cloth and straw burn; birds ignore it",
+      "sprite_description": "scarecrow in a ragged hat and coat on a pole"
+    },
+    "Rock": {
+      "z_index": 300,
+      "in_grid": true,
+      "state": "fist-sized stone; hard, heavy-ish, good for throwing",
+      "sprite_description": "small grey stone"
+    },
+    "Mud": {
+      "z_index": 18,
+      "in_grid": true,
+      "fill_cell": true,
+      "state": "squelchy mud; slows anyone walking in it; pigs love it",
+      "sprite_description": "wet brown mud puddle"
+    },
+    "Scythe": {
+      "z_index": 300,
+      "in_grid": true,
+      "state": "long curved scythe; wood and sharp metal; cuts wheat and grass; handle with care",
+      "sprite_description": "long-handled scythe"
+    },
+    "Haystack": {
+      "z_index": 270,
+      "in_grid": true,
+      "state": "big haystack; soft, dry, burns fast, hides small things",
+      "sprite_description": "round golden haystack"
+    },
+    "DeepForest": {
+      "z_index": 200,
+      "in_grid": true,
+      "fill_cell": true,
+      "state": "dense dark forest ringing the farm; trees too thick to enter; Grampa said it is dangerous",
+      "sprite_description": "dense dark green pine forest from above, tangled trees in deep shadow"
+    }
+  },
+  "Grid": [
+    [
+      "Grass;Pine",
+      "Grass;NorthEdge",
+      "Grass;NorthEdge",
+      "Grass;NorthEdge",
+      "Grass;NorthEdge",
+      "Grass;NorthEdge",
+      "Grass;NorthEdge",
+      "Grass;NorthEdge",
+      "Grass;NorthEdge",
+      "Grass;Pine"
+    ],
+    [
+      "Grass;WestEdge",
+      "Grass",
+      "Grass;Bush",
+      "Grass",
+      "Grass;Path",
+      "Grass",
+      "Grass",
+      "Grass;Flowers",
+      "Grass",
+      "Grass;EastEdge"
+    ],
+    [
+      "Grass;WestEdge",
+      "Grass",
+      "Grass;TetherPost",
+      "Grass;Goat",
+      "Grass;Path;PlayerBody",
+      "Grass",
+      "Grass;Well",
+      "Grass;Bucket",
+      "Grass",
+      "Grass;EastEdge"
+    ],
+    [
+      "Grass;WestEdge",
+      "Grass",
+      "Grass;Plow",
+      "Grass;SeedSack",
+      "Grass;Path",
+      "Grass;Path",
+      "Grass",
+      "Grass;StoneWall",
+      "Grass;StoneWall",
+      "Grass;EastEdge"
+    ],
+    [
+      "Grass;WestEdge",
+      "Grass",
+      "Grass;Wheat",
+      "Grass;Wheat;Wheat;Crow",
+      "Grass;Wheat",
+      "Grass;Wheat",
+      "Grass;Wheat",
+      "Grass;Wheat",
+      "Grass",
+      "Grass;EastEdge"
+    ],
+    [
+      "Grass;WestEdge",
+      "Grass",
+      "Grass;Wheat",
+      "Grass;Wheat",
+      "Grass;Wheat",
+      "Grass;Wheat;Wheat;Scarecrow",
+      "Grass;Wheat",
+      "Grass;Wheat",
+      "Grass",
+      "Grass;EastEdge"
+    ],
+    [
+      "Grass;WestEdge",
+      "Grass",
+      "Grass;Wheat",
+      "Grass;Wheat",
+      "Grass;Wheat",
+      "Grass;Wheat",
+      "Grass;Wheat;Wheat;Crow",
+      "Grass;Wheat",
+      "Grass",
+      "Grass;EastEdge"
+    ],
+    [
+      "Grass;WestEdge",
+      "Grass",
+      "Grass;Wheat",
+      "Grass;Wheat",
+      "Grass;Wheat",
+      "Grass;Wheat",
+      "Grass;Wheat",
+      "Grass;Wheat",
+      "Grass",
+      "Grass;EastEdge"
+    ],
+    [
+      "Grass;WestEdge",
+      "Grass;Rock",
+      "Grass;Mud",
+      "Grass;Mud",
+      "Grass",
+      "Grass;Scythe",
+      "Grass",
+      "Grass;Haystack",
+      "Grass",
+      "Grass;EastEdge"
+    ],
+    [
+      "DeepForest",
+      "DeepForest",
+      "DeepForest",
+      "DeepForest",
+      "DeepForest",
+      "DeepForest",
+      "DeepForest",
+      "DeepForest",
+      "DeepForest",
+      "DeepForest"
+    ]
+  ],
+  "Behaviors": {
+    "ActionValidity": "Allow plausible actions in a fantasy dungeon given the visible properties of objects, entities and environment, even if they create new effects or change the grid; resolve them with the existing rules (RandomData, damage, state, Grid Delta, Optional Object Updates, Removal). Reject: physically impossible actions without the needed means (walking through walls, lifting a building, phasing through floors); actions contradicting an established rule; inventing undefined powers, creating items from nothing, or bypassing core mechanics without justification; exploits (infinite loops, duplication, breaking game state). Creative but grounded uses of the environment, carried items or objects (improvised tools, striking, pushing, prying), and novel interactions with substantial objects (damaging, moving, clogging, toppling) are allowed but hard and consequential: a 5-20 check, multiple actions or proper tools, and/or a side effect or partial result. Success must be earned; prefer an interesting partial outcome over total success or failure. On success, update grid and state; destroyed or altered objects follow Removal. When in doubt, disallow. A rejected action uses no roll. If every action in the command is rejected, nothing happens this turn: no creature or mob acts, nothing changes, no Tip line, and Player View only says why it can't be done, followed by the usual Health and inventory lines. This overrides rules that make others act every turn.",
+    "TwoActions": "The player gets up to 2 actions on a turn. Each action is either a Move of up to 3 Manhattan tiles or an Interact, never both. If the command states one goal and no other action, spend both actions on it as needed, such as two Moves toward a far door, even if it stays out of reach. Every mob and every creature acts on every turn, after the player.",
+    "Movement": "Use Manhattan paths only. A movement action covers at most 3 tiles. In Grid Delta, write the moving body only on the cell where it stops. Restore the floor on the cell it left. Never list PlayerBody on two coordinates. Movement cannot pass through a RigidBody.",
+    "RigidBody": "A rigid body cannot share a tile with another rigid body, and movement cannot pass through one. PlayerBody, living creatures, walls, and other solid objects are rigid bodies.",
+    "SplitObjects": "Objects are shared definitions: every grid cell that lists an object name uses that same object, so changing the object changes every cell that lists it. When an action changes only one tile of a shared object, such as breaking a single Floor tile, do not change the shared object. In Optional Object Updates, create a new object for that tile, named after the original plus a short change and its row and column, such as Floor_hole_3_4, with its own z_index, in_grid, state, and sprite_description. Then, in Grid Delta, swap the name in that cell only. Change the shared object only when the change really applies to every tile that uses it.",
+    "HiddenStaysHidden": "A hidden object, creature, or item stays hidden until the player discovers it through an action, such as searching, opening, or moving its cover, or until a rule reveals it. While it is hidden, keep its z_index at 1-9, below Floor, so it does not show on the screen, and Player View must not describe it. On discovery, raise its z_index to the normal range, 100-500, and remove hidden from its state in Optional Object Updates on that same turn.",
+    "Inventory": "Inventory.state is a JSON list of strings. Add or remove an item by parsing that list and writing it back. Do not duplicate an item. Only an item listed in Inventory.state can be used, thrown, or given; an item the player does not carry cannot be used. Picking something up moves it from the grid into the inventory: remove it from its grid cell in Grid Delta and add it to Inventory.state on the same turn. Dropping or giving an item removes it from Inventory.state.",
+    "OtherCharacters": "Other characters act for themselves. Every creature, every monster, and every mob must make decisions proactively on every turn. A narrator-controlled character reacts according to its own state, goals, and personality, and does not simply obey the player. A companion or pet may willingly follow or help the player when its state and goals make that plausible, for example when it is friendly, tamed, or allied. Each talking character keeps a 'Remembers:' note in its state: the last 3 exchanges, one line each, plus anything the player promised or revealed; drop older lines.",
+    "Combat": "Every hit deals damage from one bracket, chosen by the source's force, not by how well it was described:\n- Light, 1: unarmed blows, kicks, small thrown objects (pebble, cup).\n- Weapon, 2-3: one-handed weapons and natural weapons (sword, dagger, club, bite, claw).\n- Heavy, 3-5: two-handed weapons, large beasts, falls, crushing objects.\n- Devastating, 5-8: explosions, collapses, fire or acid floods.\nThe bracket is the most one action can deal to one target. An action described as several strikes, a flurry, or repeated blows is still one attack, with one roll and one bracket's damage in total.\nA level rule that gives an exact damage overrides the bracket. An attack hits on a d20 roll of 8 or more, 12 or more if the target's state says armored or agile. A sleeping, distracted or surprised target is hit automatically. Player View always says plainly whether each attack hit or missed, never rolls or numbers needed. Most creatures have 5-10 health, a boss up to 20. Write health and traits in state, e.g. \"health 8/8; armored\". At 0 health a creature is defeated. A badly hurt creature may flee or surrender first.",
+    "AreaEffects": "Some effects strike an area instead of one target: explosions, collapses, spreading fire, gas, floods. Judge the area from the source and the room: a burst of gunpowder covers a few tiles, a collapsing ceiling its span, gas fills what it can reach. Everything in the area, the attacker included, is hit with no attack roll. Those at the edge or in cover take the low end of the bracket or nothing. Each target takes at most one bracket's damage per action.",
+    "RangedActions": "Exception to the adjacency rule: an action that naturally reaches far (throwing a carried item like the pebble, firing a projectile, a defined ability with range) may target beyond Chebyshev distance 1. It needs a carried throwable, a ranged weapon or a ranged ability, plus a reasonably clear line of effect, and costs one Interact. Resolve conservatively: more distance means less accuracy, a weaker effect or a higher miss chance. ActionValidity still governs powerful, magical or undefined effects. All other interactions stay adjacent (Chebyshev 1 or less).",
+    "General": "When a specific rule and a general rule disagree, follow the specific rule. Keep the grid, the states, and ObjectKey consistent.",
+    "Removal": "When a creature or an object is killed or destroyed, do not take it off the grid entirely. Replace it with a remnant, such as a corpse, ruins, or another remnant of that kind. Update the States object so that it shows what happened. Also update the state of every destroyed or killed entity, and mark it broken, or dead, or with another mark of that kind.",
+    "RandomSystem": "Use the RandomData numbers from 1 to 20 sequentially when a result is uncertain. As a rule of thumb, checks go from easy (5 or less) to hard (15 or more). On a failed check, narrate a slip this time, not an impossibility, and say the player may try again unless a rule spends that chance. Use \"can't\", \"impossible\", \"won't work\", and \"too heavy/sturdy\" only for ActionValidity rejects, which consume no roll.",
+    "Sprites": "Sprite descriptions stay mild: never blood, gore, wounds, corpses, or body parts; show the dead or hurt as fallen, still, or cracked stone. Rust, stone, and fantasy danger are fine. Never mention wounds, blood or injuries in sprite descriptions.",
+    "PlayerView": "End every Player View with two lines: \"Health: You <cur>/<max>, <creature> <cur>/<max>, …\" for PlayerBody and every living creature with health that is not hidden or invisible, read from state; then \"Your inventory now has: <items>\" listing Inventory.state (\"Your inventory now has: nothing\" if empty). Only a Tip line may follow them.",
+    "Routing": "When deciding whether to escalate to a better model, resolve the action yourself if the outcome is clear, for example walking, looking, picking things up or chatting with Grampa. Escalate for a check, to leave the scene, when something could break, burn or hurt, or when there is high uncertainty or too much to decide.",
+    "TextStyle": "You may highlight key words in Player View. Use only these forms, and close them the same way: [color=orange]ram[/color], [b]door[/b], [i]whisper[/i]. Color names: red, orange, yellow, green, cyan, blue, purple, pink, gray. Never write [orange] or HTML like </b> or </orange>. Use sparingly; give each color one meaning.",
+    "Narration": "Use very simple words and short sentences, warm and light. In Player View, describe only what is noteworthy; walking is barely more than \"You move.\" When the player looks, examines, searches or asks, describe fully.",
+    "Toy": "This realm is a goal-less sandbox. Nothing ends the game: never set HasEnded, HasWon or HasLost. Harm is mild, 1 or 2 health at most, and rest or food restores it; the player cannot die.",
+    "Materials": "Things act by what they are made of. Wood burns and floats, metal clangs and rusts, glass and clay break, cloth tears and burns, stone is heavy, and water puts out fire and carries light things away. Light things are carried freely; heavy things need both hands or a cart. Fire sources can light dry things, and fire spreads to dry grass, hay and wood.",
+    "Animals": "Animals are tame, with simple moods: they eat, wander, startle, and come to food or a calm voice. They flee rather than fight and are never killed.",
+    "Arrival": "A player arriving from another scene stands just inside the edge or door they came through, in line with where they left. Describe it in a line.",
+    "Exits": "The open edge tiles lead on: NorthEdge to '04_grampas_clearing', EastEdge to 'clearing_se', WestEdge to 'clearing_sw'. Walking onto one leaves this scene: set NewLevel to that scene, PersistencyKeys PlayerBody and Inventory (plus any behavior that governs what the player carries), and say in MessageToNewLevel which edge they crossed. The way back is always open.",
+    "DeepForest": "DeepForest is the dense dark forest that rings the farm. The player will not go in, because Grampa said it is dangerous: trying stops them at its edge with a thought of his warning. No roll, no harm; it leads nowhere.",
+    "Well": "The Well holds cold water far down; its rope and bucket draw it up with some effort. Things dropped in splash and are lost."
+  }
+}

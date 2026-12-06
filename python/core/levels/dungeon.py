@@ -113,7 +113,7 @@ def merge_levels(
 
 # A dungeon is the set of levels connected to each other by links, in either direction.
 # At most this many levels per dungeon, and at most one Entrypoint (Rodrigo, Nov 27, 2026).
-DUNGEON_MAX_LEVELS = 10
+DUNGEON_MAX_LEVELS = 30
 MAX_ENTRYPOINTS_PER_DUNGEON = 1
 
 

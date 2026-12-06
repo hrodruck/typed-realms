@@ -115,7 +115,7 @@ A dungeon is every level linked to the edited one through behavior texts, in eit
 (`dungeon_of` in `core/levels/dungeon.py`), over published levels overlaid by the designer's library
 (same name counts once). Rules, in one shared check (`check_dungeon_change`):
 
-- At most `DUNGEON_MAX_LEVELS` = 10 levels and at most one Entrypoint per dungeon. Only changes that
+- At most `DUNGEON_MAX_LEVELS` = 30 levels and at most one Entrypoint per dungeon. Only changes that
   make a dungeon worse are refused, so a dungeon that already breaks a rule stays editable but cannot
   grow past 10 or gain another entry. Zero entry levels is allowed while editing; Play from start
   shows a warning (`warning` in `/levels/play-from-start`).
