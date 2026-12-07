@@ -30,7 +30,7 @@ def test_patch_notes_load_and_fall_back(tmp_path):
 def test_shipped_patch_notes_content():
     data = load_patch_notes()
     entries = data["entries"]
-    assert data["client_version"] == "0.5.3" and entries[0]["version"] == "0.5.3"
+    assert data["client_version"] == "0.5.4" and entries[0]["version"] == "0.5.4"
     keys = [(e["date"], tuple(int(p) for p in e["version"].split("."))) for e in entries]
     assert keys == sorted(keys, reverse=True), "newest first"
     blob = "\n".join(item.lower() for e in entries for item in e["items"])
