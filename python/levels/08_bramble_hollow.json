@@ -2,7 +2,7 @@
   "Entrypoint": true,
   "LiveClock": true,
   "Recompute": false,
-  "ReactionWindowMs": 6000,
+  "ReactionWindowMs": 12000,
   "MaxTicks": 30,
   "InitialMessage": "A great stag stands at the far end of the hollow, antlers wide as a cart. It stamps once and waits for you to move. After that, it will not wait again.",
   "PlayerInstructions": "This realm does not wait for you. After your first command the stag acts every few seconds, whether you type or not.\nYou can move up to 3 tiles or do one thing per tick. Click a tile to put its coordinates in your command, like \"move to 3,5\". Watch the stag closely.",
