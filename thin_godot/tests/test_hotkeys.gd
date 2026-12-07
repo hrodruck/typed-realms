@@ -1,7 +1,7 @@
 extends SceneTree
 
 ## Headless test: hotkey prototype logic (coordinate text, when arrows/numbers act, target
-## movement, hint text) and arrow/number keys filling the prompt bar on the play screen.
+## movement) and arrow/number keys filling the prompt bar on the play screen.
 ##   godot --headless --path thin_godot --script res://tests/test_hotkeys.gd
 
 const Hotkeys := preload("res://scripts/hotkeys.gd")
@@ -42,12 +42,13 @@ func _initialize() -> void:
 
 	var dims := Vector2i(9, 9)
 	var player := Vector2i(4, 7)
-	_check(Hotkeys.next_target(Vector2i(-1, -1), player, Vector2i(0, -1), dims) == player, "first arrow: target on player")
+	_check(Hotkeys.next_target(Vector2i(-1, -1), player, Vector2i(0, -1), dims) == Vector2i(4, 6), "first arrow: neighbor above player")
+	_check(Hotkeys.next_target(Vector2i(-1, -1), player, Vector2i(-1, 0), dims) == Vector2i(3, 7), "first arrow: neighbor left of player")
+	_check(Hotkeys.next_target(Vector2i(-1, -1), Vector2i(0, 0), Vector2i(-1, 0), dims) == Vector2i(0, 0), "first arrow clamped to grid")
 	_check(Hotkeys.next_target(player, player, Vector2i(0, -1), dims) == Vector2i(4, 6), "next arrow moves")
 	_check(Hotkeys.next_target(Vector2i(0, 0), player, Vector2i(-1, -1), dims) == Vector2i(0, 0), "clamped to grid")
 
 	_check(Hotkeys.find_player([["Moss", "Moss;PlayerBody"]]) == Vector2i(1, 0), "find player")
-	_check(hk.hint_text() == "↑↓←→ move · 1 Attack the nearest creature · 2 Dodge away from the nearest threat · 3 Hide in the nearest cover · 4 Look around", "hint text")
 
 	hk.slots[4] = "Wait"
 	hk.save_slots()
@@ -74,11 +75,11 @@ func _initialize() -> void:
 	main.input_buffer.text = ""
 
 	main._input(_key(KEY_UP))
-	_check(main.input_buffer.text == "Row: 7, Column: 4", "first Up puts player coordinate: " + main.input_buffer.text)
+	_check(main.input_buffer.text == "Row: 6, Column: 4", "first Up selects the tile above the player: " + main.input_buffer.text)
 	main._input(_key(KEY_RIGHT))
-	_check(main.input_buffer.text == "Row: 7, Column: 5", "Right moves target: " + main.input_buffer.text)
+	_check(main.input_buffer.text == "Row: 6, Column: 5", "Right moves target: " + main.input_buffer.text)
 	main._input(_key(KEY_RIGHT, true))
-	_check(main.input_buffer.text == "Row: 7, Column: 5", "echo ignored")
+	_check(main.input_buffer.text == "Row: 6, Column: 5", "echo ignored")
 	main._input(_key(KEY_2))
 	_check(main.input_buffer.text == "Dodge away from the nearest threat", "2 fills slot 2: " + main.input_buffer.text)
 	main._input(_key(KEY_1))
