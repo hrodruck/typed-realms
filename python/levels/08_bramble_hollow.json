@@ -47,7 +47,7 @@
     "StagGoal": {
       "z_index": 300,
       "in_grid": true,
-      "state": "a hollow red square marking where the Stag's charge will end",
+      "state": "a hollow red square marking where the Stag's charge is aimed",
       "sprite_description": "thin hollow red square outline, empty transparent center"
     },
     "Inventory": {
@@ -178,9 +178,9 @@
     "TextStyle": "You may highlight key words in Player View. Use only these forms, and close them the same way: [color=orange]ram[/color], [b]door[/b], [i]whisper[/i]. Color names: red, orange, yellow, green, cyan, blue, purple, pink, gray. Never write [orange] or HTML like </b> or </orange>. Use sparingly; give each color one meaning.",
     "Routing": "When deciding whether to escalate to a better model, resolve the tick yourself if the outcome is clear, such as waiting, walking, looking, or the Stag pacing. Escalate when a charge or a slam lands, for any attack roll, or when the fight could end.",
     "Narration": "Use very simple words and short, quick sentences: a tick is one or two lines before the Health line. When the player looks, examines, or asks, describe fully.",
-    "StagStalking": "While Stalking, the Stag paces up to 2 tiles, keeping about 3 tiles from the player, then turns to face the player and lowers its antlers. Its phase becomes Lowered, and it picks its charge goal: the tile closest to the player that is at most 5 Manhattan steps from the Stag.",
+    "StagStalking": "While Stalking, the Stag paces up to 2 tiles, keeping about 3 tiles from the player, then turns to face the player and lowers its antlers. Its phase becomes Lowered, and its charge goal is the tile the player stands on.",
     "StagTell": "When the Stag lowers its antlers, Player View says it turns toward the player, lowers its antlers and paws the ground. StagGoal appears on its charge goal.",
-    "StagCharge": "The tick after it lowers its antlers, the Stag charges along a Manhattan path to StagGoal and stops there, never more than 5 tiles. If something solid is in the way, it stops on the tile before it. The charge strikes every tile on its path, with no roll: 3 damage to the player there. Then StagGoal is removed.",
+    "StagCharge": "The tick after it lowers its antlers, the Stag charges along a Manhattan path through StagGoal and keeps going straight in the same direction, 5 tiles in all, unless something solid stops it first. Then it stops on the tile before that thing. The charge strikes every tile on its path, with no roll: 3 damage to the player there. Then StagGoal is removed.",
     "StagTrample": "The Moss on every tile the Stag charged over stays trampled: flattened moss and churned dirt.",
     "StagStuck": "A charge that ends against the Oak or a Stone drives the antlers in: the Stag is Stuck for 2 ticks. It cannot move or attack, and attacks against it hit automatically. Then it tears free and goes back to Stalking.",
     "StagWinded": "A charge that ends against the Bramble only scratches it: the Stag is Winded for 1 tick, shaking off thorns. It does not attack, and attacks against it roll as usual. Then it goes back to Stalking.",
