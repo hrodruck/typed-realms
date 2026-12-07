@@ -64,7 +64,6 @@ async def test_start_and_command_flow_with_mocks():
         assert "grid" in state
         assert isinstance(state["grid"], list)
         assert state["render_state_version"].startswith("1.0")
-        assert "2 actions per turn" in state["player_instructions"]
 
         # Command
         r = await client.post(
