@@ -36,6 +36,7 @@ from core.engine.tick_chain import (
     live_clock as realm_live_clock,
     realm_max_ticks,
     realm_reaction_window_ms,
+    recompute_enabled as realm_recompute_enabled,
     background_enabled as tick_background_enabled,
     speculation_enabled as tick_speculation_enabled,
     tick_chain_enabled,
@@ -826,6 +827,8 @@ async def _play_tick(
         tick = int(entry.get("chain_tick", 0)) + 1
     entry["chain_pending"] = ""
     entry["chain_tick"] = 0
+    # What a recompute needs to replay this tick as it was played (see recompute()).
+    entry["recompute_tick"] = {"continue_chain": body.continue_chain, "tick": tick}
 
     spec = _speculations.pop(session_id, None)
     feed = _open_feed(session_id, body.request_id)
@@ -1013,9 +1016,11 @@ def _cancel_speculation(session_id: str) -> None:
 
 
 def _start_speculation(session_id: str, orchestrator: TurnOrchestrator, command: str) -> None:
+    """Precompute the next tick with the same models a played tick would use (the router
+    and solver, or the main model when TICK_ROUTER=off). TICK_SPECULATE is the only switch."""
     router = _get_tick_router()
-    if router is None:
-        return
+    if router is None and orchestrator.llm_client is None:
+        return  # no model to precompute with
     _cancel_speculation(session_id)
     spec = _Speculation(command, orchestrator.state_fingerprint())
     spec.task = asyncio.create_task(
@@ -1219,8 +1224,11 @@ _tick_router_failed = False
 
 
 def _get_tick_router():
-    """Shared Haiku/Muse tick router (built once). None without OPEN_ROUTER_API_KEY."""
+    """Shared Haiku/Muse tick router (built once). None without OPEN_ROUTER_API_KEY, or with
+    TICK_ROUTER=off (then every tick goes to the session's own model)."""
     global _tick_router, _tick_router_failed
+    if os.getenv("TICK_ROUTER", "on").strip().lower() == "off":
+        return None
     if _tick_router is None and not _tick_router_failed:
         try:
             _tick_router = create_tick_router()
@@ -1268,53 +1276,34 @@ async def recompute(
     orchestrator: TurnOrchestrator = entry["orchestrator"]
     entry["last_activity"] = time.time()
 
-    if entry.get("run_ended"):
-        await _adopt_sprite_descriptions(orchestrator)
-        return _ended_render_state(entry, session_id, orchestrator)
+    if not realm_recompute_enabled(orchestrator.session.current_level_template()):
+        raise HTTPException(status_code=400, detail="Recompute is not available in this realm.")
 
-    orchestrator.arrival_client = _get_arrival_client()
-    result = await orchestrator.recompute_last_turn()
+    async with _turn_lock(session_id):
+        if entry.get("run_ended"):
+            await _adopt_sprite_descriptions(orchestrator)
+            return _ended_render_state(entry, session_id, orchestrator)
 
-    if "error" in result and not result.get("safety_rejected"):
-        raise HTTPException(status_code=400, detail=result["error"])
+        # Take the chain back: no background tick, no precomputed tick of the discarded outcome.
+        _disarm_chain_watch(session_id)
+        _chain_hold.pop(session_id, None)
+        _chain_missed.pop(session_id, None)
+        _cancel_speculation(session_id)
 
-    if result.get("safety_rejected"):
-        session_data = orchestrator.session.get_render_data()
-        return build_render_state(
-            session_id=session_id,
-            turn_number=entry["turn"],
-            session_data=session_data,
-            narrative=result.get("player_view", "") or "",
-            narrative_tone="safety",
-            has_ended=False,
-            has_won=False,
-            has_lost=False,
-        )
+        if not orchestrator.session.restore_from_backup():
+            raise HTTPException(status_code=400, detail="No backup available for recompute")
+        command = orchestrator.session.last_player_input
+        if not command:
+            raise HTTPException(status_code=400, detail="No previous input to recompute")
 
-    entry["turn"] += 1  # recompute still advances the visible turn for the client
-    _apply_run_result(entry, result)
-    try:
-        if get_metrics is not None:
-            get_metrics().inc("turns_processed_total", 1)
-    except Exception:
-        pass
-
-    await _adopt_sprite_descriptions(orchestrator)
-    session_data = orchestrator.session.get_render_data()
-    narrative = result.get("player_view", "") or ""
-    flags = _run_flags_from_entry(entry)
-
-    state = build_render_state(
-        session_id=session_id,
-        turn_number=entry["turn"],
-        session_data=session_data,
-        narrative=narrative,
-        has_ended=flags["has_ended"],
-        has_won=flags["has_won"],
-        has_lost=flags["has_lost"],
-        new_level=result.get("new_level", ""),
-    )
-    return state
+        # Replay through the normal tick path, with the chain state the tick was played with.
+        played = entry.get("recompute_tick") or {}
+        continue_chain = bool(played.get("continue_chain"))
+        if continue_chain:
+            entry["chain_pending"] = command
+            entry["chain_tick"] = max(int(played.get("tick", 1)) - 1, 0)
+        body = CommandRequest(command=command, continue_chain=continue_chain)
+        return await _play_tick(session_id, entry, body, use_mock, log_kind="recompute")
 
 
 @app.get("/sessions/{session_id}/state", response_model=RenderState)

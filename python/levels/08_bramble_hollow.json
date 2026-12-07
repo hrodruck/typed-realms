@@ -1,6 +1,7 @@
 {
   "Entrypoint": true,
   "LiveClock": true,
+  "Recompute": false,
   "ReactionWindowMs": 6000,
   "MaxTicks": 30,
   "InitialMessage": "A great stag stands at the far end of the hollow, antlers wide as a cart. It stamps once and waits for you to move. After that, it will not wait again.",
@@ -181,7 +182,7 @@
     "StagStalking": "While Stalking, the Stag paces up to 2 tiles, keeping about 3 tiles from the player, then turns to face the player and lowers its antlers. Its phase becomes Lowered, and its charge goal is the tile the player stands on.",
     "StagTell": "When the Stag lowers its antlers, Player View says it turns toward the player, lowers its antlers and paws the ground. StagGoal appears on its charge goal.",
     "StagCharge": "The tick after it lowers its antlers, the Stag charges along a Manhattan path through StagGoal and keeps going straight in the same direction, 5 tiles in all, unless something solid stops it first. Then it stops on the tile before that thing. The charge strikes every tile on its path, with no roll: 3 damage to the player there. Then StagGoal is removed.",
-    "StagTrample": "The Moss on every tile the Stag charged over stays trampled: flattened moss and churned dirt.",
+    "StagTrample": "The Moss on every tile the Stag charged over stays trampled: flattened dark green moss and churned dirt.",
     "StagStuck": "A charge that ends against the Oak or a Stone drives the antlers in: the Stag is Stuck for 2 ticks. It cannot move or attack, and attacks against it hit automatically. Then it tears free and goes back to Stalking.",
     "StagWinded": "A charge that ends against the Bramble only scratches it: the Stag is Winded for 1 tick, shaking off thorns. It does not attack, and attacks against it roll as usual. Then it goes back to Stalking.",
     "StagRear": "When the player is next to the Stag while it is Stalking, it rears up on its hind legs instead of lowering its antlers, and Player View says so. The next tick it slams down on every tile around it, with no roll: 2 damage to the player there. Then it goes back to Stalking.",

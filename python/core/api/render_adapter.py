@@ -104,6 +104,7 @@ def build_render_state(
         new_level=new_level or "",
         thinking=thinking,
         error=error,
+        recompute_enabled=bool(session_data.get("recompute_enabled", True)),
         level_name=session_data.get("level_name"),  # carried but client must not display it
         render_state_version="1.0-sprites",
     )

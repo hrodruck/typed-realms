@@ -458,6 +458,12 @@ func _on_level_editor_saved(data: Dictionary) -> void:
 	_check_level_sanity(g, o)
 
 
+# Realms with "Recompute": false (state.recompute_enabled) have no Recompute button.
+func _update_recompute_button() -> void:
+	if recompute_button:
+		recompute_button.visible = grid_panel.visible and bool(_current_state.get("recompute_enabled", true))
+
+
 func _hide_game_ui() -> void:
 	if not _chain_pending_text.is_empty():
 		_hold_chain("stop")
@@ -500,6 +506,7 @@ func _show_game_ui() -> void:
 		help_button.visible = true
 	if main_menu_button:
 		main_menu_button.visible = true
+	_update_recompute_button()
 
 	var busy := false
 	if _backend and _backend.has_method("is_turn_busy"):
@@ -941,6 +948,7 @@ func _apply_state_received(state: Dictionary, replay: bool = false) -> void:
 	var entered_room := arrived_level != "" and arrived_level != previous_level
 	_current_state = state
 	_live_clock = bool(state.get("live_clock", false))
+	_update_recompute_button()
 	_apply_player_instructions(str(state.get("player_instructions", "")))
 
 	var g: Array = state.get("grid", [])
