@@ -5,6 +5,7 @@
 			"version": "0.5.4",
 			"date": "2026-12-07",
 			"items": [
+				"Bramble Hollow: you now have about twice as long to answer the stag each tick, and the moss looks darker.",
 				"Bramble Hollow: the world now keeps moving after your first command even when you open the realm in the Scene Editor and save it. Before, saving dropped its live clock and the fight stopped after one command.",
 				"New prototype realm: Bramble Hollow. Fight the Bramble Stag in one small hollow. This realm does not wait for you: after your first command the stag acts every few seconds whether you type or not, and there is no pause. When it lowers its antlers, a charge is coming. Look closely to see which way.",
 				"Realm picker: Don't Wake the Dragon, Grampa's Clearing and Poems are now marked as prototypes and listed last."
