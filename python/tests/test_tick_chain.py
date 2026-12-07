@@ -94,9 +94,6 @@ def test_chain_prompt_only_differs_in_chain_mode():
     assert "unsure" not in ROUTER_INSTRUCTION.lower()
     assert ROUTER_INSTRUCTION not in chained  # solver prompt stays free of the True escape
     assert "exactly one action" in chained and "### Reasoning" in chained  # chain default: reasoning on
-    assert "### Data Interpretation" not in chained and "### Grid Reasoning" not in chained
-    assert "### Sprite Appearance Check" not in chained
-    assert "Do not write Data Interpretation, Sprite Appearance Check, or Grid Reasoning sections." in chained
     assert (
         "When that action needs the player somewhere else first, such as next to an object, "
         "the first action is a Move toward it, and the original action goes under ### Next Actions."
@@ -104,8 +101,7 @@ def test_chain_prompt_only_differs_in_chain_mode():
     assert (
         "Under ### Next Actions put everything the Command still asks for after this tick, "
         "every remaining step in order, not just the next step. Leave it empty only when the "
-        "Command is fully done. Do not replace leftover steps with a wait. "
-        "Leaving the room does not end them."
+        "Command is fully done. Leaving the room does not end them."
     ) in chained
     assert "the rest no longer makes sense" not in chained
 
@@ -545,15 +541,19 @@ async def test_narration_stream_and_speculation(monkeypatch):
         s2 = (await client.post(f"/sessions/{sid}/command",
                                 json={"command": "x", "continue_chain": True, "request_id": "r2"})).json()
         assert s2["narrative"].startswith("Tick two.") and len(router.prompts) == 2
+        assert [c["kind"] for c in s2.get("debug") or []] == ["tick (precomputed)"]
 
-        # A typed command discards a pending speculation.
+        # A typed command discards a finished speculation.
         main_module._sessions[sid]["chain_pending"] = "something"
         main_module._start_speculation(sid, main_module._sessions[sid]["orchestrator"], "something")
         spec = main_module._speculations[sid]
+        await spec.task
         s3 = (await client.post(f"/sessions/{sid}/command", json={"command": "look", "request_id": "r3"})).json()
         assert sid not in main_module._speculations
-        assert spec.task.cancelled() or spec.task.done()
+        assert spec.task.done()
         assert s3["narrative"]
+        kinds = [c["kind"] for c in s3.get("debug") or []]
+        assert "speculation (discarded)" in kinds and "tick" in kinds
 
 
 async def _until(cond, seconds: float = 10.0):

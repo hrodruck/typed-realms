@@ -60,8 +60,7 @@ var _chain_pending_text := ""  # the chain's remaining actions while it waits to
 var _chain_paused := false  # a key was pressed; do not auto-resume
 # Live-clock realms (state.live_clock): the world does not wait. Typing never pauses the chain,
 # there is no pause or Esc stop, and the next tick is requested after every window while the
-# half-typed command stays in the box. Empty Enter or a lapsed window continues the queued
-# steps; a wait is only queued when nothing is left. A command sent in time replaces the queue.
+# half-typed command stays in the box. A command sent in time replaces the queued "wait".
 var _live_clock := false
 var _queued_command := ""  # submitted while a chain tick was playing: sent right after it
 var _last_sent_command := ""  # restored to the box when the server rejects it
@@ -1033,9 +1032,9 @@ func _chain_wait(token: int, pending: String, deadline_ms: int) -> void:
 			if not busy:
 				_continue_chain_now()
 				return
-			text = ChainTiming.live_countdown_text(0, pending) if _live_clock else ChainTiming.countdown_text(0, pending)
+			text = ChainTiming.live_countdown_text(0) if _live_clock else ChainTiming.countdown_text(0, pending)
 		elif _live_clock:
-			text = ChainTiming.live_countdown_text(deadline_ms - now, pending)
+			text = ChainTiming.live_countdown_text(deadline_ms - now)
 		else:
 			text = ChainTiming.countdown_text(deadline_ms - now, pending)
 		if text != shown:

@@ -77,24 +77,10 @@ class ResponseParser:
                 json_text = self._clean_json_section(part)
                 sections["ending_status"] = self._safe_parse_json_object(json_text)
             elif lower.startswith("next actions"):
-                sections["next_actions"] = self._clean_next_actions(self._section_body(part))
+                body = part.split("\n", 1)[-1].strip() if "\n" in part else ""
+                sections["next_actions"] = self._clean_next_actions(body)
             elif lower.startswith("reasoning") or lower.startswith("data interpretation"):
-                # Prefer Reasoning when both are present (older replies listed Data Interpretation first).
-                if lower.startswith("reasoning") or not sections["raw_reasoning"]:
-                    sections["raw_reasoning"] = self._section_body(part)
-
-        # Models that still close </response> in the old place sometimes put
-        # ### Next Actions after the tag; recover it so a live-clock realm does
-        # not replace the leftover command with a wait.
-        if not sections["next_actions"]:
-            end = response_text.find(self.RESPONSE_END)
-            if end != -1:
-                tail = response_text[end + len(self.RESPONSE_END):]
-                for part in re.split(r"(?:^|\n)###\s*", tail):
-                    part = part.strip()
-                    if part.lower().startswith("next actions"):
-                        sections["next_actions"] = self._clean_next_actions(self._section_body(part))
-                        break
+                sections["raw_reasoning"] = part.split("\n", 1)[-1].strip() if "\n" in part else part
 
         return sections
 
@@ -139,31 +125,6 @@ class ResponseParser:
             body = body[:k]
         view = body.strip()
         return "" if ResponseParser.is_bare_true(view) else view
-
-    @staticmethod
-    def _section_body(part: str) -> str:
-        """Text after a ### header, including any remainder on the header line."""
-        first, nl, rest = part.partition("\n")
-        lower = first.lower()
-        same = ""
-        for name in (
-            "optional object updates",
-            "sprite appearance check",
-            "data interpretation",
-            "grid reasoning",
-            "ending status",
-            "player view",
-            "next actions",
-            "grid delta",
-            "reasoning",
-        ):
-            if lower.startswith(name):
-                same = first[len(name):].lstrip(" :").strip()
-                break
-        body = rest.strip() if nl else ""
-        if same and body:
-            return f"{same}\n{body}"
-        return same or body
 
     @staticmethod
     def _clean_next_actions(text: str) -> str:

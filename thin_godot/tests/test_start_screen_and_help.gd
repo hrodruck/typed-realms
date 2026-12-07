@@ -23,7 +23,6 @@ func _initialize() -> void:
 	_check(Picker.display_name("03_chess") == "Chess", "chess name")
 	_check(Picker.display_name("05_poem") == "(prototype) Poems", "poem name")
 	_check(Picker.display_name("02_dont_wake_the_dragon") == "(prototype) Don't Wake the Dragon", "dragon name")
-	_check(Picker.display_name("04_grampas_clearing") == "(prototype) Grampa's Clearing", "clearing name")
 	_check(Picker.display_name("08_bramble_hollow") == "(prototype) Bramble Hollow", "hollow name")
 	_check(Picker.display_name("my_cool_level") == "My Cool Level", "fallback prettify")
 	_check(Picker.display_name("07_ghost_castle_v2") == "Ghost Castle", "fallback strips number and v2")
@@ -67,9 +66,8 @@ func _initialize() -> void:
 	_check("Scene Template" in labels, "picker keeps Scene Template")
 	_check(not ("00_one_tool" in labels), "no raw file names")
 	var order: Array[String] = ["01_treasure_dungeon", "02_dont_wake_the_dragon", "03_chess", "99_level_template", "05_poem", "my_room", "07_hall_of_inspiration", "08_bramble_hollow", "00_one_tool"]
-	order.append("04_grampas_clearing")
 	order.sort_custom(Picker.picker_before)
-	_check(order == ["00_one_tool", "07_hall_of_inspiration", "03_chess", "99_level_template", "01_treasure_dungeon", "my_room", "02_dont_wake_the_dragon", "04_grampas_clearing", "05_poem", "08_bramble_hollow"], "picker order: %s" % [order])
+	_check(order == ["00_one_tool", "07_hall_of_inspiration", "03_chess", "99_level_template", "01_treasure_dungeon", "my_room", "02_dont_wake_the_dragon", "05_poem", "08_bramble_hollow"], "picker order: %s" % [order])
 	_check(labels.find("The One Tool") < labels.find("Scene Template") and labels.find("Scene Template") < labels.find("Treasure Realm"), "dropdown follows the picker order: %s" % [labels])
 	picker.level_option.select(labels.find("Treasure Realm"))
 	picker._on_play_pressed()

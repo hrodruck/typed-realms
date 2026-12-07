@@ -831,6 +831,7 @@ async def _play_tick(
     entry["recompute_tick"] = {"continue_chain": body.continue_chain, "tick": tick}
 
     spec = _speculations.pop(session_id, None)
+    accepted_speculation = False
     feed = _open_feed(session_id, body.request_id)
     orchestrator.arrival_client = _get_arrival_client()
     try:
@@ -845,6 +846,7 @@ async def _play_tick(
                 except Exception:
                     call = None  # fall back to computing it now
                 if call is not None:
+                    accepted_speculation = True
                     orchestrator.session.backup_for_recompute(command)
                     result = await orchestrator.apply_turn(command, call, on_narration=feed.publish)
             else:
@@ -860,6 +862,11 @@ async def _play_tick(
             )
     finally:
         feed.finish()
+
+    # Debug list labels: a used precompute looks like a tick; an unused one is marked discarded.
+    for call in orchestrator.debug_calls:
+        if call.get("kind") == "speculation":
+            call["kind"] = "tick (precomputed)" if accepted_speculation else "speculation (discarded)"
 
     if result.get("safety_rejected"):
         session_data = orchestrator.session.get_render_data()

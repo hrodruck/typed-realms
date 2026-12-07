@@ -47,6 +47,12 @@ def test_loads_validates_and_keeps_the_clock_keys(level_repo: LevelRepository):
     placed = [p.strip() for row in data["Grid"] for cell in row for p in cell.split(";")]
     assert all(p in data["Objects"] for p in placed)
     assert placed.count("Stag") == 1 and placed.count("PlayerBody") == 1
+    assert "Concealment" in data["Behaviors"] and "Oak" not in data["Behaviors"]["Concealment"]
+    assert "unless one is atop the other" in data["Behaviors"]["RigidBody"]
+    assert "believes the player is" in data["Behaviors"]["StagStalking"]
+    assert "toward its target" in data["Behaviors"]["StagTell"]
+    assert "every touching tile that is not solid" in data["Behaviors"]["StagRear"]
+    assert data["Objects"]["StagGoal"]["state"] == "a hollow red square marking a tile the Stag is about to hit"
 
 
 def test_realm_keys_fall_back_to_env(monkeypatch):
@@ -86,38 +92,6 @@ async def test_live_clock_keeps_ticking_until_the_cap(monkeypatch):
         assert s3["narrative"] == "Charge!" and s3["pending_actions"] == ""  # MaxTicks 3 reached
 
 
-def _old_format_reply(view: str, next_actions: str) -> str:
-    """A reply that still uses the dropped thinking headers and puts Next Actions after </response>."""
-    return f"""<response>
-### Data Interpretation
-Scan the grid.
-
-### Reasoning
-First action only.
-
-### Player View
-{view}
-
-### Sprite Appearance Check
-No change.
-
-### Optional Object Updates
-{{}}
-
-### Grid Reasoning
-No change.
-
-### Grid Delta
-{{}}
-
-### Ending Status
-{{"HasEnded": false, "HasWon": false, "HasLost": false, "NewLevel": ""}}
-</response>
-### Next Actions
-{next_actions}
-"""
-
-
 @pytest.mark.asyncio
 async def test_live_clock_keeps_queued_next_actions(monkeypatch):
     """A leftover command stays queued; empty continue plays it. Wait is only filled in when
@@ -126,7 +100,7 @@ async def test_live_clock_keeps_queued_next_actions(monkeypatch):
     monkeypatch.setenv("TICK_SPECULATE", "off")
     monkeypatch.setenv("IMG_API_KEY", "fake-key-for-test")
     router = _Scripted([
-        _old_format_reply("You step east.", "then hide behind the oak"),
+        _reply("You step east.", "then hide behind the oak"),
         _reply("You hide.", ""),
     ], "r")
     monkeypatch.setattr(main_module, "_get_tick_router", lambda: TickRouter(router, _Scripted([], "s")))

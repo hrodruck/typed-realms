@@ -1,10 +1,14 @@
 """Grampa's Clearing: a goal-less 3x3 farm without boundary walls, plus the house (10 scenes, one entry)."""
 
+import pytest
+from pathlib import Path
+
 from core.api.behaviors_validation import validate_behaviors_dict
 from core.api.level_validation import validate_level_structure
 from core.api.models import LevelApplyRequest
 from core.levels import LevelRepository
 from core.levels.dungeon import DUNGEON_MAX_LEVELS, level_links, reachable_from
+from core.levels.repository import ARCHIVE_DIRNAME
 
 HOME = "04_grampas_clearing"
 HOUSE = "clearing_house"
@@ -16,6 +20,12 @@ MAP = {
 }
 SCENES = list(MAP.values()) + [HOUSE]
 STEPS = {"North": (-1, 0), "East": (0, 1), "South": (1, 0), "West": (0, -1)}
+
+
+@pytest.fixture
+def clearing_repo() -> LevelRepository:
+    """The Clearing scenes live in levels/archive/ and are not in the published catalog."""
+    return LevelRepository(str(Path("levels") / ARCHIVE_DIRNAME))
 
 
 def _levels(repo: LevelRepository) -> dict:
@@ -30,8 +40,8 @@ def _placed(data: dict) -> list[str]:
     return [t for row in data["Grid"] for cell in row for t in _names(cell)]
 
 
-def test_every_scene_loads_and_validates(level_repo: LevelRepository):
-    for name, data in _levels(level_repo).items():
+def test_every_scene_loads_and_validates(clearing_repo: LevelRepository):
+    for name, data in _levels(clearing_repo).items():
         assert data is not None, name
         validate_behaviors_dict(data["Behaviors"])
         validate_level_structure(LevelApplyRequest(level_name=name, **data), require_name=True)
@@ -41,8 +51,8 @@ def test_every_scene_loads_and_validates(level_repo: LevelRepository):
         assert len(set(placed)) >= 20, f"{name} should be full of things"
 
 
-def test_ten_scenes_one_entry_and_the_map_is_connected(level_repo: LevelRepository):
-    levels = _levels(level_repo)
+def test_ten_scenes_one_entry_and_the_map_is_connected(clearing_repo: LevelRepository):
+    levels = _levels(clearing_repo)
     links = level_links(levels)
     assert len(SCENES) == 10 and len(SCENES) <= DUNGEON_MAX_LEVELS
     assert reachable_from(HOME, links) == set(SCENES)
@@ -55,8 +65,8 @@ def test_ten_scenes_one_entry_and_the_map_is_connected(level_repo: LevelReposito
         assert links[name] == expected, name
 
 
-def test_outdoor_scenes_have_no_walls_and_forest_only_on_the_outer_ring(level_repo: LevelRepository):
-    levels = _levels(level_repo)
+def test_outdoor_scenes_have_no_walls_and_forest_only_on_the_outer_ring(clearing_repo: LevelRepository):
+    levels = _levels(clearing_repo)
     for (r, c), name in MAP.items():
         data = levels[name]
         assert "Wall" not in data["Objects"] and ("CabinWall" in data["Objects"]) == (name == HOME), name
@@ -69,15 +79,15 @@ def test_outdoor_scenes_have_no_walls_and_forest_only_on_the_outer_ring(level_re
     assert "CabinWall" in levels[HOUSE]["Objects"]
 
 
-def test_it_is_a_toy_with_no_ending(level_repo: LevelRepository):
-    for name, data in _levels(level_repo).items():
+def test_it_is_a_toy_with_no_ending(clearing_repo: LevelRepository):
+    for name, data in _levels(clearing_repo).items():
         assert "LossCondition" not in data["Behaviors"] and "Endings" not in data["Behaviors"], name
         assert "never set HasEnded, HasWon or HasLost" in data["Behaviors"]["Toy"], name
         assert not any("HasWon true" in v for v in data["Behaviors"].values()), name
 
 
-def test_grampa_porch_house_and_outhouse(level_repo: LevelRepository):
-    levels = _levels(level_repo)
+def test_grampa_porch_house_and_outhouse(clearing_repo: LevelRepository):
+    levels = _levels(clearing_repo)
     home = levels[HOME]
     assert "Grampa" in _placed(home) and "Grampa" in home["Behaviors"]
     assert "Porch" in _placed(home) and "HouseDoor" in _placed(home)
@@ -98,8 +108,8 @@ GEMS = {  # gem -> (scene it starts in, object it hides in; None: inside the Pre
 }
 
 
-def test_birthday_present_holds_the_first_gem(level_repo: LevelRepository):
-    levels = _levels(level_repo)
+def test_birthday_present_holds_the_first_gem(clearing_repo: LevelRepository):
+    levels = _levels(clearing_repo)
     assert "birthday" in levels[HOME]["InitialMessage"]
     grampa = levels[HOME]["Behaviors"]["Grampa"]
     assert "present under the player's bed" in grampa and "says it again" in grampa
@@ -114,8 +124,8 @@ def test_birthday_present_holds_the_first_gem(level_repo: LevelRepository):
     assert all("Spellbook" not in d["Objects"] and "Spellbook" not in d["Behaviors"] for d in levels.values())
 
 
-def test_four_more_gems_are_hidden_in_different_scenes(level_repo: LevelRepository):
-    levels = _levels(level_repo)
+def test_four_more_gems_are_hidden_in_different_scenes(clearing_repo: LevelRepository):
+    levels = _levels(clearing_repo)
     assert len({scene for scene, _ in GEMS.values()}) == len(GEMS)
     for gem, (scene, host) in GEMS.items():
         spec = levels[scene]["Objects"][gem]
@@ -129,8 +139,8 @@ def test_four_more_gems_are_hidden_in_different_scenes(level_repo: LevelReposito
         assert not others, gem
 
 
-def test_magic_and_fire_travel_with_the_player(level_repo: LevelRepository):
-    levels = _levels(level_repo)
+def test_magic_and_fire_travel_with_the_player(clearing_repo: LevelRepository):
+    levels = _levels(clearing_repo)
     first = {k: levels[HOME]["Behaviors"][k] for k in ("Gems", "Charges", "Casting", "Fire", "Routing")}
     for name, data in levels.items():
         for key, text in first.items():
@@ -146,8 +156,8 @@ def test_magic_and_fire_travel_with_the_player(level_repo: LevelRepository):
     assert "up to 10" in first["Casting"] and "how weak the link is" in first["Casting"] and "ticks left" in first["Casting"] and "stop" in first["Casting"]
 
 
-def test_a_burned_cabin_stays_ruins(level_repo: LevelRepository):
-    levels = _levels(level_repo)
+def test_a_burned_cabin_stays_ruins(clearing_repo: LevelRepository):
+    levels = _levels(clearing_repo)
     cabin = levels[HOME]["Behaviors"]["Cabin"]
     assert "interior can never be entered again" in cabin
     assert "saves it from the ashes" not in cabin and "scorched" not in cabin
@@ -160,10 +170,10 @@ TECHNICAL = ("one single item", "three-quarter", "top-down view", "seamless flat
              "seen straight on", "seen from above", "seen from the front")
 
 
-def test_sprite_descriptions_are_player_facing(level_repo: LevelRepository):
+def test_sprite_descriptions_are_player_facing(clearing_repo: LevelRepository):
     textures = {"Grass", "Path", "Dirt", "Planks", "Porch", "CabinWall", "CabinWindow", "HouseDoor", "CabinRoof",
                 "StoneWall", "ShallowWater", "DeepWater", "DeepForest", "NorthEdge", "EastEdge"}
-    for name, data in _levels(level_repo).items():
+    for name, data in _levels(clearing_repo).items():
         for obj, spec in data["Objects"].items():
             desc = spec.get("sprite_description")
             if not desc:
@@ -173,17 +183,17 @@ def test_sprite_descriptions_are_player_facing(level_repo: LevelRepository):
             if obj in textures:
                 assert spec.get("fill_cell") is True, (name, obj)
                 assert "grass" not in desc or obj in ("Grass", "NorthEdge", "EastEdge"), (name, obj)
-    objects = _levels(level_repo)[HOME]["Objects"]
+    objects = _levels(clearing_repo)[HOME]["Objects"]
     assert objects["Path"]["sprite_description"] == "bare, trampled tan earth"  # no direction in the path
     assert "north" not in objects["Path"]["sprite_description"]
     assert objects["Grass"]["sprite_description"] == "short, soft pale green meadow grass"
     assert "stacked round logs" in objects["CabinWall"]["sprite_description"]
     assert "roof shingles" in objects["CabinRoof"]["sprite_description"]
-    assert "Window" not in _levels(level_repo)[HOUSE]["Objects"]  # one window and one door tile, shared with the cabin
+    assert "Window" not in _levels(clearing_repo)[HOUSE]["Objects"]  # one window and one door tile, shared with the cabin
 
 
-def test_grampa_has_a_plain_clue_for_every_hidden_gem(level_repo: LevelRepository):
-    levels = _levels(level_repo)
+def test_grampa_has_a_plain_clue_for_every_hidden_gem(clearing_repo: LevelRepository):
+    levels = _levels(clearing_repo)
     clues = levels[HOME]["Behaviors"]["GemClues"].lower()
     assert "GemClues" in levels[HOME]["Behaviors"]["Grampa"]
     words = {"Mailbox": "mailbox", "ChickenCoop": "chicken coop", "PicnicBasket": "picnic basket", "Haystack": "haystack"}
