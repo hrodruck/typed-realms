@@ -53,6 +53,9 @@ def test_loads_validates_and_keeps_the_clock_keys(level_repo: LevelRepository):
     assert "toward its target" in data["Behaviors"]["StagTell"]
     assert "every touching tile that is not solid" in data["Behaviors"]["StagRear"]
     assert data["Objects"]["StagGoal"]["state"] == "a hollow red square marking a tile the Stag is about to hit"
+    assert "charged over or slammed becomes trampled" in data["Behaviors"]["StagTrample"]
+    assert "8 ticks after the tick in its state" in data["Behaviors"]["MossRegrowth"]
+    assert data["Objects"]["TickCount"]["in_grid"] is False
 
 
 def test_realm_keys_fall_back_to_env(monkeypatch):
