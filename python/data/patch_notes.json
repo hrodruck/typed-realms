@@ -5,6 +5,9 @@
 			"version": "0.5.4",
 			"date": "2026-12-07",
 			"items": [
+				"Bramble Hollow: attacks now hit on a roll of 5 or more, down from 8.",
+				"Bramble Hollow: the moss under the stag's rear slam is now trampled, like the moss it charges over.",
+				"Hotkeys (prototype): arrow keys move a target tile and put its coordinate in the prompt, and number keys 1-9 fill the prompt with saved actions. A Hotkeys button edits the number slots.",
 				"Bramble Hollow: you now have 12 seconds to react between ticks, up from 6.",
 				"Bramble Hollow: the moss around the stag is now trampled when it slams, and every trampled tile grows back after 8 ticks.",
 				"Grampa's Clearing has been moved to the archive and no longer appears in the realm picker.",
