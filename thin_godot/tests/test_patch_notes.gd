@@ -50,8 +50,9 @@ func _initialize() -> void:
 		prev = entry
 		for line in entry["items"]:
 			blob += str(line).to_lower() + "\n"
-	_check(str(data.get("client_version", "")) == "0.5.3", "visible client version is 0.5.3")
-	_check(data["entries"][0]["version"] == "0.5.3", "0.5.3 is listed first")
+	_check(str(data.get("client_version", "")) == "0.5.4", "visible client version is 0.5.4")
+	_check(data["entries"][0]["version"] == "0.5.4", "0.5.4 is listed first")
+	_check(blob.contains("prototype"), "notes mention the prototype realms")
 	_check(blob.contains("instead of an arch"), "notes mention the Gallery darkness fix")
 	_check(blob.contains("discord"), "notes mention the Discord button")
 	_check(blob.contains("grid") and blob.contains("brush") and blob.contains("undo"), "notes mention the grid tools")
