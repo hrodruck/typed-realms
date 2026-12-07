@@ -86,7 +86,7 @@ class GameSession:
         }
         if "Entrypoint" in data:
             template["Entrypoint"] = bool(data.get("Entrypoint"))
-        for key in ("Glossary", "RuleContracts"):
+        for key in ("Glossary", "RuleContracts", "LiveClock", "ReactionWindowMs", "MaxTicks"):
             if key in data:
                 template[key] = copy.deepcopy(data[key])
         return template
@@ -118,6 +118,12 @@ class GameSession:
         if normalized in self._registered_levels:
             return self._registered_levels[normalized]
         return self.level_repo.get_level(normalized)
+
+    def current_level_template(self) -> Optional[Dict[str, Any]]:
+        """The template of the room being played (session overlay first, then disk)."""
+        if not self.current_level_name:
+            return None
+        return self._resolve_level_template(self.current_level_name)
 
     def load_level(self, level_name: str, *, trigger: str = "load") -> bool:
         """Load a level into the session (session overlay first, then disk)."""

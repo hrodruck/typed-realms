@@ -58,6 +58,10 @@ var _chain_token := 0  # bumped to cancel a scheduled next tick
 var _chain_in_flight := false  # the turn in flight is a chain tick (keep what the player typed)
 var _chain_pending_text := ""  # the chain's remaining actions while it waits to continue
 var _chain_paused := false  # a key was pressed; do not auto-resume
+# Live-clock realms (state.live_clock): the world does not wait. Typing never pauses the chain,
+# there is no pause or Esc stop, and the next tick is requested after every window while the
+# half-typed command stays in the box. A command sent in time replaces the queued "wait".
+var _live_clock := false
 var _queued_command := ""  # submitted while a chain tick was playing: sent right after it
 var _last_sent_command := ""  # restored to the box when the server rejects it
 var _narration_streamed := false  # this turn's narration was already shown as it streamed in
@@ -519,14 +523,17 @@ func _submit_command() -> void:
 	if _backend and _backend.has_method("is_turn_busy") and _backend.is_turn_busy():
 		if _chain_in_flight:
 			# A chain tick is playing and cannot be taken back: stop the rest of the chain and
-			# send this command as soon as the tick lands.
+			# send this command as soon as the tick lands. (Live clock: nothing is stopped; the
+			# command simply becomes the next move.)
 			_chain_token += 1
 			_chain_pending_text = ""
-			_hold_chain("stop")
+			if not _live_clock:
+				_hold_chain("stop")
 			_queued_command = cmd
 			_command_history.push(cmd)
 			input_buffer.text = ""
-			status_label.text = "Chain stopped. Sending after this tick: " + ChainTiming.short_pending(cmd)
+			status_label.text = ("Next move: " if _live_clock else "Chain stopped. Sending after this tick: ") \
+					+ ChainTiming.short_pending(cmd)
 			return
 		status_label.text = "Please wait — request in progress..."
 		return
@@ -537,7 +544,7 @@ func _submit_command() -> void:
 	_command_history.push(cmd)
 	_last_sent_command = cmd
 	input_buffer.text = ""  # anything typed from now on is the next command
-	status_label.text = ("Chain stopped. Sending: " if replaced_chain else "Sending: ") + cmd
+	status_label.text = ("Chain stopped. Sending: " if replaced_chain and not _live_clock else "Sending: ") + cmd
 	_backend.send_player_command(cmd)
 
 
@@ -659,7 +666,8 @@ func _input(event: InputEvent) -> void:
 	# Existing Enter key handling for input
 	if event is InputEventKey and event.pressed:
 		if event.keycode != KEY_ENTER and event.keycode != KEY_KP_ENTER and event.keycode != KEY_ESCAPE \
-				and not event.echo and not _chain_pending_text.is_empty() and not _chain_in_flight:
+				and not event.echo and not _chain_pending_text.is_empty() and not _chain_in_flight \
+				and not _live_clock:
 			if not _chain_paused:
 				_hold_chain("pause")
 			_chain_paused = true
@@ -678,7 +686,7 @@ func _input(event: InputEvent) -> void:
 			if _recall_command(event.keycode == KEY_UP):
 				get_viewport().set_input_as_handled()
 				return
-		if event.keycode == KEY_ESCAPE and not _chain_pending_text.is_empty():
+		if event.keycode == KEY_ESCAPE and not _chain_pending_text.is_empty() and not _live_clock:
 			_stop_chain()
 			get_viewport().set_input_as_handled()
 			return
@@ -932,6 +940,7 @@ func _apply_state_received(state: Dictionary, replay: bool = false) -> void:
 	var arrived_level := str(state.get("level_name", ""))
 	var entered_room := arrived_level != "" and arrived_level != previous_level
 	_current_state = state
+	_live_clock = bool(state.get("live_clock", false))
 	_apply_player_instructions(str(state.get("player_instructions", "")))
 
 	var g: Array = state.get("grid", [])
@@ -1002,19 +1011,22 @@ func _schedule_chain_tick(state: Dictionary) -> void:
 
 ## Waits out the reaction window, then plays the next tick. Any key pauses the chain; it stays
 ## paused until empty Enter (continue now), Enter with a command (replace), or Esc (stop).
+## In a live-clock realm nothing pauses it: the tick is requested even while the player types.
 func _chain_wait(token: int, pending: String, deadline_ms: int) -> void:
 	var shown := ""
 	while token == _chain_token and not _is_run_ended() and input_buffer.is_visible_in_tree():
 		var now := Time.get_ticks_msec()
 		var text := ""
-		if _chain_paused:
+		if _chain_paused and not _live_clock:
 			text = ChainTiming.paused_text(pending)
 		elif now >= deadline_ms:
 			var busy: bool = _backend.has_method("is_turn_busy") and _backend.is_turn_busy()
 			if not busy:
 				_continue_chain_now()
 				return
-			text = ChainTiming.countdown_text(0, pending)
+			text = ChainTiming.live_countdown_text(0) if _live_clock else ChainTiming.countdown_text(0, pending)
+		elif _live_clock:
+			text = ChainTiming.live_countdown_text(deadline_ms - now)
 		else:
 			text = ChainTiming.countdown_text(deadline_ms - now, pending)
 		if text != shown:

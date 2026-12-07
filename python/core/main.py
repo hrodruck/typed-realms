@@ -32,8 +32,10 @@ from core.engine import GameSession, TurnOrchestrator
 from core.engine.tick_chain import (
     create_arrival_client,
     create_tick_router,
-    max_ticks as tick_max_ticks,
-    reaction_window_ms as tick_reaction_window_ms,
+    LIVE_CLOCK_WAIT,
+    live_clock as realm_live_clock,
+    realm_max_ticks,
+    realm_reaction_window_ms,
     background_enabled as tick_background_enabled,
     speculation_enabled as tick_speculation_enabled,
     tick_chain_enabled,
@@ -717,6 +719,7 @@ async def start_session(
         has_lost=flags["has_lost"],
         new_level=result.get("new_level", ""),
     )
+    state.live_clock = realm_live_clock(orchestrator.session.current_level_template())
     state.debug = _drain_debug(orchestrator.debug_calls)
     return state
 
@@ -810,7 +813,8 @@ async def _play_tick(
 
     # Important: the thin client only sends normal game commands here.
     # Meta commands (snapshot, load, status, etc.) are intentionally unavailable.
-    chain = tick_chain_enabled()
+    live = realm_live_clock(orchestrator.session.current_level_template())
+    chain = tick_chain_enabled() or live  # a live-clock realm always plays in ticks
     command = body.command
     tick = 1
     if body.continue_chain:
@@ -894,13 +898,17 @@ async def _play_tick(
     )
     state.debug = _drain_debug(orchestrator.debug_calls)
     if chain:
+        level = orchestrator.session.current_level_template()  # the room after this tick
+        state.live_clock = realm_live_clock(level)
         next_actions = (result.get("next_actions") or "").strip()
-        if next_actions and tick < tick_max_ticks() and not flags["has_ended"]:
+        if not next_actions and state.live_clock:
+            next_actions = LIVE_CLOCK_WAIT  # the world does not wait for the player
+        if next_actions and tick < realm_max_ticks(level) and not flags["has_ended"]:
             entry["chain_pending"] = next_actions
             entry["chain_tick"] = tick
             state.pending_actions = next_actions
             state.chain_tick = tick
-            state.reaction_window_ms = tick_reaction_window_ms()
+            state.reaction_window_ms = realm_reaction_window_ms(level)
             # No speculation after a level transition: the arrival just changed the room.
             if not use_mock and tick_speculation_enabled() and not result.get("new_level"):
                 _start_speculation(session_id, orchestrator, next_actions)
@@ -1125,6 +1133,9 @@ async def hold_chain(
     entry = _find_session(session_id)
     if entry is None:
         raise HTTPException(status_code=404, detail="Unknown session_id")
+    if body.action == "pause" and realm_live_clock(
+            entry["orchestrator"].session.current_level_template()):
+        return {"ok": True, "ignored": "live_clock"}  # the clock of a live-clock realm never pauses
     _disarm_chain_watch(session_id)
     _chain_hold[session_id] = body.action
     if body.action == "stop":
