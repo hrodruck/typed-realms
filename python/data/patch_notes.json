@@ -1,6 +1,13 @@
 {
-	"client_version": "0.5.3",
+	"client_version": "0.5.4",
 	"entries": [
+		{
+			"version": "0.5.4",
+			"date": "2026-12-07",
+			"items": [
+				"Realm picker: Don't Wake the Dragon, Grampa's Clearing and Poems are now marked as prototypes and listed last."
+			]
+		},
 		{
 			"version": "0.5.3",
 			"date": "2026-12-01",

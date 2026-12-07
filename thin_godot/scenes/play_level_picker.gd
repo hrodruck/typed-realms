@@ -34,23 +34,38 @@ const FAINT_TEXT := Color(0.53, 0.55, 0.6, 1)
 const DISPLAY_NAMES := {
 	"00_one_tool": "The One Tool",
 	"01_treasure_dungeon": "Treasure Realm",
-	"02_dont_wake_the_dragon": "Don't Wake the Dragon",
-	"04_grampas_clearing": "Grampa's Clearing",
+	"02_dont_wake_the_dragon": "(prototype) Don't Wake the Dragon",
 	"03_chess": "Chess",
-	"05_poem": "Poems",
+	"04_grampas_clearing": "(prototype) Grampa's Clearing",
+	"05_poem": "(prototype) Poems",
 	"07_hall_of_inspiration": "Hall of Inspiration",
 	"99_level_template": "Scene Template",
 }
 
 ## Order of the published entrypoints in the picker; any other entrypoint follows, alphabetically.
-const PICKER_ORDER := ["00_one_tool", "02_dont_wake_the_dragon", "04_grampas_clearing", "07_hall_of_inspiration", "05_poem", "03_chess", "99_level_template"]
+const PICKER_ORDER := ["00_one_tool", "07_hall_of_inspiration", "03_chess", "99_level_template"]
 
-## Sort for the picker: PICKER_ORDER first, then the rest by name.
+## Prototype realms always come last, in this order.
+const PROTOTYPE_ORDER := ["02_dont_wake_the_dragon", "04_grampas_clearing", "05_poem"]
+
+
+## Sort group: 0 = PICKER_ORDER, 1 = any other entrypoint, 2 = PROTOTYPE_ORDER.
+static func _picker_group(realm: String) -> int:
+	if PICKER_ORDER.has(realm):
+		return 0
+	return 2 if PROTOTYPE_ORDER.has(realm) else 1
+
+
+## Sort for the picker: PICKER_ORDER, then the rest by name, then the prototypes.
 static func picker_before(a: String, b: String) -> bool:
-	var ia := PICKER_ORDER.find(a)
-	var ib := PICKER_ORDER.find(b)
-	if ia >= 0 or ib >= 0:
-		return ib < 0 or (ia >= 0 and ia < ib)
+	var ga := _picker_group(a)
+	var gb := _picker_group(b)
+	if ga != gb:
+		return ga < gb
+	if ga == 0:
+		return PICKER_ORDER.find(a) < PICKER_ORDER.find(b)
+	if ga == 2:
+		return PROTOTYPE_ORDER.find(a) < PROTOTYPE_ORDER.find(b)
 	return a < b
 
 
