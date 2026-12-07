@@ -5,6 +5,8 @@ extends Node2D
 
 const CommandHistory := preload("res://scripts/command_history.gd")
 const ChainTiming := preload("res://scripts/chain_timing.gd")
+const Hotkeys := preload("res://scripts/hotkeys.gd")
+const HotkeysMenu := preload("res://scripts/hotkeys_menu.gd")
 
 @onready var grid_panel: GridPanel = $GridPanel
 @onready var narrative_panel: NarrativePanel = $NarrativePanel
@@ -50,6 +52,14 @@ var _command_history := CommandHistory.new()  # Up/Down in the command box: prom
 var _original_action_rules_text: String = ""  # level PlayerInstructions, shown in the help popup
 var help_button: Button
 var main_menu_button: Button
+# Hotkey prototype: arrows move a target tile, number keys fill the prompt with saved slots.
+var hotkeys_button: Button
+var hotkeys_menu: Control
+var hotkeys = Hotkeys.new()
+var hotkey_hint: Label
+var _hotkey_target := Vector2i(-1, -1)  # arrow-key target tile, (-1, -1): none
+var _hotkey_target_overlay: Control
+var _buffered_enter_text := ""  # Enter pressed while a non-chain request was in flight
 var help_popup: Control
 # Tick-chain mode (server TICK_CHAIN=on): after a tick with pending_actions, wait the reaction
 # window (counted from when the tick is on screen). Any key pauses the chain; it stays paused
@@ -93,6 +103,7 @@ func _ready() -> void:
 	_setup_level_editor()
 	_setup_smart_assistant()
 	_setup_help()
+	_setup_hotkeys()
 	_setup_intro_screen()
 	_setup_play_level_picker()
 
@@ -298,13 +309,28 @@ func _setup_help() -> void:
 	# relative to this node). The hover-description label below it is nudged down to make room.
 	help_button.offset_left = 339.0
 	help_button.offset_top = 143.0
-	help_button.offset_right = 509.0  # Recompute (517..637) and Main menu (645..774) to its right
+	help_button.offset_right = 439.0  # Hotkeys (445..545), Recompute (551..639), Main menu (645..774) to its right
 	help_button.offset_bottom = 191.0
 	if action_rules_label:
 		action_rules_label.offset_top = 199.0
 	help_button.visible = false
 	help_button.pressed.connect(func(): help_popup.open())
 	add_child(help_button)
+
+	# Hotkeys sits between Help (339..439) and Recompute (551..639); Main menu stays at 645..774.
+	hotkeys_button = Button.new()
+	hotkeys_button.name = "HotkeysButton"
+	hotkeys_button.text = "Hotkeys"
+	hotkeys_button.tooltip_text = "Arrow keys and number slots for the prompt"
+	hotkeys_button.focus_mode = Control.FOCUS_NONE
+	hotkeys_button.add_theme_font_size_override("font_size", 22)
+	hotkeys_button.offset_left = 445.0
+	hotkeys_button.offset_top = help_button.offset_top
+	hotkeys_button.offset_right = 545.0
+	hotkeys_button.offset_bottom = help_button.offset_bottom
+	hotkeys_button.visible = false
+	hotkeys_button.pressed.connect(_open_hotkeys_menu)
+	add_child(hotkeys_button)
 
 	# Back to the main screen without ending the run: "Continue run" brings it back.
 	main_menu_button = Button.new()
@@ -329,9 +355,9 @@ func _setup_help() -> void:
 		recompute_button.focus_mode = Control.FOCUS_NONE
 		recompute_button.custom_minimum_size = Vector2.ZERO
 		recompute_button.add_theme_font_size_override("font_size", 18)
-		recompute_button.offset_left = 517.0
+		recompute_button.offset_left = 551.0
 		recompute_button.offset_top = help_button.offset_top
-		recompute_button.offset_right = 637.0
+		recompute_button.offset_right = 639.0
 		recompute_button.offset_bottom = help_button.offset_bottom
 
 
@@ -486,6 +512,13 @@ func _hide_game_ui() -> void:
 		help_button.visible = false
 	if main_menu_button:
 		main_menu_button.visible = false
+	if hotkeys_button:
+		hotkeys_button.visible = false
+	if hotkey_hint:
+		hotkey_hint.visible = false
+	if hotkeys_menu:
+		hotkeys_menu.close_menu()
+	_clear_hotkey_target()
 	if help_popup:
 		help_popup.visible = false
 
@@ -506,6 +539,11 @@ func _show_game_ui() -> void:
 		help_button.visible = true
 	if main_menu_button:
 		main_menu_button.visible = true
+	if hotkeys_button:
+		hotkeys_button.visible = true
+	if hotkey_hint:
+		hotkey_hint.visible = true
+		_refresh_hotkey_hint()
 	_update_recompute_button()
 
 	var busy := false
@@ -542,7 +580,8 @@ func _submit_command() -> void:
 			status_label.text = ("Next move: " if _live_clock else "Chain stopped. Sending after this tick: ") \
 					+ ChainTiming.short_pending(cmd)
 			return
-		status_label.text = "Please wait — request in progress..."
+		_buffered_enter_text = cmd  # latest Enter wins; sent when the request lands
+		status_label.text = "Please wait — request in progress... Will send: " + ChainTiming.short_pending(cmd)
 		return
 	var replaced_chain := not _chain_pending_text.is_empty()
 	_chain_token += 1
@@ -598,6 +637,7 @@ func _on_error(message: String) -> void:
 	_chain_pending_text = ""
 	_chain_paused = false
 	_queued_command = ""
+	_buffered_enter_text = ""
 	if input_buffer.text.is_empty() and not _last_sent_command.is_empty():
 		input_buffer.text = _last_sent_command  # nothing was played: keep it to retry
 	_stop_status_pulse()
@@ -672,6 +712,9 @@ func _on_sprite_loaded(object_name: String, size: int, image: Image) -> void:
 func _input(event: InputEvent) -> void:
 	# Existing Enter key handling for input
 	if event is InputEventKey and event.pressed:
+		if _handle_hotkey(event):
+			get_viewport().set_input_as_handled()
+			return
 		if event.keycode != KEY_ENTER and event.keycode != KEY_KP_ENTER and event.keycode != KEY_ESCAPE \
 				and not event.echo and not _chain_pending_text.is_empty() and not _chain_in_flight \
 				and not _live_clock:
@@ -993,6 +1036,8 @@ func _apply_state_received(state: Dictionary, replay: bool = false) -> void:
 		_send_queued_command()
 	else:
 		_schedule_chain_tick(state)
+	if _queued_command.is_empty():
+		_flush_buffered_enter()
 
 	# Pre-request high-res sprites for hover (deduped in BackendClient.fetch_sprite).
 	_prefetch_highres_sprites(state)
@@ -1312,3 +1357,168 @@ func _clear_hover() -> void:
 	_last_hovered_cell = Vector2i(-1, -1)
 	_set_hover_image(null)
 	# _set_hover_image already restores the action rules text
+
+
+# --- Hotkey prototype -------------------------------------------------------------------
+
+func _setup_hotkeys() -> void:
+	hotkeys.load_slots()
+	# Target highlight: a second outline on the grid, distinct from the clicked-tile selection.
+	if grid_panel:
+		_hotkey_target_overlay = Control.new()
+		_hotkey_target_overlay.name = "HotkeyTargetOverlay"
+		_hotkey_target_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_hotkey_target_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+		_hotkey_target_overlay.draw.connect(_draw_hotkey_target)
+		grid_panel.add_child(_hotkey_target_overlay)
+	# Hint strip just under the prompt bar.
+	hotkey_hint = Label.new()
+	hotkey_hint.name = "HotkeyHint"
+	hotkey_hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hotkey_hint.offset_left = input_buffer.offset_left
+	hotkey_hint.offset_top = input_buffer.offset_bottom + 2.0
+	hotkey_hint.offset_right = input_buffer.offset_right
+	hotkey_hint.offset_bottom = input_buffer.offset_bottom + 30.0
+	hotkey_hint.clip_text = true
+	hotkey_hint.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	hotkey_hint.add_theme_font_size_override("font_size", 16)
+	hotkey_hint.add_theme_color_override("font_color", Color(0.85, 0.8, 0.65))
+	hotkey_hint.visible = false
+	add_child(hotkey_hint)
+	_refresh_hotkey_hint()
+	input_buffer.text_changed.connect(_on_prompt_text_changed_hotkeys)
+
+	var canvas := get_node_or_null("UICanvas")
+	if canvas:
+		hotkeys_menu = HotkeysMenu.new()
+		hotkeys_menu.setup(hotkeys)
+		canvas.add_child(hotkeys_menu)
+		hotkeys_menu.saved.connect(_refresh_hotkey_hint)
+
+
+func _open_hotkeys_menu() -> void:
+	if hotkeys_menu:
+		hotkeys_menu.open()
+
+
+func _refresh_hotkey_hint() -> void:
+	if hotkey_hint:
+		hotkey_hint.text = hotkeys.hint_text()
+
+
+func _draw_hotkey_target() -> void:
+	if _hotkey_target.x < 0:
+		return
+	var rect := _grid_draw_rect()
+	var dims := _grid_dims()
+	if rect.size.x <= 0.0 or _hotkey_target.x >= dims.x or _hotkey_target.y >= dims.y:
+		return
+	var cell_size := rect.size / Vector2(dims)
+	var r := Rect2(rect.position + Vector2(_hotkey_target) * cell_size, cell_size)
+	_hotkey_target_overlay.draw_rect(r.grow(-4.0), Color(0.35, 0.85, 1.0), false, 3.0)
+
+
+func _set_hotkey_target(cell: Vector2i) -> void:
+	_hotkey_target = cell
+	if _hotkey_target_overlay:
+		_hotkey_target_overlay.queue_redraw()
+
+
+func _clear_hotkey_target() -> void:
+	_set_hotkey_target(Vector2i(-1, -1))
+
+
+## The target stays only while the bar still shows its coordinate.
+func _on_prompt_text_changed_hotkeys() -> void:
+	if _hotkey_target.x < 0:
+		return
+	if input_buffer.text.strip_edges() != Hotkeys.coordinate_text(_hotkey_target):
+		_clear_hotkey_target()
+
+
+func _hotkeys_menu_open() -> bool:
+	return hotkeys_menu != null and hotkeys_menu.visible
+
+
+## Another text field (editor, assistant, a menu field) has focus and holds text.
+func _other_text_field_has_content() -> bool:
+	var focus := get_viewport().gui_get_focus_owner()
+	if focus == null or focus == input_buffer:
+		return false
+	if focus is LineEdit or focus is TextEdit:
+		return not str(focus.text).is_empty()
+	return false
+
+
+func _hotkeys_blocked() -> bool:
+	if not input_buffer.is_visible_in_tree() or _is_run_ended():
+		return true
+	if _hotkeys_menu_open():
+		return true
+	if help_popup and help_popup.visible:
+		return true
+	return _other_text_field_has_content()
+
+
+## Returns true when the key was used as a hotkey.
+func _handle_hotkey(event: InputEventKey) -> bool:
+	if event.echo or not event.pressed:
+		return false
+	if event.ctrl_pressed or event.alt_pressed or event.meta_pressed or event.shift_pressed:
+		return false
+	if _hotkeys_menu_open() and event.keycode == KEY_ESCAPE:
+		hotkeys_menu.close_menu()
+		return true
+	if _hotkeys_blocked():
+		return false
+	var bar := input_buffer.text
+	var delta := Hotkeys.arrow_delta(event.keycode)
+	if delta != Vector2i.ZERO:
+		if not Hotkeys.arrows_allowed(bar):
+			return false
+		# Continue from the active target, or from a coordinate already in the bar (e.g. a tile
+		# click); with neither, the first press puts the target on the player's tile.
+		var current := _hotkey_target
+		if current.x >= 0 and bar.strip_edges() != Hotkeys.coordinate_text(current):
+			current = Vector2i(-1, -1)
+		if current.x < 0:
+			current = Hotkeys.parse_coordinate(bar)
+		var target := Hotkeys.next_target(current, Hotkeys.find_player(_current_state.get("grid", [])), delta, _grid_dims())
+		if target.x < 0:
+			return false
+		input_buffer.text = Hotkeys.coordinate_text(target)
+		input_buffer.set_caret_line(0)
+		input_buffer.set_caret_column(input_buffer.get_line(0).length())
+		_set_hotkey_target(target)
+		input_buffer.grab_focus()
+		return true
+	var slot := Hotkeys.digit_slot(event.keycode)
+	if slot > 0:
+		var text: String = hotkeys.slot_text(slot).strip_edges()
+		if text.is_empty() or not hotkeys.numbers_allowed(bar):
+			return false
+		input_buffer.text = text
+		input_buffer.set_caret_line(input_buffer.get_line_count() - 1)
+		input_buffer.set_caret_column(input_buffer.get_line(input_buffer.get_line_count() - 1).length())
+		_clear_hotkey_target()
+		input_buffer.grab_focus()
+		return true
+	if event.keycode == KEY_ESCAPE and _hotkey_target.x >= 0:
+		if bar.strip_edges() == Hotkeys.coordinate_text(_hotkey_target):
+			input_buffer.text = ""
+		_clear_hotkey_target()
+		return true
+	return false
+
+
+## Enter pressed while a request was in flight (not a chain tick): send it once input is free.
+func _flush_buffered_enter() -> void:
+	if _buffered_enter_text.is_empty():
+		return
+	if _backend and _backend.has_method("is_turn_busy") and _backend.is_turn_busy():
+		return
+	var text := _buffered_enter_text
+	_buffered_enter_text = ""
+	if input_buffer.text.strip_edges() != text:
+		return  # the player changed the prompt meanwhile: keep what they typed
+	_submit_command()

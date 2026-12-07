@@ -1,0 +1,101 @@
+extends SceneTree
+
+## Headless test: hotkey prototype logic (coordinate text, when arrows/numbers act, target
+## movement, hint text) and arrow/number keys filling the prompt bar on the play screen.
+##   godot --headless --path thin_godot --script res://tests/test_hotkeys.gd
+
+const Hotkeys := preload("res://scripts/hotkeys.gd")
+
+var _failures := 0
+
+
+func _check(cond: bool, what: String) -> void:
+	if not cond:
+		_failures += 1
+		printerr("FAIL: " + what)
+
+
+func _key(code: int, echo: bool = false) -> InputEventKey:
+	var e := InputEventKey.new()
+	e.keycode = code
+	e.pressed = true
+	e.echo = echo
+	return e
+
+
+func _initialize() -> void:
+	var hk = Hotkeys.new()
+	hk.desktop_path = "user://test_hotkeys.json"
+	hk.web_key = "pw_hotkeys_test"
+
+	_check(Hotkeys.coordinate_text(Vector2i(0, 9)) == "Row: 9, Column: 0", "coordinate matches tile click form")
+	_check(Hotkeys.parse_coordinate("Row: 3, Column: 5") == Vector2i(5, 3), "parse coordinate")
+	_check(Hotkeys.parse_coordinate("I walk to Row: 3, Column: 5").x < 0, "sentence is not a bare coordinate")
+
+	_check(Hotkeys.arrows_allowed(""), "arrows on empty bar")
+	_check(Hotkeys.arrows_allowed("Row: 1, Column: 2"), "arrows on a coordinate")
+	_check(not Hotkeys.arrows_allowed("look"), "arrows not on typed text")
+	_check(hk.numbers_allowed(""), "numbers on empty bar")
+	_check(hk.numbers_allowed("Row: 1, Column: 2"), "numbers on a coordinate")
+	_check(hk.numbers_allowed("Look around"), "numbers on another slot's text")
+	_check(not hk.numbers_allowed("look"), "numbers not on typed text")
+
+	var dims := Vector2i(9, 9)
+	var player := Vector2i(4, 7)
+	_check(Hotkeys.next_target(Vector2i(-1, -1), player, Vector2i(0, -1), dims) == player, "first arrow: target on player")
+	_check(Hotkeys.next_target(player, player, Vector2i(0, -1), dims) == Vector2i(4, 6), "next arrow moves")
+	_check(Hotkeys.next_target(Vector2i(0, 0), player, Vector2i(-1, -1), dims) == Vector2i(0, 0), "clamped to grid")
+
+	_check(Hotkeys.find_player([["Moss", "Moss;PlayerBody"]]) == Vector2i(1, 0), "find player")
+	_check(hk.hint_text() == "↑↓←→ move · 1 Attack the nearest creature · 2 Dodge away from the nearest threat · 3 Hide in the nearest cover · 4 Look around", "hint text")
+
+	hk.slots[4] = "Wait"
+	hk.save_slots()
+	var again = Hotkeys.new()
+	again.desktop_path = hk.desktop_path
+	again.load_slots()
+	_check(again.slot_text(5) == "Wait", "slots persist")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(hk.desktop_path))
+
+	# Play screen.
+	var main = load("res://scenes/main.tscn").instantiate()
+	root.add_child(main)
+	await process_frame
+	main._show_game_ui()
+	var grid: Array = []
+	for y in range(9):
+		var row: Array = []
+		for x in range(9):
+			row.append("Moss")
+		grid.append(row)
+	grid[7][4] = "Moss;PlayerBody"
+	main._current_state = {"grid": grid, "level_name": "hk", "objects": {}}
+	main.hotkeys.slots = Hotkeys.DEFAULT_SLOTS.duplicate()
+	main.input_buffer.text = ""
+
+	main._input(_key(KEY_UP))
+	_check(main.input_buffer.text == "Row: 7, Column: 4", "first Up puts player coordinate: " + main.input_buffer.text)
+	main._input(_key(KEY_RIGHT))
+	_check(main.input_buffer.text == "Row: 7, Column: 5", "Right moves target: " + main.input_buffer.text)
+	main._input(_key(KEY_RIGHT, true))
+	_check(main.input_buffer.text == "Row: 7, Column: 5", "echo ignored")
+	main._input(_key(KEY_2))
+	_check(main.input_buffer.text == "Dodge away from the nearest threat", "2 fills slot 2: " + main.input_buffer.text)
+	main._input(_key(KEY_1))
+	_check(main.input_buffer.text == "Attack the nearest creature", "1 swaps to slot 1: " + main.input_buffer.text)
+	main._input(_key(KEY_5))
+	_check(main.input_buffer.text == "Attack the nearest creature", "empty slot ignored")
+	main.input_buffer.text = "hello"
+	_check(not main._handle_hotkey(_key(KEY_3)), "digit on typed text is not a hotkey")
+	_check(not main._handle_hotkey(_key(KEY_LEFT)), "arrow on typed text is not a hotkey")
+	main.input_buffer.text = "Row: 2, Column: 2"
+	main._input(_key(KEY_DOWN))
+	_check(main.input_buffer.text == "Row: 3, Column: 2", "arrow continues from a coordinate in the bar: " + main.input_buffer.text)
+	main._input(_key(KEY_ESCAPE))
+	_check(main.input_buffer.text.is_empty() and main._hotkey_target.x < 0, "Esc clears target and bar")
+
+	if _failures == 0:
+		print("test_hotkeys: OK")
+	else:
+		printerr("test_hotkeys: %d failure(s)" % _failures)
+	quit(1 if _failures > 0 else 0)
