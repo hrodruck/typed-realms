@@ -51,6 +51,12 @@
       "state": "a hollow red square marking a tile the Stag is about to hit",
       "sprite_description": "thin hollow red square outline, empty transparent center"
     },
+    "TickCount": {
+      "z_index": 0,
+      "in_grid": false,
+      "state": "tick 0",
+      "sprite_description": ""
+    },
     "Inventory": {
       "z_index": 0,
       "in_grid": false,
@@ -183,7 +189,8 @@
     "StagStalking": "While Stalking, the Stag paces up to 2 tiles, keeping about 3 tiles from where it believes the player is, then turns toward that tile and lowers its antlers. Its phase becomes Lowered, and its charge goal is the tile where it believes the player is.",
     "StagTell": "When the Stag lowers its antlers, Player View says it turns toward its target, lowers its antlers and paws the ground. StagGoal appears on its charge goal.",
     "StagCharge": "The tick after it lowers its antlers, the Stag charges along a Manhattan path through StagGoal and keeps going straight in the same direction, 5 tiles in all, unless something solid stops it first. Then it stops on the tile before that thing. The charge strikes every tile on its path, with no roll: 3 damage to the player there. Then StagGoal is removed.",
-    "StagTrample": "The Moss on every tile the Stag charged over stays trampled: flattened dark green moss and churned dirt.",
+    "StagTrample": "The Moss on every tile the Stag charged over or slammed becomes trampled: flattened dark green moss and churned dirt. Give that tile its own object (SplitObjects) whose state records the tick, like \"trampled at tick N\", using the tick in TickCount.",
+    "MossRegrowth": "TickCount keeps the tick number. Each tick, add 1 to it. A trampled tile returns to normal moss 8 ticks after the tick in its state: swap its trampled object back to Moss in Grid Delta. If it is trampled again before then, record the new tick.",
     "StagStuck": "A charge that ends against the Oak or a Stone drives the antlers in: the Stag is Stuck for 2 ticks. It cannot move or attack, and attacks against it hit automatically. Then it tears free and goes back to Stalking.",
     "StagWinded": "A charge that ends against the Bramble only scratches it: the Stag is Winded for 1 tick, shaking off thorns. It does not attack, and attacks against it roll as usual. Then it goes back to Stalking.",
     "StagRear": "When the player is next to the Stag while it is Stalking and the Stag knows where the player is, it rears up on its hind legs instead of lowering its antlers, and Player View says so. StagGoal appears on every touching tile that is not solid. The next tick it slams down on every tile around it, with no roll: 2 damage to the player there. Then StagGoal is removed and it goes back to Stalking.",
