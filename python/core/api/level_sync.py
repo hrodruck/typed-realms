@@ -19,9 +19,10 @@ def level_record(body: LevelApplyRequest, behaviors: dict) -> dict[str, Any]:
     """The level dict stored by register, sync, and apply.
 
     Glossary and RuleContracts travel with the level. An older client that
-    omits them stores empty objects.
+    omits them stores empty objects. The live-clock keys travel too, or applying a
+    live-clock realm from the editor would turn its clock off.
     """
-    return {
+    record = {
         "level_name": body.level_name,
         "Behaviors": behaviors,
         "Objects": body.Objects,
@@ -32,6 +33,12 @@ def level_record(body: LevelApplyRequest, behaviors: dict) -> dict[str, Any]:
         "Glossary": body.Glossary or {},
         "RuleContracts": body.RuleContracts or {},
     }
+    # Live-clock keys (LiveClock, ReactionWindowMs, MaxTicks) only when the realm sets them.
+    for key in ("LiveClock", "ReactionWindowMs", "MaxTicks"):
+        value = getattr(body, key, None)
+        if value is not None:
+            record[key] = value
+    return record
 
 
 def register_library_levels(

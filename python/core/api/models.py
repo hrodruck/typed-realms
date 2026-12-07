@@ -126,6 +126,10 @@ class LevelSnapshotResponse(BaseModel):
     # Prompt-as-code program. Empty on levels that have no glossary.
     Glossary: Dict[str, Any] = Field(default_factory=dict)
     RuleContracts: Dict[str, Any] = Field(default_factory=dict)
+    # Live-clock realms (see engine.tick_chain). Only present when the realm sets them.
+    LiveClock: Optional[bool] = None
+    ReactionWindowMs: Optional[int] = None
+    MaxTicks: Optional[int] = None
 
 
 class LevelApplyRequest(BaseModel):
@@ -145,6 +149,10 @@ class LevelApplyRequest(BaseModel):
     # Kept on editor save. Levels without a program send empty objects.
     Glossary: Dict[str, Any] = Field(default_factory=dict)
     RuleContracts: Dict[str, Any] = Field(default_factory=dict)
+    # Live-clock realm keys travel with the level, or an editor save would drop them.
+    LiveClock: Optional[bool] = None
+    ReactionWindowMs: Optional[int] = None
+    MaxTicks: Optional[int] = None
 
 
 class LevelCatalogEntry(BaseModel):

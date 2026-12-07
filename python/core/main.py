@@ -1538,7 +1538,8 @@ def _require_game_token(
         raise HTTPException(status_code=401, detail="Invalid client token")
 
 
-@app.get("/sessions/{session_id}/level-snapshot", response_model=LevelSnapshotResponse)
+@app.get("/sessions/{session_id}/level-snapshot", response_model=LevelSnapshotResponse,
+         response_model_exclude_none=True)
 async def get_level_snapshot(
     session_id: str,
     x_game_token: str | None = None,
