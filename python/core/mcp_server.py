@@ -161,7 +161,7 @@ def build_mcp_server(
         """Run the level editor's structural checks, the dungeon rules and the content-safety check.
 
         `levels` ({name: level}) are your other levels, counted with the published ones for the
-        dungeon rules (at most 10 linked levels, one entry level). Returns {"ok": true} or
+        dungeon rules (at most 30 linked levels, one entry level). Returns {"ok": true} or
         {"ok": false, "error": kind, "message": why}. The safety check counts toward the shared quota.
         """
         if _too_large(level):
@@ -195,7 +195,7 @@ def build_mcp_server(
     ) -> dict[str, Any]:
         """Apply a patch ({"ops": [...]}, see level_format_guide) to a copy of your level and check it.
 
-        `levels` ({name: level}) are your other levels, for the dungeon rules (at most 10 linked
+        `levels` ({name: level}) are your other levels, for the dungeon rules (at most 30 linked
         levels, one entry level). Patches cannot change Entrypoint. Returns {"ok": true, "level":
         patched level, "summary": one line} or {"ok": false, "error": kind, "message": why}. Nothing
         is saved on the server. The safety check counts toward the shared daily quota.

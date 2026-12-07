@@ -5,6 +5,16 @@
 			"version": "0.5.4",
 			"date": "2026-12-07",
 			"items": [
+				"Grampa's Clearing has been moved to the archive and no longer appears in the realm picker.",
+				"Bramble Hollow: you can hide in cover. You roll once; a creature that cannot see you looks for you each tick against that roll, and believes you are still where it last saw you.",
+				"Bramble Hollow: when the stag rears, hollow red squares now mark every tile around it that it is about to slam.",
+				"You can now try to climb or stand atop a creature.",
+				"Recompute now replays a tick correctly in realms that play in ticks: the queued actions and the clock carry on as they would have.",
+				"Bramble Hollow: no Recompute button here, the stag doesn't let you undo a hit. Trampled moss also stays dark green.",
+				"Bramble Hollow: a hollow red square now marks where the stag is aiming its charge. The charge always runs 5 tiles, so it overshoots the mark: step aside and it can crash into the oak or a stone.",
+				"Bramble Hollow: you now have about twice as long to answer the stag each tick, and the moss looks darker. The stag now turns to face you and paws the ground in front of it before it charges up to 5 tiles at you, and its charge leaves a trampled trail.",
+				"Bramble Hollow: the world now keeps moving after your first command even when you open the realm in the Scene Editor and save it. Before, saving dropped its live clock and the fight stopped after one command.",
+				"New prototype realm: Bramble Hollow. Fight the Bramble Stag in one small hollow. This realm does not wait for you: after your first command the stag acts every few seconds whether you type or not, and there is no pause. When it lowers its antlers, a charge is coming. Look closely to see which way.",
 				"Realm picker: Don't Wake the Dragon, Grampa's Clearing and Poems are now marked as prototypes and listed last."
 			]
 		},
@@ -12,6 +22,13 @@
 			"version": "0.5.3",
 			"date": "2026-12-01",
 			"items": [
+				"Grampa's Clearing: looking at a thing now reads as a short, plain description, without art-direction wording. Ground still looks soft and muted, and the path is still plain trampled earth. New sprites of a single object are drawn from a three-quarter top-down view; terrain still fills the whole tile.",
+				"Walking to something around obstacles now keeps its planned route from tick to tick instead of going back and forth. In Grampa's Clearing you now arrive on the side you came from, and Grampa's hints point plainly to each hidden gem.",
+				"Patch notes now come from the server. The Debug panel is back and shows only your own run: each model call's prompt, reply and reasoning, kept in your browser. It can reveal hidden details of a realm.",
+				"Grampa's Clearing: the spellbook is gone. Your birthday present is a gem etched with one concept, and Grampa hid four more around the farm for an egg hunt. To cast, argue how the gem's concept connects to what you want; the closer the link, the faster the spell. Big spells take several ticks of concentration, with a countdown, and use the gem's charges; a gem recharges next to what it stands for.",
+				"Grampa's Clearing art: ground tiles (grass, dirt, planks, water) are now plain, muted textures that fit together edge to edge, the path no longer points north-south, and props and cabin pieces are single items on top.",
+				"New sprites are no longer generated with vibrant colors.",
+				"New realm: Grampa's Clearing. You live with Grampa in a small house in the middle of the forest. Wander ten open scenes of farm and woods, talk to Grampa, and play with whatever you find. There is nothing to win.",
 				"Don't Wake the Dragon: the dragon's habits are now separate, precise rules that don't pull against each other.",
 				"Don't Wake the Dragon: the dragon now stirs twice, plainly, before it wakes. Whoever wears the crown, even an angry dragon bows to them. Leaving with no treasure is a loss. Clever plans the realm did not foresee get a fair chance. A move that would end the game is always judged by the stronger model. Anything the dragon eats is now really gone.",
 				"New realm: Don't Wake the Dragon. A dragon sleeps on its gold. Take some and sneak out, or find another way. Every ending has a name.",

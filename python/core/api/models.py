@@ -77,9 +77,17 @@ class RenderState(BaseModel):
     pending_actions: str = ""
     chain_tick: int = 0
     reaction_window_ms: int = 0
+    # The realm's clock does not wait for the player (LiveClock realms): typing does not hold
+    # the chain and there is no pause; the client keeps asking for ticks after each window.
+    live_clock: bool = False
+    # False in realms without Recompute ("Recompute": false): the client hides the button.
+    recompute_enabled: bool = True
     # Ticks the server played in the background while the client was away (hidden tab), oldest
     # first; the state itself is the newest. Earlier states only, each as a plain RenderState dict.
     missed_ticks: list[dict[str, Any]] = Field(default_factory=list)
+    # This player's own model calls for the turn (prompt, reply, model, timings), for the
+    # client's debug panel. Empty when PLAYER_DEBUG=off.
+    debug: list[dict[str, Any]] = Field(default_factory=list)
 
     # Internal/debug only — thin client should ignore these for display
     level_name: Optional[str] = None
@@ -117,6 +125,14 @@ class LevelSnapshotResponse(BaseModel):
     InitialMessage: str = ""
     PlayerInstructions: str = ""
     Entrypoint: bool = False
+    # Prompt-as-code program. Empty on levels that have no glossary.
+    Glossary: Dict[str, Any] = Field(default_factory=dict)
+    RuleContracts: Dict[str, Any] = Field(default_factory=dict)
+    # Live-clock realms (see engine.tick_chain). Only present when the realm sets them.
+    LiveClock: Optional[bool] = None
+    ReactionWindowMs: Optional[int] = None
+    MaxTicks: Optional[int] = None
+    Recompute: Optional[bool] = None
 
 
 class LevelApplyRequest(BaseModel):
@@ -133,6 +149,14 @@ class LevelApplyRequest(BaseModel):
     InitialMessage: str = Field(default="", max_length=2048)
     PlayerInstructions: str = Field(default="", max_length=2048)
     Entrypoint: bool = False
+    # Kept on editor save. Levels without a program send empty objects.
+    Glossary: Dict[str, Any] = Field(default_factory=dict)
+    RuleContracts: Dict[str, Any] = Field(default_factory=dict)
+    # Live-clock and Recompute realm keys travel with the level, or an editor save would drop them.
+    LiveClock: Optional[bool] = None
+    ReactionWindowMs: Optional[int] = None
+    MaxTicks: Optional[int] = None
+    Recompute: Optional[bool] = None
 
 
 class LevelCatalogEntry(BaseModel):
@@ -194,28 +218,6 @@ class LevelValidateResponse(BaseModel):
     """Behaviors passed structural and content checks."""
 
     approved: bool = True
-
-
-class LlmTurnEntry(BaseModel):
-    """One simulator turn for the thin-client debug viewer."""
-
-    index: int
-    turn_number: int
-    command: str
-    kind: str
-    response_body: str
-    latency_ms: Optional[float] = None
-    # Tick-chain routing: null on ordinary (non-chain) turns.
-    escalated: Optional[bool] = None
-    model: Optional[str] = None  # model that resolved the tick (router or solver id)
-    router_ms: Optional[float] = None
-
-
-class LlmTurnLogResponse(BaseModel):
-    """Per-turn inner simulator responses (between <response> tags, tags omitted)."""
-
-    session_id: str
-    turns: List[LlmTurnEntry] = Field(default_factory=list)
 
 
 class ErrorResponse(BaseModel):

@@ -23,7 +23,6 @@ This document defines the JSON contract between the **Python Core** (`prompt-war
 | POST   | `/sessions/{id}/command`                  | Send player command (normal game input only) |
 | POST   | `/sessions/{id}/recompute`                | Re-run the last command from backup          |
 | GET    | `/sessions/{id}/state`                    | Get current renderable state                 |
-| GET    | `/sessions/{id}/debug/llm-turns`          | Per-turn inner simulator response bodies (debug UI) |
 | GET    | `/sessions/{id}/placeholder_image` (or similar) | Placeholder image endpoint (see below)   |
 
 **Important (Thin Client Constraints)**:

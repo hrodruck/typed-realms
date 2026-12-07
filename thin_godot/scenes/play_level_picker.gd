@@ -36,9 +36,9 @@ const DISPLAY_NAMES := {
 	"01_treasure_dungeon": "Treasure Realm",
 	"02_dont_wake_the_dragon": "(prototype) Don't Wake the Dragon",
 	"03_chess": "Chess",
-	"04_grampas_clearing": "(prototype) Grampa's Clearing",
 	"05_poem": "(prototype) Poems",
 	"07_hall_of_inspiration": "Hall of Inspiration",
+	"08_bramble_hollow": "(prototype) Bramble Hollow",
 	"99_level_template": "Scene Template",
 }
 
@@ -46,7 +46,7 @@ const DISPLAY_NAMES := {
 const PICKER_ORDER := ["00_one_tool", "07_hall_of_inspiration", "03_chess", "99_level_template"]
 
 ## Prototype realms always come last, in this order.
-const PROTOTYPE_ORDER := ["02_dont_wake_the_dragon", "04_grampas_clearing", "05_poem"]
+const PROTOTYPE_ORDER := ["02_dont_wake_the_dragon", "05_poem", "08_bramble_hollow"]
 
 
 ## Sort group: 0 = PICKER_ORDER, 1 = any other entrypoint, 2 = PROTOTYPE_ORDER.
@@ -121,6 +121,9 @@ func _ready() -> void:
 	if _backend and _backend.has_signal("catalog_received"):
 		if not _backend.catalog_received.is_connected(_on_catalog_received):
 			_backend.catalog_received.connect(_on_catalog_received)
+	if _backend and _backend.has_signal("patch_notes_received"):
+		if not _backend.patch_notes_received.is_connected(_on_patch_notes_received):
+			_backend.patch_notes_received.connect(_on_patch_notes_received)
 	_build_start_view()
 	hide()
 	LevelLibrary.migrate_from_legacy_draft()
@@ -134,6 +137,8 @@ func open_picker() -> void:
 	_refresh_options()
 	if _backend and _backend.has_method("fetch_levels_catalog"):
 		_backend.fetch_levels_catalog()
+	if _backend and _backend.has_method("fetch_patch_notes"):
+		_backend.fetch_patch_notes()
 	show()
 	_apply_layout()
 
@@ -328,8 +333,18 @@ func _build_patch_notes_panel() -> Control:
 	return patch_notes_panel
 
 
+## The notes come from the server (BackendClient.fetch_patch_notes); until they arrive, or when
+## the server cannot be reached, the copy from the last successful fetch is shown.
 func _populate_patch_notes() -> void:
-	var data := PatchNotes.load_data()
+	show_patch_notes(PatchNotes.load_data())
+
+
+func _on_patch_notes_received(data: Dictionary) -> void:
+	show_patch_notes(PatchNotes.parse(data))
+
+
+## Show parsed notes ({client_version, entries}); with no entries, a short unavailable line.
+func show_patch_notes(data: Dictionary) -> void:
 	var ver := str(data.get("client_version", "")).strip_edges()
 	if client_version_label:
 		client_version_label.text = "v%s" % ver if not ver.is_empty() else ""
@@ -339,6 +354,13 @@ func _populate_patch_notes() -> void:
 		return
 	for child in list.get_children():
 		child.queue_free()
+	if (data.get("entries", []) as Array).is_empty():
+		var none := Label.new()
+		none.text = "Patch notes are not available right now."
+		none.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		none.add_theme_color_override("font_color", FAINT_TEXT)
+		list.add_child(none)
+		return
 	var index := 0
 	for entry in data.get("entries", []):
 		if index > 0:

@@ -32,8 +32,11 @@ from core.engine import GameSession, TurnOrchestrator
 from core.engine.tick_chain import (
     create_arrival_client,
     create_tick_router,
-    max_ticks as tick_max_ticks,
-    reaction_window_ms as tick_reaction_window_ms,
+    LIVE_CLOCK_WAIT,
+    live_clock as realm_live_clock,
+    realm_max_ticks,
+    realm_reaction_window_ms,
+    recompute_enabled as realm_recompute_enabled,
     background_enabled as tick_background_enabled,
     speculation_enabled as tick_speculation_enabled,
     tick_chain_enabled,
@@ -56,18 +59,17 @@ from .api import (
     LevelApplyRequest,
     LevelValidateRequest,
     LevelValidateResponse,
-    LlmTurnLogResponse,
-    LlmTurnEntry,
     LevelCatalogResponse,
     LevelCatalogEntry,
     LevelSyncRequest,
     LevelSyncResponse,
     LevelRegisterResponse,
 )
-from core.parser import ResponseParser
 from .api.behaviors_validation import BehaviorsValidationError, validate_behaviors_dict
 from .api.level_validation import LevelStructureError, validate_level_structure
-from .api.level_sync import register_library_levels
+from .api.level_sync import level_record, register_library_levels
+from .api.patch_notes import load_patch_notes
+from core.engine.player_debug import drain as _drain_debug
 from .api.session_store import SessionStore, restore_into as _session_store_restore
 from .api.models import PlayFromStartRequest, PlayFromStartResponse
 from core.levels.dungeon import (
@@ -459,70 +461,6 @@ def _run_flags_from_entry(entry: Dict[str, Any]) -> Dict[str, bool]:
     }
 
 
-_response_parser = ResponseParser()
-
-
-def _routing_debug_fields(result: Dict[str, Any] | None) -> Dict[str, Any]:
-    """escalated/model/router_ms for the debug log; all null when the turn was not routed."""
-    route = (result or {}).get("tick_route")
-    if route not in ("simple", "escalated"):
-        return {"escalated": None, "model": None, "router_ms": None}
-    model = result.get("tick_model") or None
-    return {
-        "escalated": route == "escalated",
-        "model": str(model) if model else None,
-        "router_ms": result.get("router_ms"),
-    }
-
-
-def _append_llm_turn_log(
-    entry: Dict[str, Any],
-    *,
-    command: str,
-    kind: str,
-    simulator_response: str,
-    latency_ms: float | None = None,
-    result: Dict[str, Any] | None = None,
-) -> None:
-    """Record inner <response> body for the thin-client debug viewer."""
-    log: list = entry.setdefault("llm_turn_log", [])
-    log.append(
-        {
-            "index": len(log),
-            "turn_number": int(entry.get("turn", 0)),
-            "command": command,
-            "kind": kind,
-            "response_body": _response_parser.extract_response_body(simulator_response or ""),
-            "latency_ms": latency_ms,
-            **_routing_debug_fields(result),
-        }
-    )
-
-
-def _append_arrival_log(entry: Dict[str, Any], result: Dict[str, Any] | None) -> None:
-    """Log a level transition's arrival call (kind "arrival") right after its turn."""
-    arrival = (result or {}).get("arrival")
-    if not arrival:
-        return
-    command = f"(arrival in {arrival.get('level', '')}, {arrival.get('attempts', 1)} attempt(s))"
-    if not arrival.get("ok"):
-        command += f" FAILED, room loaded as-is, player may be unplaced: {arrival.get('error', '')}"
-    log: list = entry.setdefault("llm_turn_log", [])
-    log.append(
-        {
-            "index": len(log),
-            "turn_number": int(entry.get("turn", 0)),
-            "command": command,
-            "kind": "arrival",
-            "response_body": _response_parser.extract_response_body(arrival.get("response") or ""),
-            "latency_ms": arrival.get("latency_ms"),
-            "escalated": None,
-            "model": arrival.get("model"),
-            "router_ms": None,
-        }
-    )
-
-
 async def _adopt_sprite_descriptions(orchestrator: TurnOrchestrator) -> None:
     """Rewrite sprite_description to the sentence of the cached image, when one is reused.
 
@@ -637,7 +575,6 @@ def _get_or_create_session(session_id: str) -> Dict[str, Any]:
         "run_won": False,
         "run_lost": False,
         "last_narrative": "",
-        "llm_turn_log": [],
     }
     _sessions[session_id] = entry
 
@@ -658,53 +595,11 @@ def _get_or_create_session(session_id: str) -> Dict[str, Any]:
 
 @app.get("/health")
 async def health_check() -> JSONResponse:
-    # Best-effort: do we currently have (or can we create) a real LLM client?
-    has_real_llm = False
-    if _sessions:
-        has_real_llm = any(
-            getattr(entry.get("orchestrator"), "llm_client", None) is not None
-            for entry in _sessions.values()
-        )
-    else:
-        has_real_llm = _create_llm_client() is not None
-
-    metrics_snap: Dict[str, Any] = {}
-    try:
-        if get_metrics is not None:
-            metrics_snap = get_metrics().snapshot()
-    except Exception:
-        pass
-
-    # Report where persistent artifacts (logs, sprites cache, metrics) actually live.
-    # This is the runtime truth after PERSISTENT_DATA_DIR is applied.
-    storage_info: Dict[str, Any] = {}
-    try:
-        storage_info = {
-            "persistent_dir": str(_path_config.PERSISTENT_DIR),
-            "llm_logs_dir": str(_path_config.LLM_LOGS_DIR),
-            "sprite_cache_dir": str(_path_config.SPRITE_CACHE_DIR),
-            "obs_dir": str(_path_config.OBS_DIR),
-            "using_persistent_disk": _path_config.PERSISTENT_DIR != _path_config.PYTHON_ROOT,
-        }
-    except Exception as e:
-        storage_info = {"error": str(e)}
-
+    """Liveness only. Paths and counters stay off this response."""
     return JSONResponse(
         content={
             "status": "healthy",
             "service": "prompt-warrior-core",
-            "version": "0.4-robust",
-            "active_sessions": len(_sessions),
-            "llm_available": has_real_llm,
-            "session_ttl_seconds": _get_session_ttl(),
-            "metrics": metrics_snap.get("counters", {}),
-            "cors": {
-                "allowed_origins": _ALLOWED_ORIGINS_PARSED,
-                "raw_env_value": _ALLOWED_ORIGINS_RAW,
-                "middleware_active": bool(_ALLOWED_ORIGINS_PARSED),
-            },
-            "storage": storage_info,
-            "note": "For production: set ALLOWED_ORIGINS (to your Godot client's browser origin) + DISABLE_API_DOCS=true in the Render dashboard. Use PERSISTENT_DATA_DIR pointing at your disk mount (e.g. /data) so llm_logs + sprite cache survive deploys.",
         }
     )
 
@@ -792,7 +687,6 @@ async def start_session(
     entry["last_activity"] = time.time()
 
     _reset_run_flags(entry)
-    entry["llm_turn_log"] = []
     entry["chain_pending"] = ""
     entry["chain_tick"] = 0
     _cancel_speculation(session_id)
@@ -809,14 +703,6 @@ async def start_session(
 
     entry["turn"] = 1
     _apply_run_result(entry, result)
-    _append_llm_turn_log(
-        entry,
-        command="(start)",
-        kind="start",
-        simulator_response=result.get("simulator_response", ""),
-        latency_ms=result.get("game_llm_latency_ms"),
-        result=result,
-    )
 
     # Bind reused sprites to the description that was actually drawn, then render.
     await _adopt_sprite_descriptions(orchestrator)
@@ -834,6 +720,8 @@ async def start_session(
         has_lost=flags["has_lost"],
         new_level=result.get("new_level", ""),
     )
+    state.live_clock = realm_live_clock(orchestrator.session.current_level_template())
+    state.debug = _drain_debug(orchestrator.debug_calls)
     return state
 
 
@@ -926,7 +814,8 @@ async def _play_tick(
 
     # Important: the thin client only sends normal game commands here.
     # Meta commands (snapshot, load, status, etc.) are intentionally unavailable.
-    chain = tick_chain_enabled()
+    live = realm_live_clock(orchestrator.session.current_level_template())
+    chain = tick_chain_enabled() or live  # a live-clock realm always plays in ticks
     command = body.command
     tick = 1
     if body.continue_chain:
@@ -938,8 +827,11 @@ async def _play_tick(
         tick = int(entry.get("chain_tick", 0)) + 1
     entry["chain_pending"] = ""
     entry["chain_tick"] = 0
+    # What a recompute needs to replay this tick as it was played (see recompute()).
+    entry["recompute_tick"] = {"continue_chain": body.continue_chain, "tick": tick}
 
     spec = _speculations.pop(session_id, None)
+    accepted_speculation = False
     feed = _open_feed(session_id, body.request_id)
     orchestrator.arrival_client = _get_arrival_client()
     try:
@@ -954,6 +846,7 @@ async def _play_tick(
                 except Exception:
                     call = None  # fall back to computing it now
                 if call is not None:
+                    accepted_speculation = True
                     orchestrator.session.backup_for_recompute(command)
                     result = await orchestrator.apply_turn(command, call, on_narration=feed.publish)
             else:
@@ -970,9 +863,14 @@ async def _play_tick(
     finally:
         feed.finish()
 
+    # Debug list labels: a used precompute looks like a tick; an unused one is marked discarded.
+    for call in orchestrator.debug_calls:
+        if call.get("kind") == "speculation":
+            call["kind"] = "tick (precomputed)" if accepted_speculation else "speculation (discarded)"
+
     if result.get("safety_rejected"):
         session_data = orchestrator.session.get_render_data()
-        return build_render_state(
+        state = build_render_state(
             session_id=session_id,
             turn_number=entry["turn"],
             session_data=session_data,
@@ -982,18 +880,11 @@ async def _play_tick(
             has_won=False,
             has_lost=False,
         )
+        state.debug = _drain_debug(orchestrator.debug_calls)
+        return state
 
     entry["turn"] += 1
     _apply_run_result(entry, result)
-    _append_llm_turn_log(
-        entry,
-        command=command,
-        kind="turn",
-        simulator_response=result.get("simulator_response", ""),
-        latency_ms=result.get("game_llm_latency_ms"),
-        result=result,
-    )
-    _append_arrival_log(entry, result)
     try:
         if get_metrics is not None:
             get_metrics().inc("turns_processed_total", 1)
@@ -1015,14 +906,19 @@ async def _play_tick(
         has_lost=flags["has_lost"],
         new_level=result.get("new_level", ""),
     )
+    state.debug = _drain_debug(orchestrator.debug_calls)
     if chain:
+        level = orchestrator.session.current_level_template()  # the room after this tick
+        state.live_clock = realm_live_clock(level)
         next_actions = (result.get("next_actions") or "").strip()
-        if next_actions and tick < tick_max_ticks() and not flags["has_ended"]:
+        if not next_actions and state.live_clock:
+            next_actions = LIVE_CLOCK_WAIT  # the world does not wait for the player
+        if next_actions and tick < realm_max_ticks(level) and not flags["has_ended"]:
             entry["chain_pending"] = next_actions
             entry["chain_tick"] = tick
             state.pending_actions = next_actions
             state.chain_tick = tick
-            state.reaction_window_ms = tick_reaction_window_ms()
+            state.reaction_window_ms = realm_reaction_window_ms(level)
             # No speculation after a level transition: the arrival just changed the room.
             if not use_mock and tick_speculation_enabled() and not result.get("new_level"):
                 _start_speculation(session_id, orchestrator, next_actions)
@@ -1127,9 +1023,11 @@ def _cancel_speculation(session_id: str) -> None:
 
 
 def _start_speculation(session_id: str, orchestrator: TurnOrchestrator, command: str) -> None:
+    """Precompute the next tick with the same models a played tick would use (the router
+    and solver, or the main model when TICK_ROUTER=off). TICK_SPECULATE is the only switch."""
     router = _get_tick_router()
-    if router is None:
-        return
+    if router is None and orchestrator.llm_client is None:
+        return  # no model to precompute with
     _cancel_speculation(session_id)
     spec = _Speculation(command, orchestrator.state_fingerprint())
     spec.task = asyncio.create_task(
@@ -1247,6 +1145,9 @@ async def hold_chain(
     entry = _find_session(session_id)
     if entry is None:
         raise HTTPException(status_code=404, detail="Unknown session_id")
+    if body.action == "pause" and realm_live_clock(
+            entry["orchestrator"].session.current_level_template()):
+        return {"ok": True, "ignored": "live_clock"}  # the clock of a live-clock realm never pauses
     _disarm_chain_watch(session_id)
     _chain_hold[session_id] = body.action
     if body.action == "stop":
@@ -1330,8 +1231,11 @@ _tick_router_failed = False
 
 
 def _get_tick_router():
-    """Shared Haiku/Muse tick router (built once). None without OPEN_ROUTER_API_KEY."""
+    """Shared Haiku/Muse tick router (built once). None without OPEN_ROUTER_API_KEY, or with
+    TICK_ROUTER=off (then every tick goes to the session's own model)."""
     global _tick_router, _tick_router_failed
+    if os.getenv("TICK_ROUTER", "on").strip().lower() == "off":
+        return None
     if _tick_router is None and not _tick_router_failed:
         try:
             _tick_router = create_tick_router()
@@ -1379,62 +1283,34 @@ async def recompute(
     orchestrator: TurnOrchestrator = entry["orchestrator"]
     entry["last_activity"] = time.time()
 
-    if entry.get("run_ended"):
-        await _adopt_sprite_descriptions(orchestrator)
-        return _ended_render_state(entry, session_id, orchestrator)
+    if not realm_recompute_enabled(orchestrator.session.current_level_template()):
+        raise HTTPException(status_code=400, detail="Recompute is not available in this realm.")
 
-    orchestrator.arrival_client = _get_arrival_client()
-    result = await orchestrator.recompute_last_turn()
+    async with _turn_lock(session_id):
+        if entry.get("run_ended"):
+            await _adopt_sprite_descriptions(orchestrator)
+            return _ended_render_state(entry, session_id, orchestrator)
 
-    if "error" in result and not result.get("safety_rejected"):
-        raise HTTPException(status_code=400, detail=result["error"])
+        # Take the chain back: no background tick, no precomputed tick of the discarded outcome.
+        _disarm_chain_watch(session_id)
+        _chain_hold.pop(session_id, None)
+        _chain_missed.pop(session_id, None)
+        _cancel_speculation(session_id)
 
-    if result.get("safety_rejected"):
-        session_data = orchestrator.session.get_render_data()
-        return build_render_state(
-            session_id=session_id,
-            turn_number=entry["turn"],
-            session_data=session_data,
-            narrative=result.get("player_view", "") or "",
-            narrative_tone="safety",
-            has_ended=False,
-            has_won=False,
-            has_lost=False,
-        )
+        if not orchestrator.session.restore_from_backup():
+            raise HTTPException(status_code=400, detail="No backup available for recompute")
+        command = orchestrator.session.last_player_input
+        if not command:
+            raise HTTPException(status_code=400, detail="No previous input to recompute")
 
-    entry["turn"] += 1  # recompute still advances the visible turn for the client
-    _apply_run_result(entry, result)
-    _append_llm_turn_log(
-        entry,
-        command=orchestrator.session.last_player_input or "(recompute)",
-        kind="recompute",
-        simulator_response=result.get("simulator_response", ""),
-        latency_ms=result.get("game_llm_latency_ms"),
-        result=result,
-    )
-    _append_arrival_log(entry, result)
-    try:
-        if get_metrics is not None:
-            get_metrics().inc("turns_processed_total", 1)
-    except Exception:
-        pass
-
-    await _adopt_sprite_descriptions(orchestrator)
-    session_data = orchestrator.session.get_render_data()
-    narrative = result.get("player_view", "") or ""
-    flags = _run_flags_from_entry(entry)
-
-    state = build_render_state(
-        session_id=session_id,
-        turn_number=entry["turn"],
-        session_data=session_data,
-        narrative=narrative,
-        has_ended=flags["has_ended"],
-        has_won=flags["has_won"],
-        has_lost=flags["has_lost"],
-        new_level=result.get("new_level", ""),
-    )
-    return state
+        # Replay through the normal tick path, with the chain state the tick was played with.
+        played = entry.get("recompute_tick") or {}
+        continue_chain = bool(played.get("continue_chain"))
+        if continue_chain:
+            entry["chain_pending"] = command
+            entry["chain_tick"] = max(int(played.get("tick", 1)) - 1, 0)
+        body = CommandRequest(command=command, continue_chain=continue_chain)
+        return await _play_tick(session_id, entry, body, use_mock, log_kind="recompute")
 
 
 @app.get("/sessions/{session_id}/state", response_model=RenderState)
@@ -1485,31 +1361,6 @@ async def get_state(
         has_lost=flags["has_lost"],
     )
     return state
-
-
-@app.get("/sessions/{session_id}/debug/llm-turns", response_model=LlmTurnLogResponse)
-async def get_debug_llm_turns(
-    session_id: str,
-    x_game_token: str | None = None,
-    x_game_token_header: str | None = Header(default=None, alias="X-Game-Token"),
-) -> LlmTurnLogResponse:
-    """Return per-turn inner simulator response bodies for the thin-client debug viewer."""
-    provided = x_game_token or x_game_token_header
-    if GAME_CLIENT_TOKEN and provided != GAME_CLIENT_TOKEN:
-        raise HTTPException(status_code=401, detail="Invalid client token")
-
-    if _find_session(session_id) is None:
-        raise HTTPException(status_code=404, detail="Unknown session_id")
-
-    entry = _sessions[session_id]
-    entry["last_activity"] = time.time()
-
-    turns = [
-        LlmTurnEntry(**item)
-        for item in entry.get("llm_turn_log", [])
-        if isinstance(item, dict)
-    ]
-    return LlmTurnLogResponse(session_id=session_id, turns=turns)
 
 
 # ------------------------------------------------------------------
@@ -1677,12 +1528,14 @@ def _require_game_token(
     x_game_token: str | None,
     x_game_token_header: str | None,
 ) -> None:
+    """Play and editor routes. Open only when GAME_CLIENT_TOKEN is unset."""
     provided = x_game_token or x_game_token_header
     if GAME_CLIENT_TOKEN and provided != GAME_CLIENT_TOKEN:
         raise HTTPException(status_code=401, detail="Invalid client token")
 
 
-@app.get("/sessions/{session_id}/level-snapshot", response_model=LevelSnapshotResponse)
+@app.get("/sessions/{session_id}/level-snapshot", response_model=LevelSnapshotResponse,
+         response_model_exclude_none=True)
 async def get_level_snapshot(
     session_id: str,
     x_game_token: str | None = None,
@@ -1767,6 +1620,16 @@ def _check_dungeon_rules(session: GameSession, body: LevelApplyRequest) -> None:
     problems = check_dungeon_change([name], before, after)
     if problems:
         raise HTTPException(status_code=400, detail=" ".join(problems))
+
+
+@app.get("/patch-notes")
+async def get_patch_notes(
+    x_game_token: str | None = None,
+    x_game_token_header: str | None = Header(default=None, alias="X-Game-Token"),
+) -> JSONResponse:
+    """The start screen's patch notes (python/data/patch_notes.json), read fresh on each call."""
+    _require_game_token(x_game_token, x_game_token_header)
+    return JSONResponse(content=load_patch_notes(), headers={"Cache-Control": "no-cache"})
 
 
 @app.get("/levels/catalog", response_model=LevelCatalogResponse)
@@ -1869,15 +1732,9 @@ async def register_session_level(
         )
 
     name = GameSession.normalize_level_stem(body.level_name)
-    ok = orchestrator.session.register_level(name, {
-        "level_name": name,
-        "Behaviors": normalized_behaviors,
-        "Objects": body.Objects,
-        "Grid": body.Grid,
-        "InitialMessage": body.InitialMessage,
-        "PlayerInstructions": body.PlayerInstructions,
-        "Entrypoint": body.Entrypoint,
-    })
+    record = level_record(body, normalized_behaviors)
+    record["level_name"] = name
+    ok = orchestrator.session.register_level(name, record)
     if not ok:
         raise HTTPException(status_code=400, detail="Failed to register level.")
     return LevelRegisterResponse(ok=True, level_name=name)
@@ -1929,22 +1786,16 @@ async def apply_level(
             content=BehaviorsRejectedResponse(detail=detail).model_dump(),
         )
 
-    # All checks passed — apply
-    orchestrator.session.apply_level_data({
-        "level_name": body.level_name,
-        "Behaviors": normalized_behaviors,  # use the normalized version
-        "Objects": body.Objects,
-        "Grid": body.Grid,
-        "InitialMessage": body.InitialMessage,
-        "PlayerInstructions": body.PlayerInstructions,
-        "Entrypoint": body.Entrypoint,
-    })
+    # All checks passed — apply. Checker notes are written to disk and do not reject the save.
+    record = level_record(body, normalized_behaviors)
+    orchestrator.session.apply_level_data(record)
 
     # Editor apply replaces the live level — show its intro as the player-facing narrative.
     entry["last_narrative"] = body.InitialMessage or ""
     orchestrator._last_response_text = ""
 
-    return {"ok": True, "level_name": orchestrator.session.current_level_name or ""}
+    level_name = orchestrator.session.current_level_name or ""
+    return {"ok": True, "level_name": level_name}
 
 
 _assistant_clients: Dict[str, CelerisClient] = {}
@@ -2229,8 +2080,14 @@ async def get_sprite_image(
             desc = obj_data.get("sprite_description", "") or desc
         else:
             desc = getattr(obj_data, "sprite_description", "") or desc
+        from core.sprites.sprite_manager import bind_sprite_session, reset_sprite_session
+
         start = time.time()
-        png_bytes = await mgr.get_bytes(object_name, str(desc), size=size)
+        session_token = bind_sprite_session(session_id)
+        try:
+            png_bytes = await mgr.get_bytes(object_name, str(desc), size=size)
+        finally:
+            reset_sprite_session(session_token)
         latency = int((time.time() - start) * 1000)
         try:
             if get_metrics is not None:

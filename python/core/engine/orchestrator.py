@@ -2,7 +2,8 @@
 TurnOrchestrator - Coordinates one turn: prompt → (mocked) LLM → parse → apply state.
 
 Real LLM calls (when client provided) are logged per-session to llm_logs/
-under the python root. These logs never leak to thin clients or players.
+under the python root. These logs never leak to thin clients or players. A player's own
+calls are also kept in debug_calls and returned with that player's turn (see player_debug).
 """
 
 from typing import Dict, Any, Callable, List, Optional
@@ -14,7 +15,10 @@ import time
 from datetime import datetime, timezone
 
 from .session import GameSession
+from .player_debug import debug_call, player_debug_enabled
 from ..parser import ResponseParser
+from ..prompt_as_code import build_arrival_prompt as build_arrival_prompt_pac
+from ..prompt_as_code import enabled as prompt_as_code_enabled
 from ..prompts.prompt_builder import ARRIVAL_RETRY_NOTE, ROUTER_INSTRUCTION, build_arrival_prompt
 from ..llm import BaseLLMClient
 from ..llm.mercury_client import SafetyGuardrailError
@@ -132,6 +136,10 @@ class TurnOrchestrator:
         # Internal counter used only for naming LLM interaction log files.
         # (The public turn number exposed to thin clients is managed by the API layer.)
         self._llm_turn: int = 0
+        self._logged_turn_for_apply: Optional[int] = None
+        # This session's own model calls since the last response (see api.player_debug).
+        self.debug_calls: List[Dict[str, Any]] = []
+        self._program_sha: str = ""
         # Post-turn snapshots for human `snapshot` command.
         # _last_completed_turn_snapshot = most recent turn that finished
         # _penultimate_turn_snapshot   = the turn before that.
@@ -148,6 +156,7 @@ class TurnOrchestrator:
         """Start a brand new game run."""
         initial_prompt = self.session.start_run(starting_level=starting_level)
         self._last_prompt_sent = initial_prompt
+        self._remember_program()
 
         started_at = datetime.now(timezone.utc).isoformat(timespec="milliseconds")
         t0 = time.perf_counter()
@@ -245,6 +254,8 @@ class TurnOrchestrator:
         """
         prompt = self.session.build_turn_prompt(player_input, chain=chain)
         self._last_prompt_sent = prompt
+        self._logged_turn_for_apply = None
+        self._remember_program()
         tick_info: Dict[str, Any] = {}
         narration = _NarrationRelay(on_narration)
 
@@ -287,6 +298,8 @@ class TurnOrchestrator:
                     tick_latency_ms=tick_latency_ms,
                     usage=call.get("usage"),
                     provider=call.get("provider"),
+                    escalation_reason=call.get("escalation_reason") or None,
+                    router_decision=call.get("router_decision"),
                 )
             self._llm_turn += 1
             response_text = tick.text
@@ -299,6 +312,8 @@ class TurnOrchestrator:
                 "router_reply": tick.router_reply,
                 "router_usage": tick.router_usage,
                 "solver_usage": tick.solver_usage,
+                "router_decision": tick.route,
+                "escalation_reason": tick.escalation_reason,
             }
         else:
             try:
@@ -341,7 +356,10 @@ class TurnOrchestrator:
         On a level transition this also runs the arrival call in the destination room.
         """
         if call.get("safety"):
+            self._disk_log_turn(player_input, call, call["safety"], parsed={}, errors=["safety_rejected"])
             return call["safety"]
+        before_objects = copy.deepcopy(self.session.current_objects)
+        before_grid = copy.deepcopy(self.session.current_grid)
         prompt = call["prompt"]
         chain = call["chain"]
         response_text = call["response_text"]
@@ -351,6 +369,14 @@ class TurnOrchestrator:
         self._last_response_text = response_text
 
         sections = self.parser.parse_response_sections(response_text)
+        parsed = {
+            "player_view": sections.get("player_view") or "",
+            "object_updates": sections.get("object_updates") or {},
+            "grid_delta": sections.get("grid_delta") or {},
+            "ending_status": sections.get("ending_status") or {},
+            "next_actions": sections.get("next_actions") or "",
+            "parse_failed": bool(sections.get("parse_failed")),
+        }
         processed = self.parser.process_response_data(
             self.session._build_level_data_for_prompt(), sections
         )
@@ -397,7 +423,11 @@ class TurnOrchestrator:
 
         # Capture a clean snapshot of this completed turn (post-state) for human "previous turn" snapshots
         self._capture_completed_turn_snapshot(command=player_input)
-
+        errors = ["parse_failed"] if parsed["parse_failed"] else []
+        self._disk_log_turn(
+            player_input, call, result, parsed=parsed, errors=errors,
+            before_objects=before_objects, before_grid=before_grid,
+        )
         return result
 
     def _safety_result(self, prompt: str, t0: float) -> Dict[str, Any]:
@@ -633,7 +663,10 @@ class TurnOrchestrator:
         level = s.current_level_name
         intro = s.get_level_initial_message(level)
         keys = [k for k in (processed.get("persistency_keys") or []) if isinstance(k, str)]
-        base_prompt = build_arrival_prompt(
+        build_arrival = (
+            build_arrival_prompt_pac if prompt_as_code_enabled() else build_arrival_prompt
+        )
+        base_prompt = build_arrival(
             s._build_level_data_for_prompt(), processed.get("message_to_new_level", ""),
             keys, intro, revisit,
         )
@@ -718,6 +751,55 @@ class TurnOrchestrator:
     # LLM interaction logging (per-session, never leaks to clients/players)
     # ------------------------------------------------------------------
 
+    def _remember_program(self) -> None:
+        try:
+            self._program_sha = self.session.program_identity()[0]
+        except Exception:
+            self._program_sha = ""
+
+    def _disk_log_turn(
+        self,
+        player_input: str,
+        call: Dict[str, Any],
+        result: Dict[str, Any],
+        *,
+        parsed: Dict[str, Any],
+        errors: List[str],
+        before_objects: Optional[Dict[str, Any]] = None,
+        before_grid: Optional[List[Any]] = None,
+    ) -> None:
+        """Append the parsed result next to the existing llm_logs turn files."""
+        try:
+            from ..logging.llm_interactions import log_turn_outcome
+
+            after_objects = self.session.current_objects or {}
+            after_grid = self.session.current_grid or []
+            changed = sorted(
+                name for name in set(before_objects or {}) | set(after_objects)
+                if (before_objects or {}).get(name) != after_objects.get(name)
+            )
+            from ..logging.llm_interactions import store_state_snapshot
+
+            state_sha = store_state_snapshot(self.session_id or "", after_grid, after_objects)
+            turn = self._logged_turn_for_apply if self._logged_turn_for_apply is not None else self._llm_turn
+            tick_info = call.get("tick_info") or {}
+            log_turn_outcome(
+                self.session_id or "",
+                turn=turn,
+                command=player_input,
+                level=self.session.current_level_name or "",
+                parsed=parsed,
+                state_diff={"objects": changed, "grid_changed": before_grid != after_grid},
+                errors=errors,
+                latency_ms=result.get("game_llm_latency_ms"),
+                program_sha256=self._program_sha,
+                router_decision=tick_info.get("router_decision") or tick_info.get("tick_route") or "",
+                escalation_reason=tick_info.get("escalation_reason") or "",
+                state_sha256=state_sha,
+            )
+        except Exception:
+            return
+
     def _log_llm_interaction(
         self,
         prompt: str,
@@ -736,11 +818,19 @@ class TurnOrchestrator:
         tick_latency_ms: Optional[float] = None,
         usage: Any = None,
         provider: Optional[str] = None,
+        escalation_reason: Optional[str] = None,
+        router_decision: Optional[str] = None,
     ) -> None:
         """Best-effort log of one round-trip to the game simulator LLM."""
         try:
             if model is None:
                 model = getattr(self.llm_client, "default_model", None) if self.llm_client else None
+            if player_debug_enabled():
+                self.debug_calls.append(debug_call(
+                    kind=kind, command=command, role=role, model=model, prompt=prompt,
+                    response=response, error=error, latency_ms=latency_ms,
+                    escalated=escalated, usage=usage,
+                ))
             log_llm_interaction(
                 self.session_id,
                 turn=self._llm_turn,
@@ -759,7 +849,11 @@ class TurnOrchestrator:
                 tick_latency_ms=tick_latency_ms,
                 usage=usage,
                 provider=provider,
+                program_sha256=self._program_sha,
+                escalation_reason=escalation_reason,
+                router_decision=router_decision,
             )
+            self._logged_turn_for_apply = self._llm_turn
         except Exception as e:
             # Logging must never affect gameplay, but for diagnosis we surface
             # the first failure (otherwise it is too easy for the directory

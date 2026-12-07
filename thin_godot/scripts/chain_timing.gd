@@ -39,5 +39,11 @@ static func countdown_text(remaining_ms: int, pending: String) -> String:
 	return "Next in %ds: %s  (any key to pause, Enter to go, Esc to stop)" % [secs, short_pending(pending)]
 
 
+## Live-clock realms: the world moves on whether the player typed or not.
+static func live_countdown_text(remaining_ms: int) -> String:
+	var secs := maxi(ceili(remaining_ms / 1000.0), 1)
+	return "The world moves in %ds. Send your move now (Enter on an empty box to wait)." % secs
+
+
 static func paused_text(pending: String) -> String:
 	return "Chain paused. Enter to continue, Esc to stop. Next: %s" % short_pending(pending)

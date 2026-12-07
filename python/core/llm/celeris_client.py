@@ -237,7 +237,9 @@ class CelerisClient(BaseLLMClient):
             return LLMResult(text=text, usage=usage)
 
         last_err: Exception | None = None
+        self.last_attempts = 0
         for attempt in range(1, max(1, self.max_retries) + 1):
+            self.last_attempts = attempt
             try:
                 result = await _do_post()
                 if attempt > 1:
