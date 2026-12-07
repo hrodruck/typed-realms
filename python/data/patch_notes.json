@@ -5,6 +5,7 @@
 			"version": "0.5.4",
 			"date": "2026-12-07",
 			"items": [
+				"Bramble Hollow: the moss around the stag is now trampled when it slams, and every trampled tile grows back after 8 ticks.",
 				"Grampa's Clearing has been moved to the archive and no longer appears in the realm picker.",
 				"Bramble Hollow: you can hide in cover. You roll once; a creature that cannot see you looks for you each tick against that roll, and believes you are still where it last saw you.",
 				"Bramble Hollow: when the stag rears, hollow red squares now mark every tile around it that it is about to slam.",
