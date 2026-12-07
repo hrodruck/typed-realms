@@ -1016,9 +1016,11 @@ def _cancel_speculation(session_id: str) -> None:
 
 
 def _start_speculation(session_id: str, orchestrator: TurnOrchestrator, command: str) -> None:
+    """Precompute the next tick with the same models a played tick would use (the router
+    and solver, or the main model when TICK_ROUTER=off). TICK_SPECULATE is the only switch."""
     router = _get_tick_router()
-    if router is None:
-        return
+    if router is None and orchestrator.llm_client is None:
+        return  # no model to precompute with
     _cancel_speculation(session_id)
     spec = _Speculation(command, orchestrator.state_fingerprint())
     spec.task = asyncio.create_task(

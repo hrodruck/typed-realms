@@ -290,8 +290,8 @@ async def test_router_off_sends_chain_ticks_to_the_main_model(monkeypatch):
     monkeypatch.setenv("TICK_ROUTER", "Off")
     assert main_module._get_tick_router() is None
     monkeypatch.setenv("TICK_CHAIN", "on")
-    monkeypatch.setenv("TICK_SPECULATE", "off")
-    main_llm = _Scripted([_reply("Main model tick.", "then step two")], "main")
+    monkeypatch.setenv("TICK_SPECULATE", "on")
+    main_llm = _Scripted([_reply("Main model tick.", "then step two"), _reply("Tick two.", "")], "main")
 
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         sid = (await client.post("/sessions")).json()["session_id"]
@@ -301,6 +301,10 @@ async def test_router_off_sends_chain_ticks_to_the_main_model(monkeypatch):
         assert s1["narrative"] == "Main model tick." and s1["pending_actions"] == "then step two"
         assert "### Next Actions" in main_llm.prompts[0]  # chain format, no router instruction
         assert ROUTER_INSTRUCTION not in main_llm.prompts[0]
+        assert sid in main_module._speculations  # speculation still runs, on the main model
+        s2 = (await client.post(f"/sessions/{sid}/command",
+                                json={"command": "x", "continue_chain": True})).json()
+        assert s2["narrative"] == "Tick two." and len(main_llm.prompts) == 2
 
 
 @pytest.mark.asyncio
