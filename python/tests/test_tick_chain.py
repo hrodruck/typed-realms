@@ -541,15 +541,19 @@ async def test_narration_stream_and_speculation(monkeypatch):
         s2 = (await client.post(f"/sessions/{sid}/command",
                                 json={"command": "x", "continue_chain": True, "request_id": "r2"})).json()
         assert s2["narrative"].startswith("Tick two.") and len(router.prompts) == 2
+        assert [c["kind"] for c in s2.get("debug") or []] == ["tick (precomputed)"]
 
-        # A typed command discards a pending speculation.
+        # A typed command discards a finished speculation.
         main_module._sessions[sid]["chain_pending"] = "something"
         main_module._start_speculation(sid, main_module._sessions[sid]["orchestrator"], "something")
         spec = main_module._speculations[sid]
+        await spec.task
         s3 = (await client.post(f"/sessions/{sid}/command", json={"command": "look", "request_id": "r3"})).json()
         assert sid not in main_module._speculations
-        assert spec.task.cancelled() or spec.task.done()
+        assert spec.task.done()
         assert s3["narrative"]
+        kinds = [c["kind"] for c in s3.get("debug") or []]
+        assert "speculation (discarded)" in kinds and "tick" in kinds
 
 
 async def _until(cond, seconds: float = 10.0):

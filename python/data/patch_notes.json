@@ -5,6 +5,10 @@
 			"version": "0.5.4",
 			"date": "2026-12-07",
 			"items": [
+				"Grampa's Clearing has been moved to the archive and no longer appears in the realm picker.",
+				"Bramble Hollow: you can hide in cover. You roll once; a creature that cannot see you looks for you each tick against that roll, and believes you are still where it last saw you.",
+				"Bramble Hollow: when the stag rears, hollow red squares now mark every tile around it that it is about to slam.",
+				"You can now try to climb or stand atop a creature.",
 				"Recompute now replays a tick correctly in realms that play in ticks: the queued actions and the clock carry on as they would have.",
 				"Bramble Hollow: no Recompute button here, the stag doesn't let you undo a hit. Trampled moss also stays dark green.",
 				"Bramble Hollow: a hollow red square now marks where the stag is aiming its charge. The charge always runs 5 tiles, so it overshoots the mark: step aside and it can crash into the oak or a stone.",
