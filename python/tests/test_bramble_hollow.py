@@ -100,3 +100,46 @@ async def test_other_realms_keep_the_old_chain(monkeypatch):
         main_module._sessions[sid]["orchestrator"].llm_client = None
         s = (await client.post(f"/sessions/{sid}/command", json={"command": "look"})).json()
         assert s["pending_actions"] == "" and s["live_clock"] is False
+
+
+@pytest.mark.asyncio
+async def test_editor_snapshot_and_apply_keep_the_clock(monkeypatch):
+    """Regression: opening a live-clock realm in the editor and applying it (snapshot -> apply)
+    dropped LiveClock / ReactionWindowMs / MaxTicks, so the clock stopped after one command."""
+    monkeypatch.setenv("IMG_API_KEY", "fake-key-for-test")
+    monkeypatch.setenv("TICK_SPECULATE", "off")
+
+    async def fake_moderate(_behaviors):
+        from core.api.behaviors_moderation import ModerationResult
+        return ModerationResult(approved=True, reason="")
+
+    monkeypatch.setattr("core.main.moderate_behaviors", fake_moderate)
+    router = _Scripted([_reply("You step.", "")], "r")
+    monkeypatch.setattr(main_module, "_get_tick_router", lambda: TickRouter(router, _Scripted([], "s")))
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        sid = (await client.post("/sessions")).json()["session_id"]
+        await client.post(f"/sessions/{sid}/start?use_mock=true&starting_level={LEVEL}")
+        snap = (await client.get(f"/sessions/{sid}/level-snapshot")).json()
+        assert snap["LiveClock"] is True and snap["ReactionWindowMs"] == 3000 and snap["MaxTicks"] == 30
+
+        applied = await client.post(f"/sessions/{sid}/level/apply", json=snap)  # what the editor Save sends
+        assert applied.status_code == 200, applied.text
+        session = main_module._sessions[sid]["orchestrator"].session
+        assert live_clock(session.current_level_template())
+        again = (await client.get(f"/sessions/{sid}/level-snapshot")).json()
+        assert again["LiveClock"] is True and again["MaxTicks"] == 30
+
+        main_module._sessions[sid]["orchestrator"].llm_client = None
+        s1 = (await client.post(f"/sessions/{sid}/command", json={"command": "step left"})).json()
+        assert s1["live_clock"] is True and s1["pending_actions"] == LIVE_CLOCK_WAIT
+
+
+@pytest.mark.asyncio
+async def test_snapshot_of_a_normal_realm_has_no_clock_keys(monkeypatch):
+    monkeypatch.setenv("IMG_API_KEY", "fake-key-for-test")
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        sid = (await client.post("/sessions")).json()["session_id"]
+        await client.post(f"/sessions/{sid}/start?use_mock=true&starting_level=02_dont_wake_the_dragon")
+        snap = (await client.get(f"/sessions/{sid}/level-snapshot")).json()
+        assert not ({"LiveClock", "ReactionWindowMs", "MaxTicks"} & set(snap))

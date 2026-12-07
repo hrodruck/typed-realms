@@ -153,7 +153,7 @@ class GameSession:
 
     def get_level_editor_snapshot(self) -> Dict[str, Any]:
         """Return live session state shaped like a level JSON file (read-only)."""
-        return {
+        snapshot = {
             "level_name": self.current_level_name or "",
             "Behaviors": copy.deepcopy(self.current_behaviors),
             "Objects": copy.deepcopy(self.current_objects),
@@ -164,6 +164,11 @@ class GameSession:
             "Glossary": copy.deepcopy(self._prompt_glossary),
             "RuleContracts": copy.deepcopy(self._prompt_contracts),
         }
+        template = self.current_level_template() or {}
+        for key in ("LiveClock", "ReactionWindowMs", "MaxTicks"):  # live-clock realms
+            if key in template:
+                snapshot[key] = template[key]
+        return snapshot
 
     def _extract_states_from_objects(self, objects: Dict[str, Any]) -> Dict[str, Any]:
         states = {}
