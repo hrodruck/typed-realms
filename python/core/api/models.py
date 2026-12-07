@@ -80,6 +80,8 @@ class RenderState(BaseModel):
     # The realm's clock does not wait for the player (LiveClock realms): typing does not hold
     # the chain and there is no pause; the client keeps asking for ticks after each window.
     live_clock: bool = False
+    # False in realms without Recompute ("Recompute": false): the client hides the button.
+    recompute_enabled: bool = True
     # Ticks the server played in the background while the client was away (hidden tab), oldest
     # first; the state itself is the newest. Earlier states only, each as a plain RenderState dict.
     missed_ticks: list[dict[str, Any]] = Field(default_factory=list)
@@ -130,6 +132,7 @@ class LevelSnapshotResponse(BaseModel):
     LiveClock: Optional[bool] = None
     ReactionWindowMs: Optional[int] = None
     MaxTicks: Optional[int] = None
+    Recompute: Optional[bool] = None
 
 
 class LevelApplyRequest(BaseModel):
@@ -149,10 +152,11 @@ class LevelApplyRequest(BaseModel):
     # Kept on editor save. Levels without a program send empty objects.
     Glossary: Dict[str, Any] = Field(default_factory=dict)
     RuleContracts: Dict[str, Any] = Field(default_factory=dict)
-    # Live-clock realm keys travel with the level, or an editor save would drop them.
+    # Live-clock and Recompute realm keys travel with the level, or an editor save would drop them.
     LiveClock: Optional[bool] = None
     ReactionWindowMs: Optional[int] = None
     MaxTicks: Optional[int] = None
+    Recompute: Optional[bool] = None
 
 
 class LevelCatalogEntry(BaseModel):

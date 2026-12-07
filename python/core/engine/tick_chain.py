@@ -79,6 +79,8 @@ def reaction_window_ms() -> int:
 #                            with no new player command.
 #   "ReactionWindowMs": 3000 this realm's reaction window (overrides TICK_REACTION_MS)
 #   "MaxTicks": 30           this realm's chain cap (overrides TICK_CHAIN_MAX)
+#   "Recompute": false       no Recompute in this realm (it rewinds the whole world, so it
+#                            does not belong in shared or pressure realms); default true
 # Realms without these keys behave exactly as before. A live-clock realm plays chain ticks even
 # when TICK_CHAIN is off.
 LIVE_CLOCK_WAIT = "wait (no new command from the player this tick; they hold still)"
@@ -100,6 +102,11 @@ def _level_int(level: Optional[dict], key: str, low: int, high: int) -> Optional
 def live_clock(level: Optional[dict]) -> bool:
     """The realm keeps ticking without waiting for the player (LiveClock: true)."""
     return isinstance(level, dict) and level.get("LiveClock") is True
+
+
+def recompute_enabled(level: Optional[dict]) -> bool:
+    """The Recompute button works in this realm (default); "Recompute": false turns it off."""
+    return not (isinstance(level, dict) and level.get("Recompute") is False)
 
 
 def realm_max_ticks(level: Optional[dict]) -> int:

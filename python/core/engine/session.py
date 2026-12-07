@@ -17,6 +17,7 @@ from ..prompt_as_code import build_initial_prompt as build_initial_prompt_pac
 from ..prompt_as_code import build_turn_prompt as build_turn_prompt_pac
 from ..prompt_as_code import enabled as prompt_as_code_enabled
 from ..prompts import build_initial_level_prompt_v2, build_turn_prompt_v2
+from .tick_chain import recompute_enabled
 
 
 class GameSession:
@@ -86,7 +87,7 @@ class GameSession:
         }
         if "Entrypoint" in data:
             template["Entrypoint"] = bool(data.get("Entrypoint"))
-        for key in ("Glossary", "RuleContracts", "LiveClock", "ReactionWindowMs", "MaxTicks"):
+        for key in ("Glossary", "RuleContracts", "LiveClock", "ReactionWindowMs", "MaxTicks", "Recompute"):
             if key in data:
                 template[key] = copy.deepcopy(data[key])
         return template
@@ -165,7 +166,7 @@ class GameSession:
             "RuleContracts": copy.deepcopy(self._prompt_contracts),
         }
         template = self.current_level_template() or {}
-        for key in ("LiveClock", "ReactionWindowMs", "MaxTicks"):  # live-clock realms
+        for key in ("LiveClock", "ReactionWindowMs", "MaxTicks", "Recompute"):  # per-realm clock keys
             if key in template:
                 snapshot[key] = template[key]
         return snapshot
@@ -559,6 +560,7 @@ class GameSession:
             "grid": self.current_grid,
             "states": self.current_states,
             "player_instructions": self._level_player_instructions,
+            "recompute_enabled": recompute_enabled(self.current_level_template()),
         }
 
     def start_run(self, starting_level: Optional[str] = None) -> str:

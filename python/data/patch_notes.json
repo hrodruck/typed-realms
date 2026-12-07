@@ -5,6 +5,8 @@
 			"version": "0.5.4",
 			"date": "2026-12-07",
 			"items": [
+				"Recompute now replays a tick correctly in realms that play in ticks: the queued actions and the clock carry on as they would have.",
+				"Bramble Hollow: no Recompute button here, the stag doesn't let you undo a hit. Trampled moss also stays dark green.",
 				"Bramble Hollow: a hollow red square now marks where the stag is aiming its charge. The charge always runs 5 tiles, so it overshoots the mark: step aside and it can crash into the oak or a stone.",
 				"Bramble Hollow: you now have about twice as long to answer the stag each tick, and the moss looks darker. The stag now turns to face you and paws the ground in front of it before it charges up to 5 tiles at you, and its charge leaves a trampled trail.",
 				"Bramble Hollow: the world now keeps moving after your first command even when you open the realm in the Scene Editor and save it. Before, saving dropped its live clock and the fight stopped after one command.",

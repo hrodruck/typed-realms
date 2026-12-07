@@ -257,6 +257,69 @@ async def test_api_chain_continues_and_new_command_replaces(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_recompute_replays_a_chain_tick_and_keeps_the_chain(monkeypatch):
+    """Recompute of a continue_chain tick goes through the tick router, restores the queue it
+    was played with, and leaves the next actions pending (it used to stall the chain)."""
+    monkeypatch.setenv("TICK_CHAIN", "on")
+    monkeypatch.setenv("TICK_SPECULATE", "off")
+    monkeypatch.setenv("TICK_CHAIN_MAX", "5")
+    router = _Scripted([_reply("Tick one.", "then step two, then three"), "True", "True"], "haiku")
+    solver = _Scripted([_reply("Tick two.", "three"), _reply("Tick two again.", "three")], "muse")
+    monkeypatch.setattr(main_module, "_get_tick_router", lambda: TickRouter(router, solver))
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        sid = (await client.post("/sessions")).json()["session_id"]
+        await client.post(f"/sessions/{sid}/start?use_mock=true")
+        main_module._sessions[sid]["orchestrator"].llm_client = None
+        await client.post(f"/sessions/{sid}/command", json={"command": "do a long thing"})
+        s2 = (await client.post(f"/sessions/{sid}/command",
+                                json={"command": "x", "continue_chain": True})).json()
+        assert s2["narrative"] == "Tick two." and s2["chain_tick"] == 2
+
+        r = (await client.post(f"/sessions/{sid}/recompute")).json()
+        assert r["narrative"] == "Tick two again."
+        assert r["pending_actions"] == "three" and r["chain_tick"] == 2
+        assert "then step two, then three" in router.prompts[2]  # the same queue, via the router
+        assert r["recompute_enabled"] is True
+        entry = main_module._sessions[sid]
+        assert entry["chain_pending"] == "three" and entry["chain_tick"] == 2
+
+
+@pytest.mark.asyncio
+async def test_router_off_sends_chain_ticks_to_the_main_model(monkeypatch):
+    monkeypatch.setenv("TICK_ROUTER", "Off")
+    assert main_module._get_tick_router() is None
+    monkeypatch.setenv("TICK_CHAIN", "on")
+    monkeypatch.setenv("TICK_SPECULATE", "off")
+    main_llm = _Scripted([_reply("Main model tick.", "then step two")], "main")
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        sid = (await client.post("/sessions")).json()["session_id"]
+        await client.post(f"/sessions/{sid}/start?use_mock=true")
+        main_module._sessions[sid]["orchestrator"].llm_client = main_llm
+        s1 = (await client.post(f"/sessions/{sid}/command", json={"command": "do a long thing"})).json()
+        assert s1["narrative"] == "Main model tick." and s1["pending_actions"] == "then step two"
+        assert "### Next Actions" in main_llm.prompts[0]  # chain format, no router instruction
+        assert ROUTER_INSTRUCTION not in main_llm.prompts[0]
+
+
+@pytest.mark.asyncio
+async def test_recompute_false_realm_refuses_and_tells_the_client(monkeypatch):
+    monkeypatch.setenv("TICK_SPECULATE", "off")
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        sid = (await client.post("/sessions")).json()["session_id"]
+        start = (await client.post(f"/sessions/{sid}/start?use_mock=true&starting_level=08_bramble_hollow")).json()
+        assert start["recompute_enabled"] is False
+        refused = await client.post(f"/sessions/{sid}/recompute")
+        assert refused.status_code == 400 and "not available" in refused.json()["detail"]
+        snap = (await client.get(f"/sessions/{sid}/level-snapshot")).json()
+        assert snap["Recompute"] is False  # survives the Scene Editor round trip
+        assert (await client.post(f"/sessions/{sid}/level/apply", json=snap)).status_code == 200
+        again = (await client.get(f"/sessions/{sid}/level-snapshot")).json()
+        assert again["Recompute"] is False
+
+
+@pytest.mark.asyncio
 async def test_api_new_command_cancels_pending_chain(monkeypatch):
     """Typing something else mid-chain: the queued actions and any precomputed tick are dropped."""
     monkeypatch.setenv("TICK_CHAIN", "on")
