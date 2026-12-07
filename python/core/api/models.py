@@ -80,8 +80,8 @@ class RenderState(BaseModel):
     # The realm's clock does not wait for the player (LiveClock realms): typing does not hold
     # the chain and there is no pause; the client keeps asking for ticks after each window.
     live_clock: bool = False
-    # False in realms without Recompute ("Recompute": false): the client hides the button.
-    recompute_enabled: bool = True
+    # True only in realms that allow Recompute ("Recompute": true): the client hides the button otherwise.
+    recompute_enabled: bool = False
     # Ticks the server played in the background while the client was away (hidden tab), oldest
     # first; the state itself is the newest. Earlier states only, each as a plain RenderState dict.
     missed_ticks: list[dict[str, Any]] = Field(default_factory=list)

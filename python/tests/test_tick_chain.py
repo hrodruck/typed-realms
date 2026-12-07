@@ -11,7 +11,7 @@ import pytest
 from httpx import ASGITransport, AsyncClient
 
 import core.main as main_module
-from core.engine import TurnOrchestrator
+from core.engine import TurnOrchestrator, session as session_module
 from core.engine.tick_chain import (
     TickRouter, create_tick_router, router_clearly_escalates, router_escalates,
 )
@@ -266,6 +266,9 @@ async def test_recompute_replays_a_chain_tick_and_keeps_the_chain(monkeypatch):
     router = _Scripted([_reply("Tick one.", "then step two, then three"), "True", "True"], "haiku")
     solver = _Scripted([_reply("Tick two.", "three"), _reply("Tick two again.", "three")], "muse")
     monkeypatch.setattr(main_module, "_get_tick_router", lambda: TickRouter(router, solver))
+    # Recompute is off by default; this test covers the recompute path in a realm that allows it.
+    monkeypatch.setattr(main_module, "realm_recompute_enabled", lambda level: True)
+    monkeypatch.setattr(session_module, "recompute_enabled", lambda level: True)
 
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         sid = (await client.post("/sessions")).json()["session_id"]
