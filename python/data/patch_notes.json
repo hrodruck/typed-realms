@@ -5,6 +5,7 @@
 			"version": "0.5.3",
 			"date": "2026-12-01",
 			"items": [
+				"New prototype realm: Bramble Hollow. Fight the Bramble Stag in one small hollow. This realm does not wait for you: after your first command the stag acts every few seconds whether you type or not, and there is no pause. When it lowers its antlers, a charge is coming. Look closely to see which way.",
 				"Grampa's Clearing: looking at a thing now reads as a short, plain description, without art-direction wording. Ground still looks soft and muted, and the path is still plain trampled earth. New sprites of a single object are drawn from a three-quarter top-down view; terrain still fills the whole tile.",
 				"Walking to something around obstacles now keeps its planned route from tick to tick instead of going back and forth. In Grampa's Clearing you now arrive on the side you came from, and Grampa's hints point plainly to each hidden gem.",
 				"Patch notes now come from the server. The Debug panel is back and shows only your own run: each model call's prompt, reply and reasoning, kept in your browser. It can reveal hidden details of a realm.",

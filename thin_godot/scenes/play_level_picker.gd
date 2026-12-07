@@ -39,11 +39,12 @@ const DISPLAY_NAMES := {
 	"03_chess": "Chess",
 	"05_poem": "Poems",
 	"07_hall_of_inspiration": "Hall of Inspiration",
+	"08_bramble_hollow": "(prototype) Bramble Hollow",
 	"99_level_template": "Scene Template",
 }
 
 ## Order of the published entrypoints in the picker; any other entrypoint follows, alphabetically.
-const PICKER_ORDER := ["00_one_tool", "02_dont_wake_the_dragon", "04_grampas_clearing", "07_hall_of_inspiration", "05_poem", "03_chess", "99_level_template"]
+const PICKER_ORDER := ["00_one_tool", "02_dont_wake_the_dragon", "04_grampas_clearing", "07_hall_of_inspiration", "05_poem", "03_chess", "99_level_template", "08_bramble_hollow"]
 
 ## Sort for the picker: PICKER_ORDER first, then the rest by name.
 static func picker_before(a: String, b: String) -> bool:

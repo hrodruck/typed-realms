@@ -77,6 +77,9 @@ class RenderState(BaseModel):
     pending_actions: str = ""
     chain_tick: int = 0
     reaction_window_ms: int = 0
+    # The realm's clock does not wait for the player (LiveClock realms): typing does not hold
+    # the chain and there is no pause; the client keeps asking for ticks after each window.
+    live_clock: bool = False
     # Ticks the server played in the background while the client was away (hidden tab), oldest
     # first; the state itself is the newest. Earlier states only, each as a plain RenderState dict.
     missed_ticks: list[dict[str, Any]] = Field(default_factory=list)

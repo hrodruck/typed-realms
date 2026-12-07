@@ -71,6 +71,49 @@ def reaction_window_ms() -> int:
     return _env_int("TICK_REACTION_MS", DEFAULT_REACTION_MS, 0, 15000)
 
 
+# Live clock (per realm, combat prototypes): the realm JSON can say
+#   "LiveClock": true        after the player's first command the world keeps ticking: a tick
+#                            that leaves nothing queued queues LIVE_CLOCK_WAIT instead, so the
+#                            next tick comes after the reaction window whether the player typed
+#                            or not. It stops when the run ends or after MaxTicks ticks in a row
+#                            with no new player command.
+#   "ReactionWindowMs": 3000 this realm's reaction window (overrides TICK_REACTION_MS)
+#   "MaxTicks": 30           this realm's chain cap (overrides TICK_CHAIN_MAX)
+# Realms without these keys behave exactly as before. A live-clock realm plays chain ticks even
+# when TICK_CHAIN is off.
+LIVE_CLOCK_WAIT = "wait (no new command from the player this tick; they hold still)"
+LIVE_CLOCK_MAX_TICKS = 60
+
+
+def _level_int(level: Optional[dict], key: str, low: int, high: int) -> Optional[int]:
+    if not isinstance(level, dict) or key not in level:
+        return None
+    value = level.get(key)
+    if isinstance(value, bool):
+        return None
+    try:
+        return max(low, min(high, int(value)))
+    except (TypeError, ValueError):
+        return None
+
+
+def live_clock(level: Optional[dict]) -> bool:
+    """The realm keeps ticking without waiting for the player (LiveClock: true)."""
+    return isinstance(level, dict) and level.get("LiveClock") is True
+
+
+def realm_max_ticks(level: Optional[dict]) -> int:
+    """MaxTicks from the realm, else TICK_CHAIN_MAX."""
+    own = _level_int(level, "MaxTicks", 1, LIVE_CLOCK_MAX_TICKS)
+    return own if own is not None else max_ticks()
+
+
+def realm_reaction_window_ms(level: Optional[dict]) -> int:
+    """ReactionWindowMs from the realm, else TICK_REACTION_MS."""
+    own = _level_int(level, "ReactionWindowMs", 0, 15000)
+    return own if own is not None else reaction_window_ms()
+
+
 def _unwrap_router_reply(text: str) -> str:
     """Strip wrappers and decoration so a bare True (the escalate token) can be recognized.
 

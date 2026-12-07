@@ -24,6 +24,8 @@ func _initialize() -> void:
 	_check("any key to pause" in ChainTiming.countdown_text(2000, "walk"), "countdown mentions any key")
 	_check(ChainTiming.short_pending("a\nb") == "a b", "newlines flattened")
 	_check(ChainTiming.short_pending("x".repeat(200)).length() == ChainTiming.MAX_PENDING_CHARS, "long text shortened")
+	var live := ChainTiming.live_countdown_text(2100)
+	_check(live.begins_with("The world moves in 3s.") and not ("pause" in live), "live countdown never offers a pause: %s" % live)
 	var paused := ChainTiming.paused_text("go north")
 	_check(paused.begins_with("Chain paused. Enter to continue, Esc to stop."), "paused line names Enter and Esc")
 	_check("go north" in paused, "paused line keeps the next actions")

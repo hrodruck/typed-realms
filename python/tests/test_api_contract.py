@@ -376,7 +376,7 @@ async def test_levels_catalog_lists_entrypoints():
         assert "01_treasure_dungeon" in names
         entrypoints = {item["name"] for item in levels if item.get("entrypoint")}
         assert "01_treasure_dungeon" not in entrypoints  # its dungeon starts in 07_hall_of_inspiration
-        assert entrypoints == {"00_one_tool", "02_dont_wake_the_dragon", "04_grampas_clearing", "07_hall_of_inspiration", "05_poem", "03_chess", "99_level_template"}
+        assert entrypoints == {"00_one_tool", "02_dont_wake_the_dragon", "04_grampas_clearing", "07_hall_of_inspiration", "05_poem", "03_chess", "99_level_template", "08_bramble_hollow"}
 
 
 @pytest.mark.asyncio
