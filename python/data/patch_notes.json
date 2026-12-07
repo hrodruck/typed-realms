@@ -5,6 +5,10 @@
 			"version": "0.5.4",
 			"date": "2026-12-07",
 			"items": [
+				"The hint strip under the prompt bar that listed the hotkeys has been removed.",
+				"Bramble Hollow: the Help button now explains the hotkeys.",
+				"The Help popup no longer describes Recompute.",
+				"Hotkeys: the target square and its coordinate are cleared when a new turn arrives, and the first arrow press now selects the tile next to you instead of your own tile.",
 				"The Recompute button is now off in every realm.",
 				"Bramble Hollow: attacks now hit on a roll of 5 or more, down from 8.",
 				"Bramble Hollow: the moss under the stag's rear slam is now trampled, like the moss it charges over.",

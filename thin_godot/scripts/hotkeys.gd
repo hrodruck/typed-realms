@@ -86,14 +86,14 @@ func numbers_allowed(bar_text: String) -> bool:
 
 
 ## Next target after an arrow press. `current` is (-1, -1) when no target is active: the
-## first press only puts the target on the player's tile (or the grid corner if unknown).
+## first press selects the neighboring tile of the player in that direction (or of the grid
+## corner if the player is unknown), clamped to the grid.
 static func next_target(current: Vector2i, player: Vector2i, delta: Vector2i, dims: Vector2i) -> Vector2i:
 	if dims.x <= 0 or dims.y <= 0:
 		return Vector2i(-1, -1)
 	var base := current
 	if base.x < 0:
 		base = player if player.x >= 0 else Vector2i.ZERO
-		return Vector2i(clampi(base.x, 0, dims.x - 1), clampi(base.y, 0, dims.y - 1))
 	return Vector2i(clampi(base.x + delta.x, 0, dims.x - 1), clampi(base.y + delta.y, 0, dims.y - 1))
 
 
@@ -108,16 +108,6 @@ static func find_player(grid: Array) -> Vector2i:
 				if part.strip_edges() == "PlayerBody":
 					return Vector2i(x, y)
 	return Vector2i(-1, -1)
-
-
-## Hint strip: "↑↓←→ move · 1 Attack the nearest creature · …", skipping empty slots.
-func hint_text() -> String:
-	var parts: Array[String] = ["↑↓←→ move"]
-	for i in SLOT_COUNT:
-		var s := slots[i].strip_edges()
-		if not s.is_empty():
-			parts.append("%d %s" % [i + 1, s])
-	return " · ".join(parts)
 
 
 func reset_to_defaults() -> void:

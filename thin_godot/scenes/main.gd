@@ -56,7 +56,6 @@ var main_menu_button: Button
 var hotkeys_button: Button
 var hotkeys_menu: Control
 var hotkeys = Hotkeys.new()
-var hotkey_hint: Label
 var _hotkey_target := Vector2i(-1, -1)  # arrow-key target tile, (-1, -1): none
 var _hotkey_target_overlay: Control
 var _buffered_enter_text := ""  # Enter pressed while a non-chain request was in flight
@@ -515,8 +514,6 @@ func _hide_game_ui() -> void:
 		main_menu_button.visible = false
 	if hotkeys_button:
 		hotkeys_button.visible = false
-	if hotkey_hint:
-		hotkey_hint.visible = false
 	if hotkeys_menu:
 		hotkeys_menu.close_menu()
 	_clear_hotkey_target()
@@ -542,9 +539,6 @@ func _show_game_ui() -> void:
 		main_menu_button.visible = true
 	if hotkeys_button:
 		hotkeys_button.visible = true
-	if hotkey_hint:
-		hotkey_hint.visible = true
-		_refresh_hotkey_hint()
 	_update_recompute_button()
 
 	var busy := false
@@ -991,6 +985,7 @@ func _apply_state_received(state: Dictionary, replay: bool = false) -> void:
 	var arrived_level := str(state.get("level_name", ""))
 	var entered_room := arrived_level != "" and arrived_level != previous_level
 	_current_state = state
+	_reset_hotkey_target_for_turn()
 	_live_clock = bool(state.get("live_clock", false))
 	_update_recompute_button()
 	_apply_player_instructions(str(state.get("player_instructions", "")))
@@ -1372,21 +1367,6 @@ func _setup_hotkeys() -> void:
 		_hotkey_target_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
 		_hotkey_target_overlay.draw.connect(_draw_hotkey_target)
 		grid_panel.add_child(_hotkey_target_overlay)
-	# Hint strip just under the prompt bar.
-	hotkey_hint = Label.new()
-	hotkey_hint.name = "HotkeyHint"
-	hotkey_hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	hotkey_hint.offset_left = input_buffer.offset_left
-	hotkey_hint.offset_top = input_buffer.offset_bottom + 2.0
-	hotkey_hint.offset_right = input_buffer.offset_right
-	hotkey_hint.offset_bottom = input_buffer.offset_bottom + 30.0
-	hotkey_hint.clip_text = true
-	hotkey_hint.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	hotkey_hint.add_theme_font_size_override("font_size", 16)
-	hotkey_hint.add_theme_color_override("font_color", Color(0.85, 0.8, 0.65))
-	hotkey_hint.visible = false
-	add_child(hotkey_hint)
-	_refresh_hotkey_hint()
 	input_buffer.text_changed.connect(_on_prompt_text_changed_hotkeys)
 
 	var canvas := get_node_or_null("UICanvas")
@@ -1394,17 +1374,11 @@ func _setup_hotkeys() -> void:
 		hotkeys_menu = HotkeysMenu.new()
 		hotkeys_menu.setup(hotkeys)
 		canvas.add_child(hotkeys_menu)
-		hotkeys_menu.saved.connect(_refresh_hotkey_hint)
 
 
 func _open_hotkeys_menu() -> void:
 	if hotkeys_menu:
 		hotkeys_menu.open()
-
-
-func _refresh_hotkey_hint() -> void:
-	if hotkey_hint:
-		hotkey_hint.text = hotkeys.hint_text()
 
 
 func _draw_hotkey_target() -> void:
@@ -1427,6 +1401,16 @@ func _set_hotkey_target(cell: Vector2i) -> void:
 
 func _clear_hotkey_target() -> void:
 	_set_hotkey_target(Vector2i(-1, -1))
+
+
+## A new turn arrived: drop the cyan target and, if the bar still shows its coordinate, the
+## coordinate too, so the next arrow press starts again from the player's neighbor.
+func _reset_hotkey_target_for_turn() -> void:
+	if _hotkey_target.x < 0:
+		return
+	if input_buffer.text.strip_edges() == Hotkeys.coordinate_text(_hotkey_target):
+		input_buffer.text = ""
+	_clear_hotkey_target()
 
 
 ## The target stays only while the bar still shows its coordinate.
@@ -1478,7 +1462,7 @@ func _handle_hotkey(event: InputEventKey) -> bool:
 		if not Hotkeys.arrows_allowed(bar):
 			return false
 		# Continue from the active target, or from a coordinate already in the bar (e.g. a tile
-		# click); with neither, the first press puts the target on the player's tile.
+		# click); with neither, the first press selects the player's neighbor in that direction.
 		var current := _hotkey_target
 		if current.x >= 0 and bar.strip_edges() != Hotkeys.coordinate_text(current):
 			current = Vector2i(-1, -1)
