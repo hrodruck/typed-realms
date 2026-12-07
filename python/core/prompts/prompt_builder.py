@@ -185,7 +185,7 @@ CHAIN_TICK_INSTRUCTION = (
     "This turn is one tick, and a tick is exactly one action. Resolve only the FIRST atomic action "
     "in the Command (one Move or one Interact, as the Rules define them), whatever the Rules say "
     "about several actions per turn; never add a tip about unused actions. When that action needs the player somewhere else first, such as next to an object, the first action is a Move toward it, and the original action goes under ### Next Actions. Every other creature "
-    "or mob takes at most one action during the tick. Under ### Next Actions put everything the Command still asks for after this tick, every remaining step in order, not just the next step. Leave it empty only when the Command is fully done. Leaving the room does not end them.\n\n"
+    "or mob takes at most one action during the tick. Under ### Next Actions put everything the Command still asks for after this tick, every remaining step in order, not just the next step. Leave it empty only when the Command is fully done. Do not replace leftover steps with a wait. Leaving the room does not end them.\n\n"
 )
 
 CHAIN_NEXT_ACTIONS_SECTION = """### Next Actions
@@ -259,7 +259,7 @@ def build_turn_prompt_v2(
     chain_next = CHAIN_NEXT_ACTIONS_SECTION if chain else ""
     reasoning_block = REASONING_SECTIONS if reasoning else ""
 
-    prompt = f"""You are a fast, strict roguelike state updater. Respond **ONLY** inside <response> ... </response> using the exact headers below.
+    prompt = f"""You are a fast, strict roguelike state updater. Respond **ONLY** inside <response> ... </response> using the exact headers below. Do not write Data Interpretation, Sprite Appearance Check, or Grid Reasoning sections.
 
 {chain_intro}<response>
 {reasoning_block}### Player View

@@ -86,6 +86,68 @@ async def test_live_clock_keeps_ticking_until_the_cap(monkeypatch):
         assert s3["narrative"] == "Charge!" and s3["pending_actions"] == ""  # MaxTicks 3 reached
 
 
+def _old_format_reply(view: str, next_actions: str) -> str:
+    """A reply that still uses the dropped thinking headers and puts Next Actions after </response>."""
+    return f"""<response>
+### Data Interpretation
+Scan the grid.
+
+### Reasoning
+First action only.
+
+### Player View
+{view}
+
+### Sprite Appearance Check
+No change.
+
+### Optional Object Updates
+{{}}
+
+### Grid Reasoning
+No change.
+
+### Grid Delta
+{{}}
+
+### Ending Status
+{{"HasEnded": false, "HasWon": false, "HasLost": false, "NewLevel": ""}}
+</response>
+### Next Actions
+{next_actions}
+"""
+
+
+@pytest.mark.asyncio
+async def test_live_clock_keeps_queued_next_actions(monkeypatch):
+    """A leftover command stays queued; empty continue plays it. Wait is only filled in when
+    the tick leaves nothing queued."""
+    monkeypatch.delenv("TICK_CHAIN", raising=False)
+    monkeypatch.setenv("TICK_SPECULATE", "off")
+    monkeypatch.setenv("IMG_API_KEY", "fake-key-for-test")
+    router = _Scripted([
+        _old_format_reply("You step east.", "then hide behind the oak"),
+        _reply("You hide.", ""),
+    ], "r")
+    monkeypatch.setattr(main_module, "_get_tick_router", lambda: TickRouter(router, _Scripted([], "s")))
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        sid = (await client.post("/sessions")).json()["session_id"]
+        await client.post(f"/sessions/{sid}/start?use_mock=true&starting_level={LEVEL}")
+        main_module._sessions[sid]["orchestrator"].llm_client = None
+
+        s1 = (await client.post(f"/sessions/{sid}/command", json={"command": "east then hide"})).json()
+        assert s1["narrative"] == "You step east."
+        assert s1["pending_actions"] == "then hide behind the oak"
+        assert s1["pending_actions"] != LIVE_CLOCK_WAIT
+
+        s2 = (await client.post(f"/sessions/{sid}/command",
+                                json={"command": "x", "continue_chain": True})).json()
+        assert s2["narrative"] == "You hide."
+        assert "then hide behind the oak" in router.prompts[1]
+        assert s2["pending_actions"] == LIVE_CLOCK_WAIT
+
+
 @pytest.mark.asyncio
 async def test_other_realms_keep_the_old_chain(monkeypatch):
     monkeypatch.setenv("TICK_CHAIN", "on")

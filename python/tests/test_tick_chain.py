@@ -94,6 +94,9 @@ def test_chain_prompt_only_differs_in_chain_mode():
     assert "unsure" not in ROUTER_INSTRUCTION.lower()
     assert ROUTER_INSTRUCTION not in chained  # solver prompt stays free of the True escape
     assert "exactly one action" in chained and "### Reasoning" in chained  # chain default: reasoning on
+    assert "### Data Interpretation" not in chained and "### Grid Reasoning" not in chained
+    assert "### Sprite Appearance Check" not in chained
+    assert "Do not write Data Interpretation, Sprite Appearance Check, or Grid Reasoning sections." in chained
     assert (
         "When that action needs the player somewhere else first, such as next to an object, "
         "the first action is a Move toward it, and the original action goes under ### Next Actions."
@@ -101,7 +104,8 @@ def test_chain_prompt_only_differs_in_chain_mode():
     assert (
         "Under ### Next Actions put everything the Command still asks for after this tick, "
         "every remaining step in order, not just the next step. Leave it empty only when the "
-        "Command is fully done. Leaving the room does not end them."
+        "Command is fully done. Do not replace leftover steps with a wait. "
+        "Leaving the room does not end them."
     ) in chained
     assert "the rest no longer makes sense" not in chained
 

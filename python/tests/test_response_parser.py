@@ -319,3 +319,82 @@ You drink.
     assert sections["grid_delta"]["4,4"] == "Floor;WaterSlime"
     assert sections["ending_status"]["HasEnded"] is False
     assert sections["player_view"] == "You drink."
+
+
+
+def test_next_actions_tolerates_old_sections_and_missing_ones(parser: ResponseParser):
+    """Old thinking headers are ignored; Next Actions is kept even after </response> or on the header line."""
+    with_old = """
+<response>
+### Data Interpretation
+The player is at 3,4.
+
+### Reasoning
+Walk east first, then hide.
+
+### Player View
+You step east.
+
+### Sprite Appearance Check
+No visual change.
+
+### Next Actions
+then hide behind the oak
+
+### Optional Object Updates
+{}
+
+### Grid Reasoning
+Player moves one tile east.
+
+### Grid Delta
+{}
+
+### Ending Status
+{"HasEnded": false, "NewLevel": ""}
+</response>
+"""
+    sections = parser.parse_response_sections(with_old)
+    assert sections["next_actions"] == "then hide behind the oak"
+    assert sections["player_view"] == "You step east."
+    assert "Walk east first" in sections["raw_reasoning"]
+
+    after_close = """
+<response>
+### Reasoning
+One step.
+### Player View
+You step.
+### Optional Object Updates
+{}
+### Grid Delta
+{}
+### Ending Status
+{"HasEnded": false}
+</response>
+### Next Actions
+then hide
+"""
+    assert parser.parse_response_sections(after_close)["next_actions"] == "then hide"
+
+    same_line = "<response>\n### Next Actions: then hide behind the oak\n### Player View\nYou step.\n</response>"
+    assert parser.parse_response_sections(same_line)["next_actions"] == "then hide behind the oak"
+
+    no_optional = """
+<response>
+### Reasoning
+Done.
+### Player View
+You hide.
+### Optional Object Updates
+{}
+### Grid Delta
+{}
+### Ending Status
+{"HasEnded": false}
+</response>
+"""
+    sections = parser.parse_response_sections(no_optional)
+    assert sections["next_actions"] == ""
+    assert sections["raw_reasoning"] == "Done."
+    assert sections["player_view"] == "You hide."

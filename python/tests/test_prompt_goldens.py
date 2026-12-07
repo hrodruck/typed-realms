@@ -62,6 +62,7 @@ def test_turn_prompt_v2_deterministic():
     assert "You are a fast, strict roguelike state updater" in prompt
     assert "Respond **ONLY** inside <response>" in prompt
     assert "### Data Interpretation" not in prompt and "### Grid Reasoning" not in prompt and "### Sprite Appearance Check" not in prompt
+    assert "Do not write Data Interpretation, Sprite Appearance Check, or Grid Reasoning sections." in prompt
     assert "### Player View" in prompt
     assert "### Optional Object Updates" in prompt
     assert "### Grid Delta" in prompt

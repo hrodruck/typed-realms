@@ -5,6 +5,8 @@
 			"version": "0.5.4",
 			"date": "2026-12-07",
 			"items": [
+				"If you still have steps queued, letting the time run out or pressing Enter on an empty box now plays those steps instead of replacing them with a wait.",
+				"The model's thinking (in Debug) is now only the Reasoning section.",
 				"Recompute now replays a tick correctly in realms that play in ticks: the queued actions and the clock carry on as they would have.",
 				"Bramble Hollow: no Recompute button here, the stag doesn't let you undo a hit. Trampled moss also stays dark green.",
 				"Bramble Hollow: a hollow red square now marks where the stag is aiming its charge. The charge always runs 5 tiles, so it overshoots the mark: step aside and it can crash into the oak or a stone.",
