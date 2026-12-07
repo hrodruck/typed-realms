@@ -15,8 +15,150 @@ const GRID_KEYS := ["Grid", "Objects", "InitialMessage"]
 const BEHAVIOR_KEYS := ["Behaviors", "PlayerInstructions"]
 
 
+## Fields the editor writes. Every other top-level key (glossary, rule contracts, and
+## anything added later) is copied through unchanged. Lowercase aliases of these fields
+## are folded into the canonical key by normalize_level_dict and not kept beside it.
+static func _is_owned_level_key(key: String) -> bool:
+	return key in [
+		"Behaviors", "behaviors",
+		"Objects", "objects",
+		"Grid", "grid",
+		"InitialMessage", "initial_message",
+		"PlayerInstructions", "player_instructions",
+		"Entrypoint", "entrypoint",
+		"level_name", "LevelName",
+	]
+
+
+static func _dup(value):
+	if value is Dictionary or value is Array:
+		return value.duplicate(true)
+	return value
+
+
+## Keys this client does not edit. `data` is usually an already-normalized level.
+static func untouched_keys(data: Dictionary) -> Dictionary:
+	var out := {}
+	for key in data.keys():
+		if _is_owned_level_key(str(key)):
+			continue
+		out[key] = _dup(data[key])
+	return out
+
+
+## A rule is a string, or an object whose prose lives under Texto, text, or Text.
+## Every other key on that object is kept (When, Prescribes, and anything else).
+const _RULE_TEXT_KEYS := ["Texto", "text", "Text"]
+
+
+static func split_rule(value) -> Dictionary:
+	if value is Dictionary:
+		var text_key := ""
+		for candidate in _RULE_TEXT_KEYS:
+			if value.has(candidate):
+				text_key = candidate
+				break
+		var extra := {}
+		for key in value.keys():
+			if str(key) == text_key:
+				continue
+			extra[key] = _dup(value[key])
+		var text := str(value.get(text_key, "")) if text_key != "" else ""
+		return {"text": text, "extra": extra, "text_key": text_key}
+	if value is String:
+		return {"text": value, "extra": {}, "text_key": ""}
+	return {"text": str(value), "extra": {}, "text_key": ""}
+
+
+static func rule_text(value) -> String:
+	return str(split_rule(value)["text"])
+
+
+## String rules stay strings. An object rule keeps its other keys; only its prose changes.
+## An object with no prose field stays as it was when `text` is still empty.
+static func join_rule(text: String, extra: Dictionary, text_key: String):
+	if text_key == "" and extra.is_empty():
+		return text
+	var out := extra.duplicate(true)
+	if text_key == "":
+		if text.is_empty():
+			return out
+		text_key = "Texto"
+	out[text_key] = text
+	return out
+
+
+## True when every key of `value` is a rule name. Contracts are stored that way.
+## A glossary also names concepts that are not rules, so it is not one of these maps.
+static func _is_rule_keyed_map(value: Dictionary, rule_names: Dictionary) -> bool:
+	if value.is_empty() or rule_names.is_empty():
+		return false
+	for key in value.keys():
+		if not rule_names.has(str(key)):
+			return false
+	return true
+
+
+static func _rule_name_set(behaviors) -> Dictionary:
+	var names := {}
+	if behaviors is Dictionary:
+		for key in behaviors.keys():
+			names[str(key)] = true
+	return names
+
+
+## `renames` maps a rule's name at load to the name in the editor now.
+## A contract map follows a rename. Anything that is not keyed only by rules is copied as loaded.
+static func apply_untouched(level: Dictionary, untouched: Dictionary, original_rules: Array, renames: Dictionary) -> Dictionary:
+	var out := level.duplicate(true)
+	var original := _rule_name_set_from_list(original_rules)
+	for key in untouched.keys():
+		if _is_owned_level_key(str(key)):
+			continue
+		var value = untouched[key]
+		if value is Dictionary and _is_rule_keyed_map(value, original):
+			out[key] = _retarget_rule_map(value, renames)
+		else:
+			out[key] = _dup(value)
+	return out
+
+
+static func _rule_name_set_from_list(names: Array) -> Dictionary:
+	var out := {}
+	for name in names:
+		var text := str(name)
+		if not text.is_empty():
+			out[text] = true
+	return out
+
+
+static func _retarget_rule_map(value: Dictionary, renames: Dictionary) -> Dictionary:
+	var mapped := {}
+	for old_name in value.keys():
+		var old := str(old_name)
+		if not renames.has(old):
+			continue
+		var new_name := str(renames[old])
+		if new_name.is_empty() or mapped.has(new_name):
+			continue
+		mapped[new_name] = _dup(value[old_name])
+	return mapped
+
+
+## Behaviors as the server validates them: rule name -> prose. All-string dicts are returned
+## as-is, so a level with no object rules sends the same payload as before.
+static func behaviors_as_text(behaviors: Dictionary) -> Dictionary:
+	for key in behaviors.keys():
+		if not behaviors[key] is String:
+			var out := {}
+			for k in behaviors.keys():
+				out[k] = rule_text(behaviors[k])
+			return out
+	return behaviors
+
+
 static func normalize_level_dict(data: Dictionary) -> Dictionary:
-	return {
+	var out := {
 		"Behaviors": data.get("Behaviors", data.get("behaviors", {})),
 		"Objects": data.get("Objects", data.get("objects", {})),
 		"Grid": data.get("Grid", data.get("grid", [])),
@@ -25,6 +167,11 @@ static func normalize_level_dict(data: Dictionary) -> Dictionary:
 		"Entrypoint": bool(data.get("Entrypoint", false)),
 		"level_name": str(data.get("level_name", "")),
 	}
+	for key in data.keys():
+		if _is_owned_level_key(str(key)):
+			continue
+		out[key] = _dup(data[key])
+	return out
 
 
 ## Alphanumeric + underscore only (ASCII), non-empty. Callers enforce the length limit.
@@ -52,7 +199,7 @@ static func long_rules(behaviors: Variant) -> Array[String]:
 		return out
 	for key in (behaviors as Dictionary).keys():
 		var value = (behaviors as Dictionary)[key]
-		if value is String and (value as String).strip_edges().length() > RULE_MAX_CHARS:
+		if rule_text(value).strip_edges().length() > RULE_MAX_CHARS:
 			out.append(str(key).strip_edges())
 	return out
 
@@ -239,7 +386,7 @@ static func missing_transition_targets(data: Dictionary, known: Array) -> Array[
 	var pattern := RegEx.new()
 	pattern.compile("(?i)transition to\\s+([A-Za-z0-9_]+)")
 	for value in behaviors.values():
-		for found in pattern.search_all(str(value)):
+		for found in pattern.search_all(rule_text(value)):
 			var target := found.get_string(1)
 			if target != "" and not known.has(target) and not missing.has(target):
 				missing.append(target)
@@ -293,6 +440,21 @@ static func merge_parts(base: Dictionary, edited: Dictionary, part: String) -> D
 	out["Entrypoint"] = bool(edited.get("Entrypoint", base.get("Entrypoint", false)))
 	if edited.has("level_name"):
 		out["level_name"] = edited["level_name"]
+	# Keys the editor does not show stay on the saved version. A contract map is the
+	# exception on a behaviors save: it has to match the rules just saved, including a rename.
+	var saved_rules := _rule_name_set(out.get("Behaviors", {}))
+	var edited_rules := _rule_name_set(edited.get("Behaviors", {}))
+	for key in edited.keys():
+		if _is_owned_level_key(str(key)):
+			continue
+		var value = edited[key]
+		var rule_map := value is Dictionary and _is_rule_keyed_map(value, edited_rules)
+		if rule_map and part == PART_BEHAVIORS:
+			out[key] = _dup(value)
+		elif rule_map and not out.has(key) and _is_rule_keyed_map(value, saved_rules):
+			out[key] = _dup(value)
+		elif not rule_map and not out.has(key):
+			out[key] = _dup(value)
 	return out
 
 

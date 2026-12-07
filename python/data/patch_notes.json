@@ -1,0 +1,118 @@
+{
+	"client_version": "0.5.4",
+	"entries": [
+		{
+			"version": "0.5.4",
+			"date": "2026-12-07",
+			"items": [
+				"Grampa's Clearing has been moved to the archive and no longer appears in the realm picker.",
+				"Bramble Hollow: you can hide in cover. You roll once; a creature that cannot see you looks for you each tick against that roll, and believes you are still where it last saw you.",
+				"Bramble Hollow: when the stag rears, hollow red squares now mark every tile around it that it is about to slam.",
+				"You can now try to climb or stand atop a creature.",
+				"Recompute now replays a tick correctly in realms that play in ticks: the queued actions and the clock carry on as they would have.",
+				"Bramble Hollow: no Recompute button here, the stag doesn't let you undo a hit. Trampled moss also stays dark green.",
+				"Bramble Hollow: a hollow red square now marks where the stag is aiming its charge. The charge always runs 5 tiles, so it overshoots the mark: step aside and it can crash into the oak or a stone.",
+				"Bramble Hollow: you now have about twice as long to answer the stag each tick, and the moss looks darker. The stag now turns to face you and paws the ground in front of it before it charges up to 5 tiles at you, and its charge leaves a trampled trail.",
+				"Bramble Hollow: the world now keeps moving after your first command even when you open the realm in the Scene Editor and save it. Before, saving dropped its live clock and the fight stopped after one command.",
+				"New prototype realm: Bramble Hollow. Fight the Bramble Stag in one small hollow. This realm does not wait for you: after your first command the stag acts every few seconds whether you type or not, and there is no pause. When it lowers its antlers, a charge is coming. Look closely to see which way.",
+				"Realm picker: Don't Wake the Dragon, Grampa's Clearing and Poems are now marked as prototypes and listed last."
+			]
+		},
+		{
+			"version": "0.5.3",
+			"date": "2026-12-01",
+			"items": [
+				"Grampa's Clearing: looking at a thing now reads as a short, plain description, without art-direction wording. Ground still looks soft and muted, and the path is still plain trampled earth. New sprites of a single object are drawn from a three-quarter top-down view; terrain still fills the whole tile.",
+				"Walking to something around obstacles now keeps its planned route from tick to tick instead of going back and forth. In Grampa's Clearing you now arrive on the side you came from, and Grampa's hints point plainly to each hidden gem.",
+				"Patch notes now come from the server. The Debug panel is back and shows only your own run: each model call's prompt, reply and reasoning, kept in your browser. It can reveal hidden details of a realm.",
+				"Grampa's Clearing: the spellbook is gone. Your birthday present is a gem etched with one concept, and Grampa hid four more around the farm for an egg hunt. To cast, argue how the gem's concept connects to what you want; the closer the link, the faster the spell. Big spells take several ticks of concentration, with a countdown, and use the gem's charges; a gem recharges next to what it stands for.",
+				"Grampa's Clearing art: ground tiles (grass, dirt, planks, water) are now plain, muted textures that fit together edge to edge, the path no longer points north-south, and props and cabin pieces are single items on top.",
+				"New sprites are no longer generated with vibrant colors.",
+				"New realm: Grampa's Clearing. You live with Grampa in a small house in the middle of the forest. Wander ten open scenes of farm and woods, talk to Grampa, and play with whatever you find. There is nothing to win.",
+				"Don't Wake the Dragon: the dragon's habits are now separate, precise rules that don't pull against each other.",
+				"Don't Wake the Dragon: the dragon now stirs twice, plainly, before it wakes. Whoever wears the crown, even an angry dragon bows to them. Leaving with no treasure is a loss. Clever plans the realm did not foresee get a fair chance. A move that would end the game is always judged by the stronger model. Anything the dragon eats is now really gone.",
+				"New realm: Don't Wake the Dragon. A dragon sleeps on its gold. Take some and sneak out, or find another way. Every ending has a name.",
+				"Founders' Lamp: FirmPath now lays a solid path over any gap, void or pit.",
+				"Founders' Lamp: the Sneak is agile, and a hidden Lightwell ladder now also outruns the Hush. The Warrior is challenged to fight the Warden. In the Cistern, Orrin's echo now shows FirmPath, a solid path that can later bridge a gap. The Mage may destroy the spellbook to unleash a burst of Founder's light. The Lightwell is too windy to fly up, but a flying form can still cross a gap.",
+				"Narration is shorter and only covers what matters. Looking, examining, searching, or asking is still described fully.",
+				"Experimental tick chains keep playing while you are in another tab. When you come back, the actions played meanwhile are shown one after another, and Enter skips ahead.",
+				"Entering a room, including going back to one you already visited, now places you at the right spot, such as across the door or edge you came through. The room's opening text adapts to how you arrive.",
+				"Experimental tick chains: a chain now keeps every remaining step of the command, not just the next one.",
+				"Help now explains action chains instead of two actions per turn: describe a goal and the game plays it out; any key pauses, Enter on an empty prompt continues, Enter with a command replaces the chain, and Esc stops it.",
+				"Experimental tick chains: asking to use a far object now walks there first.",
+				"One Tool: a petrifying creature can still use its gaze, and the Medusa's gaze is her action, so she gazes at most once per turn.",
+				"One Tool: the Medusa's gaze petrifies fully on the third failed save, not the second, and full petrification drops health to 0. The stone-to-flesh serum ends petrification and restores full health.",
+				"One Tool: the Medusa's gaze only affects those who can see her eyes.",
+				"Narration appears as it is written instead of after the whole turn, and is shorter.",
+				"Experimental, off by default: a long command can play out one action at a time, with a short pause after each to type something else. Simple actions such as walking or looking around are resolved more quickly.",
+				"Experimental tick chains: a stray \"True\" is no longer shown as narration when the fast model hands the action to the better one.",
+				"Experimental tick chains: the pause between actions counts from when the action is on screen and is longer for long text. A countdown shows the next action. Any key pauses the chain and it stays paused; Enter on an empty prompt continues it, Enter with a command replaces it, and Esc stops it. What you type while an action plays is no longer erased.",
+				"Command history works like a terminal: in a long or multi-line command, Up and Down move between its lines, and only bring up an older or newer command from the top or bottom line."
+			]
+		},
+		{
+			"version": "0.5.2",
+			"date": "2026-12-01",
+			"items": [
+				"Founders' Gallery: darkness is now drawn as a square that fills the tile, instead of an arch."
+			]
+		},
+		{
+			"version": "0.5.1",
+			"date": "2026-12-01",
+			"items": [
+				"A Join our Discord button on the start screen opens the game's Discord server."
+			]
+		},
+		{
+			"version": "0.5.0",
+			"date": "2026-11-30",
+			"items": [
+				"New realm: the Founders' Lamp.",
+				"Armor matters in combat: armored targets are harder to hit.",
+				"Warrior power: held weapons now deal Heavy damage.",
+				"Sprites are cropped to fill their tile, and fill_cell art covers the whole tile without distortion, including in the sprite zoom.",
+				"Scene Editor: fill_cell is now set per object instead of by terrain name.",
+				"After moving to a new scene, its opening text is shown.",
+				"The player view scrolls back to the top on every update.",
+				"Founders' Gallery: you can move up to 2 tiles per action in the dark.",
+				"Founders' Ring: Vessa's challenge stands from the moment you arrive.",
+				"Hall of Inspiration: the Binding now outranks level rules."
+			]
+		},
+		{
+			"version": "0.4.0",
+			"date": "2026-11-28",
+			"items": [
+				"Scene Editor grid tools: a tools row with Brush, Replace, Rect, Fill and Pick, 50-step undo/redo, resize up to 30x30, Add Wall Border, and Replace everywhere.",
+				"Redesigned start screen.",
+				"The per-rule character limit is now 4000."
+			]
+		},
+		{
+			"version": "0.3.0",
+			"date": "2026-11-28",
+			"items": [
+				"Command history: Up and Down in the command box cycle through the prompts you sent this session. Down past the newest restores what you were typing.",
+				"Start-card realm picker: choose a realm on the start card. Continue appears when that realm has a saved run.",
+				"Long-rule levels: scenes with very long rules now open in the Scene Editor and the assistant, with a warning. The per-rule limit is now 4000 characters."
+			]
+		},
+		{
+			"version": "0.2.0",
+			"date": "2026-11-28",
+			"items": [
+				"Player-facing wording now uses realm for a connected series of scenes, and scene for one room.",
+				"Combat damage is capped at one bracket per action."
+			]
+		},
+		{
+			"version": "0.1.0",
+			"date": "2026-11-28",
+			"items": [
+				"First public release of Prompt Warrior.",
+				"The player view renders **bold** text (and a small set of rich-text tags) in the narrative."
+			]
+		}
+	]
+}

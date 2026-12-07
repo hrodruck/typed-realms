@@ -9,8 +9,8 @@ up to TICK_CHAIN_MAX ticks, with a short reaction window between ticks for the p
 Routing per tick: the router model (Celeris Magnus, thinking off) gets the normal turn prompt
 plus a short instruction: follow this room's Routing rule, and to escalate, return only "True".
 A resolved tick comes back as a full <response> and is used as is; any reply without <response>
-is re-asked to the solver (Magnus, thinking on, effort low). Chain ticks drop the debug-only
-reasoning sections unless TICK_REASONING_SECTION=on.
+is re-asked to the solver (Magnus, thinking on, effort low). Chain ticks keep the debug-only
+reasoning sections (router and solver) unless TICK_REASONING_SECTION=off.
 
 Multiplayer later: one tick = one call per room, with every actor's next action in it
 (in random order); singleplayer only for now.
@@ -71,6 +71,56 @@ def reaction_window_ms() -> int:
     return _env_int("TICK_REACTION_MS", DEFAULT_REACTION_MS, 0, 15000)
 
 
+# Live clock (per realm, combat prototypes): the realm JSON can say
+#   "LiveClock": true        after the player's first command the world keeps ticking: a tick
+#                            that leaves nothing queued queues LIVE_CLOCK_WAIT instead, so the
+#                            next tick comes after the reaction window whether the player typed
+#                            or not. It stops when the run ends or after MaxTicks ticks in a row
+#                            with no new player command.
+#   "ReactionWindowMs": 3000 this realm's reaction window (overrides TICK_REACTION_MS)
+#   "MaxTicks": 30           this realm's chain cap (overrides TICK_CHAIN_MAX)
+#   "Recompute": false       no Recompute in this realm (it rewinds the whole world, so it
+#                            does not belong in shared or pressure realms); default true
+# Realms without these keys behave exactly as before. A live-clock realm plays chain ticks even
+# when TICK_CHAIN is off.
+LIVE_CLOCK_WAIT = "wait (no new command from the player this tick; they hold still)"
+LIVE_CLOCK_MAX_TICKS = 60
+
+
+def _level_int(level: Optional[dict], key: str, low: int, high: int) -> Optional[int]:
+    if not isinstance(level, dict) or key not in level:
+        return None
+    value = level.get(key)
+    if isinstance(value, bool):
+        return None
+    try:
+        return max(low, min(high, int(value)))
+    except (TypeError, ValueError):
+        return None
+
+
+def live_clock(level: Optional[dict]) -> bool:
+    """The realm keeps ticking without waiting for the player (LiveClock: true)."""
+    return isinstance(level, dict) and level.get("LiveClock") is True
+
+
+def recompute_enabled(level: Optional[dict]) -> bool:
+    """The Recompute button works in this realm (default); "Recompute": false turns it off."""
+    return not (isinstance(level, dict) and level.get("Recompute") is False)
+
+
+def realm_max_ticks(level: Optional[dict]) -> int:
+    """MaxTicks from the realm, else TICK_CHAIN_MAX."""
+    own = _level_int(level, "MaxTicks", 1, LIVE_CLOCK_MAX_TICKS)
+    return own if own is not None else max_ticks()
+
+
+def realm_reaction_window_ms(level: Optional[dict]) -> int:
+    """ReactionWindowMs from the realm, else TICK_REACTION_MS."""
+    own = _level_int(level, "ReactionWindowMs", 0, 15000)
+    return own if own is not None else reaction_window_ms()
+
+
 def _unwrap_router_reply(text: str) -> str:
     """Strip wrappers and decoration so a bare True (the escalate token) can be recognized.
 
@@ -108,14 +158,25 @@ def is_escalation_true(text: str) -> bool:
 _ENDS_GAME = re.compile(r'"HasEnded"\s*:\s*true', re.IGNORECASE)
 
 
+def escalation_reason(reply: str) -> str | None:
+    """Why a router reply is handed to the solver, or None when the router keeps it.
+
+    engine_override_game_ending ignores the room's Routing rule: a reply that
+    sets HasEnded true is always solved by the stronger model.
+    """
+    if is_escalation_true(reply):
+        return "router_returned_true"
+    if "<response>" not in (reply or ""):
+        return "router_reply_has_no_response"
+    if _ENDS_GAME.search(reply or ""):
+        return "engine_override_game_ending"
+    return None
+
+
 def router_escalates(reply: str) -> bool:
     """Hand this tick to the solver: a bare True (even wrapped), any reply with no <response>,
     or a reply that would end the game (win or loss), whatever the room's Routing rule says."""
-    if is_escalation_true(reply):
-        return True
-    if "<response>" not in (reply or ""):
-        return True
-    return bool(_ENDS_GAME.search(reply))
+    return escalation_reason(reply) is not None
 
 
 def router_clearly_escalates(partial: str) -> bool:
@@ -146,6 +207,7 @@ class TickResult:
     solver_usage: Any = None
     router_cut: bool = False  # router stream aborted as soon as it said "True"
     calls: list[dict[str, Any]] = field(default_factory=list)  # for llm_logs
+    escalation_reason: str = ""
 
 
 def _model_of(client: Any) -> str:
@@ -212,10 +274,12 @@ class TickRouter:
             raise
         router_ms = cut_ms if cut and cut_ms is not None else (time.perf_counter() - t0) * 1000
         router_usage = getattr(self.router, "last_usage", None)
+        reason = escalation_reason(reply) or ""
         calls = [{"role": "router", "prompt": router_prompt, "response": reply,
                   "model": self.router_model, "started_at": started_at, "latency_ms": router_ms,
-                  "usage": router_usage, "provider": getattr(self.router, "provider", None)}]
-        if not router_escalates(reply):
+                  "usage": router_usage, "provider": getattr(self.router, "provider", None),
+                  "escalation_reason": reason, "router_decision": ROUTE_ESCALATED if reason else ROUTE_SIMPLE}]
+        if not reason:
             await _discard_solver()
             if on_text is not None and reply:
                 out = on_text(reply)
@@ -223,6 +287,7 @@ class TickRouter:
                     await out
             return TickResult(reply, ROUTE_SIMPLE, self.router_model, router_ms,
                               router_reply=reply, router_usage=router_usage, calls=calls)
+        calls[0]["router_decision"] = ROUTE_ESCALATED
         try:
             if solver_task is None:
                 solver_started_at = datetime.now(timezone.utc).isoformat(timespec="milliseconds")
@@ -238,11 +303,12 @@ class TickRouter:
         calls.append({"role": "solver", "prompt": prompt, "response": text,
                       "model": self.solver_model, "started_at": solver_started_at,
                       "latency_ms": solver_ms, "usage": solver_usage,
-                      "provider": getattr(self.solver, "provider", None)})
+                      "provider": getattr(self.solver, "provider", None),
+                      "escalation_reason": reason, "router_decision": ROUTE_ESCALATED})
         return TickResult(text, ROUTE_ESCALATED, self.solver_model, router_ms, solver_ms,
                           router_reply=reply, router_usage=router_usage,
                           solver_usage=solver_usage, calls=calls,
-                          router_cut=cut)
+                          router_cut=cut, escalation_reason=reason)
 
     async def close(self) -> None:
         for client in (self.router, self.solver):

@@ -51,6 +51,10 @@ var _grid_cols := 0
 var _pending_action := PendingAction.NONE
 var _pending_level_data: Dictionary = {}
 var _level_name: String = ""
+## Top-level keys this screen does not edit (glossary, contracts, anything else on the file).
+var _untouched: Dictionary = {}
+## Rule names as loaded, so a contract map can follow a rename without touching the glossary.
+var _original_rule_names: Array = []
 
 var _web_upload_cb: JavaScriptObject
 
@@ -266,6 +270,8 @@ func _clear_all_sections() -> void:
 	initial_message_edit.text = ""
 	player_instructions_edit.text = ""
 	entrypoint_check.set_pressed_no_signal(false)
+	_untouched = {}
+	_original_rule_names = []
 	_clear_grid()
 	_clear_objects()
 	DictEditorRows.clear_container(behaviors_container)
@@ -641,7 +647,7 @@ func _assemble_level_dict() -> Dictionary:
 		_show_error("Scene name is too long (max 64 characters).")
 		return {"_error": true}
 
-	return {
+	var level := {
 		"level_name": raw_level_name,
 		"Behaviors": beh_result.get("behaviors", {}),
 		"Objects": objects_result.get("Objects", {}),
@@ -650,6 +656,7 @@ func _assemble_level_dict() -> Dictionary:
 		"PlayerInstructions": player_instructions_edit.text,
 		"Entrypoint": entrypoint_check.button_pressed,
 	}
+	return LevelData.apply_untouched(level, _untouched, _original_rule_names, beh_result.get("renames", {}))
 
 
 func _populate_from_level(data: Dictionary) -> void:
@@ -669,7 +676,12 @@ func _populate_from_level(data: Dictionary) -> void:
 	_populate_objects(data.get("Objects", {}))
 	var behaviors: Dictionary = data.get("Behaviors", {})
 	for key in behaviors.keys():
-		DictEditorRows.add_rule_row(behaviors_container, str(key), str(behaviors[key]))
+		_original_rule_names.append(str(key))
+		var parts := LevelData.split_rule(behaviors[key])
+		DictEditorRows.add_rule_row(
+			behaviors_container, str(key), str(parts["text"]), parts["extra"], str(parts["text_key"])
+		)
+	_untouched = LevelData.untouched_keys(data)
 	_refresh_start_options()
 
 

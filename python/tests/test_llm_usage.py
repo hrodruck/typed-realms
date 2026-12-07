@@ -14,7 +14,10 @@ from core.llm.base import BaseLLMClient
 from core.llm.usage import (
     cost_usd,
     estimate_usage,
+    fal_image_count,
     format_cost_usd,
+    image_charge,
+    image_price_for_model,
     price_for_model,
     usage_from_openai_response,
 )
@@ -168,9 +171,34 @@ def test_usage_reads_cached_tokens_from_prompt_details():
     assert usage.estimated is False
 
 
+def test_fal_flux2_is_priced_per_successful_image_and_grok_is_not():
+    assert image_price_for_model("fal-ai/flux-2") == 0.012
+    assert image_price_for_model("grok-imagine-image-2.0") is None
+    amount, status, note = image_charge("fal-ai/flux-2", 1, reported=False)
+    assert amount == pytest.approx(0.012)
+    assert status == "priced"
+    assert "successful image" in note
+    reported_amount, reported_status, _ = image_charge("fal-ai/flux-2", 2, reported=True)
+    assert reported_amount == pytest.approx(0.024)
+    assert reported_status == "priced"
+    missed, missed_status, _ = image_charge("fal-ai/flux-2", 0, reported=False)
+    assert missed == 0.0
+    assert missed_status == "not_billed"
+    grok_amount, grok_status, _ = image_charge("grok-imagine-image-2.0", 1, reported=False)
+    assert grok_amount is None
+    assert grok_status == "unpriced"
+    assert fal_image_count({"x-fal-billable-units": "2"}, {"images": [{}]}) == (2, True)
+    assert fal_image_count({}, {"images": [{}, {}]}) == (2, False)
+    assert fal_image_count({}, {"error": "nope"}) == (0, False)
+
+
 def test_price_table_and_cost_usd():
-    assert price_for_model("celeris-1-magnus") == {"input": 0.20, "output": 0.70, "cached": 0.02}
-    assert price_for_model("meta/muse-ember") == {"input": 0.10, "output": 0.50, "cached": 0.004}
+    assert price_for_model("celeris-1-magnus") == {
+        "input": 0.20, "output": 0.70, "reasoning": 0.70, "cached": 0.02,
+    }
+    assert price_for_model("meta/muse-ember") == {
+        "input": 0.10, "output": 0.50, "reasoning": 0.50, "cached": 0.004,
+    }
     assert price_for_model("muse-ember") is not None
     assert price_for_model("unknown-model") is None
 

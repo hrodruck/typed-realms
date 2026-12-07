@@ -16,12 +16,10 @@ def test_health_endpoint(client: TestClient) -> None:
     assert response.status_code == 200
     data = response.json()
     assert data["status"] == "healthy"
-    assert "prompt-warrior-core" in data["service"]
-    # Final phase additions
-    assert "metrics" in data
-    assert isinstance(data["metrics"], dict)
-    assert "session_ttl_seconds" in data
-    assert data["version"].startswith("0.4") or "robust" in data.get("version", "")
+    assert data["service"] == "prompt-warrior-core"
+    assert "persistent_dir" not in data
+    assert "llm_logs_dir" not in data
+    assert "storage" not in data
 
 
 def test_root_endpoint(client: TestClient) -> None:

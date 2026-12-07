@@ -21,7 +21,8 @@ signal level_validate_approved()
 signal level_validate_rejected(detail: String)
 signal level_applied()
 signal level_apply_rejected(detail: String)
-signal debug_turns_received(data: Dictionary)
+## GET /patch-notes answered ({client_version, entries}); never emitted on a failure.
+signal patch_notes_received(data: Dictionary)
 signal catalog_received(levels: Array)
 ## Result of POST /levels/play-from-start ({level, entrypoint, reason, candidates, entrypoints});
 ## an empty "entrypoints" list with "ok" false when the server could not answer.
@@ -47,6 +48,9 @@ signal narration_streamed(text: String)
 ## Answer to check_saved_session(): whether a saved run can be continued (main screen button).
 signal saved_session_checked(available: bool)
 
+const LevelData := preload("res://scripts/level_data.gd")
+const DebugLog := preload("res://scripts/debug_log.gd")
+const PatchNotes := preload("res://scripts/patch_notes.gd")
 const ASSISTANT_TIMEOUT_SEC := 120.0
 ## No request may wait forever: a game turn (narrator) gets 5 minutes, editor tools a minute.
 const GAME_TIMEOUT_SEC := 300.0
@@ -180,6 +184,7 @@ func is_turn_busy() -> bool:
 func create_and_start_session(starting_level: String = "") -> void:
 	"""Creates a session, syncs the local level library, then starts the run."""
 	_run_ended = false
+	DebugLog.clear()  # the debug log is per run
 	_resume_pending_id = ""  # the player chose a new run; ignore a resume still in flight
 	# A new adventure replaces the saved run.
 	var old_id := saved_session_id()
@@ -189,6 +194,19 @@ func create_and_start_session(starting_level: String = "") -> void:
 	_pending_starting_level = starting_level.strip_edges()
 	save_session_realm(_pending_starting_level)
 	_enqueue_game_request("create", HTTPClient.METHOD_POST, "/sessions", {})
+
+
+## The start screen's patch notes live on the server. A failure is silent (the screen keeps
+## the cached copy); a good answer is cached for the next time the server is out of reach.
+func fetch_patch_notes() -> void:
+	_one_shot_request("/patch-notes", HTTPClient.METHOD_GET, {}, TOOLS_TIMEOUT_SEC,
+		func(result: int, code: int, text: String) -> void:
+			if result != HTTPRequest.RESULT_SUCCESS or code != 200:
+				return
+			var json = JSON.parse_string(text)
+			if json is Dictionary and not (PatchNotes.parse(json)["entries"] as Array).is_empty():
+				PatchNotes.save_cache(json)
+				patch_notes_received.emit(json))
 
 
 func fetch_levels_catalog() -> void:
@@ -319,7 +337,10 @@ func resolve_play_from_start(level_name: String, last_entrypoint: String = "") -
 	for lib_name in library.keys():
 		var data = library[lib_name]
 		if data is Dictionary:
-			levels[lib_name] = {"Entrypoint": bool(data.get("Entrypoint", false)), "Behaviors": data.get("Behaviors", {})}
+			var behaviors = data.get("Behaviors", {})
+			if behaviors is Dictionary:
+				behaviors = LevelData.behaviors_as_text(behaviors)
+			levels[lib_name] = {"Entrypoint": bool(data.get("Entrypoint", false)), "Behaviors": behaviors}
 	_pending_play_from_level = level_name
 	_enqueue_tools_request(
 		"play_from_start",
@@ -415,7 +436,7 @@ func validate_level_behaviors(behaviors: Dictionary) -> void:
 	if session_id.is_empty():
 		error_occurred.emit("No active session.")
 		return
-	_enqueue_tools_request("level_validate", HTTPClient.METHOD_POST, "/sessions/%s/level/validate" % session_id, {"behaviors": behaviors})
+	_enqueue_tools_request("level_validate", HTTPClient.METHOD_POST, "/sessions/%s/level/validate" % session_id, {"behaviors": LevelData.behaviors_as_text(behaviors)})
 
 
 func apply_level(level_data: Dictionary) -> void:
@@ -424,13 +445,6 @@ func apply_level(level_data: Dictionary) -> void:
 		return
 	# A save writes the session. Keep it behind the turn so the two writes cannot cross.
 	_enqueue_game_request("level_apply", HTTPClient.METHOD_POST, "/sessions/%s/level/apply" % session_id, level_data)
-
-
-func fetch_debug_turns() -> void:
-	if session_id.is_empty():
-		error_occurred.emit("No active session.")
-		return
-	_enqueue_tools_request("debug_turns", HTTPClient.METHOD_GET, "/sessions/%s/debug/llm-turns" % session_id, {})
 
 
 # ------------------------------------------------------------------
@@ -722,11 +736,6 @@ func _on_tools_request_completed(result: int, response_code: int, headers: Packe
 			return
 		error_occurred.emit(friendly_http_error(response_code, "The content check failed."))
 		return
-	if req_type == "debug_turns":
-		if response_code == 200 and json is Dictionary:
-			debug_turns_received.emit(json)
-		else:
-			error_occurred.emit("Debug turn log failed (HTTP %d)." % response_code)
 
 
 func _on_cheat_request_completed(result: int, response_code: int, headers: PackedStringArray, body: PackedByteArray) -> void:
@@ -871,6 +880,8 @@ func _on_request_completed(result: int, response_code: int, headers: PackedStrin
 		error_occurred.emit(detail if not detail.is_empty() else friendly_http_error(response_code, "The request failed."))
 		return
 
+	if json is Dictionary:
+		DebugLog.take_from_state(json)  # this run's own model calls; kept in the browser
 	if json is Dictionary and (json.has("narrative") or json.has("grid")):
 		_update_run_ended_from_state(json)
 		state_received.emit(json)

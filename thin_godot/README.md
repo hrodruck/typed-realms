@@ -82,11 +82,16 @@ Cheat mode is gated separately on the **client** and the **backend**:
 
 To ship a build **without** cheat mode, omit `cheat_mode` from the export preset (or use a separate preset) and re-export.
 
-## Debug (LLM turn log)
+## Debug (your own run)
 
-The **Debug** button sits to the left of **Level Editor** and is **always visible**. It opens a full-screen overlay that lists each simulator turn and shows the **inner response body** (text between `<response>` and `</response>`, without the tags). Simulator prompts are not shown.
+The **Debug** button sits to the left of **Level Editor**. It lists the model calls of the current player's own run, with each call's reply (including its reasoning sections), prompt, model, latency and tokens. Nothing is read from server logs and there is no route that lists them.
 
-Data comes from `GET /sessions/{id}/debug/llm-turns` (same `X-Game-Token` as other session routes). No cheat-mode flag is required on the server.
+- The server adds a `debug` list to each turn's own response (start, command, chain ticks). The client takes it out in `scripts/debug_log.gd`, keeps it in memory and in `user://debug_run.json` (the browser's storage), newest 40 calls, and clears it when a new run starts.
+- It can reveal hidden realm details (prompts include the whole realm). To turn it off, set `PLAYER_DEBUG=off` on the server: no `debug` data is sent and the panel stays empty.
+
+## Patch notes
+
+The start screen's patch notes come from `GET /patch-notes`. The source of truth is `python/data/patch_notes.json`; edit that file for every player-visible change. The client caches the last answer in `user://patch_notes_cache.json` and shows it (or a short "not available" line) when the server cannot be reached.
 
 ## Level editor
 

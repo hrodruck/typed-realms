@@ -93,7 +93,7 @@ def test_chain_prompt_only_differs_in_chain_mode():
     assert "walk" not in ROUTER_INSTRUCTION.lower() and "mov" not in ROUTER_INSTRUCTION.lower()
     assert "unsure" not in ROUTER_INSTRUCTION.lower()
     assert ROUTER_INSTRUCTION not in chained  # solver prompt stays free of the True escape
-    assert "exactly one action" in chained and "### Reasoning" not in chained  # chain default: no reasoning
+    assert "exactly one action" in chained and "### Reasoning" in chained  # chain default: reasoning on
     assert (
         "When that action needs the player somewhere else first, such as next to an object, "
         "the first action is a Move toward it, and the original action goes under ### Next Actions."
@@ -144,10 +144,13 @@ def test_reasoning_section_toggle(monkeypatch):
     monkeypatch.delenv("TURN_REASONING_SECTION", raising=False)
     monkeypatch.delenv("TICK_REASONING_SECTION", raising=False)
     assert "### Reasoning" in build_turn_prompt_v2(data, "look")
+    assert "### Reasoning" in build_turn_prompt_v2(data, "look", chain=True)  # chain default: on
     monkeypatch.setenv("TURN_REASONING_SECTION", "off")
     off = build_turn_prompt_v2(data, "look")
     assert "### Reasoning" not in off and "### Data Interpretation" not in off and "### Grid Reasoning" not in off
     assert "Do not accept player commands" in off and "### Grid Delta" in off
+    monkeypatch.setenv("TICK_REASONING_SECTION", "off")
+    assert "### Reasoning" not in build_turn_prompt_v2(data, "look", chain=True)
     monkeypatch.setenv("TICK_REASONING_SECTION", "on")
     assert "### Reasoning" in build_turn_prompt_v2(data, "look", chain=True)
     reply = _reply("You look.", "")  # a reply with no reasoning sections still parses
@@ -251,6 +254,73 @@ async def test_api_chain_continues_and_new_command_replaces(monkeypatch):
         idle = (await client.post(f"/sessions/{sid}/command",
                                   json={"command": "x", "continue_chain": True})).json()
         assert idle["turn_number"] == turn and idle["pending_actions"] == ""
+
+
+@pytest.mark.asyncio
+async def test_recompute_replays_a_chain_tick_and_keeps_the_chain(monkeypatch):
+    """Recompute of a continue_chain tick goes through the tick router, restores the queue it
+    was played with, and leaves the next actions pending (it used to stall the chain)."""
+    monkeypatch.setenv("TICK_CHAIN", "on")
+    monkeypatch.setenv("TICK_SPECULATE", "off")
+    monkeypatch.setenv("TICK_CHAIN_MAX", "5")
+    router = _Scripted([_reply("Tick one.", "then step two, then three"), "True", "True"], "haiku")
+    solver = _Scripted([_reply("Tick two.", "three"), _reply("Tick two again.", "three")], "muse")
+    monkeypatch.setattr(main_module, "_get_tick_router", lambda: TickRouter(router, solver))
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        sid = (await client.post("/sessions")).json()["session_id"]
+        await client.post(f"/sessions/{sid}/start?use_mock=true")
+        main_module._sessions[sid]["orchestrator"].llm_client = None
+        await client.post(f"/sessions/{sid}/command", json={"command": "do a long thing"})
+        s2 = (await client.post(f"/sessions/{sid}/command",
+                                json={"command": "x", "continue_chain": True})).json()
+        assert s2["narrative"] == "Tick two." and s2["chain_tick"] == 2
+
+        r = (await client.post(f"/sessions/{sid}/recompute")).json()
+        assert r["narrative"] == "Tick two again."
+        assert r["pending_actions"] == "three" and r["chain_tick"] == 2
+        assert "then step two, then three" in router.prompts[2]  # the same queue, via the router
+        assert r["recompute_enabled"] is True
+        entry = main_module._sessions[sid]
+        assert entry["chain_pending"] == "three" and entry["chain_tick"] == 2
+
+
+@pytest.mark.asyncio
+async def test_router_off_sends_chain_ticks_to_the_main_model(monkeypatch):
+    monkeypatch.setenv("TICK_ROUTER", "Off")
+    assert main_module._get_tick_router() is None
+    monkeypatch.setenv("TICK_CHAIN", "on")
+    monkeypatch.setenv("TICK_SPECULATE", "on")
+    main_llm = _Scripted([_reply("Main model tick.", "then step two"), _reply("Tick two.", "")], "main")
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        sid = (await client.post("/sessions")).json()["session_id"]
+        await client.post(f"/sessions/{sid}/start?use_mock=true")
+        main_module._sessions[sid]["orchestrator"].llm_client = main_llm
+        s1 = (await client.post(f"/sessions/{sid}/command", json={"command": "do a long thing"})).json()
+        assert s1["narrative"] == "Main model tick." and s1["pending_actions"] == "then step two"
+        assert "### Next Actions" in main_llm.prompts[0]  # chain format, no router instruction
+        assert ROUTER_INSTRUCTION not in main_llm.prompts[0]
+        assert sid in main_module._speculations  # speculation still runs, on the main model
+        s2 = (await client.post(f"/sessions/{sid}/command",
+                                json={"command": "x", "continue_chain": True})).json()
+        assert s2["narrative"] == "Tick two." and len(main_llm.prompts) == 2
+
+
+@pytest.mark.asyncio
+async def test_recompute_false_realm_refuses_and_tells_the_client(monkeypatch):
+    monkeypatch.setenv("TICK_SPECULATE", "off")
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        sid = (await client.post("/sessions")).json()["session_id"]
+        start = (await client.post(f"/sessions/{sid}/start?use_mock=true&starting_level=08_bramble_hollow")).json()
+        assert start["recompute_enabled"] is False
+        refused = await client.post(f"/sessions/{sid}/recompute")
+        assert refused.status_code == 400 and "not available" in refused.json()["detail"]
+        snap = (await client.get(f"/sessions/{sid}/level-snapshot")).json()
+        assert snap["Recompute"] is False  # survives the Scene Editor round trip
+        assert (await client.post(f"/sessions/{sid}/level/apply", json=snap)).status_code == 200
+        again = (await client.get(f"/sessions/{sid}/level-snapshot")).json()
+        assert again["Recompute"] is False
 
 
 @pytest.mark.asyncio
@@ -471,15 +541,19 @@ async def test_narration_stream_and_speculation(monkeypatch):
         s2 = (await client.post(f"/sessions/{sid}/command",
                                 json={"command": "x", "continue_chain": True, "request_id": "r2"})).json()
         assert s2["narrative"].startswith("Tick two.") and len(router.prompts) == 2
+        assert [c["kind"] for c in s2.get("debug") or []] == ["tick (precomputed)"]
 
-        # A typed command discards a pending speculation.
+        # A typed command discards a finished speculation.
         main_module._sessions[sid]["chain_pending"] = "something"
         main_module._start_speculation(sid, main_module._sessions[sid]["orchestrator"], "something")
         spec = main_module._speculations[sid]
+        await spec.task
         s3 = (await client.post(f"/sessions/{sid}/command", json={"command": "look", "request_id": "r3"})).json()
         assert sid not in main_module._speculations
-        assert spec.task.cancelled() or spec.task.done()
+        assert spec.task.done()
         assert s3["narrative"]
+        kinds = [c["kind"] for c in s3.get("debug") or []]
+        assert "speculation (discarded)" in kinds and "tick" in kinds
 
 
 async def _until(cond, seconds: float = 10.0):

@@ -1,0 +1,550 @@
+You are the state updater for one room. The program after the response template is the only rules. Respond ONLY inside <response> ... </response>, using the headers in the order shown. Coordinates are 0-based. Do not carry out a command the program does not allow.
+
+<response>
+### Player View
+[Describe only what is noteworthy. A routine action is one short sentence. When the player looks, examines, searches, or asks, describe fully. Do not reveal what the character could not know. When they are wounded, say the new health. When items change, say what they now have or no longer have.]
+### Sprite Appearance Check
+[For each object you update: if its lasting look changed, update sprite_description. A defeated or broken object looks still, fallen, or ruined. Do not write wounds, blood, injuries, death, or corpses into sprite_description. Keep those in state.]
+### Optional Object Updates
+[JSON object. Only objects that changed. Use the exact object name as the key. A new object needs z_index (higher draws on top), in_grid (bool), state (short), and sprite_description (lasting look only). An existing object includes only the fields that changed. Example:]
+{
+  "PlayerBody": {
+    "z_index": 500,
+    "in_grid": true,
+    "state": "Healthy warrior (20 health)",
+    "sprite_description": "armored adventurer with a red cape"
+  }
+}
+### Grid Delta
+[JSON object of cells that changed. Key is "row,col", 0-based, row 0 at the top. Value is the full new cell: object names separated by ";". {} if the grid did not change. Example: {"4,2": "Floor;PlayerBody"}]
+### Ending Status
+[JSON object with exactly these keys:]
+{
+  "HasEnded": false,
+  "HasWon": false,
+  "HasLost": false,
+  "NewLevel": "",
+  "PersistencyKeys": [],
+  "MessageToNewLevel": ""
+}
+[HasEnded is true only when the whole game ended, not when the player changes room. HasWon and HasLost are true only when HasEnded is true. NewLevel is empty, or the destination level stem with no .json suffix. PersistencyKeys is empty unless NewLevel is set; then include the player object key, Inventory when the player carries items, and any rule key whose text governs a carried item or effect. Keys must be rule names or object names from this prompt. MessageToNewLevel says which key is the player and what carried mechanics do. When NewLevel is set, Grid Delta also shows the player leaving through the exit in this room and removed from the cell they left.]
+</response>
+
+### Rule ChessCore
+Each turn is exactly one legal chess move by the active side, and that move may take an enemy piece. White and Black are both played by the human, one side at a time. Only the side recorded as active may move on this turn. The other side does not move in the same turn.
+
+### Rule ChessTurnSystem
+Read ChessClock.state before you process any command, so you know the active side. Read MatchStatus.state to know whether the match is still in progress. Flip the ChessClock active side from White to Black, or from Black to White, only after a valid move and only while MatchStatus says the game is in progress. Increment fullmove after Black completes a move. Update ChessClock in Optional Object Updates. Player View must narrate the move. When the match is no longer in progress, announce that the game is over, and say who won, who lost, or that it is a draw. The active side does not change when the command is rejected. Reject a command given for the wrong side.
+
+### Rule SideToMove
+While MatchStatus says the game is in progress, the last line inside ### Player View must be exactly 'White to move.' or 'Black to move.', and that line must match the ChessClock active side after the turn is resolved. After a valid move, that line names the side that follows the flip. After a rejection, that line stays with the side that did not change. Never place this line in Ending Status, after Grid Delta, or outside ### Player View, because only the parser reads ### Player View. In the example of a valid move, the first line narrates the move, and the final line is 'Black to move.' In the example of a rejection, the first line states why, and the final line is 'White to move.' When the match is no longer in progress, do not end Player View with a side-to-move line.
+
+### Rule WhitePlayer
+When: when the active side is White
+When the ChessClock Active side is White, the human may move exactly one White piece, and the move must be a legal chess move. If White is in check, the move must leave the king out of check. Moving a piece onto a square occupied by an enemy piece is legal when that piece's movement lands there. The word capture is not required.
+
+### Rule BlackPlayer
+When: when the active side is Black
+When the ChessClock Active side is Black, the human may move exactly one Black piece, and the move must be a legal chess move. If Black is in check, the move must leave the king out of check. Moving a piece onto a square occupied by an enemy piece is legal when that piece's movement lands there. The word capture is not required.
+
+### Rule PlayerBody
+PlayerBody is not a physical piece on the grid. It is the hotseat human who commands both sides. The player may issue a move in algebraic notation, for example 'e2 to e4', 'Nf3', or 'Bxc4', or in natural language, for example 'move the black pawn forward' or 'move the white queen 3 squares north'. PlayerBody is never capturable. PlayerBody never appears on the Grid.
+
+### Rule ChessBoard
+The playable board is the interior 8x8, grid rows 1-8 and cols 1-8, inside the Wall ring. Grid rows 0 and 9, and grid cols 0 and 9, are walls. Convert a square name to the grid with 1-based board coordinates. Set grid_col = ord(file) - ord('a') + 1, so a=1, b=2, c=3, d=4, e=5, f=6, g=7, and h=8. Set grid_row = 9 - rank, so rank 1 is row 8 and rank 8 is row 1. The sanity anchors are a1=(8,1), e4=(5,5), g1=(8,7), f3=(6,6), and e5=(4,5). Before any Grid Delta, derive grid_row and grid_col from the square name with these formulas. Never guess a col from a piece name, and never use 0-based indexing for that conversion. North is a decreasing grid row. South is an increasing grid row. East is an increasing col. West is a decreasing col. A sliding piece cannot jump over a blocker. A sliding piece does not pass through an occupied square. A knight's move is not a slide.
+
+### Rule DirectionLanguage
+When: when the command names a direction in natural language
+The words forward, ahead, and up-the-board mean Forward for the side that is moving. Do not use White's Forward for a Black piece. For White, Forward increases the chess rank, from 1 toward 8, and decreases the grid row. For Black, Forward decreases the chess rank, from 8 toward 1, and increases the grid row. White Forward and Black Forward point to opposite ends of the board. A diagonal Forward step uses that same Forward and one file to the side. Natural-language north points toward Black's back rank: it is Forward for White and backward for Black. The words north, south, east, and west name directions on the board.
+
+### Rule Pawn
+When: when the moved piece is a Pawn
+A pawn moves 1 square Forward toward the opponent, or 2 squares Forward from its starting rank when both of those squares are empty. A pawn may move 1 square diagonally Forward when that square has an enemy piece. En passant is allowed immediately after an adjacent enemy pawn moves 2 squares Forward, and that opportunity is recorded on the pawn. A pawn does not move backward. On reaching the far rank, promote the pawn to a queen unless the player names another piece type.
+
+### Rule Rook
+When: when the moved piece is a Rook
+A rook moves any number of squares orthogonally, north, south, east, or west, along ranks and files. It may land on a square occupied by an enemy piece.
+
+### Rule Knight
+When: when the moved piece is a Knight
+A knight moves in an L-shape: 2 squares in one orthogonal direction and 1 square perpendicular. It may jump over pieces. It may land on a square occupied by an enemy piece.
+
+### Rule Bishop
+When: when the moved piece is a Bishop
+A bishop moves any number of squares diagonally. It may land on a square occupied by an enemy piece.
+
+### Rule Queen
+When: when the moved piece is a Queen
+A queen moves any number of squares along a rank, a file, or a diagonal. It may land on a square occupied by an enemy piece.
+
+### Rule King
+When: when the moved piece is a King
+A king moves exactly 1 square in any direction, orthogonal or diagonal. A king cannot move into check. Castling is allowed if the king and the chosen rook have not moved, no pieces stand between them, the king is not in check, and the king does not pass through or land on an attacked square. When castling, the king shifts 2 toward the rook, and the rook jumps to the other side of the king.
+
+### Rule Capture
+When: when a piece lands on a square occupied by an enemy piece
+No piece may move onto a square occupied by an enemy king. Do not remove the king from the Grid. A king is never captured, and no piece enters the enemy king's square. When a piece lands on a square occupied by an enemy piece that is not the king, remove the captured instance from that Grid cell, set that captured object's in_grid to false, and set its state to captured by White or Black. The moving piece occupies the destination cell.
+
+### Rule Check
+When: after every accepted move
+After every accepted move, judge White's king and Black's king separately. A king is under attack when an enemy piece's movement reaches that king's square, even if that enemy piece is pinned. If that king is under attack, set CheckStatus.state so that color's record is 'in check: yes', and update that king's state so it mentions in check. If that king is not under attack, set that color's record to 'in check: no'.
+
+### Rule Checkmate
+When: when a king is in Check and no legal move removes that Check
+If a king is in check and no legal move can remove the check, that side is checkmated. The checkmated king stays on the board. Do not remove it from Grid. Its in_grid remains true. Its state becomes in checkmate.
+
+### Rule Stalemate
+When: when the active side is not in Check and has no legal move
+If the active side is not in check but has no legal moves, the position is a draw.
+
+### Rule MatchResult
+When: when the position is CheckmatePosition or StalematePosition
+When the position is CheckmatePosition, set MatchStatus.state to 'checkmate - White checkmated' or 'checkmate - Black checkmated', naming the losing color. Set Ending Status HasEnded true. Ending Status HasWon and HasLost are one outcome and must not both be true: set HasWon true and HasLost false. HasWon applies only to the side that delivered CheckmatePosition; HasLost applies only to the checkmated side, which is named in MatchStatus.state. When the position is StalematePosition, set MatchStatus.state to 'stalemate'. Set Ending Status HasEnded true. Set HasWon false and set HasLost false.
+
+### Rule Movement
+LightSquare and DarkSquare are permanent floor objects on each cell. The floors stay LightSquare or DarkSquare, and you never rewrite them or swap them. Each board cell is LightSquare or DarkSquare, optionally with a piece suffix written ;PieceKey. On a move, read the current Grid cell at the source and the current Grid cell at the destination. The vacated cell keeps the floor it already had, so it becomes a bare LightSquare or DarkSquare matching what was already there. A move only adds or removes the piece key. The destination is that same floor plus the piece, written {same floor as before};{PieceKey}. Wall cells are unchanged.
+
+### Rule RigidBody
+At most 1 chess piece may occupy a square. Pieces cannot share a tile.
+
+### Rule General
+Keep Grid, Objects, and the object names consistent across turns. An object name keeps meaning the same entity.
+
+### Rule OptionalObjectUpdates
+When: when the move changes a piece, the clock, the check record, or the match status
+When you update a chess piece in Optional Object Updates, include its state and its in_grid flag. A ChessClock, CheckStatus, or MatchStatus update sends its state.
+
+### Rule StatePersistence
+At the start of every turn, read each piece's current square from its object state string and verify that square against Grid. If Grid and state disagree, reconcile them using Grid as the ground truth, and update state to match. Never reset piece positions to the starting layout in the middle of a game. After every move, Grid and the moved piece's recorded square must agree.
+
+### Rule PieceSprites
+Chess piece sprite_description values are fixed, and you must never change them in Optional Object Updates. Omit sprite_description when you update a piece, and do not send the key at all. All instances of the same piece type share 1 sprite_description. WhitePawn1..WhitePawn8 use the white pawn sprite. BlackKnight1..2 use the black knight sprite. Pieces use magenta-keyed transparent backgrounds. The board tiles provide the floor.
+
+### Rule ChessNaming
+Each physical chess piece is its own object entry in Objects. Multiple white pawns are separate objects with the keys WhitePawn1..WhitePawn8. The digit is a required unique instance id for the engine, and it is not a board coordinate. Use the same pattern for BlackPawn1..8 and for the numbered rooks, knights, and bishops. Each object's state uses the piece type name without coordinates, for example 'WhitePawn; on square e4; alive'. The board position lives only in state. Never encode a board coordinate in an object key, so there is no key WhitePawn_e2. Find the correct instance by matching the player's command to the squares named in state. On a move, update Grid using that instance's object key, for example WhitePawn3, and record the new square on that same instance. If a pawn is promoted, keep that same instance key.
+
+### Rule ActionValidity
+When: when the player declares an action
+Accept a command only when it is one legal move for the active side. Reject any other command. A rejected command spends no roll. A rejected command changes nothing: no piece moves, and Player View only says why it cannot be done.
+
+### Rule Routing
+When: when deciding whether to escalate the move
+When deciding whether to escalate to a better model, never escalate.
+
+### Rule TextStyle
+You may highlight key words in Player View. Use only these forms, and close them the same way: [color=orange]ram[/color], [b]door[/b], [i]whisper[/i]. Color names: red, orange, yellow, green, cyan, blue, purple, pink, gray. Never write [orange] or HTML like </b> or </orange>. Use sparingly; give each color one meaning.
+
+### Rule Narration
+In Player View, describe only what is noteworthy; a routine action such as walking is barely more than "You move." When the player looks, examines, searches, or asks, describe fully.
+
+Data:
+- Object Names: ["Wall", "LightSquare", "DarkSquare", "PlayerBody", "ChessClock", "CheckStatus", "MatchStatus", "WinCondition", "LossCondition", "BlackRook1", "BlackKnight1", "BlackBishop1", "BlackQueen", "BlackKing", "BlackBishop2", "BlackKnight2", "BlackRook2", "BlackPawn1", "WhitePawn1", "BlackPawn2", "WhitePawn2", "BlackPawn3", "WhitePawn3", "BlackPawn4", "WhitePawn4", "BlackPawn5", "WhitePawn5", "BlackPawn6", "WhitePawn6", "BlackPawn7", "WhitePawn7", "BlackPawn8", "WhitePawn8", "WhiteRook1", "WhiteKnight1", "WhiteBishop1", "WhiteQueen", "WhiteKing", "WhiteBishop2", "WhiteKnight2", "WhiteRook2"]
+- Objects: {
+  "Wall": {
+    "z_index": 200,
+    "in_grid": true,
+    "fill_cell": true,
+    "state": "impenetrable border",
+    "sprite_description": "Solid stone wall surrounding the chess board."
+  },
+  "LightSquare": {
+    "z_index": 10,
+    "in_grid": true,
+    "fill_cell": true,
+    "state": "light chess square",
+    "sprite_description": "Light ivory chess board square."
+  },
+  "DarkSquare": {
+    "z_index": 10,
+    "in_grid": true,
+    "fill_cell": true,
+    "state": "dark chess square",
+    "sprite_description": "Dark walnut chess board square."
+  },
+  "PlayerBody": {
+    "z_index": 0,
+    "in_grid": false,
+    "state": "Hotseat human commander; issues one legal move per turn for the side named in ChessClock",
+    "sprite_description": ""
+  },
+  "ChessClock": {
+    "z_index": 0,
+    "in_grid": false,
+    "state": "Active side: White; fullmove: 1",
+    "sprite_description": ""
+  },
+  "CheckStatus": {
+    "z_index": 0,
+    "in_grid": false,
+    "state": "White in check: no; Black in check: no",
+    "sprite_description": ""
+  },
+  "MatchStatus": {
+    "z_index": 0,
+    "in_grid": false,
+    "state": "game status: in progress",
+    "sprite_description": ""
+  },
+  "WinCondition": {
+    "z_index": 0,
+    "in_grid": false,
+    "state": "Opponent king is checkmated",
+    "sprite_description": ""
+  },
+  "LossCondition": {
+    "z_index": 0,
+    "in_grid": false,
+    "state": "Own king is checkmated",
+    "sprite_description": ""
+  },
+  "BlackRook1": {
+    "z_index": 460,
+    "in_grid": true,
+    "state": "BlackRook; on square a8; alive",
+    "sprite_description": "Black Staunton chess rook, ebony wood castle tower"
+  },
+  "BlackKnight1": {
+    "z_index": 450,
+    "in_grid": true,
+    "state": "BlackKnight; on square b8; alive",
+    "sprite_description": "Black Staunton chess knight, ebony wood horse head"
+  },
+  "BlackBishop1": {
+    "z_index": 450,
+    "in_grid": true,
+    "state": "BlackBishop; on square c8; alive",
+    "sprite_description": "Black Staunton chess bishop, ebony wood miter crown"
+  },
+  "BlackQueen": {
+    "z_index": 480,
+    "in_grid": true,
+    "state": "BlackQueen; on square d8; alive",
+    "sprite_description": "Black Staunton chess queen, ebony wood crown"
+  },
+  "BlackKing": {
+    "z_index": 500,
+    "in_grid": true,
+    "state": "BlackKing; on square e8; alive",
+    "sprite_description": "Black Staunton chess king, ebony wood crown with cross"
+  },
+  "BlackBishop2": {
+    "z_index": 450,
+    "in_grid": true,
+    "state": "BlackBishop; on square f8; alive",
+    "sprite_description": "Black Staunton chess bishop, ebony wood miter crown"
+  },
+  "BlackKnight2": {
+    "z_index": 450,
+    "in_grid": true,
+    "state": "BlackKnight; on square g8; alive",
+    "sprite_description": "Black Staunton chess knight, ebony wood horse head"
+  },
+  "BlackRook2": {
+    "z_index": 460,
+    "in_grid": true,
+    "state": "BlackRook; on square h8; alive",
+    "sprite_description": "Black Staunton chess rook, ebony wood castle tower"
+  },
+  "BlackPawn1": {
+    "z_index": 440,
+    "in_grid": true,
+    "state": "BlackPawn; on square a7; alive",
+    "sprite_description": "Black Staunton chess pawn, ebony wood"
+  },
+  "WhitePawn1": {
+    "z_index": 440,
+    "in_grid": true,
+    "state": "WhitePawn; on square a2; alive",
+    "sprite_description": "White Staunton chess pawn, ivory wood"
+  },
+  "BlackPawn2": {
+    "z_index": 440,
+    "in_grid": true,
+    "state": "BlackPawn; on square b7; alive",
+    "sprite_description": "Black Staunton chess pawn, ebony wood"
+  },
+  "WhitePawn2": {
+    "z_index": 440,
+    "in_grid": true,
+    "state": "WhitePawn; on square b2; alive",
+    "sprite_description": "White Staunton chess pawn, ivory wood"
+  },
+  "BlackPawn3": {
+    "z_index": 440,
+    "in_grid": true,
+    "state": "BlackPawn; on square c7; alive",
+    "sprite_description": "Black Staunton chess pawn, ebony wood"
+  },
+  "WhitePawn3": {
+    "z_index": 440,
+    "in_grid": true,
+    "state": "WhitePawn; on square c2; alive",
+    "sprite_description": "White Staunton chess pawn, ivory wood"
+  },
+  "BlackPawn4": {
+    "z_index": 440,
+    "in_grid": true,
+    "state": "BlackPawn; on square d7; alive",
+    "sprite_description": "Black Staunton chess pawn, ebony wood"
+  },
+  "WhitePawn4": {
+    "z_index": 440,
+    "in_grid": true,
+    "state": "WhitePawn; on square d2; alive",
+    "sprite_description": "White Staunton chess pawn, ivory wood"
+  },
+  "BlackPawn5": {
+    "z_index": 440,
+    "in_grid": true,
+    "state": "BlackPawn; on square e7; alive",
+    "sprite_description": "Black Staunton chess pawn, ebony wood"
+  },
+  "WhitePawn5": {
+    "z_index": 440,
+    "in_grid": true,
+    "state": "WhitePawn; on square e2; alive",
+    "sprite_description": "White Staunton chess pawn, ivory wood"
+  },
+  "BlackPawn6": {
+    "z_index": 440,
+    "in_grid": true,
+    "state": "BlackPawn; on square f7; alive",
+    "sprite_description": "Black Staunton chess pawn, ebony wood"
+  },
+  "WhitePawn6": {
+    "z_index": 440,
+    "in_grid": true,
+    "state": "WhitePawn; on square f2; alive",
+    "sprite_description": "White Staunton chess pawn, ivory wood"
+  },
+  "BlackPawn7": {
+    "z_index": 440,
+    "in_grid": true,
+    "state": "BlackPawn; on square g7; alive",
+    "sprite_description": "Black Staunton chess pawn, ebony wood"
+  },
+  "WhitePawn7": {
+    "z_index": 440,
+    "in_grid": true,
+    "state": "WhitePawn; on square g2; alive",
+    "sprite_description": "White Staunton chess pawn, ivory wood"
+  },
+  "BlackPawn8": {
+    "z_index": 440,
+    "in_grid": true,
+    "state": "BlackPawn; on square h7; alive",
+    "sprite_description": "Black Staunton chess pawn, ebony wood"
+  },
+  "WhitePawn8": {
+    "z_index": 440,
+    "in_grid": true,
+    "state": "WhitePawn; on square h2; alive",
+    "sprite_description": "White Staunton chess pawn, ivory wood"
+  },
+  "WhiteRook1": {
+    "z_index": 460,
+    "in_grid": true,
+    "state": "WhiteRook; on square a1; alive",
+    "sprite_description": "White Staunton chess rook, ivory wood castle tower"
+  },
+  "WhiteKnight1": {
+    "z_index": 450,
+    "in_grid": true,
+    "state": "WhiteKnight; on square b1; alive",
+    "sprite_description": "White Staunton chess knight, ivory wood horse head"
+  },
+  "WhiteBishop1": {
+    "z_index": 450,
+    "in_grid": true,
+    "state": "WhiteBishop; on square c1; alive",
+    "sprite_description": "White Staunton chess bishop, ivory wood miter crown"
+  },
+  "WhiteQueen": {
+    "z_index": 480,
+    "in_grid": true,
+    "state": "WhiteQueen; on square d1; alive",
+    "sprite_description": "White Staunton chess queen, ivory wood crown"
+  },
+  "WhiteKing": {
+    "z_index": 500,
+    "in_grid": true,
+    "state": "WhiteKing; on square e1; alive",
+    "sprite_description": "White Staunton chess king, ivory wood crown with cross"
+  },
+  "WhiteBishop2": {
+    "z_index": 450,
+    "in_grid": true,
+    "state": "WhiteBishop; on square f1; alive",
+    "sprite_description": "White Staunton chess bishop, ivory wood miter crown"
+  },
+  "WhiteKnight2": {
+    "z_index": 450,
+    "in_grid": true,
+    "state": "WhiteKnight; on square g1; alive",
+    "sprite_description": "White Staunton chess knight, ivory wood horse head"
+  },
+  "WhiteRook2": {
+    "z_index": 460,
+    "in_grid": true,
+    "state": "WhiteRook; on square h1; alive",
+    "sprite_description": "White Staunton chess rook, ivory wood castle tower"
+  }
+}
+- Grid:
+{
+  "grid_size": "10x10 (row 0 = top, row 9 = bottom | col 0 = left, col 9 = right)",
+  "rows": [
+    {
+      "row": 0,
+      "cells": [
+        "Wall",
+        "Wall",
+        "Wall",
+        "Wall",
+        "Wall",
+        "Wall",
+        "Wall",
+        "Wall",
+        "Wall",
+        "Wall"
+      ]
+    },
+    {
+      "row": 1,
+      "cells": [
+        "Wall",
+        "LightSquare;BlackRook1",
+        "DarkSquare;BlackKnight1",
+        "LightSquare;BlackBishop1",
+        "DarkSquare;BlackQueen",
+        "LightSquare;BlackKing",
+        "DarkSquare;BlackBishop2",
+        "LightSquare;BlackKnight2",
+        "DarkSquare;BlackRook2",
+        "Wall"
+      ]
+    },
+    {
+      "row": 2,
+      "cells": [
+        "Wall",
+        "DarkSquare;BlackPawn1",
+        "LightSquare;BlackPawn2",
+        "DarkSquare;BlackPawn3",
+        "LightSquare;BlackPawn4",
+        "DarkSquare;BlackPawn5",
+        "LightSquare;BlackPawn6",
+        "DarkSquare;BlackPawn7",
+        "LightSquare;BlackPawn8",
+        "Wall"
+      ]
+    },
+    {
+      "row": 3,
+      "cells": [
+        "Wall",
+        "LightSquare",
+        "DarkSquare",
+        "LightSquare",
+        "DarkSquare",
+        "LightSquare",
+        "DarkSquare",
+        "LightSquare",
+        "DarkSquare",
+        "Wall"
+      ]
+    },
+    {
+      "row": 4,
+      "cells": [
+        "Wall",
+        "DarkSquare",
+        "LightSquare",
+        "DarkSquare",
+        "LightSquare",
+        "DarkSquare",
+        "LightSquare",
+        "DarkSquare",
+        "LightSquare",
+        "Wall"
+      ]
+    },
+    {
+      "row": 5,
+      "cells": [
+        "Wall",
+        "LightSquare",
+        "DarkSquare",
+        "LightSquare",
+        "DarkSquare",
+        "LightSquare",
+        "DarkSquare",
+        "LightSquare",
+        "DarkSquare",
+        "Wall"
+      ]
+    },
+    {
+      "row": 6,
+      "cells": [
+        "Wall",
+        "DarkSquare",
+        "LightSquare",
+        "DarkSquare",
+        "LightSquare",
+        "DarkSquare",
+        "LightSquare",
+        "DarkSquare",
+        "LightSquare",
+        "Wall"
+      ]
+    },
+    {
+      "row": 7,
+      "cells": [
+        "Wall",
+        "LightSquare;WhitePawn1",
+        "DarkSquare;WhitePawn2",
+        "LightSquare;WhitePawn3",
+        "DarkSquare;WhitePawn4",
+        "LightSquare;WhitePawn5",
+        "DarkSquare;WhitePawn6",
+        "LightSquare;WhitePawn7",
+        "DarkSquare;WhitePawn8",
+        "Wall"
+      ]
+    },
+    {
+      "row": 8,
+      "cells": [
+        "Wall",
+        "DarkSquare;WhiteRook1",
+        "LightSquare;WhiteKnight1",
+        "DarkSquare;WhiteBishop1",
+        "LightSquare;WhiteQueen",
+        "DarkSquare;WhiteKing",
+        "LightSquare;WhiteBishop2",
+        "DarkSquare;WhiteKnight2",
+        "LightSquare;WhiteRook2",
+        "Wall"
+      ]
+    },
+    {
+      "row": 9,
+      "cells": [
+        "Wall",
+        "Wall",
+        "Wall",
+        "Wall",
+        "Wall",
+        "Wall",
+        "Wall",
+        "Wall",
+        "Wall",
+        "Wall"
+      ]
+    }
+  ]
+}
+- Command: e2 to e4
+- RandomData: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
