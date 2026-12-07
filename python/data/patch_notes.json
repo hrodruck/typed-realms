@@ -5,6 +5,7 @@
 			"version": "0.5.4",
 			"date": "2026-12-07",
 			"items": [
+				"The Recompute button is now off in every realm.",
 				"Bramble Hollow: attacks now hit on a roll of 5 or more, down from 8.",
 				"Bramble Hollow: the moss under the stag's rear slam is now trampled, like the moss it charges over.",
 				"Hotkeys (prototype): arrow keys move a target tile and put its coordinate in the prompt, and number keys 1-9 fill the prompt with saved actions. A Hotkeys button edits the number slots.",

@@ -309,7 +309,7 @@ func _setup_help() -> void:
 	# relative to this node). The hover-description label below it is nudged down to make room.
 	help_button.offset_left = 339.0
 	help_button.offset_top = 143.0
-	help_button.offset_right = 439.0  # Hotkeys (445..545), Recompute (551..639), Main menu (645..774) to its right
+	help_button.offset_right = 509.0  # Hotkeys (517..637) and Main menu (645..774) to its right
 	help_button.offset_bottom = 191.0
 	if action_rules_label:
 		action_rules_label.offset_top = 199.0
@@ -317,16 +317,17 @@ func _setup_help() -> void:
 	help_button.pressed.connect(func(): help_popup.open())
 	add_child(help_button)
 
-	# Hotkeys sits between Help (339..439) and Recompute (551..639); Main menu stays at 645..774.
+	# Hotkeys takes the old Recompute slot between Help (339..509) and Main menu (645..774);
+	# Recompute is off by default and stays hidden.
 	hotkeys_button = Button.new()
 	hotkeys_button.name = "HotkeysButton"
 	hotkeys_button.text = "Hotkeys"
 	hotkeys_button.tooltip_text = "Arrow keys and number slots for the prompt"
 	hotkeys_button.focus_mode = Control.FOCUS_NONE
 	hotkeys_button.add_theme_font_size_override("font_size", 22)
-	hotkeys_button.offset_left = 445.0
+	hotkeys_button.offset_left = 517.0
 	hotkeys_button.offset_top = help_button.offset_top
-	hotkeys_button.offset_right = 545.0
+	hotkeys_button.offset_right = 637.0
 	hotkeys_button.offset_bottom = help_button.offset_bottom
 	hotkeys_button.visible = false
 	hotkeys_button.pressed.connect(_open_hotkeys_menu)
@@ -484,10 +485,10 @@ func _on_level_editor_saved(data: Dictionary) -> void:
 	_check_level_sanity(g, o)
 
 
-# Realms with "Recompute": false (state.recompute_enabled) have no Recompute button.
+# Recompute is off by default; only realms with "Recompute": true (state.recompute_enabled) show the button.
 func _update_recompute_button() -> void:
 	if recompute_button:
-		recompute_button.visible = grid_panel.visible and bool(_current_state.get("recompute_enabled", true))
+		recompute_button.visible = grid_panel.visible and bool(_current_state.get("recompute_enabled", false))
 
 
 func _hide_game_ui() -> void:
