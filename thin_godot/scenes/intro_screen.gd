@@ -25,7 +25,7 @@ func show_outro(won: bool, final_message: String = "") -> void:
 	narrative_label.text = RichText.sanitize(final_message)
 	narrative_label.show()
 
-	start_button.text = "TELEPORT AGAIN!"
+	start_button.text = "PLAY AGAIN!"
 	show()
 
 

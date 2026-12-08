@@ -683,7 +683,7 @@ func _stop_status_pulse() -> void:
 
 
 func _pulse_loading_room() -> void:
-	_start_status_pulse("Loading room...")
+	_start_status_pulse("Loading scene...")
 	var token := _status_pulse_token
 	var timer := get_tree().create_timer(1.7)
 	timer.timeout.connect(func() -> void:
