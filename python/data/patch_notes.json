@@ -5,6 +5,7 @@
 			"version": "0.5.4",
 			"date": "2026-12-07",
 			"items": [
+				"Bramble Hollow: narration is now much shorter.",
 				"The hint strip under the prompt bar that listed the hotkeys has been removed.",
 				"Bramble Hollow: the Help button now explains the hotkeys.",
 				"The Help popup no longer describes Recompute.",
