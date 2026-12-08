@@ -226,6 +226,8 @@ Carried over (PersistencyKeys): {keys}. Their objects and rules are already in t
 
 ### ARRIVAL
 This turn is the player's arrival from another room ({visit}), not an action. Use the carried context to place the player, and anything they brought that belongs on the Grid, where they enter; remove any other copy of them from the Grid. Apply whatever the Rules say happens on arrival. In Player View, describe the arrival in your own words, continuing from how the player left; the opening text is only a source of facts. Leave NewLevel empty. Do NOT show the carried context to the player.
+
+On this turn the Grid is returned whole, not as a delta: leave ### Grid Delta as {{}} and, inside the response after ### Ending Status, add a section "### Full Grid": a JSON array of every row of the Grid, each row an array of cell strings, with the same number of rows and columns as the Grid above. Every cell is a string of object names joined by ";", written out even when unchanged.
 """
 
 

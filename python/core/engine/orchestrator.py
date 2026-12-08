@@ -59,6 +59,24 @@ def unplaced_objects(objects: Dict[str, Any], grid: List[List[str]], keys: List[
     return [k for k in keys
             if isinstance(objects.get(k), dict) and objects[k].get("in_grid") and k not in on_grid]
 
+
+def full_grid_problem(grid: Any, objects: Dict[str, Any], rows: int, cols: int) -> str:
+    """Why a Full Grid from an arrival turn can't replace the room's grid, or "" when it can."""
+    if not isinstance(grid, list) or not grid:
+        return "there was no usable ### Full Grid section"
+    if len(grid) != rows or any(not isinstance(r, list) or len(r) != cols for r in grid):
+        return f"the Full Grid must have exactly {rows} rows of {cols} cells"
+    if any(not isinstance(c, str) for r in grid for c in r):
+        return "every Full Grid cell must be a string of object names"
+    names = [p.strip() for r in grid for c in r for p in c.split(";") if p.strip()]
+    unknown = sorted({n for n in names if n not in objects})
+    if unknown:
+        return f"the Full Grid names unknown objects: {', '.join(unknown[:5])}"
+    if "PlayerBody" in objects and names.count("PlayerBody") != 1:
+        return f"PlayerBody must appear exactly once on the Full Grid, it appears {names.count('PlayerBody')} times"
+    return ""
+
+
 _log_failure_warned = False
 
 
@@ -668,6 +686,7 @@ class TurnOrchestrator:
         build_arrival = (
             build_arrival_prompt_pac if prompt_as_code_enabled() else build_arrival_prompt
         )
+        full_grid = not use_mock and not prompt_as_code_enabled()  # the PAC arrival prompt still asks for a delta
         base_prompt = build_arrival(
             s._build_level_data_for_prompt(), processed.get("message_to_new_level", ""),
             keys, intro, revisit,
@@ -715,6 +734,13 @@ class TurnOrchestrator:
             sections = self.parser.parse_response_sections(text)
             level_data = copy.deepcopy(s._build_level_data_for_prompt())
             arrived = self.parser.process_response_data(level_data, sections)
+            if full_grid:
+                old = s.current_grid or []
+                problem = full_grid_problem(sections.get("full_grid"), arrived["current_objects"],
+                                            len(old), len(old[0]) if old else 0)
+                if problem:
+                    continue
+                arrived["current_grid"] = [[c.strip() for c in row] for row in sections["full_grid"]]
             missing = unplaced_objects(arrived["current_objects"], arrived["current_grid"], keys)
             if missing:
                 problem = f"it left {', '.join(missing)} off the Grid"
