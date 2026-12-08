@@ -160,7 +160,7 @@ async def test_editor_snapshot_and_apply_keep_the_clock(monkeypatch):
         sid = (await client.post("/sessions")).json()["session_id"]
         await client.post(f"/sessions/{sid}/start?use_mock=true&starting_level={LEVEL}")
         snap = (await client.get(f"/sessions/{sid}/level-snapshot")).json()
-        assert snap["LiveClock"] is True and snap["ReactionWindowMs"] == 12000 and snap["MaxTicks"] == 30
+        assert snap["LiveClock"] is True and snap["ReactionWindowMs"] == 12000 and snap["MaxTicks"] == 30 and snap["EachVisit"]["Reset"] is True
 
         applied = await client.post(f"/sessions/{sid}/level/apply", json=snap)  # what the editor Save sends
         assert applied.status_code == 200, applied.text

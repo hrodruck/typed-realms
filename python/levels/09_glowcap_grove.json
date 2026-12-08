@@ -1,25 +1,26 @@
 {
   "Entrypoint": false,
+  "EachVisit": {"Reset": true},
   "InitialMessage": "The path opens into a dim grove. Tall trees shut out the sky, and blue mushrooms glow faintly among huge trunks.",
   "PlayerInstructions": "Walk through the grove to find the way out on the far side. A move goes up to 3 tiles.\nHotkeys: arrow keys move a target square and write its row and column in the bar; Enter sends it, Esc clears it. Keys 1–9 fill the bar with a saved action; press Enter to send. Change the saved actions with the Hotkeys button.",
   "Objects": {
     "PlayerBody": {
       "z_index": 500,
       "in_grid": true,
-      "state": "a hunter with a short spear (health 10/10)",
+      "state": "a hunter with a short spear, level 5 (health 10/10)",
       "sprite_description": "lone hunter in a green hood holding a short spear"
     },
     "Inventory": {
       "z_index": 0,
       "in_grid": false,
-      "state": "[\"short spear\"]",
+      "state": "[\"short spear\", \"rope\"]",
       "sprite_description": ""
     },
     "Grass": {
       "z_index": 10,
       "in_grid": true,
       "fill_cell": true,
-      "state": "dark forest grass in deep shade",
+      "state": "ordinary dark forest grass in deep shade",
       "sprite_description": "dark green-black grass, flat even tones, evenly lit, no shadows"
     },
     "BlueGrass": {
@@ -47,6 +48,12 @@
       "in_grid": true,
       "state": "a cluster of bluish mushrooms with a faint blue glow; not solid, no special properties yet",
       "sprite_description": "small cluster of bluish mushrooms with softly glowing pale blue caps, flat even tones, glow spread evenly all around"
+    },
+    "TickCount": {
+      "z_index": 0,
+      "in_grid": false,
+      "state": "tick 0",
+      "sprite_description": ""
     },
     "GroveExit": {
       "z_index": 20,
@@ -169,10 +176,17 @@
     "LossCondition": "When PlayerBody reaches 0 health, set HasEnded true, HasLost true.",
     "TextStyle": "You may highlight key words in Player View. Use only these forms, and close them the same way: [color=orange]ram[/color], [b]door[/b], [i]whisper[/i]. Color names: red, orange, yellow, green, cyan, blue, purple, pink, gray. Never write [orange] or HTML like </b> or </orange>. Use sparingly; give each color one meaning.",
     "Narration": "Player View is one short sentence per tick, under 12 words, saying only what changed, before the Health line. When the player looks, examines or asks, use at most two short sentences.",
-    "OneAction": "Each tick the player gets one action: a Move of up to 3 Manhattan tiles, or one Interact such as a look or a pick-up.",
+    "OneAction": "Each tick the player gets one action: a Move of up to 3 Manhattan tiles, or one Interact such as a look, a pick-up or a harvest. A queued Move names its destination tile, and each tick covers up to 3 tiles toward it. Crafting takes one Interact per point of magic level: do the first now and put the rest under Next Actions.",
     "Routing": "Resolve every tick yourself; nothing here is dangerous. Escalate only when the situation is unclear.",
     "Dim": "The grove is dim and dark from the shade of the trees. Mushrooms give a faint blue glow, the only light. A Trunk blocks sight and is solid. The Mushrooms have no special properties yet: they can be looked at, and nothing more happens.",
-    "Arrival": "On the arrival turn (the player comes from another scene), read the Rules below with RandomData. Read the numbers in order; if they run out, read them again from the last one backwards. A number n gives a position index p = ((n - 1) mod 7) + 1, from 1 to 7. The interior is rows and columns 1 to 7; the border of Treeline is rows and columns 0 and 8. FIRST VISIT: rebuild the grove in Grid Delta (new objects in Optional Object Updates if needed). 1) Clear it: every Trunk, Mushroom and GroveExit is removed from its cell, every BlueGrass becomes Grass, every border cell is Treeline. 2) Spawn: the next number n picks the edge: 1-5 top, 6-10 right, 11-15 bottom, 16-20 left. PlayerBody goes on the interior tile of that edge's ring (row 1, column 7, row 7 or column 1), the other coordinate being p of the next number. 3) Exit: GroveExit goes on the border cell of the OPPOSITE edge (top is opposite bottom, left is opposite right), the other coordinate being p of the next number; that cell becomes Grass;GroveExit. 4) Two Trunks go on interior tiles from the next four numbers (row p, then column p, for each). 5) Five Mushrooms go on interior tiles from the next ten numbers, the same way. A tile that is already taken (by the player, a Trunk or a Mushroom) is skipped for the next free interior tile in reading order. Keep a walkable route from the spawn to the exit: if Trunks block it, move one Trunk aside. 6) Every interior tile that shares a side with a Mushroom, and holds neither Trunk nor Mushroom, becomes BlueGrass (a Grass swap in Grid Delta). RETURN VISIT: keep the grove as left. Only move PlayerBody to a free interior tile on the edge opposite GroveExit's edge. Player View describes the arrival in one short sentence.",
-    "GroveExit": "When PlayerBody steps onto the GroveExit tile, it leaves the grove. Roll d20 from RandomData (the first number not used this tick) and set NewLevel from this table: 1-20: '08_bramble_hollow'. Every forest scene has its own table, so links are one way and uneven; never name this scene in its own table. PersistencyKeys: PlayerBody, Inventory. MessageToNewLevel says the player walks out of the Glowcap Grove."
+    "Arrival": "Every visit is a fresh grove: the arrival turn (the player comes from another scene) rebuilds it from RandomData, written in Grid Delta (new objects in Optional Object Updates if needed). Read the numbers in order, starting from the first; there are enough. A number n gives a position index p = ((n - 1) mod 7) + 1, from 1 to 7. The interior is rows and columns 1 to 7; the border of Treeline is rows and columns 0 and 8. 1) Clear it: every Trunk, Mushroom and GroveExit is removed from its cell, every BlueGrass becomes Grass, every border cell is Treeline, and set TickCount to \"tick 0\". 2) Spawn: the next number n picks the edge: 1-5 top, 6-10 right, 11-15 bottom, 16-20 left. PlayerBody goes on the interior tile of that edge's ring (row 1, column 7, row 7 or column 1), the other coordinate being p of the next number. The border cell right beside that tile is the entrance the player came through: it is Treeline, magically sealed, and Player View says so in a few words. 3) Exit: GroveExit goes on the border cell of the OPPOSITE edge (top is opposite bottom, left is opposite right), the other coordinate being p of the next number; that cell becomes Grass;GroveExit. 4) Two Trunks go on interior tiles from the next four numbers (row p, then column p, for each). 5) Five Mushrooms go on interior tiles from the next ten numbers, the same way. A tile that is already taken (by the player, a Trunk or a Mushroom) is skipped for the next free interior tile in reading order. Keep a walkable route from the spawn to the exit: if Trunks block it, move one Trunk aside. 6) BlueGrass applies (BlueGrass rule). Player View describes the arrival in one short sentence.",
+    "GroveExit": "When PlayerBody steps onto the GroveExit tile, it leaves the grove. Roll d20 from RandomData (the first number not used this tick) and set NewLevel from this table: 1-20: '08_bramble_hollow'. Every forest scene has its own table, so links are one way and uneven; never name this scene in its own table. PersistencyKeys: PlayerBody, Inventory. MessageToNewLevel says the player walks out of the Glowcap Grove.",
+    "Poison": "The air here is poisonous from a heavy magic presence; the mushrooms themselves are harmless. TickCount keeps the tick number. Each tick, add 1 to it. Every 3rd tick (TickCount 3, 6, 9, ...) the player loses 1 health: update PlayerBody's state, and Player View says the heavy air burns, in a few words. A new visit resets TickCount to 0.",
+    "Harvest": "A Mushroom can be harvested as one Interact from an adjacent tile: remove it from its cell in Grid Delta and add \"glowing mushroom\" to Inventory.state, one entry per mushroom. A harvested mushroom keeps glowing blue in the inventory.",
+    "BlueGrass": "BlueGrass is bluish only while a Mushroom is on a tile that shares a side with it, because it reflects the glow; otherwise it is Grass. When a Mushroom is harvested, every BlueGrass tile left with no Mushroom beside it becomes Grass in Grid Delta; a tile still beside another Mushroom stays BlueGrass. Interior tiles that share a side with a Mushroom, and hold no Trunk or Mushroom, are BlueGrass.",
+    "Crafting": "The player crafts by writing the item they want and what it does, using ingredients from Inventory only. The mundane part of an item follows plain logic, like rope and a stick making a snare. Magical properties work through resemblance: each is backed by one ingredient, with a reason it resembles that property, like \"hay is light, so it hovers\". How much of an ingredient doesn't matter, but the attempt, success or failure, uses up every ingredient it names, all of it.",
+    "CraftingSize": "Mundane crafting counts as 1. Each magical property has a size: small counts 1, medium 2, big 4. Add them all up to get the item's magic level. Crafting takes one Interact per point of magic level. The item's strongest part sets its bracket, and adding parts never raises it: mundane is Light (1 damage, one tile or target), small is Weapon (2–3, a few tiles), medium is Heavy (3–5), big is Devastating (5–8, the whole scene). The player can make small properties from level 1, medium from level 3, big from level 5.",
+    "CraftingRoll": "Roll d20 from RandomData for each magical property: small needs 4 or more, medium 6, big 8. A weak or distant resemblance adds 2. Mundane crafting rolls only when the result is uncertain. Every roll must succeed, or the crafting fails.",
+    "CraftedItems": "A crafted item goes into Inventory with its properties and magic level written in its state, and those properties are literally true from then on."
   }
 }
