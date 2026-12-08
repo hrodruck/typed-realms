@@ -4,13 +4,14 @@
   "Recompute": false,
   "ReactionWindowMs": 12000,
   "MaxTicks": 30,
+  "EachVisit": {"Reset": true, "RandomStart": {"Floor": "Moss", "Opposed": ["PlayerBody", "Stag"], "Scatter": ["Stone", "Oak"]}},
   "InitialMessage": "A great stag stands at the far end of the hollow, antlers wide as a cart. It stamps once and waits for you to move. After that, it will not wait again.",
   "PlayerInstructions": "This realm does not wait for you. After your first command the stag acts every few seconds, whether you type or not.\nYou can move up to 3 tiles or do one thing per tick. Click a tile to put its coordinates in your command, like \"move to 3,5\". Watch the stag closely.\nHotkeys: arrow keys move a target square and write its row and column in the bar; Enter sends it, Esc clears it. Keys 1–9 fill the bar with a saved action; press Enter to send. Change the saved actions with the Hotkeys button.",
   "Objects": {
     "PlayerBody": {
       "z_index": 500,
       "in_grid": true,
-      "state": "a hunter with a short spear (health 10/10)",
+      "state": "a hunter with a short spear, level 5 (health 10/10)",
       "sprite_description": "lone hunter in a green hood holding a short spear"
     },
     "Moss": {
@@ -42,7 +43,7 @@
     "Stag": {
       "z_index": 400,
       "in_grid": true,
-      "state": "the Bramble Stag, huge and red-brown, antlers like thorn branches; phase: Stalking (health 12/12)",
+      "state": "the Bramble Stag, huge and red-brown, antlers like thorn branches; phase: Stalking (health 9/9)",
       "sprite_description": "huge red-brown stag with thorny branching antlers, head high, watching"
     },
     "StagGoal": {
@@ -50,6 +51,12 @@
       "in_grid": true,
       "state": "a hollow red square marking a tile the Stag is about to hit",
       "sprite_description": "thin hollow red square outline, empty transparent center"
+    },
+    "ForestPath": {
+      "z_index": 20,
+      "in_grid": false,
+      "state": "a narrow trodden path leading out of the hollow into the forest; not open yet",
+      "sprite_description": "narrow trodden dirt path with a few fallen leaves"
     },
     "TickCount": {
       "z_index": 0,
@@ -60,7 +67,7 @@
     "Inventory": {
       "z_index": 0,
       "in_grid": false,
-      "state": "[\"short spear\"]",
+      "state": "[\"short spear\", \"rope\"]",
       "sprite_description": ""
     }
   },
@@ -167,7 +174,7 @@
   ],
   "Behaviors": {
     "ActionValidity": "Allow plausible actions in a fantasy dungeon given the visible properties of objects, entities and environment, even if they create new effects or change the grid; resolve them with the existing rules (RandomData, damage, state, Grid Delta, Optional Object Updates, Removal). Reject: physically impossible actions without the needed means (walking through walls, lifting a building, phasing through floors); actions contradicting an established rule; inventing undefined powers, creating items from nothing, or bypassing core mechanics without justification; exploits (infinite loops, duplication, breaking game state). Creative but grounded uses of the environment, carried items or objects (improvised tools, striking, pushing, prying), and novel interactions with substantial objects (damaging, moving, clogging, toppling) are allowed but hard and consequential: a 5-20 check, multiple actions or proper tools, and/or a side effect or partial result. Success must be earned; prefer an interesting partial outcome over total success or failure. On success, update grid and state; destroyed or altered objects follow Removal. When in doubt, disallow. A rejected action uses no roll. If every action in the command is rejected, nothing happens this turn: no creature or mob acts, nothing changes, no Tip line, and Player View only says why it can't be done, followed by the usual Health and inventory lines. This overrides rules that make others act every turn.",
-    "OneAction": "Each tick the player gets one action: a Move of up to 3 Manhattan tiles, or one Interact such as an attack, a throw or a look. The Stag acts once every tick, after the player, also on a tick when the player only waits.",
+    "OneAction": "Each tick the player gets one action: a Move of up to 3 Manhattan tiles, or one Interact such as an attack, a throw or a look. A queued Move names its destination tile, and each tick covers up to 3 tiles toward it. Crafting takes one Interact per point of magic level: do the first now and put the rest under Next Actions. The Stag acts once every tick, after the player, also on a tick when the player only waits.",
     "NoWaiting": "This hollow does not wait for the player. A command that says the player made no new command this tick means they hesitated: they stand still, and the world goes on.",
     "Movement": "Use Manhattan paths only. A movement action covers at most 3 tiles. In Grid Delta, write the moving body only on the cell where it stops. Restore the floor on the cell it left. Never list PlayerBody on two coordinates. Movement cannot pass through a RigidBody. To reach a goal, plan the whole route around what blocks the way. When the route takes more than one move, the remaining steps name its cells, like 'Move to 1,8, then 1,4, then beside the Lantern', and a route already in the Command is followed, not planned again.",
     "Concealment": "A creature knows where another is only while it can see it; anything that blocks sight gives cover. Hiding is one Interact in cover: roll d20 from RandomData and write it in the hider's state, like \"hidden, DC 13\". A creature that cannot see a hider believes it is on the last tile it saw it. Each tick it has no sight of the hider, it looks for it: roll d20 from RandomData; at the hider's DC or more it finds the hider and knows its tile again. A hider who attacks, or ends a move in the open, is seen.",
@@ -175,7 +182,7 @@
     "SplitObjects": "Objects are shared definitions: every grid cell that lists an object name uses that same object, so changing the object changes every cell that lists it. When an action changes only one tile of a shared object, such as breaking a single Floor tile, do not change the shared object. In Optional Object Updates, create a new object for that tile, named after the original plus a short change and its row and column, such as Floor_hole_3_4, with its own z_index, in_grid, state, and sprite_description. Then, in Grid Delta, swap the name in that cell only. Change the shared object only when the change really applies to every tile that uses it.",
     "Inventory": "Inventory.state is a JSON list of strings. Add or remove an item by parsing that list and writing it back. Do not duplicate an item. Only an item listed in Inventory.state can be used, thrown, or given; an item the player does not carry cannot be used. Picking something up moves it from the grid into the inventory: remove it from its grid cell in Grid Delta and add it to Inventory.state on the same turn. Dropping or giving an item removes it from Inventory.state.",
     "OtherCharacters": "Other characters act for themselves. Every creature, every monster, and every mob must make decisions proactively on every turn. A narrator-controlled character reacts according to its own state, goals, and personality, and does not simply obey the player. A companion or pet may willingly follow or help the player when its state and goals make that plausible, for example when it is friendly, tamed, or allied. Each talking character keeps a 'Remembers:' note in its state: the last 3 exchanges, one line each, plus anything the player promised or revealed; drop older lines.",
-    "Combat": "Every hit deals damage from one bracket, chosen by the source's force, not by how well it was described:\n- Light, 1: unarmed blows, kicks, small thrown objects (pebble, cup).\n- Weapon, 2-3: one-handed weapons and natural weapons (sword, dagger, club, bite, claw).\n- Heavy, 3-5: two-handed weapons, large beasts, falls, crushing objects.\n- Devastating, 5-8: explosions, collapses, fire or acid floods.\nThe bracket is the most one action can deal to one target. An action described as several strikes, a flurry, or repeated blows is still one attack, with one roll and one bracket's damage in total.\nA level rule that gives an exact damage overrides the bracket. An attack hits on a d20 roll of 5 or more, 12 or more if the target's state says armored or agile. A sleeping, distracted or surprised target is hit automatically. Player View always says plainly whether each attack hit or missed, never rolls or numbers needed. Most creatures have 5-10 health, a boss up to 20. Write health and traits in state, e.g. \"health 8/8; armored\". At 0 health a creature is defeated. A badly hurt creature may flee or surrender first.",
+    "Combat": "Every hit deals damage from one bracket, chosen by the source's force, not by how well it was described:\n- Light, 1: unarmed blows, kicks, small thrown objects (pebble, cup).\n- Weapon, 2-3: one-handed weapons and natural weapons (sword, dagger, club, bite, claw).\n- Heavy, 3-5: two-handed weapons, large beasts, falls, crushing objects.\n- Devastating, 5-8: explosions, collapses, fire or acid floods.\nThe bracket is the most one action can deal to one target. Strikes described as one flurry or burst are still one attack, with one roll and one bracket's damage. A command to repeat an action a number of times, like \"strike 3 times\", is that many separate actions, one per tick: do the first now and put the rest under Next Actions.\nA level rule that gives an exact damage overrides the bracket. An attack hits on a d20 roll of 5 or more, 12 or more if the target's state says armored or agile. A sleeping, distracted or surprised target is hit automatically. Player View always says plainly whether each attack hit or missed, never rolls or numbers needed. Most creatures have 5-10 health, a boss up to 20. Write health and traits in state, e.g. \"health 8/8; armored\". At 0 health a creature is defeated. A badly hurt creature may flee or surrender first.",
     "RangedActions": "Exception to the adjacency rule: an action that naturally reaches far (throwing a carried item like the pebble, firing a projectile, a defined ability with range) may target beyond Chebyshev distance 1. It needs a carried throwable, a ranged weapon or a ranged ability, plus a reasonably clear line of effect, and costs one Interact. Resolve conservatively: more distance means less accuracy, a weaker effect or a higher miss chance. ActionValidity still governs powerful, magical or undefined effects. All other interactions stay adjacent (Chebyshev 1 or less).",
     "General": "When a specific rule and a general rule disagree, follow the specific rule. Keep the grid, the states, and ObjectKey consistent.",
     "Removal": "When a creature or an object is killed or destroyed, do not take it off the grid entirely. Replace it with a remnant, such as a corpse, ruins, or another remnant of that kind. Update the States object so that it shows what happened. Also update the state of every destroyed or killed entity, and mark it broken, or dead, or with another mark of that kind.",
@@ -185,7 +192,7 @@
     "LossCondition": "When PlayerBody reaches 0 health, set HasEnded true, HasLost true.",
     "TextStyle": "You may highlight key words in Player View. Use only these forms, and close them the same way: [color=orange]ram[/color], [b]door[/b], [i]whisper[/i]. Color names: red, orange, yellow, green, cyan, blue, purple, pink, gray. Never write [orange] or HTML like </b> or </orange>. Use sparingly; give each color one meaning.",
     "Routing": "When deciding whether to escalate to a better model, resolve the tick yourself if the outcome is clear, such as waiting, walking, looking, or the Stag pacing. Escalate when a charge or a slam lands, for any attack roll, or when the fight could end.",
-    "Narration": "Use very simple words and short, quick sentences: a tick is one or two lines before the Health line. When the player looks, examines, or asks, describe fully.",
+    "Narration": "Player View is one short sentence per tick, under 12 words, saying only what changed, before the Health line. When the player looks, examines or asks, use at most two short sentences.",
     "StagStalking": "While Stalking, the Stag paces up to 2 tiles, keeping about 3 tiles from where it believes the player is, then turns toward that tile and lowers its antlers. Its phase becomes Lowered, and its charge goal is the tile where it believes the player is.",
     "StagTell": "When the Stag lowers its antlers, Player View says it turns toward its target, lowers its antlers and paws the ground. StagGoal appears on its charge goal.",
     "StagCharge": "The tick after it lowers its antlers, the Stag charges along a Manhattan path through StagGoal and keeps going straight in the same direction, 5 tiles in all, unless something solid stops it first. Then it stops on the tile before that thing. The charge strikes every tile on its path, with no roll: 3 damage to the player there. Then StagGoal is removed.",
@@ -195,6 +202,13 @@
     "StagWinded": "A charge that ends against the Bramble only scratches it: the Stag is Winded for 1 tick, shaking off thorns. It does not attack, and attacks against it roll as usual. Then it goes back to Stalking.",
     "StagRear": "When the player is next to the Stag while it is Stalking and the Stag knows where the player is, it rears up on its hind legs instead of lowering its antlers, and Player View says so. StagGoal appears on every touching tile that is not solid. The next tick it slams down on every tile around it, with no roll: 2 damage to the player there, and the Moss on every slammed tile becomes trampled (StagTrample). Then StagGoal is removed and it goes back to Stalking.",
     "StagLooks": "The Stag's sprite_description shows its phase in a few plain words: head high when Stalking, antlers lowered toward the player when Lowered, antlers caught when Stuck, shaking off thorns when Winded, rearing when it rears.",
-    "StagYields": "At 3 health or less the Stag stops fighting: it kneels and lowers its antlers to the ground, gently. Then set HasEnded true, HasWon true."
+    "StagYields": "At 3 health or less the Stag stops fighting: it kneels and lowers its antlers to the ground, gently. Then the forest path opens (PathOpens).",
+    "PathOpens": "ForestPath is not on the Grid until it opens. It opens when the Stag yields (StagYields), or at once on a tick whose Command is exactly /skip, a testing aid: then do nothing else this tick, and the Stag does not act. To open it, in Optional Object Updates set ForestPath in_grid true with the state \"a narrow trodden path leading out of the hollow into the forest\", and in Grid Delta replace the Bramble in the middle of the right edge (row 4, column 8) with Moss;ForestPath. Player View says a path opens through the brambles. Once open it stays open.",
+    "ForestExit": "When PlayerBody steps onto the ForestPath tile, it leaves the hollow into the forest. Roll d20 from RandomData (the first number not used this tick) and set NewLevel from this table: 1-20: '09_glowcap_grove'. Every forest scene has its own table, so links are one way and uneven; never name this scene in its own table. PersistencyKeys: PlayerBody, Inventory. MessageToNewLevel says the player walks into the forest from the Bramble Hollow.",
+    "Arrival": "On arrival from another scene the hollow is fresh: PlayerBody, the Stag, the Stone and the Oak are already on their start tiles, ForestPath is closed, and the Stag is at full health. Leave them as they are. Player View describes the arrival in one short sentence.",
+    "Crafting": "The player crafts by writing the item they want and what it does, using ingredients from Inventory only. The mundane part of an item follows plain logic, like rope and a stick making a snare. Magical properties work through resemblance: each is backed by one ingredient, with a reason it resembles that property, like \"hay is light, so it hovers\". How much of an ingredient doesn't matter, but the attempt, success or failure, uses up every ingredient it names, all of it.",
+    "CraftingSize": "Mundane crafting counts as 1. Each magical property has a size: small counts 1, medium 2, big 4. Add them all up to get the item's magic level. Crafting takes one Interact per point of magic level. The item's strongest part sets its bracket, and adding parts never raises it: mundane is Light (1 damage, one tile or target), small is Weapon (2–3, a few tiles), medium is Heavy (3–5), big is Devastating (5–8, the whole scene). The player can make small properties from level 1, medium from level 3, big from level 5.",
+    "CraftingRoll": "Roll d20 from RandomData for each magical property: small needs 4 or more, medium 6, big 8. A weak or distant resemblance adds 2. Mundane crafting rolls only when the result is uncertain. Every roll must succeed, or the crafting fails.",
+    "CraftedItems": "A crafted item goes into Inventory with its properties and magic level written in its state, and those properties are literally true from then on."
   }
 }

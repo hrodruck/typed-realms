@@ -12,6 +12,7 @@ import copy
 from typing import Any, Dict, List, Optional
 
 from ..levels import LevelRepository
+from ..levels.layout import random_start
 from ..parser import ResponseParser
 from ..prompt_as_code import build_initial_prompt as build_initial_prompt_pac
 from ..prompt_as_code import build_turn_prompt as build_turn_prompt_pac
@@ -87,7 +88,7 @@ class GameSession:
         }
         if "Entrypoint" in data:
             template["Entrypoint"] = bool(data.get("Entrypoint"))
-        for key in ("Glossary", "RuleContracts", "LiveClock", "ReactionWindowMs", "MaxTicks", "Recompute"):
+        for key in ("Glossary", "RuleContracts", "LiveClock", "ReactionWindowMs", "MaxTicks", "Recompute", "EachVisit"):
             if key in data:
                 template[key] = copy.deepcopy(data[key])
         return template
@@ -137,6 +138,9 @@ class GameSession:
         self.current_level_name = normalized
         self.current_objects = copy.deepcopy(level_data.get("Objects", {}))
         self.current_grid = copy.deepcopy(level_data.get("Grid", []))
+        start_spec = (level_data.get("EachVisit") or {}).get("RandomStart") if isinstance(level_data.get("EachVisit"), dict) else None
+        if isinstance(start_spec, dict):
+            self.current_grid = random_start(self.current_grid, start_spec)
         self._initial_behaviors = copy.deepcopy(level_data.get("Behaviors", {}))
         self.current_behaviors = copy.deepcopy(self._initial_behaviors)
         self.current_states = self._extract_states_from_objects(self.current_objects)
@@ -166,7 +170,7 @@ class GameSession:
             "RuleContracts": copy.deepcopy(self._prompt_contracts),
         }
         template = self.current_level_template() or {}
-        for key in ("LiveClock", "ReactionWindowMs", "MaxTicks", "Recompute"):  # per-realm clock keys
+        for key in ("LiveClock", "ReactionWindowMs", "MaxTicks", "Recompute", "EachVisit"):  # per-realm keys
             if key in template:
                 snapshot[key] = template[key]
         return snapshot

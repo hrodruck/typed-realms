@@ -8,8 +8,8 @@ GRID_SIZE = 10
 
 
 def generate_random_array() -> list[int]:
-    """Generate 10 random numbers between 1 and 20 (same as GDScript version)."""
-    return [random.randint(1, 20) for _ in range(10)]
+    """Generate 30 random numbers between 1 and 20."""
+    return [random.randint(1, 20) for _ in range(30)]
 
 
 def _pretty_json(variant: Any) -> str:

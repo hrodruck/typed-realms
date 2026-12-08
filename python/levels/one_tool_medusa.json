@@ -77,7 +77,7 @@
     ["Wall", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Wall"],
     ["Wall", "Floor", "Floor", "Floor", "Floor;Medusa", "Floor", "Floor", "Floor", "Floor", "Wall"],
     ["Wall", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Wall"],
-    ["WestExit", "Floor", "Floor", "StoneStatue", "Floor", "Floor", "Floor", "Floor", "Floor", "EastExit"],
+    ["WestExit", "Floor", "Floor", "Floor;StoneStatue", "Floor", "Floor", "Floor", "Floor", "Floor", "EastExit"],
     ["Wall", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Wall"],
     ["Wall", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Wall"],
     ["Wall", "Floor", "Floor", "Floor", "Floor;PlayerBody", "Floor", "Floor", "Floor", "Floor", "Wall"],
