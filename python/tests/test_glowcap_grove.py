@@ -38,8 +38,8 @@ def test_bramble_path_and_stag(level_repo: LevelRepository):
 
 
 def test_random_numbers_and_forest_batch_rules(level_repo: LevelRepository):
-    import random as _r
-    from core.levels.layout import random_start, resets_on_visit
+    import json
+    from core.levels.layout import resets_on_visit
     from core.prompts.prompt_builder import generate_random_array
 
     assert len(generate_random_array()) == 30 and all(1 <= n <= 20 for n in generate_random_array())
@@ -52,11 +52,10 @@ def test_random_numbers_and_forest_batch_rules(level_repo: LevelRepository):
         assert "Next Actions" in data["Behaviors"]["OneAction"]
         assert data["Objects"]["Inventory"]["state"] == '["short spear", "rope"]' and "level 5" in data["Objects"]["PlayerBody"]["state"]
     assert "TickCount" in grove["Objects"] and "BlueGrass" in grove["Behaviors"] and "Grass" in grove["Objects"]
-    spec = bramble["EachVisit"]["RandomStart"]
-    for seed in range(40):
-        grid = random_start(bramble["Grid"], spec, _r.Random(seed))
-        pos = {n: [(r, c) for r, row in enumerate(grid) for c, cell in enumerate(row) if n in cell.split(";")] for n in ("PlayerBody", "Stag", "Stone", "Oak")}
-        assert all(len(v) == 1 for v in pos.values()) and len({v[0] for v in pos.values()}) == 4
-        (pr, pc), (sr, sc) = pos["PlayerBody"][0], pos["Stag"][0]
-        assert (pr == sr or pc == sc) and abs(pr - sr) + abs(pc - sc) >= 4
-        assert all(1 <= r <= 7 and 1 <= c <= 7 for v in pos.values() for r, c in v)
+    assert bramble["EachVisit"] == {"Reset": True} and "RandomStart" not in bramble["EachVisit"]
+    for rule in ("PlayerBody", "Stag", "Stone", "Oak", "from RandomData", "9/9, Stalking", "4 tiles"):
+        assert rule in bramble["Behaviors"]["Arrival"]
+    assert "Poison" not in grove["Behaviors"] and "LatentMagic" in grove["Behaviors"]
+    assert "poison" not in json.dumps(grove).lower() and "poison" not in json.dumps(bramble).lower()
+    assert "latent magic" in grove["Behaviors"]["LatentMagic"] and "Every 3rd tick" in grove["Behaviors"]["LatentMagic"]
+    assert "full Grid" in grove["Behaviors"]["Arrival"]

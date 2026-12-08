@@ -11,7 +11,7 @@ import core.main as main_module
 from core.api.patch_notes import load_patch_notes
 from core.engine.tick_chain import TickRouter
 from core.main import app
-from tests.test_arrival import LEAVE_EAST, _Scripted, _turn
+from tests.test_arrival import LEAVE_EAST, _ArrivalEcho, _Scripted, _turn
 
 
 def test_patch_notes_load_and_fall_back(tmp_path):
@@ -55,7 +55,7 @@ async def _play_one_turn(monkeypatch, command: str):
     leave = _turn("You step through.", "{}", LEAVE_EAST.replace("one_tool_east", "treasure_dungeon_level_2"))
     router = _Scripted([leave], "r-model")
     monkeypatch.setattr(main_module, "_get_tick_router", lambda: TickRouter(router, _Scripted([], "s")))
-    arrival = _Scripted([_turn("You arrive in the atrium.")], "arrival-model")
+    arrival = _ArrivalEcho("You arrive in the atrium.", "arrival-model", lambda: list(main_module._sessions.values())[-1]["orchestrator"].session)
     monkeypatch.setattr(main_module, "_get_arrival_client", lambda: arrival)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         sid = (await client.post("/sessions")).json()["session_id"]
