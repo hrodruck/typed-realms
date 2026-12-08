@@ -35,6 +35,26 @@ def _turn(view: str, delta: str = "{}", ending: str = "", next_actions: str | No
             f"### Grid Delta\n{delta}\n\n### Ending Status\n{ending}\n</response>")
 
 
+def _full_turn(view: str, grid: list) -> str:
+    """An arrival reply: an empty Grid Delta plus the whole Grid."""
+    import json as _json
+    return _turn(view).replace("</response>", f"\n### Full Grid\n{_json.dumps(grid)}\n</response>")
+
+
+class _ArrivalEcho(_Scripted):
+    """Answers every arrival with the Grid it was shown, minus stray players, plus one PlayerBody at 0,0."""
+
+    def __init__(self, view: str, model: str = "arrival-model", session: Any = None):
+        super().__init__([], model)
+        self.view, self.session = view, session  # session: a callable returning the GameSession
+
+    async def generate(self, prompt: str, model: Any = None) -> str:
+        self.prompts.append(prompt)
+        grid = [[";".join(p for p in c.split(";") if p.strip() != "PlayerBody") for c in row] for row in self.session().current_grid]
+        grid[0][0] = f"{grid[0][0]};PlayerBody"
+        return _full_turn(self.view, grid)
+
+
 LEAVE_EAST = '{"HasEnded": false, "HasWon": false, "HasLost": false, "NewLevel": "one_tool_east", "PersistencyKeys": ["PlayerBody", "Inventory"], "MessageToNewLevel": "PlayerBody left the cell through the iron door."}'
 
 
@@ -59,8 +79,7 @@ async def test_departure_saved_as_is_and_arrival_places_player(orch):
     # The model removes the player from the departing room: saved exactly like that.
     leave = _turn("You push through the iron door.", f'{{"{y},{x}": "Floor"}}', LEAVE_EAST)
     orch.llm_client = _Scripted([leave])
-    arrival = _Scripted([_turn("You step into a cold room; something rattles.",
-                               '{"9,9": "Floor;PlayerBody"}')])
+    arrival = _ArrivalEcho("You step into a cold room; something rattles.", session=lambda: orch.session)
     orch.arrival_client = arrival
 
     result = await orch.process_command("go through the iron door")
@@ -68,7 +87,7 @@ async def test_departure_saved_as_is_and_arrival_places_player(orch):
     saved = orch.session._saved_room_states["00_one_tool"]
     assert saved["grid"][y][x] == "Floor" and not _player_cells(saved["grid"])
     assert orch.session.current_level_name == "one_tool_east"
-    assert (9, 9) in _player_cells(orch.session.current_grid)
+    assert _player_cells(orch.session.current_grid) == [(0, 0)]
     prompt = arrival.prompts[0]
     assert "PlayerBody left the cell through the iron door." in prompt
     assert "Carried over (PersistencyKeys): PlayerBody, Inventory." in prompt
@@ -89,9 +108,9 @@ async def test_arrival_retries_once_then_leaves_player_unplaced(orch):
     back = _turn("You go back.", "{}", LEAVE_EAST.replace("one_tool_east", "00_one_tool"))
     # Leave the cell (player removed there), arrive east fine, then come back to the cell.
     orch.llm_client = _Scripted([leave, back])
-    orch.arrival_client = _Scripted([_turn("East.")])
+    orch.arrival_client = _ArrivalEcho("East.", session=lambda: orch.session)
     await orch.process_command("leave")
-    bad = _Scripted(["no sections here", _turn("Back in the cell.")])  # unreadable, then unplaced
+    bad = _Scripted(["no sections here", _turn("Back in the cell.")])  # unreadable, then no Full Grid
     orch.arrival_client = bad
 
     result = await orch.process_command("go back")
@@ -101,8 +120,40 @@ async def test_arrival_retries_once_then_leaves_player_unplaced(orch):
     assert "a return visit" in bad.prompts[0]
     assert not _player_cells(orch.session.current_grid)  # loaded as-is, the next command fixes it
     arrival = result["arrival"]
-    assert not arrival["ok"] and arrival["attempts"] == 2 and "PlayerBody off the Grid" in arrival["error"]
+    assert not arrival["ok"] and arrival["attempts"] == 2 and "Full Grid" in arrival["error"]
     assert result["player_view"] == "You go back."  # nothing appended after a failed arrival
+
+
+@pytest.mark.asyncio
+async def test_arrival_full_grid_replaces_room_and_two_players_are_retried(orch):
+    y, x = await _start_in_cell(orch)
+    orch.llm_client = _Scripted([_turn("You leave.", f'{{"{y},{x}": "Floor"}}', LEAVE_EAST)])
+    east = orch.session._resolve_level_template("one_tool_east")["Grid"]
+    clean = [[";".join(p for p in c.split(";") if p != "PlayerBody") for c in row] for row in east]
+    two = [list(r) for r in clean]; two[0][0] += ";PlayerBody"; two[1][1] += ";PlayerBody"
+    one = [list(r) for r in clean]; one[2][3] += ";PlayerBody"
+    arrival = _Scripted([_full_turn("x", two), _full_turn("You arrive.", one)])
+    orch.arrival_client = arrival
+
+    result = await orch.process_command("leave")
+
+    assert result["arrival"]["ok"] and result["arrival"]["attempts"] == 2
+    assert "exactly once" in arrival.prompts[1] and "### Full Grid" in arrival.prompts[0]
+    assert "leave ### Grid Delta as {}" in arrival.prompts[0]
+    assert _player_cells(orch.session.current_grid) == [(2, 3)]
+
+
+def test_full_grid_problem_checks_size_names_and_player():
+    from core.engine.orchestrator import full_grid_problem
+    objs = {"PlayerBody": {}, "Floor": {}}
+    ok = [["Floor", "Floor;PlayerBody"], ["Floor", "Floor"]]
+    assert full_grid_problem(ok, objs, 2, 2) == ""
+    assert "exactly 2 rows of 2" in full_grid_problem(ok[:1], objs, 2, 2)
+    assert "exactly 2 rows of 2" in full_grid_problem([["Floor"], ["Floor"]], objs, 2, 2)
+    assert "unknown objects: Ghost" in full_grid_problem([["Floor;Ghost", "Floor;PlayerBody"], ["Floor", "Floor"]], objs, 2, 2)
+    assert "0 times" in full_grid_problem([["Floor", "Floor"], ["Floor", "Floor"]], objs, 2, 2)
+    assert "2 times" in full_grid_problem([["Floor;PlayerBody", "Floor;PlayerBody"], ["Floor", "Floor"]], objs, 2, 2)
+    assert "no usable" in full_grid_problem([], objs, 2, 2)
 
 
 @pytest.mark.asyncio
@@ -138,7 +189,7 @@ async def test_api_transition_logs_arrival_and_skips_speculation(monkeypatch):
                   next_actions="then cross the room")
     router = _Scripted([leave], "r")
     monkeypatch.setattr(main_module, "_get_tick_router", lambda: TickRouter(router, _Scripted([], "s")))
-    arrival = _Scripted([_turn("You arrive in the atrium.")], "magnus-arrival")
+    arrival = _ArrivalEcho("You arrive in the atrium.", "magnus-arrival", lambda: list(main_module._sessions.values())[-1]["orchestrator"].session)
     monkeypatch.setattr(main_module, "_get_arrival_client", lambda: arrival)
 
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:

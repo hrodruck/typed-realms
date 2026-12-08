@@ -48,6 +48,7 @@ class ResponseParser:
             "player_view": "",
             "object_updates": {},
             "grid_delta": {},
+            "full_grid": [],  # arrival turns only: the whole Grid instead of a delta
             "ending_status": {},
             "parse_failed": False,
             "raw_reasoning": "",
@@ -73,6 +74,8 @@ class ResponseParser:
             elif lower.startswith("grid delta"):
                 json_text = self._clean_json_section(part)
                 sections["grid_delta"] = self._safe_parse_json_object(json_text)
+            elif lower.startswith("full grid"):
+                sections["full_grid"] = self._safe_parse_json_array(self._clean_json_section(part))
             elif lower.startswith("ending status"):
                 json_text = self._clean_json_section(part)
                 sections["ending_status"] = self._safe_parse_json_object(json_text)
