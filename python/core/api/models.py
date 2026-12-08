@@ -133,6 +133,8 @@ class LevelSnapshotResponse(BaseModel):
     ReactionWindowMs: Optional[int] = None
     MaxTicks: Optional[int] = None
     Recompute: Optional[bool] = None
+    # Per-visit layout (see core.levels.layout).
+    EachVisit: Optional[Dict[str, Any]] = None
 
 
 class LevelApplyRequest(BaseModel):
@@ -157,6 +159,8 @@ class LevelApplyRequest(BaseModel):
     ReactionWindowMs: Optional[int] = None
     MaxTicks: Optional[int] = None
     Recompute: Optional[bool] = None
+    # Per-visit layout (see core.levels.layout).
+    EachVisit: Optional[Dict[str, Any]] = None
 
 
 class LevelCatalogEntry(BaseModel):

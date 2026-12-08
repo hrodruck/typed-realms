@@ -15,6 +15,7 @@ import time
 from datetime import datetime, timezone
 
 from .session import GameSession
+from ..levels.layout import resets_on_visit
 from .player_debug import debug_call, player_debug_enabled
 from ..parser import ResponseParser
 from ..prompt_as_code import build_arrival_prompt as build_arrival_prompt_pac
@@ -628,7 +629,8 @@ class TurnOrchestrator:
         self.session.extract_persistent_data(persist_keys)
 
         # Restore saved state if previously visited this room; else fresh template.
-        restored = self.session._restore_room_state(new_level)
+        fresh = resets_on_visit(self.session._resolve_level_template(new_level))
+        restored = False if fresh else self.session._restore_room_state(new_level)
         if not restored:
             if not self.session.load_level(new_level):
                 print(f"Orchestrator: FAILED level transition to {new_level}")
