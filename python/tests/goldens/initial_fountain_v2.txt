@@ -1,6 +1,0 @@
-# Placeholder golden file
-# This will be replaced with the exact output from legacy PromptBuilder.gd
-# when we capture real prompts during development.
-
-# TODO: Replace with byte-identical output from:
-# legacy_godot/PromptBuilder.gd -> build_initial_level_prompt_v2()

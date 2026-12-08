@@ -59,3 +59,29 @@ def test_random_numbers_and_forest_batch_rules(level_repo: LevelRepository):
     assert "poison" not in json.dumps(grove).lower() and "poison" not in json.dumps(bramble).lower()
     assert "latent magic" in grove["Behaviors"]["LatentMagic"] and "Every 3rd tick" in grove["Behaviors"]["LatentMagic"]
     assert "full Grid" in grove["Behaviors"]["Arrival"]
+
+
+def test_bracket_rules_are_shared_and_check_wording_is_clear(level_repo: LevelRepository):
+    import json
+    from pathlib import Path
+
+    bramble, grove = level_repo.get_level(BRAMBLE), level_repo.get_level(GROVE)
+    for name in ("Brackets", "CraftingSize", "CraftingRoll", "CraftedItems"):
+        assert bramble["Behaviors"][name] == grove["Behaviors"][name]
+    b = grove["Behaviors"]
+    assert "counter-DC 17–20" in b["Brackets"] and "Medium: 2–3 damage" in b["Brackets"]
+    assert "small" not in b["CraftingSize"] and "Weapon" not in json.dumps([bramble, grove])
+    assert "becomes its own object" in b["CraftedItems"] and "((n - 1) mod 4)" in b["CraftedItems"]
+    combat = bramble["Behaviors"]["Combat"]
+    assert "(see Brackets)" in combat and "- Medium: one-handed" in combat and "Light, 1" not in combat
+    assert "a Heavy hit, 3 damage" in bramble["Behaviors"]["StagCharge"]
+    assert "a Medium hit, 2 damage" in bramble["Behaviors"]["StagRear"]
+    old = "As a rule of thumb, checks go from easy"
+    for path in Path(__file__).resolve().parents[1].joinpath("levels").glob("*.json"):
+        if path.name == "03_chess.json":
+            continue
+        text = path.read_text(encoding="utf-8")
+        assert old not in text, path.name
+    assert "it succeeds when the roll is at or above the target." in b["RandomSystem"]
+    for data in (bramble, grove):
+        assert "press Esc while typing" in data["PlayerInstructions"]
