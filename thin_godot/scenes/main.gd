@@ -58,6 +58,11 @@ var hotkeys_menu: Control
 var hotkeys = Hotkeys.new()
 var _hotkey_target := Vector2i(-1, -1)  # arrow-key target tile, (-1, -1): none
 var _hotkey_target_overlay: Control
+# Esc in the prompt box releases its focus ("pick mode"): arrows then write a coordinate at the
+# text cursor, replacing the one they inserted (flat text offset + length), and typing returns.
+var _kb_pick := false
+var _kb_start := 0
+var _kb_len := 0
 var _buffered_enter_text := ""  # Enter pressed while a non-chain request was in flight
 var help_popup: Control
 # Tick-chain mode (server TICK_CHAIN=on): after a tick with pending_actions, wait the reaction
@@ -704,18 +709,23 @@ func _on_sprite_loaded(object_name: String, size: int, image: Image) -> void:
 		_update_hover_preview()
 
 
+## Typing in the box holds a waiting tick chain (Enter and Esc are handled on their own).
+func _pause_chain_for_typing(event: InputEventKey) -> void:
+	if event.keycode != KEY_ENTER and event.keycode != KEY_KP_ENTER and event.keycode != KEY_ESCAPE \
+			and not event.echo and not _chain_pending_text.is_empty() and not _chain_in_flight \
+			and not _live_clock:
+		if not _chain_paused:
+			_hold_chain("pause")
+		_chain_paused = true
+
+
 func _input(event: InputEvent) -> void:
 	# Existing Enter key handling for input
 	if event is InputEventKey and event.pressed:
 		if _handle_hotkey(event):
 			get_viewport().set_input_as_handled()
 			return
-		if event.keycode != KEY_ENTER and event.keycode != KEY_KP_ENTER and event.keycode != KEY_ESCAPE \
-				and not event.echo and not _chain_pending_text.is_empty() and not _chain_in_flight \
-				and not _live_clock:
-			if not _chain_paused:
-				_hold_chain("pause")
-			_chain_paused = true
+		_pause_chain_for_typing(event)
 		if event.keycode == KEY_ENTER or event.keycode == KEY_KP_ENTER:
 			if event.shift_pressed and input_buffer.has_focus():
 				# Shift+Enter: a newline in the command (sent as typed).
@@ -1368,6 +1378,7 @@ func _setup_hotkeys() -> void:
 		_hotkey_target_overlay.draw.connect(_draw_hotkey_target)
 		grid_panel.add_child(_hotkey_target_overlay)
 	input_buffer.text_changed.connect(_on_prompt_text_changed_hotkeys)
+	input_buffer.focus_entered.connect(_on_prompt_focus_entered_hotkeys)
 
 	var canvas := get_node_or_null("UICanvas")
 	if canvas:
@@ -1406,8 +1417,8 @@ func _clear_hotkey_target() -> void:
 ## A new turn arrived: drop the cyan target and, if the bar still shows its coordinate, the
 ## coordinate too, so the next arrow press starts again from the player's neighbor.
 func _reset_hotkey_target_for_turn() -> void:
-	if _hotkey_target.x < 0:
-		return
+	if _hotkey_target.x < 0 or _kb_pick:
+		return  # while picking, the target and its coordinate stay until the player moves on
 	if input_buffer.text.strip_edges() == Hotkeys.coordinate_text(_hotkey_target):
 		input_buffer.text = ""
 	_clear_hotkey_target()
@@ -1415,7 +1426,7 @@ func _reset_hotkey_target_for_turn() -> void:
 
 ## The target stays only while the bar still shows its coordinate.
 func _on_prompt_text_changed_hotkeys() -> void:
-	if _hotkey_target.x < 0:
+	if _hotkey_target.x < 0 or _kb_pick:
 		return
 	if input_buffer.text.strip_edges() != Hotkeys.coordinate_text(_hotkey_target):
 		_clear_hotkey_target()
@@ -1445,10 +1456,109 @@ func _hotkeys_blocked() -> bool:
 	return _other_text_field_has_content()
 
 
+## The box got focus back (a click, or a key below): the picked coordinate is now plain text.
+func _on_prompt_focus_entered_hotkeys() -> void:
+	if _kb_pick:
+		_end_kb_pick()
+		_clear_hotkey_target()
+
+
+func _end_kb_pick() -> void:
+	_kb_pick = false
+	_kb_len = 0
+
+
+func _caret_flat() -> int:
+	var off := 0
+	for i in input_buffer.get_caret_line():
+		off += input_buffer.get_line(i).length() + 1
+	return off + input_buffer.get_caret_column()
+
+
+func _set_caret_flat(off: int) -> void:
+	var parts := input_buffer.text.substr(0, off).split("\n")
+	input_buffer.set_caret_line(parts.size() - 1)
+	input_buffer.set_caret_column(parts[parts.size() - 1].length())
+
+
+## Esc in the focused box: let go of it (the text stays) and start picking with the arrows.
+func _begin_kb_pick() -> void:
+	_kb_pick = true
+	_kb_start = _caret_flat()
+	_kb_len = 0
+	input_buffer.release_focus()
+
+
+## Write the target's coordinate at the cursor, replacing the one inserted before.
+func _write_kb_coordinate(target: Vector2i) -> void:
+	var text := input_buffer.text
+	var ref := Hotkeys.coordinate_text(target)
+	if _kb_start > 0 and text.substr(_kb_start - 1, 1).strip_edges() != "":
+		ref = " " + ref
+	input_buffer.text = text.substr(0, _kb_start) + ref + text.substr(_kb_start + _kb_len)
+	_kb_len = ref.length()
+	_set_caret_flat(_kb_start + _kb_len)
+	_set_hotkey_target(target)
+
+
+## Keys while picking (the box is released). Returns true when the key was used.
+func _handle_pick_key(event: InputEventKey) -> bool:
+	var k := event.keycode
+	var plain := not (event.shift_pressed or event.alt_pressed or event.ctrl_pressed or event.meta_pressed)
+	var delta := Hotkeys.arrow_delta(k)
+	if delta != Vector2i.ZERO and plain:
+		var current := _hotkey_target
+		var target := Hotkeys.next_target(current, Hotkeys.find_player(_current_state.get("grid", [])), delta, _grid_dims())
+		if target.x >= 0:
+			_write_kb_coordinate(target)
+		return true
+	if k == KEY_ESCAPE:
+		if _kb_len == 0 and _hotkey_target.x < 0:
+			return false  # nothing picked: Esc goes on to its other uses
+		if _kb_len > 0:
+			var text := input_buffer.text
+			input_buffer.text = text.substr(0, _kb_start) + text.substr(_kb_start + _kb_len)
+			_set_caret_flat(_kb_start)
+			_kb_len = 0
+		_clear_hotkey_target()
+		return true
+	if k == KEY_ENTER or k == KEY_KP_ENTER:
+		input_buffer.grab_focus()  # back to the box without sending
+		return true
+	var typed := not (event.alt_pressed or event.ctrl_pressed or event.meta_pressed) \
+			and ((event.unicode >= 32 and event.unicode != 127) or k == KEY_BACKSPACE)
+	if typed and input_buffer.editable:
+		_pause_chain_for_typing(event)
+		_set_caret_flat(_kb_start + _kb_len)
+		input_buffer.grab_focus()  # ends picking, the picked coordinate stays as text
+		if k == KEY_BACKSPACE:
+			input_buffer.backspace()
+		else:
+			input_buffer.insert_text_at_caret(String.chr(event.unicode))
+		return true
+	return false
+
+
 ## Returns true when the key was used as a hotkey.
 func _handle_hotkey(event: InputEventKey) -> bool:
 	if event.echo or not event.pressed:
 		return false
+	if _kb_pick and not input_buffer.has_focus():
+		if _hotkeys_blocked():
+			_end_kb_pick()
+		else:
+			var plain := not (event.ctrl_pressed or event.alt_pressed or event.meta_pressed or event.shift_pressed)
+			var digit_slot_ok := plain and Hotkeys.digit_slot(event.keycode) > 0 \
+					and hotkeys.numbers_allowed(input_buffer.text)
+			if not digit_slot_ok and _handle_pick_key(event):
+				return true
+	elif event.keycode == KEY_ESCAPE and input_buffer.has_focus() and not _hotkeys_blocked() \
+			and input_buffer.editable and not event.ctrl_pressed and not event.alt_pressed \
+			and not event.meta_pressed and not event.shift_pressed \
+			and (_chain_pending_text.is_empty() or _live_clock) \
+			and not (_hotkey_target.x >= 0 and input_buffer.text.strip_edges() == Hotkeys.coordinate_text(_hotkey_target)):
+		_begin_kb_pick()
+		return true
 	if event.ctrl_pressed or event.alt_pressed or event.meta_pressed or event.shift_pressed:
 		return false
 	if _hotkeys_menu_open() and event.keycode == KEY_ESCAPE:

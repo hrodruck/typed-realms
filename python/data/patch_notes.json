@@ -5,6 +5,10 @@
 			"version": "0.5.4",
 			"date": "2026-12-07",
 			"items": [
+				"Coordinates can be picked with the arrow keys while typing: press Esc, use the arrows, then keep typing.",
+				"Checks now clearly succeed on a roll at or above the target.",
+				"Crafted items keep their properties, bracket and strength.",
+				"Scenes set themselves up when a run starts.",
 				"Fixed arriving in a scene sometimes leaving a duplicate player or exit.",
 				"Glowcap Grove: the grove is now rebuilt at random on every visit, and the way you came in seals behind you.",
 				"Glowcap Grove: the air is heavy with latent magic, and you lose 1 health every 3 ticks (the count restarts each visit). Mushrooms can be harvested and keep glowing in your inventory, and blue grass turns normal when no mushroom is beside it.",

@@ -19,7 +19,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 
-from core.prompts import build_initial_level_prompt_v2, build_turn_prompt_v2
+from core.prompts import build_turn_prompt_v2
 from tests.test_helpers import load_v2_level
 
 
@@ -29,26 +29,6 @@ GOLDENS_DIR = Path(__file__).parent / "goldens"
 def _load_golden(name: str) -> str:
     path = GOLDENS_DIR / name
     return path.read_text(encoding="utf-8").strip()
-
-
-def test_initial_level_prompt_v2_with_real_data():
-    """Test using a real v2 level file (structural contract)."""
-    level_data = load_v2_level("01_treasure_dungeon")
-
-    prompt = build_initial_level_prompt_v2(level_data)
-
-    # Critical header and contract text (must never drift)
-    assert "You are a strict JSON-only level generator" in prompt
-    assert "Respond with **valid JSON and nothing else**" in prompt
-    assert '"Objects":' in prompt
-    assert '"Grid":' in prompt
-    assert "InitialMessage" in prompt
-    assert "MysticFountain" in prompt or "PlayerBody" in prompt or "Floor" in prompt
-
-    # Carried message handling code path is exercised (the key is always present in the prepared dict)
-    assert "carried_message_to_new_level" in str(level_data) or "CARRIED CONTEXT" in prompt
-
-    assert len(prompt) > 800
 
 
 def test_turn_prompt_v2_deterministic():

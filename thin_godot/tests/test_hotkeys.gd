@@ -95,6 +95,44 @@ func _initialize() -> void:
 	main._input(_key(KEY_ESCAPE))
 	_check(main.input_buffer.text.is_empty() and main._hotkey_target.x < 0, "Esc clears target and bar")
 
+	# Keyboard-only coordinate in a sentence: type, Esc, arrows, keep typing.
+	main.input_buffer.text = "I harvest a mushroom, move to "
+	main.input_buffer.grab_focus()
+	main.input_buffer.set_caret_line(0)
+	main.input_buffer.set_caret_column(main.input_buffer.text.length())
+	main._input(_key(KEY_ESCAPE))
+	_check(not main.input_buffer.has_focus(), "Esc releases the box focus")
+	_check(main.input_buffer.text == "I harvest a mushroom, move to ", "Esc keeps the text")
+	main._input(_key(KEY_UP))
+	_check(main.input_buffer.text == "I harvest a mushroom, move to Row: 6, Column: 4", "arrow writes at the cursor: " + main.input_buffer.text)
+	main._input(_key(KEY_DOWN))
+	main._input(_key(KEY_RIGHT))
+	_check(main.input_buffer.text == "I harvest a mushroom, move to Row: 7, Column: 5", "arrows replace the inserted coordinate: " + main.input_buffer.text)
+	_check(main._hotkey_target == Vector2i(5, 7), "target follows")
+	var typed := _key(KEY_COMMA)
+	typed.unicode = 44
+	main._input(typed)
+	_check(main.input_buffer.has_focus(), "typing returns focus")
+	_check(main.input_buffer.text == "I harvest a mushroom, move to Row: 7, Column: 5,", "typed key lands after the coordinate: " + main.input_buffer.text)
+	_check(main._hotkey_target.x < 0, "target dropped once typing resumes")
+
+	# Esc, arrow, Enter: back to the box without sending; Esc again drops the coordinate.
+	main.input_buffer.text = "move to"
+	main.input_buffer.set_caret_column(7)
+	main._input(_key(KEY_ESCAPE))
+	main._input(_key(KEY_LEFT))
+	_check(main.input_buffer.text == "move to Row: 7, Column: 3", "space added after a word: " + main.input_buffer.text)
+	main._input(_key(KEY_ENTER))
+	_check(main.input_buffer.has_focus() and main.input_buffer.text == "move to Row: 7, Column: 3", "Enter returns focus without sending")
+	main.input_buffer.text = "go to "
+	main.input_buffer.grab_focus()
+	main.input_buffer.set_caret_column(6)
+	main._input(_key(KEY_ESCAPE))
+	main._input(_key(KEY_UP))
+	main._input(_key(KEY_ESCAPE))
+	_check(main.input_buffer.text == "go to " and main._hotkey_target.x < 0 and not main.input_buffer.has_focus(), "Esc again drops the coordinate and target: " + main.input_buffer.text)
+	main._kb_pick = false
+
 	if _failures == 0:
 		print("test_hotkeys: OK")
 	else:
