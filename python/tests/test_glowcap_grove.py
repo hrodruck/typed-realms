@@ -35,3 +35,28 @@ def test_bramble_path_and_stag(level_repo: LevelRepository):
     assert "/skip" in data["Behaviors"]["PathOpens"] and "HasWon" not in data["Behaviors"]["StagYields"]
     assert "health 9/9" in data["Objects"]["Stag"]["state"]
     assert "strike 3 times" in data["Behaviors"]["Combat"]
+
+
+def test_random_numbers_and_forest_batch_rules(level_repo: LevelRepository):
+    import random as _r
+    from core.levels.layout import random_start, resets_on_visit
+    from core.prompts.prompt_builder import generate_random_array
+
+    assert len(generate_random_array()) == 30 and all(1 <= n <= 20 for n in generate_random_array())
+    bramble, grove = level_repo.get_level(BRAMBLE), level_repo.get_level(GROVE)
+    assert resets_on_visit(bramble) and resets_on_visit(grove) and not resets_on_visit({})
+    for name in ("Crafting", "CraftingSize", "CraftingRoll", "CraftedItems"):
+        assert bramble["Behaviors"][name] == grove["Behaviors"][name]
+    for data in (bramble, grove):
+        assert "A queued Move names its destination tile, and each tick covers up to 3 tiles toward it." in data["Behaviors"]["OneAction"]
+        assert "Next Actions" in data["Behaviors"]["OneAction"]
+        assert data["Objects"]["Inventory"]["state"] == '["short spear", "rope"]' and "level 5" in data["Objects"]["PlayerBody"]["state"]
+    assert "TickCount" in grove["Objects"] and "BlueGrass" in grove["Behaviors"] and "Grass" in grove["Objects"]
+    spec = bramble["EachVisit"]["RandomStart"]
+    for seed in range(40):
+        grid = random_start(bramble["Grid"], spec, _r.Random(seed))
+        pos = {n: [(r, c) for r, row in enumerate(grid) for c, cell in enumerate(row) if n in cell.split(";")] for n in ("PlayerBody", "Stag", "Stone", "Oak")}
+        assert all(len(v) == 1 for v in pos.values()) and len({v[0] for v in pos.values()}) == 4
+        (pr, pc), (sr, sc) = pos["PlayerBody"][0], pos["Stag"][0]
+        assert (pr == sr or pc == sc) and abs(pr - sr) + abs(pc - sc) >= 4
+        assert all(1 <= r <= 7 and 1 <= c <= 7 for v in pos.values() for r, c in v)
