@@ -12,6 +12,7 @@ STANDARD = [
     "TwoActions",
     "Movement",
     "RigidBody",
+    "Joined",
     "SplitObjects",
     "HiddenStaysHidden",
     "Inventory",
