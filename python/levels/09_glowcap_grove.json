@@ -1,0 +1,178 @@
+{
+  "Entrypoint": false,
+  "InitialMessage": "The path opens into a dim grove. Tall trees shut out the sky, and blue mushrooms glow faintly among huge trunks.",
+  "PlayerInstructions": "Walk through the grove to find the way out on the far side. A move goes up to 3 tiles.\nHotkeys: arrow keys move a target square and write its row and column in the bar; Enter sends it, Esc clears it. Keys 1–9 fill the bar with a saved action; press Enter to send. Change the saved actions with the Hotkeys button.",
+  "Objects": {
+    "PlayerBody": {
+      "z_index": 500,
+      "in_grid": true,
+      "state": "a hunter with a short spear (health 10/10)",
+      "sprite_description": "lone hunter in a green hood holding a short spear"
+    },
+    "Inventory": {
+      "z_index": 0,
+      "in_grid": false,
+      "state": "[\"short spear\"]",
+      "sprite_description": ""
+    },
+    "Grass": {
+      "z_index": 10,
+      "in_grid": true,
+      "fill_cell": true,
+      "state": "dark forest grass in deep shade",
+      "sprite_description": "dark green-black grass, flat even tones, evenly lit, no shadows"
+    },
+    "BlueGrass": {
+      "z_index": 10,
+      "in_grid": true,
+      "fill_cell": true,
+      "state": "dark forest grass faintly tinted blue by the mushrooms' glow",
+      "sprite_description": "dark green grass with a slight blue tint, flat even tones, evenly lit, no shadows or highlights"
+    },
+    "Treeline": {
+      "z_index": 200,
+      "in_grid": true,
+      "fill_cell": true,
+      "state": "a wall of dense dark trees; solid",
+      "sprite_description": "dense dark green tree canopy and trunks, flat even tones, evenly lit"
+    },
+    "Trunk": {
+      "z_index": 210,
+      "in_grid": true,
+      "state": "a huge old tree trunk; solid, blocks sight",
+      "sprite_description": "very thick dark brown tree trunk with rough bark, flat even tones, evenly lit"
+    },
+    "Mushroom": {
+      "z_index": 150,
+      "in_grid": true,
+      "state": "a cluster of bluish mushrooms with a faint blue glow; not solid, no special properties yet",
+      "sprite_description": "small cluster of bluish mushrooms with softly glowing pale blue caps, flat even tones, glow spread evenly all around"
+    },
+    "GroveExit": {
+      "z_index": 20,
+      "in_grid": true,
+      "state": "a gap in the trees where a path leads on through the forest",
+      "sprite_description": "narrow trodden dirt path between dark trees, flat even tones, evenly lit"
+    }
+  },
+  "Grid": [
+    [
+      "Treeline",
+      "Treeline",
+      "Treeline",
+      "Grass;GroveExit",
+      "Treeline",
+      "Treeline",
+      "Treeline",
+      "Treeline",
+      "Treeline"
+    ],
+    [
+      "Treeline",
+      "Grass",
+      "BlueGrass",
+      "Grass",
+      "Grass",
+      "BlueGrass",
+      "Grass",
+      "Grass",
+      "Treeline"
+    ],
+    [
+      "Treeline",
+      "BlueGrass",
+      "Grass;Mushroom",
+      "BlueGrass",
+      "BlueGrass",
+      "Grass;Mushroom",
+      "BlueGrass",
+      "Grass",
+      "Treeline"
+    ],
+    [
+      "Treeline",
+      "Grass",
+      "Grass;Trunk",
+      "Grass",
+      "Grass",
+      "BlueGrass",
+      "Grass",
+      "Grass",
+      "Treeline"
+    ],
+    [
+      "Treeline",
+      "Grass",
+      "Grass",
+      "BlueGrass",
+      "Grass",
+      "BlueGrass",
+      "Grass;Trunk",
+      "Grass",
+      "Treeline"
+    ],
+    [
+      "Treeline",
+      "BlueGrass",
+      "BlueGrass",
+      "Grass;Mushroom",
+      "BlueGrass",
+      "Grass;Mushroom",
+      "BlueGrass",
+      "Grass",
+      "Treeline"
+    ],
+    [
+      "Treeline",
+      "Grass;Mushroom",
+      "BlueGrass",
+      "BlueGrass",
+      "Grass",
+      "BlueGrass",
+      "Grass",
+      "Grass",
+      "Treeline"
+    ],
+    [
+      "Treeline",
+      "BlueGrass",
+      "Grass",
+      "Grass",
+      "Grass;PlayerBody",
+      "Grass",
+      "Grass",
+      "Grass",
+      "Treeline"
+    ],
+    [
+      "Treeline",
+      "Treeline",
+      "Treeline",
+      "Treeline",
+      "Treeline",
+      "Treeline",
+      "Treeline",
+      "Treeline",
+      "Treeline"
+    ]
+  ],
+  "Behaviors": {
+    "ActionValidity": "Allow plausible actions in a fantasy dungeon given the visible properties of objects, entities and environment, even if they create new effects or change the grid; resolve them with the existing rules (RandomData, damage, state, Grid Delta, Optional Object Updates, Removal). Reject: physically impossible actions without the needed means (walking through walls, lifting a building, phasing through floors); actions contradicting an established rule; inventing undefined powers, creating items from nothing, or bypassing core mechanics without justification; exploits (infinite loops, duplication, breaking game state). Creative but grounded uses of the environment, carried items or objects (improvised tools, striking, pushing, prying), and novel interactions with substantial objects (damaging, moving, clogging, toppling) are allowed but hard and consequential: a 5-20 check, multiple actions or proper tools, and/or a side effect or partial result. Success must be earned; prefer an interesting partial outcome over total success or failure. On success, update grid and state; destroyed or altered objects follow Removal. When in doubt, disallow. A rejected action uses no roll. If every action in the command is rejected, nothing happens this turn: no creature or mob acts, nothing changes, no Tip line, and Player View only says why it can't be done, followed by the usual Health and inventory lines. This overrides rules that make others act every turn.",
+    "Movement": "Use Manhattan paths only. A movement action covers at most 3 tiles. In Grid Delta, write the moving body only on the cell where it stops. Restore the floor on the cell it left. Never list PlayerBody on two coordinates. Movement cannot pass through a RigidBody. To reach a goal, plan the whole route around what blocks the way. When the route takes more than one move, the remaining steps name its cells, like 'Move to 1,8, then 1,4, then beside the Lantern', and a route already in the Command is followed, not planned again.",
+    "RigidBody": "A rigid body cannot share a tile with another rigid body, and movement cannot pass through one, unless one is atop the other. PlayerBody, living creatures, walls, and other solid objects are rigid bodies.",
+    "SplitObjects": "Objects are shared definitions: every grid cell that lists an object name uses that same object, so changing the object changes every cell that lists it. When an action changes only one tile of a shared object, such as breaking a single Floor tile, do not change the shared object. In Optional Object Updates, create a new object for that tile, named after the original plus a short change and its row and column, such as Floor_hole_3_4, with its own z_index, in_grid, state, and sprite_description. Then, in Grid Delta, swap the name in that cell only. Change the shared object only when the change really applies to every tile that uses it.",
+    "Inventory": "Inventory.state is a JSON list of strings. Add or remove an item by parsing that list and writing it back. Do not duplicate an item. Only an item listed in Inventory.state can be used, thrown, or given; an item the player does not carry cannot be used. Picking something up moves it from the grid into the inventory: remove it from its grid cell in Grid Delta and add it to Inventory.state on the same turn. Dropping or giving an item removes it from Inventory.state.",
+    "General": "When a specific rule and a general rule disagree, follow the specific rule. Keep the grid, the states, and ObjectKey consistent.",
+    "RandomSystem": "Use the RandomData numbers from 1 to 20 sequentially when a result is uncertain. As a rule of thumb, checks go from easy (5 or less) to hard (15 or more). On a failed check, narrate a slip this time, not an impossibility, and say the player may try again unless a rule spends that chance. Use \"can't\", \"impossible\", \"won't work\", and \"too heavy/sturdy\" only for ActionValidity rejects, which consume no roll.",
+    "Sprites": "Sprite descriptions stay mild: never blood, gore, wounds, corpses, or body parts; show the dead or hurt as fallen, still, or cracked stone. Rust, stone, and fantasy danger are fine. Never mention wounds, blood or injuries in sprite descriptions. Sprite descriptions in this grove describe flat, evenly lit tiles: no light source direction, no shadows cast to one side, no highlights on one side. Keep the darkness in the colors themselves.",
+    "PlayerView": "End every Player View with two lines: \"Health: You <cur>/<max>, <creature> <cur>/<max>, …\" for PlayerBody and every living creature with health that is not hidden or invisible, read from state; then \"Your inventory now has: <items>\" listing Inventory.state (\"Your inventory now has: nothing\" if empty). Only a Tip line may follow them.",
+    "LossCondition": "When PlayerBody reaches 0 health, set HasEnded true, HasLost true.",
+    "TextStyle": "You may highlight key words in Player View. Use only these forms, and close them the same way: [color=orange]ram[/color], [b]door[/b], [i]whisper[/i]. Color names: red, orange, yellow, green, cyan, blue, purple, pink, gray. Never write [orange] or HTML like </b> or </orange>. Use sparingly; give each color one meaning.",
+    "Narration": "Player View is one short sentence per tick, under 12 words, saying only what changed, before the Health line. When the player looks, examines or asks, use at most two short sentences.",
+    "OneAction": "Each tick the player gets one action: a Move of up to 3 Manhattan tiles, or one Interact such as a look or a pick-up.",
+    "Routing": "Resolve every tick yourself; nothing here is dangerous. Escalate only when the situation is unclear.",
+    "Dim": "The grove is dim and dark from the shade of the trees. Mushrooms give a faint blue glow, the only light. A Trunk blocks sight and is solid. The Mushrooms have no special properties yet: they can be looked at, and nothing more happens.",
+    "Arrival": "On the arrival turn (the player comes from another scene), read the Rules below with RandomData. Read the numbers in order; if they run out, read them again from the last one backwards. A number n gives a position index p = ((n - 1) mod 7) + 1, from 1 to 7. The interior is rows and columns 1 to 7; the border of Treeline is rows and columns 0 and 8. FIRST VISIT: rebuild the grove in Grid Delta (new objects in Optional Object Updates if needed). 1) Clear it: every Trunk, Mushroom and GroveExit is removed from its cell, every BlueGrass becomes Grass, every border cell is Treeline. 2) Spawn: the next number n picks the edge: 1-5 top, 6-10 right, 11-15 bottom, 16-20 left. PlayerBody goes on the interior tile of that edge's ring (row 1, column 7, row 7 or column 1), the other coordinate being p of the next number. 3) Exit: GroveExit goes on the border cell of the OPPOSITE edge (top is opposite bottom, left is opposite right), the other coordinate being p of the next number; that cell becomes Grass;GroveExit. 4) Two Trunks go on interior tiles from the next four numbers (row p, then column p, for each). 5) Five Mushrooms go on interior tiles from the next ten numbers, the same way. A tile that is already taken (by the player, a Trunk or a Mushroom) is skipped for the next free interior tile in reading order. Keep a walkable route from the spawn to the exit: if Trunks block it, move one Trunk aside. 6) Every interior tile that shares a side with a Mushroom, and holds neither Trunk nor Mushroom, becomes BlueGrass (a Grass swap in Grid Delta). RETURN VISIT: keep the grove as left. Only move PlayerBody to a free interior tile on the edge opposite GroveExit's edge. Player View describes the arrival in one short sentence.",
+    "GroveExit": "When PlayerBody steps onto the GroveExit tile, it leaves the grove. Roll d20 from RandomData (the first number not used this tick) and set NewLevel from this table: 1-20: '08_bramble_hollow'. Every forest scene has its own table, so links are one way and uneven; never name this scene in its own table. PersistencyKeys: PlayerBody, Inventory. MessageToNewLevel says the player walks out of the Glowcap Grove."
+  }
+}

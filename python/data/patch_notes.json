@@ -5,6 +5,12 @@
 			"version": "0.5.4",
 			"date": "2026-12-07",
 			"items": [
+				"Bramble Hollow: a path now opens through the brambles when the stag yields, or right away if you type /skip (for testing). It leads into the forest.",
+				"New prototype scene: Glowcap Grove, a dim grove of glowing blue mushrooms and big trunks, laid out at random the first time you arrive. Its exit leads on through the forest.",
+				"Bramble Hollow: the stag now has 9 health, down from 12, and yielding opens the path instead of ending the game.",
+				"Bramble Hollow: a command like \"strike 3 times\" is now three separate attacks, one per tick, instead of one attack.",
+				"The loading message now says \"Loading scene...\" and the end-screen button says \"PLAY AGAIN!\".",
+				"One Tool Medusa: the statue's tile now has a floor under it.",
 				"Bramble Hollow: narration is now much shorter.",
 				"The hint strip under the prompt bar that listed the hotkeys has been removed.",
 				"Bramble Hollow: the Help button now explains the hotkeys.",
