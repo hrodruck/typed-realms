@@ -16,7 +16,8 @@ from ..parser import ResponseParser
 from ..prompt_as_code import build_initial_prompt as build_initial_prompt_pac
 from ..prompt_as_code import build_turn_prompt as build_turn_prompt_pac
 from ..prompt_as_code import enabled as prompt_as_code_enabled
-from ..prompts import build_initial_level_prompt_v2, build_turn_prompt_v2
+from ..prompts import build_turn_prompt_v2
+from ..prompts.prompt_builder import build_arrival_prompt
 from .tick_chain import recompute_enabled
 
 
@@ -413,7 +414,10 @@ class GameSession:
         level_data = self._build_level_data_for_prompt(carried_message=carried_message)
         if prompt_as_code_enabled():
             return build_initial_prompt_pac(level_data)
-        return build_initial_level_prompt_v2(level_data)
+        # A run starts as a first visit with nothing carried: the arrival prompt.
+        return build_arrival_prompt(
+            level_data, carried_message, [], self.get_level_initial_message(), False
+        )
 
     def build_turn_prompt(self, player_input: str, chain: bool = False) -> str:
         level_data = self._build_level_data_for_prompt()

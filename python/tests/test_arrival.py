@@ -201,3 +201,35 @@ async def test_api_transition_logs_arrival_and_skips_speculation(monkeypatch):
         assert s1["pending_actions"] == "then cross the room"
         assert s1["narrative"].endswith("You arrive in the atrium.")
         assert sid not in main_module._speculations  # no speculative tick after a transition
+
+
+@pytest.mark.asyncio
+async def test_real_run_start_is_a_first_visit_arrival(orch):
+    """A real-model start uses the arrival prompt: Full Grid, validation + retry, one Player View."""
+    orch.llm_client = None
+    tmpl = orch.session._resolve_level_template("00_one_tool")
+    clean = [[";".join(p for p in c.split(";") if p != "PlayerBody") for c in row] for row in tmpl["Grid"]]
+    two = [list(r) for r in clean]; two[0][0] += ";PlayerBody"; two[1][1] += ";PlayerBody"
+    one = [list(r) for r in clean]; one[2][3] += ";PlayerBody"
+    client = _Scripted([_full_turn("x", two), _full_turn("You wake in the cell.", one)])
+    orch.llm_client = client
+
+    result = await orch.start_run(starting_level="00_one_tool")
+
+    assert len(client.prompts) == 2 and "their first visit" in client.prompts[0]
+    assert "JSON-only level generator" not in client.prompts[0] and "### Full Grid" in client.prompts[0]
+    assert "(none)" in client.prompts[0] and "exactly once" in client.prompts[1]
+    assert _player_cells(orch.session.current_grid) == [(2, 3)]
+    intro = orch.session.get_level_initial_message("00_one_tool")
+    assert intro and result["player_view"] == "You wake in the cell." and intro not in result["player_view"]
+    assert result["arrival"]["ok"] and result["arrival"]["attempts"] == 2
+    assert orch.session.get_and_clear_initial_message() == ""
+
+
+@pytest.mark.asyncio
+async def test_real_run_start_falls_back_to_the_opening_text(orch):
+    client = _Scripted(["unreadable", "still unreadable"])
+    orch.llm_client = client
+    result = await orch.start_run(starting_level="00_one_tool")
+    intro = orch.session.get_level_initial_message("00_one_tool")
+    assert not result["arrival"]["ok"] and result["player_view"] == intro

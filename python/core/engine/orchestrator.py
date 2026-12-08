@@ -177,6 +177,9 @@ class TurnOrchestrator:
         self._last_prompt_sent = initial_prompt
         self._remember_program()
 
+        if not use_mock and self.llm_client is not None and not prompt_as_code_enabled():
+            return await self._start_with_arrival()
+
         started_at = datetime.now(timezone.utc).isoformat(timespec="milliseconds")
         t0 = time.perf_counter()
         if use_mock or self.llm_client is None:
@@ -227,6 +230,32 @@ class TurnOrchestrator:
         # Capture the initial state as the "previous turn" for human snapshot
         self._capture_completed_turn_snapshot(command="(start)")
 
+        return result
+
+    async def _start_with_arrival(self) -> Dict[str, Any]:
+        """A real-model run start: the arrival call of a first visit with nothing carried, so the
+        room's Arrival rule applies and its Player View describes the arrival. The room's opening
+        text is shown only when that call fails (the room then stays as loaded)."""
+        initial_msg = self.session.get_and_clear_initial_message()
+        arrival = await self._arrive({}, False, "", use_mock=False)
+        self._llm_turn += 1
+        self._last_response_text = arrival.get("response", "")
+        view = arrival.pop("player_view", "") or ""
+        if not view.strip():
+            view = initial_msg
+        result = {
+            "player_view": view,
+            "level_name": self.session.current_level_name,
+            "prompt_sent": self._last_prompt_sent,
+            "simulator_response": self._last_response_text,
+            "has_ended": False,
+            "game_llm_latency_ms": arrival.get("latency_ms", 0),
+        }
+        for flag in ("has_ended", "has_won", "has_lost"):
+            if arrival.pop(flag, False):
+                result[flag] = True
+        result["arrival"] = arrival
+        self._capture_completed_turn_snapshot(command="(start)")
         return result
 
     async def process_command(
@@ -691,6 +720,7 @@ class TurnOrchestrator:
             s._build_level_data_for_prompt(), processed.get("message_to_new_level", ""),
             keys, intro, revisit,
         )
+        self._last_prompt_sent = base_prompt
         client = self.arrival_client or self.llm_client
         model = "mock" if use_mock else (_model_of(client) if client is not None else None)
         relay = _NarrationRelay(
