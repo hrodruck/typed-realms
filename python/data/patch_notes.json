@@ -5,6 +5,7 @@
 			"version": "0.5.4",
 			"date": "2026-12-07",
 			"items": [
+				"Portuguese (pt-BR) versions of One Tool, Hall of Inspiration and Bramble Hollow.",
 				"A rider and mount now show as a single sprite while joined.",
 				"Magic items now work on their own: the creature they target rolls to resist, instead of you rolling to use them.",
 				"Crafting that takes several actions no longer re-rolls or uses up extra ingredients, and the Grove's latent magic no longer drains you twice on the same tick.",
