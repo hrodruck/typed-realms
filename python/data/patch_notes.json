@@ -5,6 +5,7 @@
 			"version": "0.5.4",
 			"date": "2026-12-07",
 			"items": [
+				"Riders and mounts no longer appear doubled when joined on one tile.",
 				"Coordinates can be picked with the arrow keys while typing: press Esc, use the arrows, then keep typing.",
 				"Checks now clearly succeed on a roll at or above the target.",
 				"Crafted items keep their properties, bracket and strength.",
