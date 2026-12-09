@@ -43,7 +43,7 @@ def test_loads_validates_and_keeps_the_clock_keys(level_repo: LevelRepository):
     validate_behaviors_dict(data["Behaviors"])
     validate_level_structure(LevelApplyRequest(level_name=LEVEL, **data), require_name=True)
     assert {e["name"]: e for e in level_repo.list_catalog()}[LEVEL]["entrypoint"] is True
-    assert live_clock(data) and realm_reaction_window_ms(data) == 12000 and realm_max_ticks(data) == 30
+    assert live_clock(data) and realm_reaction_window_ms(data) == 24000 and realm_max_ticks(data) == 30
     placed = [p.strip() for row in data["Grid"] for cell in row for p in cell.split(";")]
     assert all(p in data["Objects"] for p in placed)
     assert placed.count("Stag") == 1 and placed.count("PlayerBody") == 1
@@ -63,7 +63,7 @@ def test_realm_keys_fall_back_to_env(monkeypatch):
     monkeypatch.setenv("TICK_CHAIN_MAX", "4")
     assert not live_clock({}) and not live_clock({"LiveClock": "yes"}) and not live_clock(None)
     assert realm_reaction_window_ms({}) == 1200 and realm_max_ticks(None) == 4
-    assert realm_reaction_window_ms({"ReactionWindowMs": 99999}) == 15000
+    assert realm_reaction_window_ms({"ReactionWindowMs": 99999}) == 30000
     assert realm_max_ticks({"MaxTicks": True}) == 4
 
 
@@ -85,7 +85,7 @@ async def test_live_clock_keeps_ticking_until_the_cap(monkeypatch):
 
         s1 = (await client.post(f"/sessions/{sid}/command", json={"command": "step left"})).json()
         assert s1["narrative"] == "You step." and s1["live_clock"] is True
-        assert s1["pending_actions"] == LIVE_CLOCK_WAIT and s1["reaction_window_ms"] == 12000
+        assert s1["pending_actions"] == LIVE_CLOCK_WAIT and s1["reaction_window_ms"] == 24000
         # The client must not be able to pause the clock of this realm.
         assert (await client.post(f"/sessions/{sid}/chain", json={"action": "pause"})).json()["ignored"] == "live_clock"
         s2 = (await client.post(f"/sessions/{sid}/command", json={"command": "x", "continue_chain": True})).json()
@@ -160,7 +160,7 @@ async def test_editor_snapshot_and_apply_keep_the_clock(monkeypatch):
         sid = (await client.post("/sessions")).json()["session_id"]
         await client.post(f"/sessions/{sid}/start?use_mock=true&starting_level={LEVEL}")
         snap = (await client.get(f"/sessions/{sid}/level-snapshot")).json()
-        assert snap["LiveClock"] is True and snap["ReactionWindowMs"] == 12000 and snap["MaxTicks"] == 30 and snap["EachVisit"]["Reset"] is True
+        assert snap["LiveClock"] is True and snap["ReactionWindowMs"] == 24000 and snap["MaxTicks"] == 30 and snap["EachVisit"]["Reset"] is True
 
         applied = await client.post(f"/sessions/{sid}/level/apply", json=snap)  # what the editor Save sends
         assert applied.status_code == 200, applied.text

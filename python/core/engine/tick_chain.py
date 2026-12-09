@@ -117,7 +117,7 @@ def realm_max_ticks(level: Optional[dict]) -> int:
 
 def realm_reaction_window_ms(level: Optional[dict]) -> int:
     """ReactionWindowMs from the realm, else TICK_REACTION_MS."""
-    own = _level_int(level, "ReactionWindowMs", 0, 15000)
+    own = _level_int(level, "ReactionWindowMs", 0, 30000)
     return own if own is not None else reaction_window_ms()
 
 
