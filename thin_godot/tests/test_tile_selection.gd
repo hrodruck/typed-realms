@@ -65,7 +65,7 @@ func _initialize() -> void:
 	_check(main.live_countdown_label.offset_bottom <= main.input_buffer.offset_top - 8.0, "countdown sits above the prompt")
 	_check(main.live_countdown_label.offset_top < main.live_countdown_label.offset_bottom, "countdown has height")
 	var font_size: int = main.live_countdown_label.get_theme_font_size("font_size")
-	_check(font_size >= 32, "countdown font is larger, got %d" % font_size)
+	_check(font_size == 18, "countdown font fits on two lines, got %d" % font_size)
 
 	# Shift+Enter types a newline instead of sending.
 	main.input_buffer.text = "Row: 9, Column: 0"
