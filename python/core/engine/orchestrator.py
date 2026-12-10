@@ -444,7 +444,7 @@ class TurnOrchestrator:
         if chain:
             result["next_actions"] = sections.get("next_actions", "") or ""
             result.update(tick_info)
-            # None keeps the realm's ReactionWindowMs. A number is the next tick's window.
+            # None: the tick set no window (the caller uses the cap). A number is milliseconds.
             result["reaction_window_ms"] = sections.get("reaction_window_ms")
 
         if processed["new_level"] and not (

@@ -105,7 +105,7 @@ CHAIN_NEXT_ACTIONS_SECTION = """### Next Actions
 [The rest of the Command still to do after this tick, as plain text, or empty.]
 
 ### Reaction Window
-[How many milliseconds the player has to type before the next tick. One whole number, or empty to keep this realm's window. When the Rules set that number, write it here.]
+[How many seconds the player has to type before the next tick. One whole number, or empty. When the Rules set that number, write it here.]
 
 """
 

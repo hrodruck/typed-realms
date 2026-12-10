@@ -1133,7 +1133,7 @@ func _chain_wait(token: int, pending: String, deadline_ms: int) -> void:
 	_show_live_countdown("")
 
 
-## Live-clock countdown, fully above the prompt box (larger type, no overlap).
+## Live-clock countdown, fully above the prompt box. 18px keeps the sentence on two lines.
 func _show_live_countdown(text: String) -> void:
 	if live_countdown_label == null:
 		return
@@ -1148,12 +1148,12 @@ func _place_live_countdown() -> void:
 	if live_countdown_label == null or input_buffer == null:
 		return
 	var gap := 8.0
-	var height := 176.0
+	var height := 64.0
 	live_countdown_label.offset_left = input_buffer.offset_left
 	live_countdown_label.offset_right = input_buffer.offset_right
 	live_countdown_label.offset_bottom = input_buffer.offset_top - gap
 	live_countdown_label.offset_top = live_countdown_label.offset_bottom - height
-	live_countdown_label.add_theme_font_size_override("font_size", 32)
+	live_countdown_label.add_theme_font_size_override("font_size", 18)
 	live_countdown_label.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
 	live_countdown_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	live_countdown_label.clip_contents = true

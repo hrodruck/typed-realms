@@ -53,7 +53,7 @@ class ResponseParser:
             "parse_failed": False,
             "raw_reasoning": "",
             "next_actions": "",
-            "reaction_window_ms": None,  # tick output: ### Reaction Window, or None to keep the realm's
+            "reaction_window_ms": None,  # tick output: ### Reaction Window in seconds, as ms; None if unset
         }
 
         # Split on ### headers
@@ -143,12 +143,17 @@ class ResponseParser:
             return ""
         return value
 
+    # A whole number below this is seconds. At or above it, the model wrote milliseconds
+    # (the old unit): 30000 stays 30 seconds, and is not read as 30000 seconds.
+    _REACTION_WINDOW_AS_MS_AT = 1000
+
     @staticmethod
     def _clean_reaction_window(part: str) -> int | None:
         """Milliseconds from ### Reaction Window, or None when the tick left it empty.
 
-        The header line itself may hold the number. Bracketed template text and words like
-        "none" or "empty" mean the realm's window stays.
+        The model writes seconds ("30" is 30 seconds). A number of 1000 or more is kept as
+        milliseconds, so a reply that still says 30000 is not 30000 seconds. The header
+        line itself may hold the number. Words like "none" or "empty" mean no window was set.
         """
         text = re.sub(r"^reaction window\b", "", part or "", count=1, flags=re.IGNORECASE).strip()
         if not text:
@@ -159,7 +164,10 @@ class ResponseParser:
         match = re.search(r"\d+", bare)
         if not match:
             return None
-        return int(match.group())
+        value = int(match.group())
+        if value >= ResponseParser._REACTION_WINDOW_AS_MS_AT:
+            return value
+        return value * 1000
 
     def extract_response_body(self, response_text: str) -> str:
         """Return inner simulator text between <response> and </response> tags (tags omitted)."""

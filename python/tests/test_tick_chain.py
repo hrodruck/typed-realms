@@ -13,7 +13,8 @@ from httpx import ASGITransport, AsyncClient
 import core.main as main_module
 from core.engine import TurnOrchestrator, session as session_module
 from core.engine.tick_chain import (
-    TickRouter, create_tick_router, router_clearly_escalates, router_escalates,
+    TickRouter, create_tick_router, next_reaction_window_ms, router_clearly_escalates,
+    router_escalates,
 )
 from core.headless import bench_models as bm
 from core.llm import OpenRouterClient
@@ -104,6 +105,7 @@ def test_chain_prompt_only_differs_in_chain_mode():
         "Command is fully done. Leaving the room does not end them."
     ) in chained
     assert "the rest no longer makes sense" not in chained
+    assert "How many seconds the player has to type before the next tick." in chained
 
 
 def test_routing_behaviors_guide_the_router_not_the_solver():
@@ -177,7 +179,8 @@ def test_default_tick_router_is_magnus(monkeypatch):
     assert type(tr2.solver).__name__ == "OpenRouterClient" and tr2.solver.muse_ember_effort == "medium"
 
 
-def test_parser_reads_next_actions():
+def test_parser_reads_next_actions(monkeypatch):
+    monkeypatch.delenv("TICK_REACTION_MS", raising=False)
     p = ResponseParser()
     assert p.parse_response_sections(_reply("x", "walk to the door, then force it"))["next_actions"] == \
         "walk to the door, then force it"
@@ -186,18 +189,21 @@ def test_parser_reads_next_actions():
     assert p.parse_response_sections(_MOCK._get_mock_turn_response("look"))["next_actions"] == ""
     bare = _reply("x", "walk")
     assert p.parse_response_sections(bare)["reaction_window_ms"] is None
-    marked = bare.replace(
-        "### Optional Object Updates",
-        "### Reaction Window\n36000\n\n### Optional Object Updates",
-        1,
-    )
-    assert p.parse_response_sections(marked)["reaction_window_ms"] == 36000
-    empty_window = bare.replace(
-        "### Optional Object Updates",
-        "### Reaction Window\nnone\n\n### Optional Object Updates",
-        1,
-    )
-    assert p.parse_response_sections(empty_window)["reaction_window_ms"] is None
+
+    def window(body: str):
+        text = bare.replace(
+            "### Optional Object Updates",
+            f"### Reaction Window\n{body}\n\n### Optional Object Updates",
+            1,
+        )
+        return p.parse_response_sections(text)["reaction_window_ms"]
+
+    assert window("30") == 30_000  # seconds
+    assert window("60 seconds") == 60_000
+    assert window("36000") == 36_000  # a millisecond value is still accepted
+    assert window("none") is None
+    assert next_reaction_window_ms(window("30")) == 30_000
+    assert next_reaction_window_ms(window("200")) == 120_000  # seconds, then the cap
 
 
 @pytest.mark.asyncio
