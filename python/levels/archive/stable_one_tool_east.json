@@ -1,0 +1,123 @@
+{
+  "Entrypoint": false,
+  "InitialMessage": "You step into a stone side chamber that looks empty at first. Dust lies thick on the floor. A stool, a rusted cup, and a torn blanket are the only signs anyone was held here. The air is cold, and something about the quiet feels watched. The passage west leads back to the Medusa's hall.",
+  "PlayerInstructions": "A move goes up to 3 squares (Manhattan).\n[b]Special power:[/b] summon one ordinary, non-magical object, such as a rope, crowbar or lantern. Type e.g. \"summon a rope\". A new summon makes the previous one vanish.",
+  "Objects": {
+    "PlayerBody": {
+      "z_index": 500,
+      "in_grid": true,
+      "state": "Healthy warrior (health 15/15); armored",
+      "sprite_description": "armored adventurer with flowing red cape. Their armor is dark."
+    },
+    "Inventory": {
+      "z_index": 0,
+      "in_grid": false,
+      "state": "[]",
+      "sprite_description": ""
+    },
+    "SummonedItem": {
+      "z_index": 0,
+      "in_grid": false,
+      "state": "none",
+      "sprite_description": ""
+    },
+    "Floor": {
+      "z_index": 10,
+      "in_grid": true,
+      "fill_cell": true,
+      "state": "sturdy stone",
+      "sprite_description": "gray stone dungeon floor"
+    },
+    "Wall": {
+      "z_index": 200,
+      "in_grid": true,
+      "fill_cell": true,
+      "state": "impenetrable",
+      "sprite_description": "Solid stone wall blocking the way."
+    },
+    "WestExit": {
+      "z_index": 20,
+      "in_grid": true,
+      "state": "passage west back to the Medusa chamber",
+      "sprite_description": "stone archway"
+    },
+    "Poltergeist": {
+      "z_index": 1,
+      "in_grid": true,
+      "state": "invisible restless spirit, health 8/8, mischievous, not immediately hostile, contained here",
+      "sprite_description": "almost invisible shimmer in otherwise empty air"
+    },
+    "Stool": {
+      "z_index": 80,
+      "in_grid": true,
+      "state": "plain wooden stool, slightly askew",
+      "sprite_description": "plain wooden stool standing slightly askew"
+    },
+    "Cup": {
+      "z_index": 90,
+      "in_grid": true,
+      "state": "rusted tin cup, empty",
+      "sprite_description": "rusted tin cup on the stone floor"
+    },
+    "Blanket": {
+      "z_index": 70,
+      "in_grid": true,
+      "state": "torn, dusty blanket heaped on the floor",
+      "sprite_description": "torn dusty blanket in a heap"
+    },
+    "Pebbles": {
+      "z_index": 60,
+      "in_grid": true,
+      "state": "a scatter of loose pebbles",
+      "sprite_description": "small scatter of loose pebbles on the floor"
+    },
+    "ChainRing": {
+      "z_index": 80,
+      "in_grid": true,
+      "state": "an empty iron ring set in the wall, a length of chain hanging loose",
+      "sprite_description": "iron wall ring with a loose length of chain"
+    }
+  },
+  "Grid": [
+    ["Wall", "Wall", "Wall", "Wall", "Wall", "Wall", "Wall", "Wall", "Wall", "Wall"],
+    ["Wall", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Wall"],
+    ["Wall", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor;ChainRing", "Wall"],
+    ["Wall", "Floor", "Floor", "Floor", "Floor", "Floor;Cup", "Floor", "Floor", "Floor", "Wall"],
+    ["WestExit", "Floor;PlayerBody", "Floor", "Floor", "Floor;Stool", "Floor", "Floor;Poltergeist", "Floor", "Floor", "Wall"],
+    ["Wall", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor;Pebbles", "Floor", "Floor", "Wall"],
+    ["Wall", "Floor", "Floor", "Floor;Blanket", "Floor", "Floor", "Floor", "Floor", "Floor", "Wall"],
+    ["Wall", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Wall"],
+    ["Wall", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Wall"],
+    ["Wall", "Wall", "Wall", "Wall", "Wall", "Wall", "Wall", "Wall", "Wall", "Wall"]
+  ],
+  "Behaviors": {
+    "General": "When a specific rule and a general rule disagree, follow the specific rule. Keep the grid, the states, and ObjectKey consistent.",
+    "CoreSystems": "PlayerBody is a RigidBody. The player gets up to 2 actions on a turn. Each action allows 3 Manhattan movements. Each action is either a Move or an Interact. An action is never both. If the command states one goal and no other action, spend both actions on it as needed, such as two Moves toward a far door, even if it stays out of reach. The Poltergeist is not a RigidBody. If it is still present and neither allied nor banished, it may act after the player (mischief: rattle or throw a small object).",
+    "ActionValidity": "Allow plausible actions. This room is optional and less dangerous than the Medusa. Creative use of mundane objects is fine. Do not allow undefined magic. A rejected action uses no roll. If every action in the command is rejected, nothing happens this turn: no creature or mob acts, nothing changes, no Tip line, and Player View only says why it can't be done, followed by the usual Health and inventory lines. This overrides rules that make others act every turn.",
+    "Movement": "Manhattan movement, max 3 tiles per Move action. Cannot pass through RigidBodies.",
+    "Interaction": "Generally adjacent only (Chebyshev = 1).",
+    "RigidBody": "PlayerBody is a RigidBody.",
+    "Joined": "Rigid bodies can join on one tile, like a rider on a mount or a creature carried by another. Each stays its own object, both are listed in that cell, they move together, and each one's state names the other. While joined, the lower one is hidden: its z_index goes below the floor's, its state keeps its usual z_index, and the top one's sprite_description shows both together. When they separate, the lower one gets its usual z_index back, and each sprite_description again shows only its own object.",
+    "RandomSystem": "Consume RandomData sequentially. Easy 5+, Moderate 10+, Hard 15+. On a failed check, narrate a slip this time, not an impossibility, and say the player may try again unless a rule spends that chance. Use \"can't\", \"impossible\", \"won't work\", and \"too heavy/sturdy\" only for ActionValidity rejects, which consume no roll.",
+    "SummonRule": "Player may replace their current summoned object with any new common non-magical everyday item. Update SummonedItem.state and replace only the previous summoned item in Inventory.state; do not remove other carried items such as a found serum. Previous summoned object vanishes. Costs one Interact. The stone-to-flesh serum cannot be summoned. Specific items, such as the key to a particular lock, cannot be summoned; a generic version appears instead, such as a plain key that fits no particular lock. If the summoned object is destroyed or lost, set SummonedItem.state to \"none\".",
+    "PlayerView": "End every Player View with three lines: \"Health: You <cur>/<max>, <creature> <cur>/<max>, …\" for PlayerBody and every living creature with health that is not hidden or invisible, read from state; then \"Your inventory now has: <items>\" listing Inventory.state (\"Your inventory now has: nothing\" if empty); then \"Summoned item: <SummonedItem.state>\" (\"Summoned item: none\" if none). Only a Tip line may follow them.",
+    "Serum": "A carried stone-to-flesh serum is one dose. On anyone petrifying or fully petrified, it ends the petrification and restores full health. On StoneStatue, Maren returns: living, grateful, sharp, a non-hostile ally — not meek. If a ghost was possessing that statue, evict it (it may take a petrified Medusa instead). Remove the serum from Inventory. It cannot be summoned. The ghost is never Maren.",
+    "Exit": "WestExit leads back to 'one_tool_medusa' and is not blocked. On any transition, persist PlayerBody, Inventory, and SummonedItem; if a stone-to-flesh serum is carried, also persist the Serum behavior; persist any allied creatures traveling with the player (including an allied poltergeist or a possessed statue).",
+    "Poltergeist": "This room is optional and less dangerous than the Medusa. A poltergeist is here, invisible at first. If it is still present and neither allied nor banished, it may rattle the cup, slide the stool, or scatter pebbles to show itself. Befriend (talk, company, or an offering such as food, a summoned toy, or a kind word) is a Moderate social check, easier with a fitting offering. Success: it becomes a grateful, mischievous ally. It wants a body and will possess a statue as described under Possession. Banish (salt, iron, a rite, a summoned bell or nail) is Moderate or Hard; on success it leaves, and there is no possession. Fight is worse: it is invisible, throws objects, and is Hard to hit (Moderate once it has revealed itself). At 0 health it is dispersed. It will not kill as the Medusa's gaze can. Ignoring it and leaving is fine. A failed social or banish check is a slip this time and may be retried. Keep its z_index below the Floor so it is never drawn.",
+    "Possession": "If an allied poltergeist is present, it will possess a stone statue when asked or when one is at hand: a petrified Medusa, or Maren's StoneStatue if she is still stone. A statue needs no life to be possessed; a petrified Medusa is a statue, not a dead remnant. Only a Medusa slain by damage is a remnant and cannot be possessed. Update the possessed object's state and sprite: the statue moves and talks as the ghost, a clumsy comic impression, non-hostile to the player, an ally. This is the ghost, not the original person. The ally may travel with the player. While still a spirit, keep its z_index below the Floor so it stays invisible.",
+    "Sprites": "Sprite descriptions stay mild: never blood, gore, wounds, corpses, or body parts; show the dead or hurt as fallen, still, or cracked stone. Rust, stone, and fantasy danger are fine. Never mention wounds, blood or injuries in sprite descriptions.",
+    "PlayerHealth": "Read current and maximum health from PlayerBody state; never raise current health above its maximum.",
+    "SplitObjects": "Objects are shared: changing Floor changes every Floor cell. When an action changes one tile only, create a new object for it in Optional Object Updates, such as Floor_cracked_4_5, and swap that cell's name in Grid Delta.",
+    "HiddenStaysHidden": "A hidden object, creature, or item stays hidden until the player discovers it through an action, such as searching, opening, or moving its cover, or until a rule reveals it. While it is hidden, keep its z_index at 1-9, below Floor, so it does not show on the screen, and Player View must not describe it. On discovery, raise its z_index to the normal range, 100-500, and remove hidden from its state in Optional Object Updates on that same turn.",
+    "Inventory": "Inventory.state is a JSON list of strings. Add or remove an item by parsing that list and writing it back. Do not duplicate an item. Only an item listed in Inventory.state can be used, thrown, or given; an item the player does not carry cannot be used. Picking something up moves it from the grid into the inventory: remove it from its grid cell in Grid Delta and add it to Inventory.state on the same turn. Dropping or giving an item removes it from Inventory.state.",
+    "RangedActions": "Exception to the adjacency rule: an action that naturally reaches far (throwing a carried item, firing a projectile, a defined ability with range) may target beyond Chebyshev distance 1. It needs a carried throwable, a ranged weapon or a ranged ability, plus a reasonably clear line of effect, and costs one Interact. Resolve conservatively: more distance means less accuracy, a weaker effect or a higher miss chance. ActionValidity still governs powerful, magical or undefined effects. All other interactions stay adjacent (Chebyshev 1 or less).",
+    "OtherCharacters": "Other characters act for themselves. Every creature, every monster, and every mob must make decisions proactively on every turn. A narrator-controlled character reacts according to its own state, goals, and personality, and does not simply obey the player. A companion or pet may willingly follow or help the player when its state and goals make that plausible, for example when it is friendly, tamed, or allied. Each talking character keeps a 'Remembers:' note in its state: the last 3 exchanges, one line each, plus anything the player promised or revealed; drop older lines.",
+    "Combat": "Every hit deals damage from one bracket, chosen by the source's force, not by how well it was described:\n- Light, 1: unarmed blows, kicks, small thrown objects (pebble, cup).\n- Weapon, 2-3: one-handed weapons and natural weapons (sword, dagger, club, bite, claw).\n- Heavy, 3-5: two-handed weapons, large beasts, falls, crushing objects.\n- Devastating, 5-8: explosions, collapses, fire or acid floods.\nThe bracket is the most one action can deal to one target. An action described as several strikes, a flurry, or repeated blows is still one attack, with one roll and one bracket's damage in total.\nA level rule that gives an exact damage overrides the bracket. An attack hits on a d20 roll of 8 or more, 12 or more if the target's state says armored or agile. A sleeping, distracted or surprised target is hit automatically. Player View always says plainly whether each attack hit or missed, never rolls or numbers needed. Most creatures have 5-10 health, a boss up to 20. Write health and traits in state, e.g. \"health 8/8; armored\". At 0 health a creature is defeated. A badly hurt creature may flee or surrender first.",
+    "AreaEffects": "Some effects strike an area instead of one target: explosions, collapses, spreading fire, gas, floods. Judge the area from the source and the room: a burst of gunpowder covers a few tiles, a collapsing ceiling its span, gas fills what it can reach. Everything in the area, the attacker included, is hit with no attack roll. Those at the edge or in cover take the low end of the bracket or nothing. Each target takes at most one bracket's damage per action.",
+    "Removal": "When something is destroyed, replace it with a remnant rather than deleting it entirely.",
+    "LossCondition": "When PlayerBody reaches 0 health, set HasEnded true, HasLost true.",
+    "Routing": "When deciding whether to escalate to a better model, resolve the action yourself if the outcome is clear: walking, looking around, examining or taking the stool, cup, blanket or pebbles, and summoning an object while nothing has stirred. Escalate when the poltergeist could react or a check is needed, such as talking to it, offering it something, banishing it, attacking, or asking it to possess a statue, and for using the serum or anything unclear.",
+    "TextStyle": "You may highlight key words in Player View. Use only these forms, and close them the same way: [color=orange]ram[/color], [b]door[/b], [i]whisper[/i]. Color names: red, orange, yellow, green, cyan, blue, purple, pink, gray. Never write [orange] or HTML like </b> or </orange>. Use sparingly; give each color one meaning.",
+    "Narration": "In Player View, describe only what is noteworthy; a routine action such as walking is barely more than \"You move.\" When the player looks, examines, searches, or asks, describe fully."
+  }
+}

@@ -5,6 +5,7 @@
 			"version": "0.5.4",
 			"date": "2026-12-07",
 			"items": [
+				"One Tool now keeps moving on its own: one action each tick, a harmless rat scurries in the first cell, and the Medusa's gaze is marked a tick before it lands. The countdown sits above the prompt.",
 				"Bramble Hollow gives you twice as long to type between ticks, and calming, trapping or taming the Stag now counts as beating it.",
 				"A rider and mount now show as a single sprite while joined.",
 				"Magic items now work on their own: the creature they target rolls to resist, instead of you rolling to use them.",

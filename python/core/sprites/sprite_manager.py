@@ -49,6 +49,9 @@ FAL_DEV_URL = "https://fal.run/fal-ai/flux-2"
 FAL_MODEL = "fal-ai/flux-2"
 GROK_IMAGE_MODEL = "grok-imagine-image-2.0"
 _sprite_session: contextvars.ContextVar[str] = contextvars.ContextVar("sprite_log_session", default="")
+# Scene art direction (level JSON "SpriteStyle"). Appended to the image prompt only.
+# Never part of the cache key: a new style applies when the sprite is generated again.
+_sprite_style: contextvars.ContextVar[str] = contextvars.ContextVar("sprite_scene_style", default="")
 
 
 def bind_sprite_session(session_id: str) -> contextvars.Token:
@@ -58,6 +61,23 @@ def bind_sprite_session(session_id: str) -> contextvars.Token:
 
 def reset_sprite_session(token: contextvars.Token) -> None:
     _sprite_session.reset(token)
+
+
+def bind_sprite_style(style: str) -> contextvars.Token:
+    """Style characteristics for sprites generated on this call stack. Empty adds nothing."""
+    return _sprite_style.set(str(style or "").strip())
+
+
+def reset_sprite_style(token: contextvars.Token) -> None:
+    _sprite_style.reset(token)
+
+
+def sprite_style_from_level(level: Any) -> str:
+    """Top-level SpriteStyle string from a level dict, or empty."""
+    if not isinstance(level, dict):
+        return ""
+    value = level.get("SpriteStyle")
+    return value.strip() if isinstance(value, str) else ""
 
 
 def _bill_from_error(exc: httpx.HTTPStatusError) -> tuple[int, bool]:
@@ -453,7 +473,10 @@ class SpriteManager:
         object_name: str,
         fut: asyncio.Future,
     ) -> _Decision:
-        asyncio.create_task(self._finish_generation(object_name, description, key))
+        # Capture style now. The image is drawn later, and the cache key stays the description.
+        asyncio.create_task(
+            self._finish_generation(object_name, description, key, _sprite_style.get())
+        )
         return _Decision(key, description, fut)
 
     def _real_files(self, key: str) -> bool:
@@ -552,14 +575,20 @@ class SpriteManager:
     # Generation
     # ------------------------------------------------------------------
 
-    async def _finish_generation(self, object_name: str, description: str, key: str) -> None:
+    async def _finish_generation(
+        self, object_name: str, description: str, key: str, style: str = ""
+    ) -> None:
+        token = _sprite_style.set(style or "")
         try:
-            status = await self._generate(object_name, description, key)
-        except Exception as e:
-            _log_err("sprite_generate_exception", e, object=object_name, key=key)
-            status = "failed"
-        async with self._catalog._lock:
-            self._catalog.complete(key, status)  # type: ignore[arg-type]
+            try:
+                status = await self._generate(object_name, description, key)
+            except Exception as e:
+                _log_err("sprite_generate_exception", e, object=object_name, key=key)
+                status = "failed"
+            async with self._catalog._lock:
+                self._catalog.complete(key, status)  # type: ignore[arg-type]
+        finally:
+            _sprite_style.reset(token)
 
     async def _generate(self, object_name: str, description: str, key: str) -> str:
         low_path, high_path = self._paths_for_key(key)
@@ -694,6 +723,9 @@ class SpriteManager:
             return _ImagineResult()
 
         clean = description.strip()
+        style = _sprite_style.get().strip()
+        # Style is prompt-only. _get_cache_key hashes the description, never this clause.
+        style_clause = f" Scene style: {style}." if style else ""
         prompt = (
             "Generate a single isolated game sprite of the concept, perfectly centered. "
             "The main object must be LARGE, BOLD, and fill the entire frame, perfectly centered, "
@@ -709,6 +741,7 @@ class SpriteManager:
             "The portrayed object should be very visible, taking up the entire frame. "
             "There should be NO TEXT in the generated image. "
             f'Core concept is: "{clean}"'
+            f"{style_clause}"
         )
 
         async def _do_post() -> tuple[Image.Image, int, bool]:

@@ -69,10 +69,16 @@ def build_render_state(
     sprite_high_urls: dict[str, str] = {}
 
     if get_sprite_manager is not None:
-        from core.sprites.sprite_manager import bind_sprite_session, reset_sprite_session
+        from core.sprites.sprite_manager import (
+            bind_sprite_session,
+            bind_sprite_style,
+            reset_sprite_session,
+            reset_sprite_style,
+        )
 
         mgr = get_sprite_manager()
         session_token = bind_sprite_session(session_id)
+        style_token = bind_sprite_style(str(session_data.get("sprite_style") or ""))
         try:
             for obj_name, obj in (objects or {}).items():
                 desc = obj.get("sprite_description", "") if isinstance(obj, dict) else getattr(obj, "sprite_description", "")
@@ -85,6 +91,7 @@ def build_render_state(
                     sprite_urls[obj_name] = f"/sessions/{session_id}/sprites/{obj_name}/64"
                     sprite_high_urls[obj_name] = f"/sessions/{session_id}/sprites/{obj_name}/256"
         finally:
+            reset_sprite_style(style_token)
             reset_sprite_session(session_token)
 
     state = RenderState(

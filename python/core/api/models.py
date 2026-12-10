@@ -135,6 +135,8 @@ class LevelSnapshotResponse(BaseModel):
     Recompute: Optional[bool] = None
     # Per-visit layout (see core.levels.layout).
     EachVisit: Optional[Dict[str, Any]] = None
+    # Art direction for sprites generated in this scene. Not part of the sprite cache key.
+    SpriteStyle: Optional[str] = None
 
 
 class LevelApplyRequest(BaseModel):
@@ -161,6 +163,8 @@ class LevelApplyRequest(BaseModel):
     Recompute: Optional[bool] = None
     # Per-visit layout (see core.levels.layout).
     EachVisit: Optional[Dict[str, Any]] = None
+    # Art direction for sprites generated in this scene. Not part of the sprite cache key.
+    SpriteStyle: Optional[str] = None
 
 
 class LevelCatalogEntry(BaseModel):

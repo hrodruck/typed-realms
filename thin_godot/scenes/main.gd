@@ -14,6 +14,7 @@ const HotkeysMenu := preload("res://scripts/hotkeys_menu.gd")
 @onready var recompute_button: Button = $InputBuffer/RecomputeButton
 @onready var thinking_label: Label = $LLMThinkingLabel
 @onready var status_label: Label = $StatusLabel
+@onready var live_countdown_label: Label = $LiveCountdown
 @onready var hover_preview: TextureRect = $HoverPreview
 @onready var hover_instruction: TextEdit = $HoverInstruction
 @onready var action_rules_label: RichTextLabel = $ActionRulesLabel
@@ -504,6 +505,7 @@ func _hide_game_ui() -> void:
 	for node in _game_ui_nodes:
 		if node:
 			node.visible = false
+	_show_live_countdown("")
 	_stop_status_pulse()
 	if cheat_mode_button:
 		cheat_mode_button.visible = false
@@ -1062,6 +1064,7 @@ func _schedule_chain_tick(state: Dictionary) -> void:
 	_chain_pending_text = pending
 	if pending.is_empty() or _is_run_ended():
 		_chain_pending_text = ""
+		_show_live_countdown("")
 		return
 	# The window starts now: the tick (and its narration) is on screen.
 	var window := ChainTiming.window_ms(int(state.get("reaction_window_ms", 0)), str(state.get("narrative", "")))
@@ -1081,6 +1084,7 @@ func _chain_wait(token: int, pending: String, deadline_ms: int) -> void:
 		elif now >= deadline_ms:
 			var busy: bool = _backend.has_method("is_turn_busy") and _backend.is_turn_busy()
 			if not busy:
+				_show_live_countdown("")
 				_continue_chain_now()
 				return
 			text = ChainTiming.live_countdown_text(0) if _live_clock else ChainTiming.countdown_text(0, pending)
@@ -1090,8 +1094,21 @@ func _chain_wait(token: int, pending: String, deadline_ms: int) -> void:
 			text = ChainTiming.countdown_text(deadline_ms - now, pending)
 		if text != shown:
 			shown = text
-			status_label.text = text
+			if _live_clock:
+				_show_live_countdown(text)
+			else:
+				_show_live_countdown("")
+				status_label.text = text
 		await get_tree().create_timer(0.1).timeout
+	_show_live_countdown("")
+
+
+## Live-clock countdown, just above the prompt. Other status stays on StatusLabel.
+func _show_live_countdown(text: String) -> void:
+	if live_countdown_label == null:
+		return
+	live_countdown_label.text = text
+	live_countdown_label.visible = not text.is_empty()
 
 
 ## Play the next queued tick right away (empty Enter, or the window ran out).
