@@ -51,6 +51,19 @@ func _initialize() -> void:
 	_check(RichText.strip("[orange]A</orange> [b]B[/b]") == "A B", "strip bare color and HTML closer")
 
 	_check(_s("**CRACK.**") == "[b]CRACK.[/b]", "markdown **bold**")
+	var gaze := "The [color=red]**petrifying gaze** washes over the tiles ahead of you, ..."
+	_check(
+		_s(gaze) == "The [color=#ff6b6b][b]petrifying gaze[/b][/color] washes over the tiles ahead of you, ...",
+		"unclosed color before bold ends at the bold, rest stays uncolored"
+	)
+	_check(_s("[color=orange]**gaze**[/color] rest") == "[color=#ffa94d][b]gaze[/b][/color] rest", "closed color around bold is unchanged")
+	_check(_s("**bold**") == "[b]bold[/b]", "plain markdown bold without a color")
+	_check(_s("[color=red]**gaze**[/red] rest") == "[color=#ff6b6b][b]gaze[/b][/color] rest", "palette closer still closes the color")
+	_check(_s("[color=red]**ga[/color]ze**") == "[color=#ff6b6b][b]ga[/b][/color]ze", "closer inside the bold is not moved")
+	_check(_s("[color=red]**gaze**</color> rest") == "[color=#ff6b6b][b]gaze[/b][/color] rest", "HTML color closer still closes the color")
+	_check(_s("[color=orange]**gaze** suffix[/color]") == "[color=#ffa94d][b]gaze[/b] suffix[/color]", "color closed after the bold keeps the following words")
+	_check(_s("[color=red] **gaze** rest") == "[color=#ff6b6b] [b]gaze[/b] rest[/color]", "color not glued to bold is left open")
+	_check(RichText.strip(gaze) == "The petrifying gaze washes over the tiles ahead of you, ...", "strip unclosed color before bold")
 	_check(_s("The jar **shatters**") == "The jar [b]shatters[/b]", "markdown bold mid-sentence")
 	_check(_s("**hit** and **miss**") == "[b]hit[/b] and [b]miss[/b]", "multiple markdown bold pairs")
 	_check(_s("**unclosed") == "**unclosed", "unpaired double asterisks left alone")

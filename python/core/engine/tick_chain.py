@@ -41,7 +41,7 @@ ROLE_DEFAULTS: dict[str, dict[str, str]] = {
                 "REASONING_EFFORT": "low", "PROVIDERS": ""},
 }
 DEFAULT_MAX_TICKS = 5
-DEFAULT_REACTION_MS = 2500
+DEFAULT_REACTION_MS = 120_000  # 120 seconds: the only window cap, and the window when none is set
 
 ROUTE_SIMPLE = "simple"
 ROUTE_ESCALATED = "escalated"
@@ -68,7 +68,11 @@ def max_ticks() -> int:
 
 
 def reaction_window_ms() -> int:
-    return _env_int("TICK_REACTION_MS", DEFAULT_REACTION_MS, 0, 15000)
+    """TICK_REACTION_MS, the only typing-window cap. Default and maximum are 120 seconds.
+
+    Also the window when a tick sets none or the number cannot be parsed.
+    """
+    return _env_int("TICK_REACTION_MS", DEFAULT_REACTION_MS, 0, DEFAULT_REACTION_MS)
 
 
 # Live clock (per realm, combat prototypes): the realm JSON can say
@@ -77,7 +81,9 @@ def reaction_window_ms() -> int:
 #                            next tick comes after the reaction window whether the player typed
 #                            or not. It stops when the run ends or after MaxTicks ticks in a row
 #                            with no new player command.
-#   "ReactionWindowMs": 3000 this realm's reaction window (overrides TICK_REACTION_MS)
+#   "ReactionWindowMs": 30000 stored on the realm for the editor. It is not the live window
+#                            and not a cap. The model sets the next window in seconds;
+#                            TICK_REACTION_MS caps every window.
 #   "MaxTicks": 30           this realm's chain cap (overrides TICK_CHAIN_MAX)
 #   "Recompute": true        allow Recompute in this realm; off by default (it rewinds the
 #                            whole world, so it does not belong in play)
@@ -115,10 +121,23 @@ def realm_max_ticks(level: Optional[dict]) -> int:
     return own if own is not None else max_ticks()
 
 
-def realm_reaction_window_ms(level: Optional[dict]) -> int:
-    """ReactionWindowMs from the realm, else TICK_REACTION_MS."""
-    own = _level_int(level, "ReactionWindowMs", 0, 30000)
-    return own if own is not None else reaction_window_ms()
+def next_reaction_window_ms(chosen: Optional[int]) -> int:
+    """Next tick's window in milliseconds, capped by TICK_REACTION_MS in every case.
+
+    chosen is already milliseconds: the parser turned the model's seconds into ms, and
+    kept a value of 1000 or more as milliseconds. None, or a value that is not a
+    non-negative number, uses the cap itself (120 seconds unless the env sets it lower).
+    """
+    cap = reaction_window_ms()
+    if chosen is None or isinstance(chosen, bool):
+        return cap
+    try:
+        value = int(chosen)
+    except (TypeError, ValueError):
+        return cap
+    if value < 0:
+        return cap
+    return min(value, cap)
 
 
 def _unwrap_router_reply(text: str) -> str:

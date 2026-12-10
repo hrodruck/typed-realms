@@ -41,6 +41,32 @@ func _initialize() -> void:
 	main._insert_tile_reference(Vector2i(0, 9))
 	_check(main.input_buffer.text == "Row: 9, Column: 0", "no leading space at start")
 
+	# Clicks replace the coordinate just inserted, until the player types. A frame passes
+	# between clicks, the way a real player does it (text_changed is delivered then).
+	await process_frame
+	main._insert_tile_reference(Vector2i(5, 3))
+	await process_frame
+	_check(main.input_buffer.text == "Row: 3, Column: 5", "second click replaces the coordinate: " + main.input_buffer.text)
+	main.input_buffer.insert_text_at_caret(" now")
+	await process_frame
+	main._insert_tile_reference(Vector2i(1, 2))
+	_check(main.input_buffer.text == "Row: 3, Column: 5 now Row: 2, Column: 1", "typing ends replace mode: " + main.input_buffer.text)
+	await process_frame
+	main._insert_tile_reference(Vector2i(4, 8))
+	_check(main.input_buffer.text == "Row: 3, Column: 5 now Row: 8, Column: 4", "later clicks replace only the new coordinate: " + main.input_buffer.text)
+
+	# Placeholder: the opening tick keeps the instruction; later ticks show the queue or "I wait".
+	var opening := {"turn_number": 1, "live_clock": true, "chain_tick": 0, "pending_actions": ""}
+	_check(main._prompt_placeholder_for(opening) == "Type your action when ready... (press Enter to send)", "first tick keeps the instruction")
+	var queued := {"turn_number": 2, "live_clock": true, "chain_tick": 1, "pending_actions": "then force the door"}
+	_check(main._prompt_placeholder_for(queued) == "then force the door", "queued next action is the placeholder")
+	var waiting := {"turn_number": 3, "live_clock": true, "chain_tick": 2, "pending_actions": "wait (no new command from the player this tick; they hold still)"}
+	_check(main._prompt_placeholder_for(waiting) == "I wait", "no queued action on a later tick is I wait")
+	_check(main.live_countdown_label.offset_bottom <= main.input_buffer.offset_top - 8.0, "countdown sits above the prompt")
+	_check(main.live_countdown_label.offset_top < main.live_countdown_label.offset_bottom, "countdown has height")
+	var font_size: int = main.live_countdown_label.get_theme_font_size("font_size")
+	_check(font_size == 18, "countdown font fits on two lines, got %d" % font_size)
+
 	# Shift+Enter types a newline instead of sending.
 	main.input_buffer.text = "Row: 9, Column: 0"
 	main.input_buffer.set_caret_column(17)

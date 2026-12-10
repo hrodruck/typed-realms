@@ -717,6 +717,19 @@ async def test_prompt_asks_for_an_isolated_sprite_with_a_terrain_exception(tmp_p
     assert "three-quarter top-down view" in prompt
     assert "unless the concept itself is a floor, wall, water or other terrain" in prompt
     assert prompt.endswith('Core concept is: "a wooden chest"')
+    from core.sprites.sprite_manager import bind_sprite_style, reset_sprite_style
+
+    plain_key = m._get_cache_key("Chest", "a wooden chest")
+    token = bind_sprite_style("muted stone-and-iron palette, flat tones, even lighting")
+    try:
+        assert m._get_cache_key("Chest", "a wooden chest") == plain_key
+        await m._call_imagine("a wooden chest")
+    finally:
+        reset_sprite_style(token)
+    styled = seen["prompt"]
+    assert styled.endswith("Scene style: muted stone-and-iron palette, flat tones, even lighting.")
+    assert 'Core concept is: "a wooden chest"' in styled
+    assert m._get_cache_key("Chest", "a wooden chest") == plain_key
 
 def _count_edge_spill(img: Image.Image, min_spill: int = 26) -> int:
     """Opaque pixels adjacent to transparency with min(R, B) - G >= min_spill."""

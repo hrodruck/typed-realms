@@ -10,7 +10,8 @@ from core.api.behaviors_validation import validate_behaviors_dict
 from core.api.level_validation import validate_level_structure
 from core.api.models import LevelApplyRequest
 from core.engine.tick_chain import (
-    LIVE_CLOCK_WAIT, TickRouter, live_clock, realm_max_ticks, realm_reaction_window_ms,
+    LIVE_CLOCK_WAIT, TickRouter, live_clock, next_reaction_window_ms, reaction_window_ms,
+    realm_max_ticks,
 )
 from core.levels import LevelRepository
 from core.engine import TurnOrchestrator
@@ -43,7 +44,7 @@ def test_loads_validates_and_keeps_the_clock_keys(level_repo: LevelRepository):
     validate_behaviors_dict(data["Behaviors"])
     validate_level_structure(LevelApplyRequest(level_name=LEVEL, **data), require_name=True)
     assert {e["name"]: e for e in level_repo.list_catalog()}[LEVEL]["entrypoint"] is True
-    assert live_clock(data) and realm_reaction_window_ms(data) == 24000 and realm_max_ticks(data) == 30
+    assert live_clock(data) and data["ReactionWindowMs"] == 24000 and realm_max_ticks(data) == 30
     placed = [p.strip() for row in data["Grid"] for cell in row for p in cell.split(";")]
     assert all(p in data["Objects"] for p in placed)
     assert placed.count("Stag") == 1 and placed.count("PlayerBody") == 1
@@ -62,14 +63,31 @@ def test_realm_keys_fall_back_to_env(monkeypatch):
     monkeypatch.setenv("TICK_REACTION_MS", "1200")
     monkeypatch.setenv("TICK_CHAIN_MAX", "4")
     assert not live_clock({}) and not live_clock({"LiveClock": "yes"}) and not live_clock(None)
-    assert realm_reaction_window_ms({}) == 1200 and realm_max_ticks(None) == 4
-    assert realm_reaction_window_ms({"ReactionWindowMs": 99999}) == 30000
+    assert reaction_window_ms() == 1200 and realm_max_ticks(None) == 4
+    # TICK_REACTION_MS is the only cap, and the window when the model sets none.
+    # The realm's ReactionWindowMs is not a cap and not the fallback.
+    assert next_reaction_window_ms(None) == 1200
+    assert next_reaction_window_ms(36000) == 1200
+    assert next_reaction_window_ms(500) == 500
+    assert next_reaction_window_ms("nope") == 1200
     assert realm_max_ticks({"MaxTicks": True}) == 4
+
+
+def test_reaction_window_cap_is_120_seconds(monkeypatch):
+    monkeypatch.delenv("TICK_REACTION_MS", raising=False)
+    assert reaction_window_ms() == 120_000
+    assert next_reaction_window_ms(None) == 120_000
+    assert next_reaction_window_ms(30_000) == 30_000
+    assert next_reaction_window_ms(60_000) == 60_000
+    assert next_reaction_window_ms(999_999) == 120_000
+    monkeypatch.setenv("TICK_REACTION_MS", "999999")
+    assert reaction_window_ms() == 120_000 and next_reaction_window_ms(None) == 120_000
 
 
 @pytest.mark.asyncio
 async def test_live_clock_keeps_ticking_until_the_cap(monkeypatch):
     monkeypatch.delenv("TICK_CHAIN", raising=False)  # a live-clock realm ticks even with chains off
+    monkeypatch.delenv("TICK_REACTION_MS", raising=False)  # no model window: the 120s cap is used
     monkeypatch.setenv("TICK_SPECULATE", "off")
     monkeypatch.setenv("IMG_API_KEY", "fake-key-for-test")
     router = _Scripted([_reply("You step.", ""), _reply("Antlers lower.", ""), _reply("Charge!", "")], "r")
@@ -85,7 +103,7 @@ async def test_live_clock_keeps_ticking_until_the_cap(monkeypatch):
 
         s1 = (await client.post(f"/sessions/{sid}/command", json={"command": "step left"})).json()
         assert s1["narrative"] == "You step." and s1["live_clock"] is True
-        assert s1["pending_actions"] == LIVE_CLOCK_WAIT and s1["reaction_window_ms"] == 24000
+        assert s1["pending_actions"] == LIVE_CLOCK_WAIT and s1["reaction_window_ms"] == 120_000
         # The client must not be able to pause the clock of this realm.
         assert (await client.post(f"/sessions/{sid}/chain", json={"action": "pause"})).json()["ignored"] == "live_clock"
         s2 = (await client.post(f"/sessions/{sid}/command", json={"command": "x", "continue_chain": True})).json()

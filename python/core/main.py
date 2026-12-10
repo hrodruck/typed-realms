@@ -34,8 +34,8 @@ from core.engine.tick_chain import (
     create_tick_router,
     LIVE_CLOCK_WAIT,
     live_clock as realm_live_clock,
+    next_reaction_window_ms,
     realm_max_ticks,
-    realm_reaction_window_ms,
     recompute_enabled as realm_recompute_enabled,
     background_enabled as tick_background_enabled,
     speculation_enabled as tick_speculation_enabled,
@@ -468,13 +468,22 @@ async def _adopt_sprite_descriptions(orchestrator: TurnOrchestrator) -> None:
     for a new image to finish.
     """
     try:
-        from core.sprites.sprite_manager import get_sprite_manager
+        from core.sprites.sprite_manager import (
+            bind_sprite_style,
+            get_sprite_manager,
+            reset_sprite_style,
+            sprite_style_from_level,
+        )
 
         mgr = get_sprite_manager()
         objects = orchestrator.session.current_objects or {}
         # A designer-picked sprite keeps its own description (see core/sprites/preview.py).
         pinned = sprite_preview.pinned_names(objects)
-        await mgr.adopt_cached_descriptions({k: v for k, v in objects.items() if k not in pinned})
+        style_token = bind_sprite_style(sprite_style_from_level(orchestrator.session.current_level_template()))
+        try:
+            await mgr.adopt_cached_descriptions({k: v for k, v in objects.items() if k not in pinned})
+        finally:
+            reset_sprite_style(style_token)
     except Exception as e:
         try:
             if log_error is not None:
@@ -918,7 +927,7 @@ async def _play_tick(
             entry["chain_tick"] = tick
             state.pending_actions = next_actions
             state.chain_tick = tick
-            state.reaction_window_ms = realm_reaction_window_ms(level)
+            state.reaction_window_ms = next_reaction_window_ms(result.get("reaction_window_ms"))
             # No speculation after a level transition: the arrival just changed the room.
             if not use_mock and tick_speculation_enabled() and not result.get("new_level"):
                 _start_speculation(session_id, orchestrator, next_actions)
@@ -1044,7 +1053,7 @@ def _start_speculation(session_id: str, orchestrator: TurnOrchestrator, command:
 #
 # A hidden browser tab pauses the game client, so it stops asking for the next tick. After every
 # tick that leaves actions pending, the server therefore arms a watch: if the client has not
-# asked for the next tick by the time its reaction window (plus reading time and a little
+# asked for the next tick by the time its reaction window (plus a little
 # slack) is over, the server plays it itself, tick after tick, with the same logic as a client
 # request (speculation, arrival, TICK_CHAIN_MAX). Each such tick's state is kept in order in
 # _chain_missed and handed over with the client's next command (see _play_command).
@@ -1053,8 +1062,6 @@ def _start_speculation(session_id: str, orchestrator: TurnOrchestrator, command:
 # ----------------------------------------------------------------------------
 
 CHAIN_WATCH_SLACK_MS = 2000  # network and timer jitter on top of the client's own window
-_CLIENT_READ_MS_PER_CHAR = 15  # same allowance as thin_godot/scripts/chain_timing.gd
-_CLIENT_READ_MAX_MS = 3000
 
 _chain_missed: Dict[str, list[RenderState]] = {}
 _chain_hold: Dict[str, str] = {}  # "pause" | "stop": the player held the chain; no background play
@@ -1084,10 +1091,8 @@ def _forget_background_chain(session_id: str) -> None:
 
 
 def _chain_watch_delay(state: RenderState) -> float:
-    window = state.reaction_window_ms
-    if window > 0:
-        window += min(len(state.narrative or "") * _CLIENT_READ_MS_PER_CHAR, _CLIENT_READ_MAX_MS)
-    return (window + CHAIN_WATCH_SLACK_MS) / 1000.0
+    """Seconds until the server plays a missed tick: the model's window, plus slack."""
+    return (max(state.reaction_window_ms, 0) + CHAIN_WATCH_SLACK_MS) / 1000.0
 
 
 def _arm_chain_watch(session_id: str, state: RenderState, use_mock: bool) -> None:
@@ -1917,6 +1922,8 @@ class SpritePreviewRequest(BaseModel):
     sprite_id: str = Field(default="", max_length=64)
     # True for the editor's large view: return the existing 256 px sprite, never draw (404 if none).
     existing_only: bool = False
+    # Scene SpriteStyle. Used only when this call draws a new image; not part of the cache key.
+    sprite_style: str = Field(default="", max_length=256)
 
 
 class CachedSpritesRequest(BaseModel):
@@ -1971,6 +1978,9 @@ async def sprite_preview_endpoint(
             cost_usd=round(max(0.0, quota.status().spent_usd - spent_before), 6),
         )
 
+    from core.sprites.sprite_manager import bind_sprite_style, reset_sprite_style
+
+    style_token = bind_sprite_style(body.sprite_style)
     try:
         result = await sprite_preview.preview_sprite(
             mgr=_sprite_manager_or_none(),
@@ -1999,6 +2009,8 @@ async def sprite_preview_endpoint(
     except Exception as e:
         _log(500, error=f"{type(e).__name__}: {e}")
         raise
+    finally:
+        reset_sprite_style(style_token)
     _log(200, result)
     return result.as_dict()
 
@@ -2075,18 +2087,28 @@ async def get_sprite_image(
 
     try:
         mgr = get_sprite_manager()
-        await mgr.adopt_cached_descriptions({object_name: obj_data})
-        if isinstance(obj_data, dict):
-            desc = obj_data.get("sprite_description", "") or desc
-        else:
-            desc = getattr(obj_data, "sprite_description", "") or desc
-        from core.sprites.sprite_manager import bind_sprite_session, reset_sprite_session
+        from core.sprites.sprite_manager import (
+            bind_sprite_session,
+            bind_sprite_style,
+            reset_sprite_session,
+            reset_sprite_style,
+            sprite_style_from_level,
+        )
 
         start = time.time()
         session_token = bind_sprite_session(session_id)
+        style_token = bind_sprite_style(
+            sprite_style_from_level(orchestrator.session.current_level_template())
+        )
         try:
+            await mgr.adopt_cached_descriptions({object_name: obj_data})
+            if isinstance(obj_data, dict):
+                desc = obj_data.get("sprite_description", "") or desc
+            else:
+                desc = getattr(obj_data, "sprite_description", "") or desc
             png_bytes = await mgr.get_bytes(object_name, str(desc), size=size)
         finally:
+            reset_sprite_style(style_token)
             reset_sprite_session(session_token)
         latency = int((time.time() - start) * 1000)
         try:

@@ -7,6 +7,7 @@ extends RefCounted
 ##   [b] [i] [u] [color=<name or #rgb / #rrggbb>]
 ## Bare palette names ([orange]) are treated as [color=orange].
 ## Paired markdown **text** is treated as [b]text[/b]. Single asterisks are left alone.
+## A color tag placed immediately before **bold**, and never closed, ends at that bold.
 ## HTML closers (</b>, </orange>) are read as [/b], [/orange].
 ## Unknown or malformed tags are shown as literal text, stray closers are
 ## dropped, and anything left open is closed at the end, so model output
@@ -86,10 +87,133 @@ static func strip(text: String) -> String:
 
 ## Convert paired markdown **text** into [b]text[/b]. Unpaired ** and
 ## single asterisks are left unchanged.
+## A color tag glued to that bold (the opening ** right after the tag, with
+## no other text between) is closed where the bold ends when the color is
+## never closed. A closer before or after the bold, such as [/color], a palette
+## closer such as [/red], or an HTML closer such as </color>, is left as
+## written, and so is bold that is not directly preceded by a color tag.
 static func _markdown_bold_to_bbcode(text: String) -> String:
+	text = _close_color_glued_to_unclosed_bold(text)
 	var re := RegEx.new()
 	re.compile("\\*\\*([^*]+)\\*\\*")
 	return re.sub(text, "[b]$1[/b]", true)
+
+
+## End a color that opens immediately on an unclosed **bold** span.
+static func _close_color_glued_to_unclosed_bold(text: String) -> String:
+	var out := ""
+	var i := 0
+	var n := text.length()
+	while i < n:
+		var open_end := _color_open_end(text, i)
+		if open_end != -1:
+			var bold_end := _bold_span_end(text, open_end)
+			if bold_end != -1 and not _color_opened_here_is_closed(text, open_end):
+				out += text.substr(i, bold_end - i)
+				out += "[/color]"
+				i = bold_end
+				continue
+		out += text[i]
+		i += 1
+	return out
+
+
+## Index just past a color tag the renderer would open at `at`, or -1.
+static func _color_open_end(text: String, at: int) -> int:
+	if at >= text.length() or text[at] != "[":
+		return -1
+	var close := text.find("]", at + 1)
+	if close == -1 or close - at - 1 > MAX_TAG_LEN or close == at + 1:
+		return -1
+	var inner := text.substr(at + 1, close - at - 1)
+	if inner != inner.strip_edges() or inner.contains("["):
+		return -1
+	var tag := inner.to_lower()
+	if tag.begins_with("color="):
+		var value := tag.substr(6).strip_edges().replace("\"", "").replace("'", "")
+		if _color_hex(value) == "":
+			return -1
+		return close + 1
+	if PALETTE.has(tag):
+		return close + 1
+	return -1
+
+
+## Index just past a paired **bold** span opening at `at`, or -1.
+## Matches the same spans as **text** with no asterisk inside.
+static func _bold_span_end(text: String, at: int) -> int:
+	if text.substr(at, 2) != "**":
+		return -1
+	var i := at + 2
+	var n := text.length()
+	if i >= n or text[i] == "*":
+		return -1
+	while i < n and text[i] != "*":
+		i += 1
+	if i + 1 < n and text.substr(i, 2) == "**":
+		return i + 2
+	return -1
+
+
+## True when the color opened just before `from` is closed later, counting
+## nested colors. Closers are [/color], [/red] and the other palette names,
+## plus the HTML forms </color> and </red>.
+static func _color_opened_here_is_closed(text: String, from: int) -> bool:
+	var depth := 1
+	var i := from
+	var n := text.length()
+	while i < n:
+		var ch := text[i]
+		if ch == "[":
+			var open_end := _color_open_end(text, i)
+			if open_end != -1:
+				depth += 1
+				i = open_end
+				continue
+			var closer := _bbcode_color_closer_len(text, i)
+			if closer != -1:
+				depth -= 1
+				if depth == 0:
+					return true
+				i += closer
+				continue
+		elif ch == "<":
+			var html_closer := _html_color_closer_len(text, i)
+			if html_closer != -1:
+				depth -= 1
+				if depth == 0:
+					return true
+				i += html_closer
+				continue
+		i += 1
+	return false
+
+
+static func _bbcode_color_closer_len(text: String, at: int) -> int:
+	if at >= text.length() or text[at] != "[":
+		return -1
+	var close := text.find("]", at + 1)
+	if close == -1 or close - at - 1 > MAX_TAG_LEN or close == at + 1:
+		return -1
+	var inner := text.substr(at + 1, close - at - 1)
+	if inner != inner.strip_edges() or not inner.begins_with("/"):
+		return -1
+	var name := inner.substr(1).to_lower()
+	if name == "color" or PALETTE.has(name):
+		return close + 1 - at
+	return -1
+
+
+static func _html_color_closer_len(text: String, at: int) -> int:
+	var re := RegEx.new()
+	re.compile("^</([A-Za-z][A-Za-z0-9]{0,31})>")
+	var found := re.search(text.substr(at))
+	if found == null:
+		return -1
+	var name := found.get_string(1).to_lower()
+	if name == "color" or PALETTE.has(name):
+		return found.get_string(0).length()
+	return -1
 
 
 ## Convert HTML closers such as </b> or </orange> into BBCode [/b], [/orange]

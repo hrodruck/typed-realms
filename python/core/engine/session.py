@@ -88,7 +88,7 @@ class GameSession:
         }
         if "Entrypoint" in data:
             template["Entrypoint"] = bool(data.get("Entrypoint"))
-        for key in ("Glossary", "RuleContracts", "LiveClock", "ReactionWindowMs", "MaxTicks", "Recompute", "EachVisit"):
+        for key in ("Glossary", "RuleContracts", "LiveClock", "ReactionWindowMs", "MaxTicks", "Recompute", "EachVisit", "SpriteStyle"):
             if key in data:
                 template[key] = copy.deepcopy(data[key])
         return template
@@ -167,7 +167,7 @@ class GameSession:
             "RuleContracts": copy.deepcopy(self._prompt_contracts),
         }
         template = self.current_level_template() or {}
-        for key in ("LiveClock", "ReactionWindowMs", "MaxTicks", "Recompute", "EachVisit"):  # per-realm keys
+        for key in ("LiveClock", "ReactionWindowMs", "MaxTicks", "Recompute", "EachVisit", "SpriteStyle"):  # per-realm keys
             if key in template:
                 snapshot[key] = template[key]
         return snapshot
@@ -558,13 +558,16 @@ class GameSession:
 
     def get_render_data(self) -> Dict[str, Any]:
         """Return current state in a shape suitable for rendering / API."""
+        template = self.current_level_template() or {}
+        raw_style = template.get("SpriteStyle") if isinstance(template, dict) else ""
         return {
             "level_name": self.current_level_name,
             "objects": self.current_objects,
             "grid": self.current_grid,
             "states": self.current_states,
             "player_instructions": self._level_player_instructions,
-            "recompute_enabled": recompute_enabled(self.current_level_template()),
+            "recompute_enabled": recompute_enabled(template if isinstance(template, dict) else None),
+            "sprite_style": raw_style.strip() if isinstance(raw_style, str) else "",
         }
 
     def start_run(self, starting_level: Optional[str] = None) -> str:

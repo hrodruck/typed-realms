@@ -15,7 +15,7 @@ class FakeBackend extends Node:
 	var session_id := ""
 	var calls: Array = []
 
-	func request_sprite_preview(n: String, d: String, regen: bool, sid: String = "", existing_only: bool = false) -> void:
+	func request_sprite_preview(n: String, d: String, regen: bool, sid: String = "", existing_only: bool = false, _sprite_style: String = "") -> void:
 		calls.append(["preview", n, d, regen, sid, existing_only])
 
 	func fetch_cached_sprites(objects: Dictionary) -> void:
