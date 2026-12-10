@@ -1,9 +1,9 @@
 {
   "Entrypoint": false,
   "LiveClock": true,
-  "ReactionWindowMs": 24000,
+  "ReactionWindowMs": 12000,
   "MaxTicks": 30,
-  "SpriteStyle": "muted stone-and-iron palette, flat tones, even lighting",
+  "SpriteStyle": "palette #2B2B2E, #4A4A4F, #6E6A63, #8C7B63, #5A4632, #3E4A3A, #C9B98A, #B23A2E; flat tones, even lighting",
   "InitialMessage": "You step into a final antechamber, the prison's surface gate. An elevated stone platform rises toward a high archway, sealed by a heavy iron grate. A guard sits beside an iron winch, the chain running up to the grate. Two other watchmen are nearby: one dozing on a bench, one playing cards. They look bored.",
   "PlayerInstructions": "This realm does not wait for you. After your first command the world acts every few seconds, whether you type or not.\nYou can move up to 3 tiles or do one thing per tick. Click a tile to put its coordinates in your command, like \"move to 3,5\".\n[b]Special power:[/b] summon one ordinary, non-magical object, such as a rope, crowbar or lantern. Type e.g. \"summon a rope\". A new summon makes the previous one vanish.",
   "Objects": {
@@ -117,6 +117,7 @@
     "CoreSystems": "PlayerBody and the three guards are RigidBodies and cannot share tiles. The player gets one action per tick (OneAction). A guard acts if the watch intervenes or is hostile, also on a tick when the player only waits.",
     "OneAction": "Each tick the player gets one action: a Move of up to 3 Manhattan tiles, or one Interact such as a summon, a look or using an object. A queued Move names its destination tile, and each tick covers up to 3 tiles toward it. A guard who is intervening or hostile acts once every tick, after the player, also on a tick when the player only waits.",
     "NoWaiting": "This realm does not wait for the player. A command that says the player made no new command this tick means they hesitated: they stand still, and the world goes on.",
+    "TypingWindow": "The next tick gives the player 12000 ms to type, or 36000 ms when they are in immediate danger (about to be hit, caught, or struck on the coming tick). Write that many milliseconds under ### Reaction Window.",
     "ActionValidity": "Allow plausible actions. Creative mundane solutions are valid. Apply checks for risky attempts. This room's intended path is roleplay with the watch; other means exist and are less effective. A rejected action uses no roll. If every action in the command is rejected, nothing happens this tick: no creature or mob acts, nothing changes, no Tip line, and Player View only says why it can't be done, followed by the usual Health and inventory lines. This overrides rules that make others act every tick.",
     "Movement": "Manhattan, max 3 tiles. Cannot pass through RigidBodies.",
     "SummonRule": "Replace current summoned object with any new common non-magical everyday item. Update SummonedItem and replace only the previous summoned item in Inventory; do not remove other carried items such as a found serum. Old summoned object vanishes. Costs Interact. Specific items, such as the key to a particular lock, cannot be summoned; a generic version appears instead, such as a plain key that fits no particular lock. If the summoned object is destroyed or lost, set SummonedItem.state to \"none\".",
@@ -142,7 +143,7 @@
     "Removal": "When something is destroyed, replace it with a remnant rather than deleting it entirely.",
     "LossCondition": "When PlayerBody reaches 0 health, set HasEnded true, HasLost true.",
     "Routing": "When deciding whether to escalate to a better model, resolve the action yourself if the outcome is clear: plain walks, looking around, examining the stool, bench or card table, and summoning an object. Escalate when a guard could react or a check is needed, such as talking to, persuading or bluffing the guards, climbing the RaisedPlatform, forcing the grate, using the Winch, fighting, or anything unclear.",
-    "TextStyle": "You may highlight key words in Player View. Use only these forms, and close them the same way: [color=orange]ram[/color], [b]door[/b], [i]whisper[/i]. Color names: red, orange, yellow, green, cyan, blue, purple, pink, gray. Never write [orange] or HTML like </b> or </orange>. Use sparingly. Meanings: orange danger, blue magic, yellow items, green exits, red health, gray stone.",
+    "TextStyle": "You may highlight key words in Player View. Use only these forms, and close them the same way: [color=orange]ram[/color], [b]door[/b], [i]whisper[/i]. Color names: red, orange, yellow, green, cyan, blue, purple, pink, gray. Never write [orange] or HTML like </b> or </orange>. Use sparingly. Meanings: orange danger, blue magic, yellow items, green exits, red health, gray other. You may adapt colors beyond this list as you see fit.",
     "Narration": "In Player View, describe only what is noteworthy; a routine action such as walking is barely more than \"You move.\" When the player looks, examines, searches, or asks, describe fully."
   }
 }

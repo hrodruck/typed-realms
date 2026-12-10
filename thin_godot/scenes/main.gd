@@ -64,6 +64,14 @@ var _hotkey_target_overlay: Control
 var _kb_pick := false
 var _kb_start := 0
 var _kb_len := 0
+# Grid clicks insert one coordinate and later clicks replace it, until the player types.
+# text_changed arrives a frame later, so the span stays while the box still matches what we wrote.
+var _click_span_on := false
+var _click_span_at := 0
+var _click_span_len := 0
+var _click_span_snapshot := ""
+# After the opening tick, the prompt hint is the queued next action, or "I wait".
+var _past_first_tick := false
 var _buffered_enter_text := ""  # Enter pressed while a non-chain request was in flight
 var help_popup: Control
 # Tick-chain mode (server TICK_CHAIN=on): after a tick with pending_actions, wait the reaction
@@ -138,6 +146,7 @@ func _ready() -> void:
 	# Show the gray instructional placeholder until the player hovers a populated cell
 	if hover_instruction:
 		hover_instruction.visible = true
+	_place_live_countdown()
 
 
 ## Saved runs: the main screen offers "Continue run" when the server still has one; quiet
@@ -506,6 +515,9 @@ func _hide_game_ui() -> void:
 		if node:
 			node.visible = false
 	_show_live_countdown("")
+	_past_first_tick = false
+	if input_buffer:
+		input_buffer.placeholder_text = FIRST_TICK_PLACEHOLDER
 	_stop_status_pulse()
 	if cheat_mode_button:
 		cheat_mode_button.visible = false
@@ -868,12 +880,28 @@ func _on_grid_gui_input(event: InputEvent) -> void:
 
 
 func _insert_tile_reference(cell: Vector2i) -> void:
+	var ref := "Row: %d, Column: %d" % [cell.y, cell.x]
+	var text := input_buffer.text
+	# Another click before the player types: replace the coordinate the last click wrote.
+	if _click_span_on and text == _click_span_snapshot \
+			and _click_span_at >= 0 and _click_span_at + _click_span_len <= text.length():
+		if _click_span_at > 0 and text.substr(_click_span_at - 1, 1).strip_edges() != "":
+			ref = " " + ref
+		input_buffer.text = text.substr(0, _click_span_at) + ref + text.substr(_click_span_at + _click_span_len)
+		_click_span_len = ref.length()
+		_click_span_snapshot = input_buffer.text
+		_set_caret_flat(_click_span_at + _click_span_len)
+		return
 	var line := input_buffer.get_line(input_buffer.get_caret_line())
 	var col := input_buffer.get_caret_column()
-	var ref := "Row: %d, Column: %d" % [cell.y, cell.x]
 	if col > 0 and line.substr(col - 1, 1).strip_edges() != "":
 		ref = " " + ref
+	var start := _caret_flat()
 	input_buffer.insert_text_at_caret(ref)
+	_click_span_on = true
+	_click_span_at = start
+	_click_span_len = ref.length()
+	_click_span_snapshot = input_buffer.text
 
 
 func _select_tile(cell: Vector2i) -> void:
@@ -998,6 +1026,8 @@ func _apply_state_received(state: Dictionary, replay: bool = false) -> void:
 	var entered_room := arrived_level != "" and arrived_level != previous_level
 	_current_state = state
 	_reset_hotkey_target_for_turn()
+	if not replay and input_buffer:
+		input_buffer.placeholder_text = _prompt_placeholder_for(state)
 	_live_clock = bool(state.get("live_clock", false))
 	_update_recompute_button()
 	_apply_player_instructions(str(state.get("player_instructions", "")))
@@ -1103,12 +1133,54 @@ func _chain_wait(token: int, pending: String, deadline_ms: int) -> void:
 	_show_live_countdown("")
 
 
-## Live-clock countdown, just above the prompt. Other status stays on StatusLabel.
+## Live-clock countdown, fully above the prompt box (larger type, no overlap).
 func _show_live_countdown(text: String) -> void:
 	if live_countdown_label == null:
 		return
+	_place_live_countdown()
 	live_countdown_label.text = text
 	live_countdown_label.visible = not text.is_empty()
+
+
+## Pin the countdown to the gap above the prompt. The prompt top is the anchor so the
+## label cannot sit on the box even if the scene offsets drift.
+func _place_live_countdown() -> void:
+	if live_countdown_label == null or input_buffer == null:
+		return
+	var gap := 8.0
+	var height := 176.0
+	live_countdown_label.offset_left = input_buffer.offset_left
+	live_countdown_label.offset_right = input_buffer.offset_right
+	live_countdown_label.offset_bottom = input_buffer.offset_top - gap
+	live_countdown_label.offset_top = live_countdown_label.offset_bottom - height
+	live_countdown_label.add_theme_font_size_override("font_size", 32)
+	live_countdown_label.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
+	live_countdown_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	live_countdown_label.clip_contents = true
+	live_countdown_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+
+const FIRST_TICK_PLACEHOLDER := "Type your action when ready... (press Enter to send)"
+const LATER_TICK_PLACEHOLDER := "I wait"
+const LIVE_WAIT_PENDING := "wait (no new command from the player this tick; they hold still)"
+
+
+## Opening tick keeps the instruction. Later ticks show the queued next action, or "I wait".
+func _prompt_placeholder_for(state: Dictionary) -> String:
+	var pending := str(state.get("pending_actions", "")).strip_edges()
+	var chain_tick := int(state.get("chain_tick", 0))
+	var turn := int(state.get("turn_number", 0))
+	var live := bool(state.get("live_clock", false))
+	var queued := pending != "" and pending != LIVE_WAIT_PENDING
+	if turn <= 1 and chain_tick <= 0 and not queued:
+		_past_first_tick = false
+	elif queued or chain_tick > 0 or (live and turn > 1):
+		_past_first_tick = true
+	if not _past_first_tick:
+		return FIRST_TICK_PLACEHOLDER
+	if queued:
+		return pending.replace("\n", " ")
+	return LATER_TICK_PLACEHOLDER
 
 
 ## Play the next queued tick right away (empty Enter, or the window ran out).
@@ -1443,6 +1515,9 @@ func _reset_hotkey_target_for_turn() -> void:
 
 ## The target stays only while the bar still shows its coordinate.
 func _on_prompt_text_changed_hotkeys() -> void:
+	# Our own insert leaves the snapshot equal to the box. Any other edit is the player typing.
+	if _click_span_on and input_buffer.text != _click_span_snapshot:
+		_click_span_on = false
 	if _hotkey_target.x < 0 or _kb_pick:
 		return
 	if input_buffer.text.strip_edges() != Hotkeys.coordinate_text(_hotkey_target):

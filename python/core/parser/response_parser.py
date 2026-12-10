@@ -53,6 +53,7 @@ class ResponseParser:
             "parse_failed": False,
             "raw_reasoning": "",
             "next_actions": "",
+            "reaction_window_ms": None,  # tick output: ### Reaction Window, or None to keep the realm's
         }
 
         # Split on ### headers
@@ -82,6 +83,8 @@ class ResponseParser:
             elif lower.startswith("next actions"):
                 body = part.split("\n", 1)[-1].strip() if "\n" in part else ""
                 sections["next_actions"] = self._clean_next_actions(body)
+            elif lower.startswith("reaction window"):
+                sections["reaction_window_ms"] = self._clean_reaction_window(part)
             elif lower.startswith("reasoning") or lower.startswith("data interpretation"):
                 sections["raw_reasoning"] = part.split("\n", 1)[-1].strip() if "\n" in part else part
 
@@ -139,6 +142,24 @@ class ResponseParser:
         if value.lower().rstrip(".") in {"", "none", "empty", "nothing", "n/a", "-", "(empty)", "(none)"}:
             return ""
         return value
+
+    @staticmethod
+    def _clean_reaction_window(part: str) -> int | None:
+        """Milliseconds from ### Reaction Window, or None when the tick left it empty.
+
+        The header line itself may hold the number. Bracketed template text and words like
+        "none" or "empty" mean the realm's window stays.
+        """
+        text = re.sub(r"^reaction window\b", "", part or "", count=1, flags=re.IGNORECASE).strip()
+        if not text:
+            return None
+        bare = text.strip("`").strip().strip('"').strip()
+        if bare.lower().rstrip(".") in {"", "none", "empty", "nothing", "n/a", "-", "(empty)", "(none)", "default"}:
+            return None
+        match = re.search(r"\d+", bare)
+        if not match:
+            return None
+        return int(match.group())
 
     def extract_response_body(self, response_text: str) -> str:
         """Return inner simulator text between <response> and </response> tags (tags omitted)."""

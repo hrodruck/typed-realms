@@ -121,6 +121,29 @@ def realm_reaction_window_ms(level: Optional[dict]) -> int:
     return own if own is not None else reaction_window_ms()
 
 
+# A tick may name the next window in ### Reaction Window. The realm key above stays the
+# default (and keeps its 30s cap). Danger time is 36s, so a model-chosen window clamps wider.
+MODEL_REACTION_WINDOW_MIN_MS = 1000
+MODEL_REACTION_WINDOW_MAX_MS = 60000
+
+
+def clamp_model_reaction_window_ms(value: Optional[int]) -> Optional[int]:
+    """Clamp a model-chosen window, or None when the tick did not set one."""
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        chosen = int(value)
+    except (TypeError, ValueError):
+        return None
+    return max(MODEL_REACTION_WINDOW_MIN_MS, min(MODEL_REACTION_WINDOW_MAX_MS, chosen))
+
+
+def next_reaction_window_ms(level: Optional[dict], chosen: Optional[int]) -> int:
+    """Next tick's window: the model's number when the tick set one, else the realm's."""
+    clamped = clamp_model_reaction_window_ms(chosen)
+    return clamped if clamped is not None else realm_reaction_window_ms(level)
+
+
 def _unwrap_router_reply(text: str) -> str:
     """Strip wrappers and decoration so a bare True (the escalate token) can be recognized.
 

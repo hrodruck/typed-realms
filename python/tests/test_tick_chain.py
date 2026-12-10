@@ -184,6 +184,20 @@ def test_parser_reads_next_actions():
     for empty in ("", "None", "[]", "(empty)"):
         assert p.parse_response_sections(_reply("x", empty))["next_actions"] == ""
     assert p.parse_response_sections(_MOCK._get_mock_turn_response("look"))["next_actions"] == ""
+    bare = _reply("x", "walk")
+    assert p.parse_response_sections(bare)["reaction_window_ms"] is None
+    marked = bare.replace(
+        "### Optional Object Updates",
+        "### Reaction Window\n36000\n\n### Optional Object Updates",
+        1,
+    )
+    assert p.parse_response_sections(marked)["reaction_window_ms"] == 36000
+    empty_window = bare.replace(
+        "### Optional Object Updates",
+        "### Reaction Window\nnone\n\n### Optional Object Updates",
+        1,
+    )
+    assert p.parse_response_sections(empty_window)["reaction_window_ms"] is None
 
 
 @pytest.mark.asyncio
