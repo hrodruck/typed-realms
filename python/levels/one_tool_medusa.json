@@ -54,7 +54,7 @@
     "StoneStatue": {
       "z_index": 150,
       "in_grid": true,
-      "state": "petrified alchemist, provides partial cover",
+      "state": "petrified alchemist, provides partial cover, RigidBody",
       "sprite_description": "stone statue of a woman in a stained work apron, frozen mid-recoil"
     },
     "SouthExit": {
@@ -118,7 +118,7 @@
     "Serum": "A carried stone-to-flesh serum is one dose. On anyone petrifying or fully petrified, it ends the petrification and restores full health. On StoneStatue, Maren returns: living, grateful, sharp, a non-hostile ally — not meek. If a ghost was possessing that statue, evict it (it may take a petrified Medusa instead). Remove the serum from Inventory. It cannot be summoned. The ghost is never Maren.",
     "CreaturePhase": "If Medusa is alive she takes one action after the player, also on a tick when the player only waits: she moves toward the player, or attacks or starts a gaze if adjacent or in line of sight. A gaze already marked resolves on its own and does not spend this action. Her gaze is passive: each tick, the marked cone follows where she is and faces.",
     "Possession": "If an allied poltergeist is present, it will possess a stone statue when asked or when one is at hand: a petrified Medusa, or Maren's StoneStatue if she is still stone. A statue needs no life to be possessed; a petrified Medusa is a statue, not a dead remnant. Only a Medusa slain by damage is a remnant and cannot be possessed. Update the possessed object's state and sprite: the statue moves and talks as the ghost, a clumsy comic impression, non-hostile to the player, an ally. This is the ghost, not the original person. The ally may travel with the player. While still a spirit, keep its z_index below the Floor so it stays invisible.",
-    "Sprites": "Sprite descriptions stay mild: never blood, gore, wounds, corpses, or body parts; show the dead or hurt as fallen, still, or cracked stone. Rust, stone, and fantasy danger are fine. Never mention wounds, blood or injuries in sprite descriptions.",
+    "Sprites": "Sprite descriptions stay mild: never blood, gore, wounds, corpses, or body parts; show the dead or hurt as fallen, still, or cracked stone. Rust, stone, and fantasy danger are fine. Never mention wounds, blood or injuries in sprite descriptions. A sprite description describes only the object itself: its appearance, pose and what it holds or wears. Never mention other objects, nearby things or surroundings, even when the object is using them, such as crouching or hiding. A pose like 'crouched low' is fine on its own.",
     "PlayerHealth": "Read current and maximum health from PlayerBody state; never raise current health above its maximum.",
     "SplitObjects": "Objects are shared: changing Floor changes every Floor cell. When an action changes one tile only, create a new object for it in Optional Object Updates, such as Floor_cracked_4_5, and swap that cell's name in Grid Delta.",
     "HiddenStaysHidden": "A hidden object, creature, or item stays hidden until the player discovers it through an action, such as searching, opening, or moving its cover, or until a rule reveals it. While it is hidden, keep its z_index at 1-9, below Floor, so it does not show on the screen, and Player View must not describe it. On discovery, raise its z_index to the normal range, 100-500, and remove hidden from its state in Optional Object Updates on that same turn.",
