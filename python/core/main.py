@@ -1053,7 +1053,7 @@ def _start_speculation(session_id: str, orchestrator: TurnOrchestrator, command:
 #
 # A hidden browser tab pauses the game client, so it stops asking for the next tick. After every
 # tick that leaves actions pending, the server therefore arms a watch: if the client has not
-# asked for the next tick by the time its reaction window (plus reading time and a little
+# asked for the next tick by the time its reaction window (plus a little
 # slack) is over, the server plays it itself, tick after tick, with the same logic as a client
 # request (speculation, arrival, TICK_CHAIN_MAX). Each such tick's state is kept in order in
 # _chain_missed and handed over with the client's next command (see _play_command).
@@ -1062,8 +1062,6 @@ def _start_speculation(session_id: str, orchestrator: TurnOrchestrator, command:
 # ----------------------------------------------------------------------------
 
 CHAIN_WATCH_SLACK_MS = 2000  # network and timer jitter on top of the client's own window
-_CLIENT_READ_MS_PER_CHAR = 15  # same allowance as thin_godot/scripts/chain_timing.gd
-_CLIENT_READ_MAX_MS = 3000
 
 _chain_missed: Dict[str, list[RenderState]] = {}
 _chain_hold: Dict[str, str] = {}  # "pause" | "stop": the player held the chain; no background play
@@ -1093,10 +1091,8 @@ def _forget_background_chain(session_id: str) -> None:
 
 
 def _chain_watch_delay(state: RenderState) -> float:
-    window = state.reaction_window_ms
-    if window > 0:
-        window += min(len(state.narrative or "") * _CLIENT_READ_MS_PER_CHAR, _CLIENT_READ_MAX_MS)
-    return (window + CHAIN_WATCH_SLACK_MS) / 1000.0
+    """Seconds until the server plays a missed tick: the model's window, plus slack."""
+    return (max(state.reaction_window_ms, 0) + CHAIN_WATCH_SLACK_MS) / 1000.0
 
 
 def _arm_chain_watch(session_id: str, state: RenderState, use_mock: bool) -> None:

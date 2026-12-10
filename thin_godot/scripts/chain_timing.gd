@@ -2,19 +2,18 @@ extends RefCounted
 
 ## Tick-chain reaction window and its status lines. Pure logic (no nodes), easy to test.
 
-const READ_MS_PER_CHAR := 15  # reading allowance added to the server's window, per narration character
-const READ_MAX_MS := 3000
+const READ_MS_PER_CHAR := 15  # catch-up time per narration character
 const MAX_PENDING_CHARS := 60
 const CATCHUP_BASE_MS := 500
 const CATCHUP_MAX_MS := 3000
 
 
-## How long the next tick waits once the tick is on screen: the server's window plus time to
-## read the narration. 0 stays 0 (no window).
-static func window_ms(server_ms: int, narration: String) -> int:
+## How long the next tick waits once the tick is on screen: exactly the server's window.
+## 0 stays 0 (no window).
+static func window_ms(server_ms: int, _narration: String) -> int:
 	if server_ms <= 0:
 		return 0
-	return server_ms + mini(narration.length() * READ_MS_PER_CHAR, READ_MAX_MS)
+	return server_ms
 
 
 ## How long a tick the server played while this tab was in the background stays on screen when

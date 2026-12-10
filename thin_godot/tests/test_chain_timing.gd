@@ -16,9 +16,9 @@ func _check(cond: bool, what: String) -> void:
 
 func _initialize() -> void:
 	_check(ChainTiming.window_ms(0, "anything") == 0, "no server window, no wait")
-	_check(ChainTiming.window_ms(2500, "") == 2500, "empty narration adds nothing")
-	_check(ChainTiming.window_ms(2500, "x".repeat(100)) == 2500 + 1500, "reading time grows with the narration")
-	_check(ChainTiming.window_ms(2500, "x".repeat(5000)) == 2500 + ChainTiming.READ_MAX_MS, "reading time is capped")
+	_check(ChainTiming.window_ms(2500, "") == 2500, "window is the server value")
+	_check(ChainTiming.window_ms(2500, "x".repeat(100)) == 2500, "narration does not lengthen a 2500 ms window")
+	_check(ChainTiming.window_ms(30000, "x".repeat(5000)) == 30000, "a 30 second window stays 30 seconds")
 	_check(ChainTiming.countdown_text(2400, "walk north").begins_with("Next in 3s: walk north"), "countdown rounds up")
 	_check(ChainTiming.countdown_text(0, "walk").begins_with("Next in 1s"), "countdown never shows 0s")
 	_check("any key to pause" in ChainTiming.countdown_text(2000, "walk"), "countdown mentions any key")
