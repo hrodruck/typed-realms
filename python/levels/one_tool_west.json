@@ -1,9 +1,9 @@
 {
   "Entrypoint": false,
   "LiveClock": true,
-  "ReactionWindowMs": 24000,
+  "ReactionWindowMs": 12000,
   "MaxTicks": 30,
-  "SpriteStyle": "muted stone-and-iron palette, flat tones, even lighting",
+  "SpriteStyle": "palette #2B2B2E, #4A4A4F, #6E6A63, #8C7B63, #5A4632, #3E4A3A, #C9B98A, #B23A2E; flat tones, even lighting",
   "InitialMessage": "You step into a crowded laboratory cell that still smells of crushed herbs, lamp oil, and something faintly reptilian. Tools bury a workbench. Vials, bundled herbs, and a rack of pale skins crowd the walls. A brazier on one side has gone cold; a stone basin sits on the other. A cot is shoved into a corner. The passage east leads back to the Medusa's chamber.",
   "PlayerInstructions": "This realm does not wait for you. After your first command the world acts every few seconds, whether you type or not.\nYou can move up to 3 tiles or do one thing per tick. Click a tile to put its coordinates in your command, like \"move to 3,5\".\n[b]Special power:[/b] summon one ordinary, non-magical object, such as a rope, crowbar or lantern. Type e.g. \"summon a rope\". A new summon makes the previous one vanish.",
   "Objects": {
@@ -171,6 +171,7 @@
     "CoreSystems": "PlayerBody is a RigidBody. The player gets one action per tick (OneAction).",
     "OneAction": "Each tick the player gets one action: a Move of up to 3 Manhattan tiles, or one Interact such as a summon, a look or using an object. A queued Move names its destination tile, and each tick covers up to 3 tiles toward it.",
     "NoWaiting": "This realm does not wait for the player. A command that says the player made no new command this tick means they hesitated: they stand still, and the world goes on.",
+    "TypingWindow": "The next tick gives the player 12000 ms to type, or 36000 ms when they are in immediate danger (about to be hit, caught, or struck on the coming tick). Write that many milliseconds under ### Reaction Window.",
     "ActionValidity": "Allow plausible actions. This room is optional and not dangerous. Creative use of mundane objects is fine. Do not allow undefined magic. A rejected action uses no roll. If every action in the command is rejected, nothing happens this tick: no creature or mob acts, nothing changes, no Tip line, and Player View only says why it can't be done, followed by the usual Health and inventory lines. This overrides rules that make others act every tick.",
     "Movement": "Manhattan movement, max 3 tiles per Move action. Cannot pass through RigidBodies.",
     "Interaction": "Generally adjacent only (Chebyshev = 1).",
@@ -195,7 +196,7 @@
     "Removal": "When something is destroyed, replace it with a remnant rather than deleting it entirely.",
     "LossCondition": "When PlayerBody reaches 0 health, set HasEnded true, HasLost true.",
     "Routing": "When deciding whether to escalate to a better model, resolve the action yourself if the outcome is clear: walking, looking around, examining or taking props, reading the Journal, TallyBoard or Treatise, and searching a prop that only yields flavor, such as the vial rack, basin or shed skins. Escalate when the outcome needs spatial or hidden-state reasoning or a check, such as searching the bare floor south of the basin for the serum, using the serum, possession or an ally, or anything unclear.",
-    "TextStyle": "You may highlight key words in Player View. Use only these forms, and close them the same way: [color=orange]ram[/color], [b]door[/b], [i]whisper[/i]. Color names: red, orange, yellow, green, cyan, blue, purple, pink, gray. Never write [orange] or HTML like </b> or </orange>. Use sparingly. Meanings: orange danger, blue magic, yellow items, green exits, red health, gray stone.",
+    "TextStyle": "You may highlight key words in Player View. Use only these forms, and close them the same way: [color=orange]ram[/color], [b]door[/b], [i]whisper[/i]. Color names: red, orange, yellow, green, cyan, blue, purple, pink, gray. Never write [orange] or HTML like </b> or </orange>. Use sparingly. Meanings: orange danger, blue magic, yellow items, green exits, red health, gray other. You may adapt colors beyond this list as you see fit.",
     "Narration": "In Player View, describe only what is noteworthy; a routine action such as walking is barely more than \"You move.\" When the player looks, examines, searches, or asks, describe fully."
   }
 }

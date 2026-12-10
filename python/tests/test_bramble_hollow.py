@@ -10,7 +10,8 @@ from core.api.behaviors_validation import validate_behaviors_dict
 from core.api.level_validation import validate_level_structure
 from core.api.models import LevelApplyRequest
 from core.engine.tick_chain import (
-    LIVE_CLOCK_WAIT, TickRouter, live_clock, realm_max_ticks, realm_reaction_window_ms,
+    LIVE_CLOCK_WAIT, TickRouter, live_clock, next_reaction_window_ms, realm_max_ticks,
+    realm_reaction_window_ms,
 )
 from core.levels import LevelRepository
 from core.engine import TurnOrchestrator
@@ -64,6 +65,11 @@ def test_realm_keys_fall_back_to_env(monkeypatch):
     assert not live_clock({}) and not live_clock({"LiveClock": "yes"}) and not live_clock(None)
     assert realm_reaction_window_ms({}) == 1200 and realm_max_ticks(None) == 4
     assert realm_reaction_window_ms({"ReactionWindowMs": 99999}) == 30000
+    # A tick may set the next window; 36s of danger time must pass the clamp. The realm key stays 30s.
+    assert next_reaction_window_ms({"ReactionWindowMs": 12000}, None) == 12000
+    assert next_reaction_window_ms({"ReactionWindowMs": 12000}, 36000) == 36000
+    assert next_reaction_window_ms({"ReactionWindowMs": 12000}, 999999) == 60000
+    assert next_reaction_window_ms({"ReactionWindowMs": 12000}, 5) == 1000
     assert realm_max_ticks({"MaxTicks": True}) == 4
 
 
