@@ -468,13 +468,22 @@ async def _adopt_sprite_descriptions(orchestrator: TurnOrchestrator) -> None:
     for a new image to finish.
     """
     try:
-        from core.sprites.sprite_manager import get_sprite_manager
+        from core.sprites.sprite_manager import (
+            bind_sprite_style,
+            get_sprite_manager,
+            reset_sprite_style,
+            sprite_style_from_level,
+        )
 
         mgr = get_sprite_manager()
         objects = orchestrator.session.current_objects or {}
         # A designer-picked sprite keeps its own description (see core/sprites/preview.py).
         pinned = sprite_preview.pinned_names(objects)
-        await mgr.adopt_cached_descriptions({k: v for k, v in objects.items() if k not in pinned})
+        style_token = bind_sprite_style(sprite_style_from_level(orchestrator.session.current_level_template()))
+        try:
+            await mgr.adopt_cached_descriptions({k: v for k, v in objects.items() if k not in pinned})
+        finally:
+            reset_sprite_style(style_token)
     except Exception as e:
         try:
             if log_error is not None:
@@ -1917,6 +1926,8 @@ class SpritePreviewRequest(BaseModel):
     sprite_id: str = Field(default="", max_length=64)
     # True for the editor's large view: return the existing 256 px sprite, never draw (404 if none).
     existing_only: bool = False
+    # Scene SpriteStyle. Used only when this call draws a new image; not part of the cache key.
+    sprite_style: str = Field(default="", max_length=256)
 
 
 class CachedSpritesRequest(BaseModel):
@@ -1971,6 +1982,9 @@ async def sprite_preview_endpoint(
             cost_usd=round(max(0.0, quota.status().spent_usd - spent_before), 6),
         )
 
+    from core.sprites.sprite_manager import bind_sprite_style, reset_sprite_style
+
+    style_token = bind_sprite_style(body.sprite_style)
     try:
         result = await sprite_preview.preview_sprite(
             mgr=_sprite_manager_or_none(),
@@ -1999,6 +2013,8 @@ async def sprite_preview_endpoint(
     except Exception as e:
         _log(500, error=f"{type(e).__name__}: {e}")
         raise
+    finally:
+        reset_sprite_style(style_token)
     _log(200, result)
     return result.as_dict()
 
@@ -2075,18 +2091,28 @@ async def get_sprite_image(
 
     try:
         mgr = get_sprite_manager()
-        await mgr.adopt_cached_descriptions({object_name: obj_data})
-        if isinstance(obj_data, dict):
-            desc = obj_data.get("sprite_description", "") or desc
-        else:
-            desc = getattr(obj_data, "sprite_description", "") or desc
-        from core.sprites.sprite_manager import bind_sprite_session, reset_sprite_session
+        from core.sprites.sprite_manager import (
+            bind_sprite_session,
+            bind_sprite_style,
+            reset_sprite_session,
+            reset_sprite_style,
+            sprite_style_from_level,
+        )
 
         start = time.time()
         session_token = bind_sprite_session(session_id)
+        style_token = bind_sprite_style(
+            sprite_style_from_level(orchestrator.session.current_level_template())
+        )
         try:
+            await mgr.adopt_cached_descriptions({object_name: obj_data})
+            if isinstance(obj_data, dict):
+                desc = obj_data.get("sprite_description", "") or desc
+            else:
+                desc = getattr(obj_data, "sprite_description", "") or desc
             png_bytes = await mgr.get_bytes(object_name, str(desc), size=size)
         finally:
+            reset_sprite_style(style_token)
             reset_sprite_session(session_token)
         latency = int((time.time() - start) * 1000)
         try:

@@ -269,8 +269,10 @@ func _on_assistant_request_completed(result: int, response_code: int, _headers: 
 ## Shows (regenerate=false) or redraws (regenerate=true) one object's sprite. Only call this
 ## from a designer's click: a new image is charged to the sprite preview budget.
 ## existing_only: the large view wants the existing 256 px image; the server never draws (404 if none).
-func request_sprite_preview(object_name: String, description: String, regenerate: bool, sprite_id: String = "", existing_only: bool = false) -> void:
+func request_sprite_preview(object_name: String, description: String, regenerate: bool, sprite_id: String = "", existing_only: bool = false, sprite_style: String = "") -> void:
 	var body := {"object_name": object_name, "sprite_description": description, "regenerate": regenerate, "sprite_id": sprite_id, "existing_only": existing_only}
+	if not sprite_style.is_empty():
+		body["sprite_style"] = sprite_style
 	_one_shot_request("/levels/sprite-preview", HTTPClient.METHOD_POST, body, SPRITE_PREVIEW_TIMEOUT_SEC,
 		func(result: int, code: int, text: String) -> void:
 			var parsed := parse_sprite_preview_response(result, code, text)

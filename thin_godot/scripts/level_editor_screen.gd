@@ -1811,7 +1811,7 @@ func request_sprite(card: VBoxContainer, regenerate: bool) -> void:
 	card.set_meta("sprite_busy", true)
 	_refresh_sprite_row(card)
 	note.text = "Drawing a new version... (usually 10-30 seconds)" if regenerate else "Fetching the sprite... (a new drawing takes 10-30 seconds)"
-	_backend.request_sprite_preview(_card_name(card), desc, regenerate, str(extra.get("sprite_id", "")))
+	_backend.request_sprite_preview(_card_name(card), desc, regenerate, str(extra.get("sprite_id", "")), false, str(_untouched.get("SpriteStyle", "")))
 
 
 static func _image_from_b64(b64: String) -> Image:
