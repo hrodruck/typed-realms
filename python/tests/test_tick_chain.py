@@ -206,6 +206,16 @@ def test_parser_reads_next_actions(monkeypatch):
     assert next_reaction_window_ms(window("200")) == 120_000  # seconds, then the cap
 
 
+def test_chain_watch_waits_the_model_window():
+    """Background play waits the model's window plus slack. Narration adds nothing."""
+    from core.api.models import RenderState
+
+    state = RenderState(session_id="s", reaction_window_ms=30_000, narrative="x" * 5000)
+    assert main_module._chain_watch_delay(state) == (30_000 + main_module.CHAIN_WATCH_SLACK_MS) / 1000
+    state.reaction_window_ms = 0
+    assert main_module._chain_watch_delay(state) == main_module.CHAIN_WATCH_SLACK_MS / 1000
+
+
 @pytest.mark.asyncio
 async def test_tick_router_simple_and_escalated():
     simple = _reply("You walk.", "")
