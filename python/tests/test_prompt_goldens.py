@@ -121,11 +121,42 @@ def test_arrival_prompt_is_a_turn_prompt_with_carried_context():
     with patch("core.prompts.prompt_builder.generate_random_array", return_value=[1] * 10):
         prompt = build_arrival_prompt(level_data, "Player is PlayerBody, left through the east door.",
                                       ["PlayerBody", "Inventory"], "A mosaic atrium.", revisit=True)
-        turn = build_turn_prompt_v2(level_data, ARRIVAL_COMMAND, chain=False, reasoning=False)
+        turn = build_turn_prompt_v2(
+            level_data, ARRIVAL_COMMAND, chain=False, reasoning=None, reaction_window=True,
+        )
+        placed = build_arrival_prompt(
+            level_data, "Player is PlayerBody, left through the east door.",
+            ["PlayerBody", "Inventory"], "A mosaic atrium.", revisit=True,
+            previous_level_id="00_one_tool",
+        )
     assert prompt.startswith(turn)
-    for text in ("### Player View", "### Grid Delta", "### Ending Status",
+    assert "The player came from" not in prompt
+    assert "The player came from '00_one_tool'." in placed
+    assert "Place the player at the exit that leads back to '00_one_tool'." in placed
+    assert (
+        "Describe how the player left in this room's terms only. "
+        "Never say where they enter the next room."
+    ) in prompt
+    for text in ("### Player View", "### Reaction Window", "### Grid Delta", "### Ending Status",
                  "### CARRIED CONTEXT FROM PREVIOUS LEVEL:\nPlayer is PlayerBody, left through the east door.",
                  "Carried over (PersistencyKeys): PlayerBody, Inventory.",
                  "### ROOM'S OPENING TEXT:\nA mosaic atrium.", "a return visit",
                  "describe the arrival in your own words, continuing from how the player left; the opening text is only a source of facts."):
         assert text in prompt
+    assert prompt.index("### Player View") < prompt.index("### Reaction Window") < prompt.index("### Optional Object Updates")
+
+
+def test_arrival_prompt_follows_the_turn_reasoning_setting(monkeypatch):
+    """Arrivals use the same reasoning switch as a normal tick, and still ask for a window."""
+    from core.prompts.prompt_builder import build_arrival_prompt
+
+    data = {"objects": {}, "grid": [], "behaviors": {}, "states": {}}
+    monkeypatch.delenv("TURN_REASONING_SECTION", raising=False)
+    on = build_arrival_prompt(data, "", [], "", False)
+    assert "### Reasoning" in on and "### Reaction Window" in on
+    assert on.index("### Player View") < on.index("### Reaction Window")
+    monkeypatch.setenv("TURN_REASONING_SECTION", "off")
+    off = build_arrival_prompt(data, "", [], "", False)
+    assert "### Reasoning" not in off and "### Reaction Window" in off
+    assert "Do not accept player commands" in off
+    assert "The player came from" not in off

@@ -2,7 +2,6 @@
   "Entrypoint": true,
   "LiveClock": true,
   "Recompute": false,
-  "ReactionWindowMs": 24000,
   "MaxTicks": 30,
   "EachVisit": {"Reset": true},
   "InitialMessage": "A great stag stands at the far end of the hollow, antlers wide as a cart. It stamps once and waits for you to move. After that, it will not wait again.",

@@ -18,9 +18,17 @@ TYPING_WINDOW = (
     "The next tick gives the player 30 seconds to type, or 60 seconds when they are in immediate danger. "
     "The player is in immediate danger whenever a hostile creature is alive and close enough to harm them, "
     "or harm to them is marked or under way, even if they are not standing where the harm is shown and even "
-    "if they are protected from it for now. Write that many seconds under ### Reaction Window. "
-    "When this tick sends the player into the Medusa room ('one_tool_medusa') for the first time, "
-    "write 120 seconds instead."
+    "if they are protected from it for now. Write that many seconds under ### Reaction Window."
+)
+
+EXIT_TYPING_WINDOW = (
+    "The next tick gives the player 60 seconds to type. Write that many seconds under ### Reaction Window."
+)
+
+MEDUSA_TYPING_WINDOW = (
+    TYPING_WINDOW
+    + " Only on the player's very first arrival here, write 120 seconds. "
+    "Returning after leaving is never a first arrival, so use the normal window."
 )
 
 BOLD = "For bold, use [b]...[/b]; never use markdown style asterisks for bold."
@@ -57,12 +65,13 @@ def _behaviors(name: str) -> dict:
 
 
 def test_typing_window_and_bold_sentence_match_in_every_room():
-    """The window after a transition is the departing tick's number, so every room carries
-    the first-arrival sentence. Later ticks in Medusa do not send the player into the room,
-    so they keep the 30 or 60 second rule."""
+    """The arrival tick sets the window. Only Medusa asks for 120 seconds, and only on the
+    player's very first arrival there."""
     for name in ROOMS:
         rules = _behaviors(name)
-        assert rules["TypingWindow"] == TYPING_WINDOW
+        expected = {"one_tool_medusa": MEDUSA_TYPING_WINDOW, "one_tool_exit": EXIT_TYPING_WINDOW}.get(name, TYPING_WINDOW)
+        assert rules["TypingWindow"] == expected
+        assert "sends the player into the Medusa room" not in rules["TypingWindow"]
         assert BOLD in rules["TextStyle"]
         assert "do not use **." not in rules["TextStyle"]
 

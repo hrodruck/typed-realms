@@ -81,9 +81,7 @@ def reaction_window_ms() -> int:
 #                            next tick comes after the reaction window whether the player typed
 #                            or not. It stops when the run ends or after MaxTicks ticks in a row
 #                            with no new player command.
-#   "ReactionWindowMs": 30000 stored on the realm for the editor. It is not the live window
-#                            and not a cap. The model sets the next window in seconds;
-#                            TICK_REACTION_MS caps every window.
+#                            The model sets each next window in seconds; TICK_REACTION_MS caps every window.
 #   "MaxTicks": 30           this realm's chain cap (overrides TICK_CHAIN_MAX)
 #   "Recompute": true        allow Recompute in this realm; off by default (it rewinds the
 #                            whole world, so it does not belong in play)

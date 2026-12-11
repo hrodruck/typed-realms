@@ -168,6 +168,19 @@ layout_mode = 2
 wrap_mode = 1
 placeholder_text = "Gameplay hint shown in the lower-right panel..."
 
+[node name="SpriteStyleLabel" type="Label" parent="Panel/Margin/VBox/Scroll/ContentVBox/LevelContentPanel/LevelContentVBox/MessagesSection"]
+layout_mode = 2
+tooltip_text = "How every sprite in this scene is drawn (palette, lighting). Applies only to newly drawn sprites."
+mouse_filter = 0
+text = "Sprite style"
+
+[node name="SpriteStyleEdit" type="TextEdit" parent="Panel/Margin/VBox/Scroll/ContentVBox/LevelContentPanel/LevelContentVBox/MessagesSection"]
+custom_minimum_size = Vector2(0, 48)
+layout_mode = 2
+tooltip_text = "How every sprite in this scene is drawn (palette, lighting). Applies only to newly drawn sprites."
+wrap_mode = 1
+placeholder_text = "e.g. muted earthy palette, soft torchlight (optional)"
+
 [node name="GridSection" type="VBoxContainer" parent="Panel/Margin/VBox/Scroll/ContentVBox/LevelContentPanel/LevelContentVBox"]
 layout_mode = 2
 theme_override_constants/separation = 6

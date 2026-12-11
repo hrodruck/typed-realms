@@ -101,13 +101,17 @@ CHAIN_TICK_INSTRUCTION = (
     "or mob takes at most one action during the tick. Under ### Next Actions put everything the Command still asks for after this tick, every remaining step in order, not just the next step. Leave it empty only when the Command is fully done. Leaving the room does not end them.\n\n"
 )
 
-CHAIN_NEXT_ACTIONS_SECTION = """### Next Actions
+NEXT_ACTIONS_SECTION = """### Next Actions
 [The rest of the Command still to do after this tick, as plain text, or empty.]
 
-### Reaction Window
+"""
+
+REACTION_WINDOW_SECTION = """### Reaction Window
 [How many seconds the player has to type before the next tick. One whole number, or empty. When the Rules set that number, write it here.]
 
 """
+
+CHAIN_NEXT_ACTIONS_SECTION = NEXT_ACTIONS_SECTION + REACTION_WINDOW_SECTION
 
 # Router call: the same turn prompt plus this, so a simple tick is fully resolved in one call.
 # To escalate, the reply is exactly True (the early cut relies on that). When to escalate is in the room's Routing rule.
@@ -126,12 +130,26 @@ ARRIVAL_RETRY_NOTE = (
 
 
 def build_arrival_prompt(level_data: dict, carried_message: str, persistency_keys: list,
-                         initial_message: str, revisit: bool) -> str:
+                         initial_message: str, revisit: bool,
+                         previous_level_id: Optional[str] = None) -> str:
     """Turn prompt for the destination room (saved state or template, carried data merged in)
-    with the previous room's MessageToNewLevel and the room's opening text appended."""
-    prompt = build_turn_prompt_v2(level_data, ARRIVAL_COMMAND, chain=False, reasoning=False)
+    with the previous room's MessageToNewLevel and the room's opening text appended.
+
+    previous_level_id is the level the player just left. When it is unknown, the ARRIVAL
+    section does not say where they came from.
+    """
+    prompt = build_turn_prompt_v2(
+        level_data, ARRIVAL_COMMAND, chain=False, reasoning=None, reaction_window=True,
+    )
     visit = "a return visit: the room is as they left it" if revisit else "their first visit"
     keys = ", ".join(str(k) for k in persistency_keys) or "none"
+    origin = (previous_level_id or "").strip()
+    came_from = ""
+    if origin:
+        came_from = (
+            f"The player came from '{origin}'. "
+            f"Place the player at the exit that leads back to '{origin}'. "
+        )
     return prompt + f"""
 ### CARRIED CONTEXT FROM PREVIOUS LEVEL:
 {carried_message or "(none)"}
@@ -141,14 +159,15 @@ Carried over (PersistencyKeys): {keys}. Their objects and rules are already in t
 {initial_message or "(none)"}
 
 ### ARRIVAL
-This turn is the player's arrival from another room ({visit}), not an action. Use the carried context to place the player, and anything they brought that belongs on the Grid, where they enter; remove any other copy of them from the Grid. Apply whatever the Rules say happens on arrival. In Player View, describe the arrival in your own words, continuing from how the player left; the opening text is only a source of facts. Leave NewLevel empty. Do NOT show the carried context to the player.
+This turn is the player's arrival from another room ({visit}), not an action. {came_from}Use the carried context to place the player, and anything they brought that belongs on the Grid, where they enter; remove any other copy of them from the Grid. Exit names, directions and coordinates in the carried context and the player's state describe the room they left, not this one. Describe exits and objects from their current states, which take precedence over the opening text. The previous room's message is newer than this room's saved state; trust it. Apply whatever the Rules say happens on arrival. In Player View, describe the arrival in your own words, continuing from how the player left; the opening text is only a source of facts. Leave NewLevel empty. Do NOT show the carried context to the player.
 
 On this turn the Grid is returned whole, not as a delta: leave ### Grid Delta as {{}} and, inside the response after ### Ending Status, add a section "### Full Grid": a JSON array of every row of the Grid, each row an array of cell strings, with the same number of rows and columns as the Grid above. Every cell is a string of object names joined by ";", written out even when unchanged.
 """
 
 
 def build_turn_prompt_v2(
-    level_data: dict, player_input: str, chain: bool = False, reasoning: Optional[bool] = None
+    level_data: dict, player_input: str, chain: bool = False, reasoning: Optional[bool] = None,
+    reaction_window: Optional[bool] = None,
 ) -> str:
     """
     V2 VERSION: For levels using Objects + Grid format.
@@ -159,6 +178,8 @@ def build_turn_prompt_v2(
     reasoning=False drops the debug-only thinking sections (None: reasoning_section_enabled(chain)).
     chain=True asks for one tick (first atomic action) plus ### Next Actions. The tick router
     appends ROUTER_INSTRUCTION to this prompt, so router and solver share the cached prefix.
+    reaction_window asks for ### Reaction Window (None: same as chain). Arrivals ask for it
+    without the chain's Next Actions section.
     """
     random_data = generate_random_array()
 
@@ -173,15 +194,17 @@ def build_turn_prompt_v2(
 
     if reasoning is None:
         reasoning = reasoning_section_enabled(chain)
+    if reaction_window is None:
+        reaction_window = chain
     chain_intro = (CHAIN_TICK_INSTRUCTION if chain else "") + ("" if reasoning else NO_REASONING_RULE)
-    chain_next = CHAIN_NEXT_ACTIONS_SECTION if chain else ""
+    chain_next = (NEXT_ACTIONS_SECTION if chain else "") + (REACTION_WINDOW_SECTION if reaction_window else "")
     reasoning_block = REASONING_SECTIONS if reasoning else ""
 
     prompt = f"""You are a fast, strict roguelike state updater. Respond **ONLY** inside <response> ... </response> using the exact headers below.
 
 {chain_intro}<response>
 {reasoning_block}### Player View
-[Be concise: describe only what is noteworthy; a routine action such as walking is barely more than "You move." When the player looks, examines, searches, or asks, describe fully. Do not recap what they already know. Mention a sense only when it carries game information (a sound behind a door, a smell of gas). No mood padding. Avoid revealing information the in-game character would not know, such as a hidden item or creature. Every time the character gets wounded, mention their new HP value. If they acquired or lost items, state it clearly at the end of the section. Example: "You now have: pebble, tinderbox" or "You no longer have: shield"]
+[Be concise: keep each response to two or three short sentences, describing only what is noteworthy; a routine action such as walking is barely more than "You move." When the player looks, examines, searches, or asks, describe fully, but still briefly. Do not recap what they already know. Mention a sense only when it carries game information (a sound behind a door, a smell of gas). No mood padding. Avoid revealing information the in-game character would not know, such as a hidden item or creature. Every time the character gets wounded, mention their new HP value. If they acquired or lost items, state it clearly at the end of the section. Example: "You now have: pebble, tinderbox" or "You no longer have: shield"]
 
 {chain_next}### Optional Object Updates
 Return a **valid JSON object** (not markdown, not bullet points). Example format:
@@ -194,7 +217,7 @@ Return a **valid JSON object** (not markdown, not bullet points). Example format
   }},
   ...
 }}
-Each entry must have: z_index (higher = on top), in_grid (bool), state (current condition), and sprite_description (visual only — UPDATE if appearance changed!). State should be concise: what matters for play. Sprite description shows only the lasting visible look, never wounds, blood, injuries, death or corpses (a defeated creature looks knocked out); keep health, wounds and death in state. Description should NOT mention any game term like "hp". Use exact object name as key.
+Each entry must have: z_index (higher = on top), in_grid (bool), state (current condition), and sprite_description (visual only — UPDATE if appearance changed!). State should be concise: what matters for play. Sprite description shows only the lasting visible look, never wounds, blood, injuries, death or corpses (a defeated creature looks knocked out); keep health, wounds and death in state. It shows only that object and what it holds or wears, never nearby objects or surroundings; a pose like 'crouched low' is fine. Description should NOT mention any game term like "hp". Use exact object name as key.
 Only include objects that changed or need to be updated. Remember to update inventory when needed.
 
 ### Grid Delta
@@ -237,6 +260,7 @@ Rules for MessageToNewLevel:
 - Always fill this field with a single string containing all the info the new level needs to know.
 - Always tell the next level what member of the PersistencyKeys array identifies the player (it's not always "PlayerBody"!).
 - If you included any behavior keys beyond the player object, briefly describe what ongoing mechanics or effects the player is carrying into the new level.
+- Describe how the player left in this room's terms only. Never say where they enter the next room.
 
 When NewLevel is non-empty (player is leaving the current room this turn):
 - Also emit Grid Delta (and Optional Object Updates if needed) showing the player departing via the relevant exit *in the current room*.
