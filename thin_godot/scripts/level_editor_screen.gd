@@ -28,6 +28,7 @@ const LevelObjects := preload("res://scripts/level_objects.gd")
 @onready var delete_library_button: Button = $Panel/Margin/VBox/Scroll/ContentVBox/GeneralSection/GeneralVBox/LibrarySection/LibraryButtons/DeleteLibraryButton
 @onready var initial_message_edit: TextEdit = $Panel/Margin/VBox/Scroll/ContentVBox/LevelContentPanel/LevelContentVBox/MessagesSection/InitialMessageEdit
 @onready var player_instructions_edit: TextEdit = $Panel/Margin/VBox/Scroll/ContentVBox/LevelContentPanel/LevelContentVBox/MessagesSection/PlayerInstructionsEdit
+@onready var sprite_style_edit: TextEdit = $Panel/Margin/VBox/Scroll/ContentVBox/LevelContentPanel/LevelContentVBox/MessagesSection/SpriteStyleEdit
 @onready var grid_container: GridContainer = $Panel/Margin/VBox/Scroll/ContentVBox/LevelContentPanel/LevelContentVBox/GridSection/GridCells
 @onready var objects_container: VBoxContainer = $Panel/Margin/VBox/Scroll/ContentVBox/LevelContentPanel/LevelContentVBox/ObjectsSection/ObjectsContainer
 @onready var behaviors_container: VBoxContainer = $Panel/Margin/VBox/Scroll/ContentVBox/LevelContentPanel/LevelContentVBox/BehaviorsSection/BehaviorsContainer
@@ -269,6 +270,7 @@ func _clear_all_sections() -> void:
 	title_label.text = "Scene Editor"
 	initial_message_edit.text = ""
 	player_instructions_edit.text = ""
+	sprite_style_edit.text = ""
 	entrypoint_check.set_pressed_no_signal(false)
 	_untouched = {}
 	_original_rule_names = []
@@ -656,7 +658,13 @@ func _assemble_level_dict() -> Dictionary:
 		"PlayerInstructions": player_instructions_edit.text,
 		"Entrypoint": entrypoint_check.button_pressed,
 	}
-	return LevelData.apply_untouched(level, _untouched, _original_rule_names, beh_result.get("renames", {}))
+	var assembled := LevelData.apply_untouched(level, _untouched, _original_rule_names, beh_result.get("renames", {}))
+	# The Sprite style box wins over the loaded value; an empty box leaves the key out.
+	assembled.erase("SpriteStyle")
+	var style_text := sprite_style_edit.text.strip_edges()
+	if not style_text.is_empty():
+		assembled["SpriteStyle"] = style_text
+	return assembled
 
 
 func _populate_from_level(data: Dictionary) -> void:
@@ -669,6 +677,7 @@ func _populate_from_level(data: Dictionary) -> void:
 		title_label.text = "Scene Editor — %s" % _level_name
 	initial_message_edit.text = str(data.get("InitialMessage", ""))
 	player_instructions_edit.text = str(data.get("PlayerInstructions", ""))
+	sprite_style_edit.text = str(data.get("SpriteStyle", ""))
 	entrypoint_check.set_pressed_no_signal(bool(data.get("Entrypoint", false)))
 	if str(data.get("level_name", "")).is_empty() and not _level_name.is_empty():
 		data["level_name"] = _level_name
@@ -1811,7 +1820,7 @@ func request_sprite(card: VBoxContainer, regenerate: bool) -> void:
 	card.set_meta("sprite_busy", true)
 	_refresh_sprite_row(card)
 	note.text = "Drawing a new version... (usually 10-30 seconds)" if regenerate else "Fetching the sprite... (a new drawing takes 10-30 seconds)"
-	_backend.request_sprite_preview(_card_name(card), desc, regenerate, str(extra.get("sprite_id", "")), false, str(_untouched.get("SpriteStyle", "")))
+	_backend.request_sprite_preview(_card_name(card), desc, regenerate, str(extra.get("sprite_id", "")), false, sprite_style_edit.text.strip_edges())
 
 
 static func _image_from_b64(b64: String) -> Image:

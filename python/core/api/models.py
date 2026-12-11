@@ -130,7 +130,6 @@ class LevelSnapshotResponse(BaseModel):
     RuleContracts: Dict[str, Any] = Field(default_factory=dict)
     # Live-clock realms (see engine.tick_chain). Only present when the realm sets them.
     LiveClock: Optional[bool] = None
-    ReactionWindowMs: Optional[int] = None
     MaxTicks: Optional[int] = None
     Recompute: Optional[bool] = None
     # Per-visit layout (see core.levels.layout).
@@ -158,7 +157,6 @@ class LevelApplyRequest(BaseModel):
     RuleContracts: Dict[str, Any] = Field(default_factory=dict)
     # Live-clock and Recompute realm keys travel with the level, or an editor save would drop them.
     LiveClock: Optional[bool] = None
-    ReactionWindowMs: Optional[int] = None
     MaxTicks: Optional[int] = None
     Recompute: Optional[bool] = None
     # Per-visit layout (see core.levels.layout).
