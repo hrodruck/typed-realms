@@ -927,7 +927,13 @@ async def _play_tick(
             entry["chain_tick"] = tick
             state.pending_actions = next_actions
             state.chain_tick = tick
-            state.reaction_window_ms = next_reaction_window_ms(result.get("reaction_window_ms"))
+            # After a transition, the arrival tick's window replaces the departing tick's.
+            # An arrival that left the section empty keeps the departing value. The cap is unchanged.
+            window_ms = result.get("reaction_window_ms")
+            arrival_window = (result.get("arrival") or {}).get("reaction_window_ms")
+            if arrival_window is not None:
+                window_ms = arrival_window
+            state.reaction_window_ms = next_reaction_window_ms(window_ms)
             # No speculation after a level transition: the arrival just changed the room.
             if not use_mock and tick_speculation_enabled() and not result.get("new_level"):
                 _start_speculation(session_id, orchestrator, next_actions)

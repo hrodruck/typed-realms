@@ -64,6 +64,23 @@ func _initialize() -> void:
 	_check(_s("[color=orange]**gaze** suffix[/color]") == "[color=#ffa94d][b]gaze[/b] suffix[/color]", "color closed after the bold keeps the following words")
 	_check(_s("[color=red] **gaze** rest") == "[color=#ff6b6b] [b]gaze[/b] rest[/color]", "color not glued to bold is left open")
 	_check(RichText.strip(gaze) == "The petrifying gaze washes over the tiles ahead of you, ...", "strip unclosed color before bold")
+	var purple := "Her eyes narrow. The [color=purple][b]cold, spreading light[/b] of her gaze washes over you ... Stone is eating her faster now.\n\nHealth: You 10/15, Medusa 1/6"
+	_check(
+		_s(purple) == "Her eyes narrow. The [color=#d0a2ff][b]cold, spreading light[/b][/color] of her gaze washes over you ... Stone is eating her faster now.\n\nHealth: You 10/15, Medusa 1/6",
+		"unclosed color glued to [b] ends at the bold: " + _s(purple)
+	)
+	var paragraph := "[color=red]The air turns red.\n\nHealth: You 10/15"
+	_check(
+		_s(paragraph) == "[color=#ff6b6b]The air turns red.[/color]\n\nHealth: You 10/15",
+		"unclosed color ends at the paragraph: " + _s(paragraph)
+	)
+	_check(_s("[color=blue][i]cold[/i] rest") == "[color=#74c0fc][i]cold[/i][/color] rest", "unclosed color glued to [i]")
+	_check(_s("[color=gold][u]cold[/u] rest") == "[color=#ffd43b][u]cold[/u][/color] rest", "unclosed color glued to [u]")
+	_check(_s("[color=red]*cold* rest") == "[color=#ff6b6b]*cold*[/color] rest", "unclosed color glued to markdown italic")
+	_check(_s("[color=red][b]cold</b> rest") == "[color=#ff6b6b][b]cold[/b][/color] rest", "unclosed color glued to bold closed by HTML")
+	_check(_s("[color=red]one\n\ntwo[/color]") == "[color=#ff6b6b]one\n\ntwo[/color]", "closed color keeps the next paragraph")
+	_check(_s("[color=purple][b]cold[/b][/purple] rest") == "[color=#d0a2ff][b]cold[/b][/color] rest", "palette closer still ends the color")
+
 	_check(_s("The jar **shatters**") == "The jar [b]shatters[/b]", "markdown bold mid-sentence")
 	_check(_s("**hit** and **miss**") == "[b]hit[/b] and [b]miss[/b]", "multiple markdown bold pairs")
 	_check(_s("**unclosed") == "**unclosed", "unpaired double asterisks left alone")
