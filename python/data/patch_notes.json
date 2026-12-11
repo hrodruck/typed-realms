@@ -5,6 +5,9 @@
 			"version": "0.5.4",
 			"date": "2026-12-07",
 			"items": [
+				"Arriving in a room now places you at the exit that leads back to the room you just left.",
+				"The time to type when you enter a room is the one that room sets on arrival. The first time you enter the Medusa's chamber you still have 120 seconds; coming back uses the normal window.",
+				"A color left open in the narration now ends with the bold, italic, or underlined words it starts on, or at the end of the paragraph, instead of coloring everything after it.",
 				"One Tool Medusa: the stone statue is solid, so you cannot walk through it.",
 				"One Tool Medusa: a picture shows only that one thing: how it looks, its pose, and what it holds or wears. Crouching behind the statue no longer draws the statue into the picture.",
 				"A colored bold phrase in the narration now ends with the phrase, instead of coloring the rest of the text when the color is left open.",

@@ -91,6 +91,9 @@ async def test_departure_saved_as_is_and_arrival_places_player(orch):
     prompt = arrival.prompts[0]
     assert "PlayerBody left the cell through the iron door." in prompt
     assert "Carried over (PersistencyKeys): PlayerBody, Inventory." in prompt
+    assert "The player came from '00_one_tool'." in prompt
+    assert "Place the player at the exit that leads back to '00_one_tool'." in prompt
+    assert "### Reaction Window" in prompt
     intro = orch.session.get_level_initial_message("one_tool_east")
     assert intro and intro in prompt and "their first visit" in prompt
     # The adapted arrival text replaces the old appended opening text.
@@ -204,7 +207,8 @@ async def test_api_transition_logs_arrival_and_skips_speculation(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_real_run_start_is_a_first_visit_arrival(orch):
+async def test_real_run_start_is_a_first_visit_arrival(orch, monkeypatch):
+    monkeypatch.delenv("TURN_REASONING_SECTION", raising=False)
     """A real-model start uses the arrival prompt: Full Grid, validation + retry, one Player View."""
     orch.llm_client = None
     tmpl = orch.session._resolve_level_template("00_one_tool")
@@ -219,6 +223,8 @@ async def test_real_run_start_is_a_first_visit_arrival(orch):
     assert len(client.prompts) == 2 and "their first visit" in client.prompts[0]
     assert "JSON-only level generator" not in client.prompts[0] and "### Full Grid" in client.prompts[0]
     assert "(none)" in client.prompts[0] and "exactly once" in client.prompts[1]
+    assert "### Reasoning" in client.prompts[0] and "### Reaction Window" in client.prompts[0]
+    assert "The player came from" not in client.prompts[0]
     assert _player_cells(orch.session.current_grid) == [(2, 3)]
     intro = orch.session.get_level_initial_message("00_one_tool")
     assert intro and result["player_view"] == "You wake in the cell." and intro not in result["player_view"]
@@ -233,3 +239,76 @@ async def test_real_run_start_falls_back_to_the_opening_text(orch):
     result = await orch.start_run(starting_level="00_one_tool")
     intro = orch.session.get_level_initial_message("00_one_tool")
     assert not result["arrival"]["ok"] and result["player_view"] == intro
+
+
+def _with_sections(text: str, *, reasoning: str | None = None, window: str | None = None) -> str:
+    if reasoning is not None:
+        text = text.replace("<response>\n", f"<response>\n### Reasoning\n{reasoning}\n\n", 1)
+    if window is not None:
+        text = text.replace(
+            "### Optional Object Updates",
+            f"### Reaction Window\n{window}\n\n### Optional Object Updates",
+            1,
+        )
+    return text
+
+
+class _WindowArrival(_ArrivalEcho):
+    """Arrival reply that also carries Reasoning and, when set, a Reaction Window."""
+
+    def __init__(self, view: str, window: str | None, session: Any):
+        super().__init__(view, session=session)
+        self.window = window
+
+    async def generate(self, prompt: str, model: Any = None) -> str:
+        text = await super().generate(prompt, model)
+        return _with_sections(text, reasoning="Placed at the exit that leads back.", window=self.window)
+
+
+async def _play_transition(monkeypatch, arrival_window: str | None) -> tuple[dict, _WindowArrival]:
+    monkeypatch.setenv("TICK_CHAIN", "on")
+    monkeypatch.setenv("TICK_SPECULATE", "off")
+    monkeypatch.delenv("TICK_REACTION_MS", raising=False)
+    monkeypatch.delenv("TURN_REASONING_SECTION", raising=False)
+    monkeypatch.setenv("IMG_API_KEY", "fake-key-for-test")
+    leave = _with_sections(
+        _turn("You step through.", "{}", LEAVE_EAST, next_actions="then look"),
+        window="30",
+    )
+    holder: dict[str, Any] = {}
+    arrival = _WindowArrival(
+        "You arrive by the way back.",
+        arrival_window,
+        lambda: main_module._sessions[holder["sid"]]["orchestrator"].session,
+    )
+    monkeypatch.setattr(main_module, "_get_tick_router", lambda: TickRouter(_Scripted([leave], "r"), _Scripted([], "s")))
+    monkeypatch.setattr(main_module, "_get_arrival_client", lambda: arrival)
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        sid = (await client.post("/sessions")).json()["session_id"]
+        holder["sid"] = sid
+        await client.post(f"/sessions/{sid}/start?use_mock=true&starting_level=00_one_tool")
+        main_module._sessions[sid]["orchestrator"].llm_client = None
+        state = (await client.post(f"/sessions/{sid}/command", json={"command": "go"})).json()
+    return state, arrival
+
+
+@pytest.mark.asyncio
+async def test_transition_uses_the_arrival_reaction_window(monkeypatch):
+    """The arrival tick's window replaces the departing tick's, then the usual cap applies."""
+    state, arrival = await _play_transition(monkeypatch, "200")
+    assert state["narrative"].endswith("You arrive by the way back.")
+    assert state["pending_actions"] == "then look"
+    # 200 seconds is past TICK_REACTION_MS, so the cap (120s) wins, not the departing 30s.
+    assert state["reaction_window_ms"] == 120_000
+    prompt = arrival.prompts[0]
+    assert "The player came from '00_one_tool'." in prompt
+    assert "Place the player at the exit that leads back to '00_one_tool'." in prompt
+    assert "### Reasoning" in prompt and "### Reaction Window" in prompt
+
+
+@pytest.mark.asyncio
+async def test_transition_keeps_the_departing_window_when_arrival_leaves_it_empty(monkeypatch):
+    state, arrival = await _play_transition(monkeypatch, None)
+    assert state["narrative"].endswith("You arrive by the way back.")
+    assert state["reaction_window_ms"] == 30_000
+    assert "### Reaction Window" in arrival.prompts[0]

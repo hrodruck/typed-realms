@@ -455,11 +455,13 @@ class TurnOrchestrator:
             #   save the leaving room, then switch to target (rely on load_level for first-visit entry or saved state for returns),
             #   apply carried persist data.
             # - We still do not use the processed post-state as the live world for the *target* room.
+            previous_level_id = self.session.current_level_name or None
             revisit = self._handle_level_transition(processed)
             dest = self.session.normalize_level_stem(processed["new_level"])
             if self.session.current_level_name == dest:
                 arrival = await self._arrive(processed, revisit, result["player_view"],
-                                             use_mock=use_mock, on_narration=on_narration)
+                                             use_mock=use_mock, on_narration=on_narration,
+                                             previous_level_id=previous_level_id)
                 result["player_view"] = arrival.pop("player_view")
                 for flag in ("has_ended", "has_won", "has_lost"):
                     if arrival.pop(flag, False):
@@ -700,7 +702,8 @@ class TurnOrchestrator:
 
     async def _arrive(self, processed: Dict[str, Any], revisit: bool, departing_view: str,
                       use_mock: bool = False,
-                      on_narration: Optional[Callable[[str], Any]] = None) -> Dict[str, Any]:
+                      on_narration: Optional[Callable[[str], Any]] = None,
+                      previous_level_id: Optional[str] = None) -> Dict[str, Any]:
         """The arrival call: the destination room (saved or template, carried data merged in),
         the MessageToNewLevel and PersistencyKeys, and the room's opening text go to the model,
         which answers as a normal turn (placing the player, applying arrival rules, adapting the
@@ -714,14 +717,15 @@ class TurnOrchestrator:
         level = s.current_level_name
         intro = s.get_level_initial_message(level)
         keys = [k for k in (processed.get("persistency_keys") or []) if isinstance(k, str)]
-        build_arrival = (
-            build_arrival_prompt_pac if prompt_as_code_enabled() else build_arrival_prompt
-        )
         full_grid = not use_mock and not prompt_as_code_enabled()  # the PAC arrival prompt still asks for a delta
-        base_prompt = build_arrival(
-            s._build_level_data_for_prompt(), processed.get("message_to_new_level", ""),
-            keys, intro, revisit,
-        )
+        level_data = s._build_level_data_for_prompt()
+        carried = processed.get("message_to_new_level", "")
+        if prompt_as_code_enabled():
+            base_prompt = build_arrival_prompt_pac(level_data, carried, keys, intro, revisit)
+        else:
+            base_prompt = build_arrival_prompt(
+                level_data, carried, keys, intro, revisit, previous_level_id=previous_level_id,
+            )
         self._last_prompt_sent = base_prompt
         client = self.arrival_client or self.llm_client
         model = "mock" if use_mock else (_model_of(client) if client is not None else None)
@@ -787,6 +791,8 @@ class TurnOrchestrator:
                 "has_lost": bool(arrived.get("has_lost")),
                 "level": level, "model": model, "ok": True, "attempts": attempts, "error": "",
                 "response": text, "latency_ms": round((time.perf_counter() - t0) * 1000, 2),
+                # None when the arrival left ### Reaction Window empty; the caller keeps the departing tick.
+                "reaction_window_ms": sections.get("reaction_window_ms"),
             }
 
         print(f"Orchestrator: arrival in {level} failed after {attempts} attempt(s): {problem}")

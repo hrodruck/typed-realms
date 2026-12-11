@@ -7,7 +7,10 @@ extends RefCounted
 ##   [b] [i] [u] [color=<name or #rgb / #rrggbb>]
 ## Bare palette names ([orange]) are treated as [color=orange].
 ## Paired markdown **text** is treated as [b]text[/b]. Single asterisks are left alone.
-## A color tag placed immediately before **bold**, and never closed, ends at that bold.
+## An unclosed color that opens directly against a formatting span ([b], [i], [u],
+## markdown ** or *) ends where that span closes. Any other unclosed color ends at
+## the next blank line, or at the end of the text. A closed color ([/color], a
+## palette closer such as [/purple], or </color>) is left as written.
 ## HTML closers (</b>, </orange>) are read as [/b], [/orange].
 ## Unknown or malformed tags are shown as literal text, stray closers are
 ## dropped, and anything left open is closed at the end, so model output
@@ -87,35 +90,152 @@ static func strip(text: String) -> String:
 
 ## Convert paired markdown **text** into [b]text[/b]. Unpaired ** and
 ## single asterisks are left unchanged.
-## A color tag glued to that bold (the opening ** right after the tag, with
-## no other text between) is closed where the bold ends when the color is
-## never closed. A closer before or after the bold, such as [/color], a palette
-## closer such as [/red], or an HTML closer such as </color>, is left as
-## written, and so is bold that is not directly preceded by a color tag.
+## Unclosed colors are closed first, while ** is still visible, so a color
+## glued to **bold** ends where that bold ends. [b], [i], [u], and * are the
+## same kind of span. A closer such as [/color], [/red], or </color> is left
+## as written.
 static func _markdown_bold_to_bbcode(text: String) -> String:
-	text = _close_color_glued_to_unclosed_bold(text)
+	text = _close_unclosed_colors(text)
 	var re := RegEx.new()
 	re.compile("\\*\\*([^*]+)\\*\\*")
 	return re.sub(text, "[b]$1[/b]", true)
 
 
-## End a color that opens immediately on an unclosed **bold** span.
-static func _close_color_glued_to_unclosed_bold(text: String) -> String:
-	var out := ""
+## Close colors the model left open. A color that already has a closer is unchanged.
+## One that opens directly on [b], [i], [u], ** or * ends where that span closes.
+## Anything else ends at the next blank line, or at the end of the text.
+static func _close_unclosed_colors(text: String) -> String:
+	var cuts: Array[int] = []
 	var i := 0
 	var n := text.length()
 	while i < n:
 		var open_end := _color_open_end(text, i)
 		if open_end != -1:
-			var bold_end := _bold_span_end(text, open_end)
-			if bold_end != -1 and not _color_opened_here_is_closed(text, open_end):
-				out += text.substr(i, bold_end - i)
-				out += "[/color]"
-				i = bold_end
-				continue
-		out += text[i]
+			if not _color_opened_here_is_closed(text, open_end):
+				var span_end := _format_span_end(text, open_end)
+				cuts.append(span_end if span_end != -1 else _paragraph_end(text, open_end))
+			i = open_end
+			continue
 		i += 1
+	cuts.sort()
+	var out := text
+	for k in range(cuts.size() - 1, -1, -1):
+		var at: int = cuts[k]
+		out = out.substr(0, at) + "[/color]" + out.substr(at)
 	return out
+
+
+## Index just past a formatting span opening at `at`, or -1.
+## ** is checked before *, and [b] / [i] / [u] (closed by [/b] or </b>) after that.
+static func _format_span_end(text: String, at: int) -> int:
+	var bold := _bold_span_end(text, at)
+	if bold != -1:
+		return bold
+	var italic := _markdown_italic_end(text, at)
+	if italic != -1:
+		return italic
+	return _bbcode_span_end(text, at)
+
+
+## Index just past a paired *italic* span opening at `at`, or -1.
+## Single asterisks stay as text; this only marks where the span ends.
+static func _markdown_italic_end(text: String, at: int) -> int:
+	if at >= text.length() or text[at] != "*":
+		return -1
+	if text.substr(at, 2) == "**":
+		return -1
+	var i := at + 1
+	var n := text.length()
+	if i >= n or text[i] == "*":
+		return -1
+	while i < n and text[i] != "*":
+		i += 1
+	if i < n and text[i] == "*" and (i + 1 >= n or text[i + 1] != "*"):
+		return i + 1
+	return -1
+
+
+## Index just past a [b], [i], or [u] span opening at `at`, or -1 when it does not close.
+## Closers are [/b] and </b> (and the same for i and u), with nesting counted.
+static func _bbcode_span_end(text: String, at: int) -> int:
+	if at >= text.length() or text[at] != "[":
+		return -1
+	var close := text.find("]", at + 1)
+	if close == -1 or close - at - 1 > MAX_TAG_LEN or close == at + 1:
+		return -1
+	var inner := text.substr(at + 1, close - at - 1)
+	if inner != inner.strip_edges() or inner.contains("["):
+		return -1
+	var tag := inner.to_lower()
+	if not (tag in SIMPLE_TAGS):
+		return -1
+	var depth := 1
+	var i := close + 1
+	var n := text.length()
+	while i < n:
+		var opened := _wrapped_tag_len(text, i, tag)
+		if opened != -1:
+			depth += 1
+			i += opened
+			continue
+		var closed := _wrapped_tag_len(text, i, "/" + tag)
+		if closed == -1:
+			closed = _html_format_close_len(text, i, tag)
+		if closed != -1:
+			depth -= 1
+			if depth == 0:
+				return i + closed
+			i += closed
+			continue
+		i += 1
+	return -1
+
+
+static func _wrapped_tag_len(text: String, at: int, body: String) -> int:
+	var want := "[" + body + "]"
+	if at + want.length() > text.length():
+		return -1
+	if text.substr(at, want.length()).to_lower() != want:
+		return -1
+	return want.length()
+
+
+static func _html_format_close_len(text: String, at: int, tag: String) -> int:
+	var want := "</" + tag + ">"
+	if at + want.length() > text.length():
+		return -1
+	if text.substr(at, want.length()).to_lower() != want:
+		return -1
+	return want.length()
+
+
+## Index of the next blank line after `from`, or the end of the text.
+## The closer belongs at the end of the paragraph, before the break.
+static func _paragraph_end(text: String, from: int) -> int:
+	var i := from
+	var n := text.length()
+	while i < n:
+		var br := _newline_len(text, i)
+		if br == 0:
+			i += 1
+			continue
+		var j := i + br
+		while j < n and (text[j] == " " or text[j] == "\t"):
+			j += 1
+		if _newline_len(text, j) != 0:
+			return i
+		i += 1
+	return n
+
+
+static func _newline_len(text: String, at: int) -> int:
+	if at >= text.length():
+		return 0
+	if text[at] == "\r" and at + 1 < text.length() and text[at + 1] == "\n":
+		return 2
+	if text[at] == "\n":
+		return 1
+	return 0
 
 
 ## Index just past a color tag the renderer would open at `at`, or -1.
