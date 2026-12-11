@@ -1,4 +1,4 @@
-"""(prototype) Bramble Hollow: a one-room fight on a live clock (LiveClock / ReactionWindowMs / MaxTicks)."""
+"""(prototype) Bramble Hollow: a one-room fight on a live clock (LiveClock / MaxTicks)."""
 
 from __future__ import annotations
 
@@ -44,7 +44,7 @@ def test_loads_validates_and_keeps_the_clock_keys(level_repo: LevelRepository):
     validate_behaviors_dict(data["Behaviors"])
     validate_level_structure(LevelApplyRequest(level_name=LEVEL, **data), require_name=True)
     assert {e["name"]: e for e in level_repo.list_catalog()}[LEVEL]["entrypoint"] is True
-    assert live_clock(data) and data["ReactionWindowMs"] == 24000 and realm_max_ticks(data) == 30
+    assert live_clock(data) and "ReactionWindowMs" not in data and realm_max_ticks(data) == 30
     placed = [p.strip() for row in data["Grid"] for cell in row for p in cell.split(";")]
     assert all(p in data["Objects"] for p in placed)
     assert placed.count("Stag") == 1 and placed.count("PlayerBody") == 1
@@ -65,7 +65,7 @@ def test_realm_keys_fall_back_to_env(monkeypatch):
     assert not live_clock({}) and not live_clock({"LiveClock": "yes"}) and not live_clock(None)
     assert reaction_window_ms() == 1200 and realm_max_ticks(None) == 4
     # TICK_REACTION_MS is the only cap, and the window when the model sets none.
-    # The realm's ReactionWindowMs is not a cap and not the fallback.
+    # No realm key caps or replaces it.
     assert next_reaction_window_ms(None) == 1200
     assert next_reaction_window_ms(36000) == 1200
     assert next_reaction_window_ms(500) == 500
@@ -162,7 +162,7 @@ async def test_other_realms_keep_the_old_chain(monkeypatch):
 @pytest.mark.asyncio
 async def test_editor_snapshot_and_apply_keep_the_clock(monkeypatch):
     """Regression: opening a live-clock realm in the editor and applying it (snapshot -> apply)
-    dropped LiveClock / ReactionWindowMs / MaxTicks, so the clock stopped after one command."""
+    dropped LiveClock / MaxTicks, so the clock stopped after one command."""
     monkeypatch.setenv("IMG_API_KEY", "fake-key-for-test")
     monkeypatch.setenv("TICK_SPECULATE", "off")
 
@@ -178,7 +178,7 @@ async def test_editor_snapshot_and_apply_keep_the_clock(monkeypatch):
         sid = (await client.post("/sessions")).json()["session_id"]
         await client.post(f"/sessions/{sid}/start?use_mock=true&starting_level={LEVEL}")
         snap = (await client.get(f"/sessions/{sid}/level-snapshot")).json()
-        assert snap["LiveClock"] is True and snap["ReactionWindowMs"] == 24000 and snap["MaxTicks"] == 30 and snap["EachVisit"]["Reset"] is True
+        assert snap["LiveClock"] is True and snap["MaxTicks"] == 30 and snap["EachVisit"]["Reset"] is True
 
         applied = await client.post(f"/sessions/{sid}/level/apply", json=snap)  # what the editor Save sends
         assert applied.status_code == 200, applied.text
@@ -199,4 +199,4 @@ async def test_snapshot_of_a_normal_realm_has_no_clock_keys(monkeypatch):
         sid = (await client.post("/sessions")).json()["session_id"]
         await client.post(f"/sessions/{sid}/start?use_mock=true&starting_level=02_dont_wake_the_dragon")
         snap = (await client.get(f"/sessions/{sid}/level-snapshot")).json()
-        assert not ({"LiveClock", "ReactionWindowMs", "MaxTicks"} & set(snap))
+        assert not ({"LiveClock", "MaxTicks"} & set(snap))

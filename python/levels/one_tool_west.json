@@ -1,7 +1,6 @@
 {
   "Entrypoint": false,
   "LiveClock": true,
-  "ReactionWindowMs": 30000,
   "MaxTicks": 30,
   "SpriteStyle": "base palette #2B2B2E, #4A4A4F, #6E6A63, #8C7B63, #5A4632, #3E4A3A, #C9B98A, #B23A2E for stone, wood, metal and cloth; living things and magic keep their natural colors, slightly muted to sit with the palette; flat tones, even lighting",
   "InitialMessage": "You step into a crowded laboratory cell that still smells of crushed herbs, lamp oil, and something faintly reptilian. Tools bury a workbench. Vials, bundled herbs, and a rack of pale skins crowd the walls. A brazier on one side has gone cold; a stone basin sits on the other. A cot is shoved into a corner. The passage east leads back to the Medusa's chamber.",

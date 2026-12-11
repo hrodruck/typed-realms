@@ -5,6 +5,9 @@
 			"version": "0.5.4",
 			"date": "2026-12-07",
 			"items": [
+				"One Tool Medusa: her gaze is always on while she is alive and can see. It follows her and the way she faces, and moving or attacking never turns it off.",
+				"One Tool guard room: the guards now know you are a newcomer held in a cell, not the alchemist.",
+				"Scene editor: a new Sprite style box in the Messages section sets how every sprite in the scene is drawn. It applies only to newly drawn sprites.",
 				"Sprites now show only their own object, with no floor, walls or scenery drawn behind it.",
 				"Narration is shorter overall: two or three short sentences per response.",
 				"One Tool: the hidden Poltergeist no longer appears in the health line.",
