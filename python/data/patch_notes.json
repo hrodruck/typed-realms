@@ -5,6 +5,8 @@
 			"version": "0.5.4",
 			"date": "2026-12-07",
 			"items": [
+				"Floors, walls and other terrain are now drawn as flat overhead tiles, so the grid no longer shows dark gaps between floor tiles.",
+				"One Tool: the holding cell no longer has a separate viewing slot in the iron door.",
 				"Arriving in a room now places you at the exit that leads back to the room you just left.",
 				"The time to type when you enter a room is the one that room sets on arrival. The first time you enter the Medusa's chamber you still have 120 seconds; coming back uses the normal window.",
 				"A color left open in the narration now ends with the bold, italic, or underlined words it starts on, or at the end of the paragraph, instead of coloring everything after it.",

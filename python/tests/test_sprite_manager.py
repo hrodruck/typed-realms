@@ -713,9 +713,9 @@ async def test_prompt_asks_for_an_isolated_sprite_with_a_terrain_exception(tmp_p
     assert prompt.startswith("Generate a single isolated game sprite of the concept")
     assert "vibrant colors" not in prompt and "muted" not in prompt
     assert "dungeon tile" not in prompt and "roguelike aesthetic" not in prompt and "rich detail" not in prompt
-    assert "No floor, no ground, no tile, no base, no room or scenery" in prompt
+    assert "No floor, no ground, no tile" not in prompt
     assert "three-quarter top-down view" in prompt
-    assert "unless the concept itself is a floor, wall, water or other terrain" in prompt
+    assert "If the concept is terrain" in prompt and "straight-overhead square texture" in prompt
     assert prompt.endswith('Core concept is: "a wooden chest"')
     from core.sprites.sprite_manager import bind_sprite_style, reset_sprite_style
 
