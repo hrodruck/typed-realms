@@ -6,6 +6,7 @@ extends Control
 const TITLE := "How to play"
 const NO_INSTRUCTIONS := "Type what you want to do in the box at the bottom and press Enter."
 const CHAIN_TEXT := "[b]Chains[/b]\nDescribe a goal and the game plays it out as a chain of actions. Any key pauses the chain. Press Enter on an empty prompt to continue, Enter with a new command to replace it, or Esc to stop."
+const CONTROLS_TEXT := "[b]Grid and keys[/b]\nClick a tile to see what's there, and click it again to let go. If you were typing, the click also adds that tile's position to your command. Arrow keys pick a target tile and put its position in the box: Enter sends it, Esc clears it. Keys 1-9 fill in your saved commands (see Hotkeys)."
 
 var _instructions := ""
 var _body: RichTextLabel
@@ -16,7 +17,7 @@ static func build_bbcode(instructions: String) -> String:
 	var level_text := instructions.strip_edges()
 	if level_text.is_empty():
 		level_text = NO_INSTRUCTIONS
-	return CHAIN_TEXT + "\n\n[b]This scene[/b]\n" + level_text
+	return CHAIN_TEXT + "\n\n" + CONTROLS_TEXT + "\n\n[b]This scene[/b]\n" + level_text
 
 
 func _ready() -> void:

@@ -159,7 +159,7 @@ Carried over (PersistencyKeys): {keys}. Their objects and rules are already in t
 {initial_message or "(none)"}
 
 ### ARRIVAL
-This turn is the player's arrival from another room ({visit}), not an action. {came_from}Use the carried context to place the player, and anything they brought that belongs on the Grid, where they enter; remove any other copy of them from the Grid. Apply whatever the Rules say happens on arrival. In Player View, describe the arrival in your own words, continuing from how the player left; the opening text is only a source of facts. Leave NewLevel empty. Do NOT show the carried context to the player.
+This turn is the player's arrival from another room ({visit}), not an action. {came_from}Use the carried context to place the player, and anything they brought that belongs on the Grid, where they enter; remove any other copy of them from the Grid. Exit names, directions and coordinates in the carried context and the player's state describe the room they left, not this one. Describe exits and objects from their current states, which take precedence over the opening text. The previous room's message is newer than this room's saved state; trust it. Apply whatever the Rules say happens on arrival. In Player View, describe the arrival in your own words, continuing from how the player left; the opening text is only a source of facts. Leave NewLevel empty. Do NOT show the carried context to the player.
 
 On this turn the Grid is returned whole, not as a delta: leave ### Grid Delta as {{}} and, inside the response after ### Ending Status, add a section "### Full Grid": a JSON array of every row of the Grid, each row an array of cell strings, with the same number of rows and columns as the Grid above. Every cell is a string of object names joined by ";", written out even when unchanged.
 """
@@ -204,7 +204,7 @@ def build_turn_prompt_v2(
 
 {chain_intro}<response>
 {reasoning_block}### Player View
-[Be concise: describe only what is noteworthy; a routine action such as walking is barely more than "You move." When the player looks, examines, searches, or asks, describe fully. Do not recap what they already know. Mention a sense only when it carries game information (a sound behind a door, a smell of gas). No mood padding. Avoid revealing information the in-game character would not know, such as a hidden item or creature. Every time the character gets wounded, mention their new HP value. If they acquired or lost items, state it clearly at the end of the section. Example: "You now have: pebble, tinderbox" or "You no longer have: shield"]
+[Be concise: keep each response to two or three short sentences, describing only what is noteworthy; a routine action such as walking is barely more than "You move." When the player looks, examines, searches, or asks, describe fully, but still briefly. Do not recap what they already know. Mention a sense only when it carries game information (a sound behind a door, a smell of gas). No mood padding. Avoid revealing information the in-game character would not know, such as a hidden item or creature. Every time the character gets wounded, mention their new HP value. If they acquired or lost items, state it clearly at the end of the section. Example: "You now have: pebble, tinderbox" or "You no longer have: shield"]
 
 {chain_next}### Optional Object Updates
 Return a **valid JSON object** (not markdown, not bullet points). Example format:
@@ -217,7 +217,7 @@ Return a **valid JSON object** (not markdown, not bullet points). Example format
   }},
   ...
 }}
-Each entry must have: z_index (higher = on top), in_grid (bool), state (current condition), and sprite_description (visual only — UPDATE if appearance changed!). State should be concise: what matters for play. Sprite description shows only the lasting visible look, never wounds, blood, injuries, death or corpses (a defeated creature looks knocked out); keep health, wounds and death in state. Description should NOT mention any game term like "hp". Use exact object name as key.
+Each entry must have: z_index (higher = on top), in_grid (bool), state (current condition), and sprite_description (visual only — UPDATE if appearance changed!). State should be concise: what matters for play. Sprite description shows only the lasting visible look, never wounds, blood, injuries, death or corpses (a defeated creature looks knocked out); keep health, wounds and death in state. It shows only that object and what it holds or wears, never nearby objects or surroundings; a pose like 'crouched low' is fine. Description should NOT mention any game term like "hp". Use exact object name as key.
 Only include objects that changed or need to be updated. Remember to update inventory when needed.
 
 ### Grid Delta

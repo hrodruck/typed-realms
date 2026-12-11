@@ -3,7 +3,7 @@
   "LiveClock": true,
   "ReactionWindowMs": 30000,
   "MaxTicks": 30,
-  "SpriteStyle": "palette #2B2B2E, #4A4A4F, #6E6A63, #8C7B63, #5A4632, #3E4A3A, #C9B98A, #B23A2E; flat tones, even lighting",
+  "SpriteStyle": "base palette #2B2B2E, #4A4A4F, #6E6A63, #8C7B63, #5A4632, #3E4A3A, #C9B98A, #B23A2E for stone, wood, metal and cloth; living things and magic keep their natural colors, slightly muted to sit with the palette; flat tones, even lighting",
   "InitialMessage": "You step into a crowded laboratory cell that still smells of crushed herbs, lamp oil, and something faintly reptilian. Tools bury a workbench. Vials, bundled herbs, and a rack of pale skins crowd the walls. A brazier on one side has gone cold; a stone basin sits on the other. A cot is shoved into a corner. The passage east leads back to the Medusa's chamber.",
   "PlayerInstructions": "This realm does not wait for you. After your first command the world acts every few seconds, whether you type or not.\nYou can move up to 3 tiles or do one thing per tick. Click a tile to put its coordinates in your command, like \"move to 3,5\".\n[b]Special power:[/b] summon one ordinary, non-magical object, such as a rope, crowbar or lantern. Type e.g. \"summon a rope\". A new summon makes the previous one vanish.",
   "Objects": {
