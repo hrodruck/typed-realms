@@ -735,6 +735,7 @@ class SpriteManager:
             "Solid magenta background only. No shadows, no gradients, no checkered background. "
             "A single object is seen from a three-quarter top-down view. "
             "If the concept is terrain (a floor, wall, water, grass and the like), instead draw it as a flat, straight-overhead square texture that covers every pixel edge to edge, with no perspective, no visible sides, no border and no magenta at all, so it tiles seamlessly. "
+            "Any other object is drawn alone, with no floor, ground, base, walls or scenery around or under it. "
             "Few details, straightforward depiction of the concept. "
             "Mild, family-friendly depiction. "
             "Explicitly designed to look clean and readable when downscaled to 64×64. "

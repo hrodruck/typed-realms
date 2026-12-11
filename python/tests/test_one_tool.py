@@ -21,6 +21,10 @@ TYPING_WINDOW = (
     "if they are protected from it for now. Write that many seconds under ### Reaction Window."
 )
 
+EXIT_TYPING_WINDOW = (
+    "The next tick gives the player 60 seconds to type. Write that many seconds under ### Reaction Window."
+)
+
 MEDUSA_TYPING_WINDOW = (
     TYPING_WINDOW
     + " Only on the player's very first arrival here, write 120 seconds. "
@@ -65,7 +69,7 @@ def test_typing_window_and_bold_sentence_match_in_every_room():
     player's very first arrival there."""
     for name in ROOMS:
         rules = _behaviors(name)
-        expected = MEDUSA_TYPING_WINDOW if name == "one_tool_medusa" else TYPING_WINDOW
+        expected = {"one_tool_medusa": MEDUSA_TYPING_WINDOW, "one_tool_exit": EXIT_TYPING_WINDOW}.get(name, TYPING_WINDOW)
         assert rules["TypingWindow"] == expected
         assert "sends the player into the Medusa room" not in rules["TypingWindow"]
         assert BOLD in rules["TextStyle"]

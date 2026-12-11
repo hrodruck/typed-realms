@@ -106,6 +106,7 @@ func _initialize() -> void:
 	_check(not text.contains("Recompute"), "popup no longer describes Recompute")
 	_check(text.contains("chain of actions"), "popup explains chains")
 	_check(text.contains("Any key pauses"), "popup explains pausing a chain")
+	_check(text.contains("Click a tile") and text.contains("Arrow keys"), "popup explains grid clicks and keys")
 	_check(HelpPopup.build_bbcode("").contains(HelpPopup.NO_INSTRUCTIONS), "fallback text")
 	popup.close()
 	_check(not popup.visible, "popup closes")
