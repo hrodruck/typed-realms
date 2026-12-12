@@ -39,22 +39,23 @@ func _initialize() -> void:
 	_check(detail.contains("Model: m-r") and detail.contains("Latency: 420 ms") and detail.contains("reasoning 2"), "detail has model, latency and tokens")
 	_check(detail.find("R1") < detail.find("P1"), "the reply comes before the prompt")
 
-	# It survives a reload (saved in user://), and the newest MAX_CALLS are kept.
+	# It survives a reload (saved in user://), and the calls of the newest MAX_TURNS turns are kept.
 	DebugLog._loaded = false
 	_check(DebugLog.all().size() == 2, "the log is restored from storage")
-	var many: Array = []
-	for i in range(DebugLog.MAX_CALLS + 5):
-		many.append({"kind": "tick", "command": "c%d" % i, "response": "resp%d" % i})
-	DebugLog.add(many, 9)
-	_check(DebugLog.all().size() == DebugLog.MAX_CALLS and DebugLog.all()[-1]["command"] == "c%d" % (DebugLog.MAX_CALLS + 4), "only the newest calls are kept")
+	for i in range(DebugLog.MAX_TURNS + 5):
+		DebugLog.add([{"kind": "tick", "command": "c%d" % i, "response": "resp%d" % i},
+			{"kind": "tick", "command": "c%d" % i, "response": "resp%d" % i}], 9 + i)
+	var kept_calls := DebugLog.all()
+	_check(kept_calls.size() == DebugLog.MAX_TURNS * 2 and kept_calls[0]["turn"] == 9 + 5
+		and kept_calls[-1]["command"] == "c%d" % (DebugLog.MAX_TURNS + 4), "only the newest turns are kept, every call of each")
 
 	var scene: PackedScene = load("res://scenes/panels/DebugScreen.tscn")
 	var screen = scene.instantiate()
 	root.add_child(screen)
 	await process_frame
 	screen.open()
-	_check(screen.turn_list.item_count == DebugLog.MAX_CALLS, "the panel lists the run's calls")
-	_check(screen.response_edit.text.contains("resp%d" % (DebugLog.MAX_CALLS + 4)), "the newest call is shown")
+	_check(screen.turn_list.item_count == DebugLog.MAX_TURNS * 2, "the panel lists the run's calls")
+	_check(screen.response_edit.text.contains("resp%d" % (DebugLog.MAX_TURNS + 4)), "the newest call is shown")
 	# A refresh keeps an earlier pick; it follows the newest call only while that one is selected.
 	screen.turn_list.select(3)
 	screen._on_call_selected(3)

@@ -147,9 +147,12 @@ async def test_each_member_gets_the_ticks_they_missed():
         assert _version(sid) == v + 2
         g = (await client.get(f"/sessions/{sid}/state", headers=guest)).json()
         # No catch-up replay any more: each member gets the current state at once.
-        assert g["world_version"] == v + 2 and g["missed_ticks"] == []
+        # No catch-up replay: missed_ticks carry only the earlier tick's debug data, no state.
+        assert g["world_version"] == v + 2
+        assert len(g["missed_ticks"]) == 1 and set(g["missed_ticks"][0]) == {"turn_number", "debug"}
         h = (await client.get(f"/sessions/{sid}/state", headers=host)).json()
-        assert h["world_version"] == v + 2 and h["missed_ticks"] == []
+        assert h["world_version"] == v + 2
+        assert len(h["missed_ticks"]) == 1 and set(h["missed_ticks"][0]) == {"turn_number", "debug"}
 
 
 @pytest.mark.asyncio

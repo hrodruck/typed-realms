@@ -6,7 +6,7 @@ extends RefCounted
 ## A new run clears it.
 
 const SAVE_PATH := "user://debug_run.json"
-const MAX_CALLS := 40  # newest kept; prompts are long
+const MAX_TURNS := 60  # newest turns kept; prompts are long
 
 static var _calls: Array = []
 static var _loaded := false
@@ -30,9 +30,21 @@ static func add(calls: Array, turn: int) -> void:
 			added = true
 	if not added:
 		return
-	if _calls.size() > MAX_CALLS:
-		_calls = _calls.slice(_calls.size() - MAX_CALLS)
+	_drop_old_turns()
 	_save()
+
+
+## Keep only the calls of the newest MAX_TURNS distinct turns (by the order they arrived).
+static func _drop_old_turns() -> void:
+	var turns: Array = []
+	for call in _calls:
+		var t := int(call.get("turn", 0))
+		if not turns.has(t):
+			turns.append(t)
+	if turns.size() <= MAX_TURNS:
+		return
+	var keep := turns.slice(turns.size() - MAX_TURNS)
+	_calls = _calls.filter(func(call: Dictionary) -> bool: return keep.has(int(call.get("turn", 0))))
 
 
 ## Oldest first.
