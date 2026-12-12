@@ -144,6 +144,7 @@ func _ready() -> void:
 		play_level_picker.open_picker()
 	_setup_resume()
 	_setup_multiplayer()
+	_setup_mp_banner()
 
 	# Show the gray instructional placeholder until the player hovers a populated cell
 	if hover_instruction:
@@ -1219,6 +1220,8 @@ func _prompt_placeholder_for(state: Dictionary) -> String:
 		_past_first_tick = true
 	if not _past_first_tick:
 		return FIRST_TICK_PLACEHOLDER
+	if _multiplayer:
+		return LATER_TICK_PLACEHOLDER  # the shared queued action can mention the other player
 	if queued:
 		return pending.replace("\n", " ")
 	return LATER_TICK_PLACEHOLDER
@@ -1769,6 +1772,7 @@ var _mp_poll_timer: Timer
 var play_together_button: Button
 var _invite_dialog: AcceptDialog
 var _invite_link_edit: LineEdit
+var _invite_link_label: Label
 var _invite_name_edit: LineEdit
 var _invite_members_label: Label
 var _join_dialog: ConfirmationDialog
@@ -1802,16 +1806,18 @@ func _setup_multiplayer() -> void:
 	_invite_dialog.title = "Play together"
 	_invite_dialog.ok_button_text = "Close"
 	var box := VBoxContainer.new()
-	box.custom_minimum_size = Vector2(560, 0)
+	box.custom_minimum_size = Vector2(minf(560.0, get_viewport_rect().size.x - 80.0), 0)
 	var intro := Label.new()
 	intro.text = "Send this link to a friend. They join this scene with their own character, and you both play the same ticks."
 	intro.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	box.add_child(intro)
 	var link_row := HBoxContainer.new()
-	_invite_link_edit = LineEdit.new()
-	_invite_link_edit.editable = false
-	_invite_link_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	link_row.add_child(_invite_link_edit)
+	_invite_link_edit = LineEdit.new()  # kept for the copy button; the wrapped label shows the link
+	_invite_link_label = Label.new()
+	_invite_link_label.autowrap_mode = TextServer.AUTOWRAP_ARBITRARY
+	_invite_link_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_invite_link_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	link_row.add_child(_invite_link_label)
 	var copy := Button.new()
 	copy.text = "Copy link"
 	copy.pressed.connect(_copy_invite_link)
@@ -1882,10 +1888,19 @@ func _open_invite_dialog() -> void:
 		return
 	_mp_invited = true
 	_invite_link_edit.text = MP.join_link(_page_url(), _backend.session_id)
+	_invite_link_label.text = _invite_link_edit.text
+	_fit_invite_box()
 	if _invite_name_edit.text.strip_edges().is_empty():
 		_invite_name_edit.text = _mp_my_name if _mp_my_name != "" else "Player 1"
 	_refresh_invite_members()
 	_invite_dialog.popup_centered(Vector2i(620, 260))
+
+
+func _fit_invite_box() -> void:
+	var w := minf(560.0, get_viewport_rect().size.x - 80.0)
+	var box := _invite_link_label.get_parent().get_parent() as Control
+	if box:
+		box.custom_minimum_size = Vector2(w, 0)
 
 
 func _copy_invite_link() -> void:
@@ -1994,3 +2009,51 @@ func _show_mp_notices(notes: Array[String]) -> void:
 	if notes.is_empty() or status_label == null:
 		return
 	status_label.text = " ".join(PackedStringArray(notes))
+	var edits := notes.filter(func(n: String) -> bool: return n.begins_with("Scene edited by "))
+	if not edits.is_empty():
+		_show_mp_banner(" ".join(PackedStringArray(edits)))
+
+
+const MP_BANNER_SEC := 8.0
+var _mp_banner: PanelContainer
+var _mp_banner_label: Label
+var _mp_banner_token := 0
+
+
+## Top banner for "Scene edited by …": readable at narrow widths, stays MP_BANNER_SEC seconds.
+func _setup_mp_banner() -> void:
+	var layer := CanvasLayer.new()
+	layer.layer = 20
+	add_child(layer)
+	_mp_banner = PanelContainer.new()
+	_mp_banner.anchor_left = 0.1
+	_mp_banner.anchor_right = 0.9
+	_mp_banner.offset_top = 8.0
+	_mp_banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var box := StyleBoxFlat.new()
+	box.bg_color = Color(0.08, 0.06, 0.02, 0.92)
+	box.border_color = Color(1, 0.84, 0.35)
+	box.set_border_width_all(2)
+	box.set_corner_radius_all(8)
+	box.set_content_margin_all(10)
+	_mp_banner.add_theme_stylebox_override("panel", box)
+	_mp_banner_label = Label.new()
+	_mp_banner_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_mp_banner_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_mp_banner_label.add_theme_font_size_override("font_size", 22)
+	_mp_banner_label.add_theme_color_override("font_color", Color(1, 0.92, 0.55))
+	_mp_banner.add_child(_mp_banner_label)
+	_mp_banner.visible = false
+	layer.add_child(_mp_banner)
+
+
+func _show_mp_banner(text: String) -> void:
+	if _mp_banner == null:
+		return
+	_mp_banner_label.text = text
+	_mp_banner.visible = true
+	_mp_banner_token += 1
+	var token := _mp_banner_token
+	await get_tree().create_timer(MP_BANNER_SEC).timeout
+	if token == _mp_banner_token and is_instance_valid(_mp_banner):
+		_mp_banner.visible = false

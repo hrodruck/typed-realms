@@ -332,3 +332,34 @@ async def test_server_driven_ticks_do_not_refresh_the_idle_ttl():
         await client.get(f"/sessions/{sid}/presence")
         assert entry["last_activity"] == 123.0  # the heartbeat alone does not keep a session alive
 
+
+
+@pytest.mark.asyncio
+async def test_live_edit_adding_a_grid_object_shows_in_the_running_room(monkeypatch):
+    monkeypatch.setattr("core.main.moderate_behaviors", _ok_moderation)
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        sid, host = await _started(client)
+        guest, _ = await _joined(client, sid)
+        snap = (await client.get(f"/sessions/{sid}/level-snapshot", headers=guest)).json()
+        body = {**copy.deepcopy(snap), "mode": "live"}
+        body["Objects"]["Lantern"] = {"z_index": 150, "in_grid": True, "state": "lit",
+                                      "sprite_description": "a small brass lantern, glowing"}
+        placed = None
+        for y, row in enumerate(body["Grid"]):
+            for x, cell in enumerate(row):
+                if placed is None and "PlayerBody" not in cell:
+                    body["Grid"][y][x] = cell + ";Lantern"
+                    placed = (y, x)
+        r = await client.post(f"/sessions/{sid}/level/apply", json=body, headers=guest)
+        assert r.status_code == 200, r.text
+        assert "added object Lantern" in r.json()["applied"]
+        for headers in (host, guest):
+            state = (await client.get(f"/sessions/{sid}/state", headers=headers)).json()
+            assert "Lantern" in state["objects"]
+            assert "Lantern" in state["grid"][placed[0]][placed[1]].split(";")
+        session = main_module._sessions[sid]["orchestrator"].session
+        assert "Lantern" in session.designer_note
+        await _cmd(client, sid, host, "look at the lantern")
+        await _cmd(client, sid, guest, "look around")
+        state = (await client.get(f"/sessions/{sid}/state", headers=host)).json()
+        assert "Lantern" in state["grid"][placed[0]][placed[1]].split(";")  # still there after the next tick

@@ -125,7 +125,7 @@ def multiplayer_rules(players: List[Dict[str, str]]) -> str:
         f"Multiplayer: {len(players)} players share this world. {who}. Each line of the Command "
         "starts with the acting player's name and body; a player controls only their own body, and a "
         "line that says wait means that body holds still. Player View describes what happens to every "
-        "player in the third person, naming each player by name (for example \u201cAna opens the chest; Bo waits by the door\u201d), never as \u201cyou\u201d. Every health line lists each player's body with the player's name. When one player "
+        "player in the third person, naming each player by name (for example \u201cAna opens the chest; Bo waits by the door\u201d), never as \u201cyou\u201d. Show players by their names only, never by body or object names such as PlayerBody or PlayerBody2: the health line lists each player by name (for example \u201cHealth: Ana 20/20, Bo 10/10\u201d), and each inventory line uses the player's name (for example \u201cAna's inventory now has: pebble\u201d), never \u201cyour\u201d. When one player "
         "takes an exit to another level, both player bodies go to the next room together: put every "
         "player body and every player's inventory in PersistencyKeys and name them in MessageToNewLevel."
     )
