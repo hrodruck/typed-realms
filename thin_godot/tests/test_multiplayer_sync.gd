@@ -98,6 +98,11 @@ func _initialize() -> void:
 	_check(GRd.fallback_color("Hero", {"state": "x; ControlledBy: Ana"}) == GRd.fallback_color("PlayerBody"), "player colour from ControlledBy")
 	_check(GRd.fallback_color("PlayerBody", {"state": "rat"}) != GRd.fallback_color("PlayerBody"), "the name alone is not a player")
 
+	# The dev client is recognised with or without the trailing slash
+	var HCd := load("res://scripts/http_client.gd")
+	_check(HCd.is_dev_path("/godot-dev") and HCd.is_dev_path("/godot-dev/") and HCd.is_dev_path("/godot-dev/index.html"), "dev path with or without slash")
+	_check(not HCd.is_dev_path("/godot/") and not HCd.is_dev_path("/godot-development/") and not HCd.is_dev_path("/"), "prod paths are not dev")
+
 	# Bodies are found by ControlledBy
 	var objs := {"PlayerBody": {"state": "warrior; ControlledBy: Ana"}, "Bo": {"state": "warrior; ControlledBy: Bo"}, "Rat": {"state": "rat"}}
 	_check(MP.body_for(objs, "ana") == "PlayerBody" and MP.body_for(objs, "Bo") == "Bo" and MP.body_for(objs, "Cy") == "", "body by ControlledBy")
