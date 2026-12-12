@@ -15,6 +15,7 @@ import time
 from datetime import datetime, timezone
 
 from .session import GameSession
+from ..domain.players import level_body_key, player_body_keys
 from ..levels.layout import resets_on_visit
 from .player_debug import debug_call, player_debug_enabled
 from ..parser import ResponseParser
@@ -72,8 +73,9 @@ def full_grid_problem(grid: Any, objects: Dict[str, Any], rows: int, cols: int) 
     unknown = sorted({n for n in names if n not in objects})
     if unknown:
         return f"the Full Grid names unknown objects: {', '.join(unknown[:5])}"
-    if "PlayerBody" in objects and names.count("PlayerBody") != 1:
-        return f"PlayerBody must appear exactly once on the Full Grid, it appears {names.count('PlayerBody')} times"
+    for body in player_body_keys(objects):
+        if names.count(body) != 1:
+            return f"{body} must appear exactly once on the Full Grid, it appears {names.count(body)} times"
     return ""
 
 
@@ -409,6 +411,10 @@ class TurnOrchestrator:
         before_objects = copy.deepcopy(self.session.current_objects)
         before_grid = copy.deepcopy(self.session.current_grid)
         prompt = call["prompt"]
+        note = getattr(self.session, "designer_note", "")
+        if note and note in (prompt or ""):
+            self.session.designer_note = ""  # the model has seen the live edit once
+        self._consume_notes(prompt)
         chain = call["chain"]
         response_text = call["response_text"]
         tick_info = call["tick_info"]
@@ -558,7 +564,7 @@ class TurnOrchestrator:
             # No top-level player_view (avoid duplication with simulator_response)
             "simulator_prompt": getattr(self, "_last_prompt_sent", ""),
             "simulator_response": getattr(self, "_last_response_text", ""),
-            "player_state": copy.deepcopy(self.session.current_states.get("PlayerBody", "")),
+            "player_state": copy.deepcopy(self.session.current_states.get(level_body_key(self.session.current_objects) or "PlayerBody", "")),
             "goal_index": getattr(self.session, "current_goal_index", None),
             "metadata": {
                 "captured_by": extra.get("captured_by", "unknown"),
@@ -726,6 +732,10 @@ class TurnOrchestrator:
             base_prompt = build_arrival_prompt(
                 level_data, carried, keys, intro, revisit, previous_level_id=previous_level_id,
             )
+        if getattr(s, "multiplayer_section", ""):
+            base_prompt += "\n\n" + s.multiplayer_section + "\n"
+        for note in getattr(s, "prompt_notes", None) or []:
+            base_prompt += "\n\n" + note + "\n"  # pending notes (catch-up, join, leave...) as on a tick
         self._last_prompt_sent = base_prompt
         client = self.arrival_client or self.llm_client
         model = "mock" if use_mock else (_model_of(client) if client is not None else None)
@@ -749,6 +759,7 @@ class TurnOrchestrator:
                 call_t0 = time.perf_counter()
                 try:
                     text = await generate_text(client, prompt, on_text=relay.feed if on_narration else None)
+                    self._consume_notes(prompt)  # the model has seen them once
                     call_ms = round((time.perf_counter() - call_t0) * 1000, 2)
                     self._log_llm_interaction(
                         prompt, text, command="(arrival)", model=model, kind="arrival",
@@ -803,6 +814,12 @@ class TurnOrchestrator:
             "error": problem, "response": text or "",
             "latency_ms": round((time.perf_counter() - t0) * 1000, 2),
         }
+
+    def _consume_notes(self, prompt: str) -> None:
+        """One-shot notes: those the model has just seen in this prompt are dropped."""
+        notes = getattr(self.session, "prompt_notes", None)
+        if notes:
+            self.session.prompt_notes = [n for n in notes if n not in (prompt or "")]
 
     def _get_mock_arrival_response(self, intro: str) -> str:
         """Mock arrival: the opening text as the Player View, no state changes."""

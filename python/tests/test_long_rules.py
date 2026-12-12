@@ -114,3 +114,10 @@ def test_player_guard_ignores_a_player_that_is_not_on_the_grid():
     assert not player_left_grid(_room(False, 1), _room(False, 0))
     assert not player_left_grid(_room(True, 1), _room(False, 0))
     assert not player_left_grid(CHESS, CHESS)
+
+
+def test_player_guard_follows_the_controlled_by_body_not_its_name():
+    def room(n):
+        return {"Objects": {"Floor": {}, "Ana": {"state": "ControlledBy: Player"}}, "Grid": [["Floor;Ana" if n else "Floor"]]}
+    assert player_left_grid(room(1), room(0))
+    assert not player_left_grid(room(1), room(1))

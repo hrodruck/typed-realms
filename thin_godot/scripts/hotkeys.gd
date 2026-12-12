@@ -97,15 +97,16 @@ static func next_target(current: Vector2i, player: Vector2i, delta: Vector2i, di
 	return Vector2i(clampi(base.x + delta.x, 0, dims.x - 1), clampi(base.y + delta.y, 0, dims.y - 1))
 
 
-## The player is any cell listing PlayerBody among its ";"-separated objects.
-static func find_player(grid: Array) -> Vector2i:
+## The player is the cell listing their body (found by ControlledBy; PlayerBody in older levels)
+## among its ";"-separated objects.
+static func find_player(grid: Array, body: String = "PlayerBody") -> Vector2i:
 	for y in grid.size():
 		if not (grid[y] is Array):
 			continue
 		var row: Array = grid[y]
 		for x in row.size():
 			for part in str(row[x]).split(";"):
-				if part.strip_edges() == "PlayerBody":
+				if part.strip_edges() == body:
 					return Vector2i(x, y)
 	return Vector2i(-1, -1)
 

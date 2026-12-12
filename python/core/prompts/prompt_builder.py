@@ -98,7 +98,7 @@ CHAIN_TICK_INSTRUCTION = (
     "This turn is one tick, and a tick is exactly one action. Resolve only the FIRST atomic action "
     "in the Command (one Move or one Interact, as the Rules define them), whatever the Rules say "
     "about several actions per turn; never add a tip about unused actions. When that action needs the player somewhere else first, such as next to an object, the first action is a Move toward it, and the original action goes under ### Next Actions. Every other creature "
-    "or mob takes at most one action during the tick. Under ### Next Actions put everything the Command still asks for after this tick, every remaining step in order, not just the next step. Leave it empty only when the Command is fully done. Leaving the room does not end them.\n\n"
+    "or mob takes at most one action during the tick. Under ### Next Actions put everything the Command still asks for after this tick, every remaining step in order, not just the next step. Repeat a step only while that player's last command asked for it and its goal is unmet, like forcing a door until it breaks; otherwise never list again a step this tick already did or tried. Leave it empty only when the Command is fully done. Leaving the room does not end them.\n\n"
 )
 
 NEXT_ACTIONS_SECTION = """### Next Actions
@@ -217,8 +217,10 @@ Return a **valid JSON object** (not markdown, not bullet points). Example format
   }},
   ...
 }}
-Each entry must have: z_index (higher = on top), in_grid (bool), state (current condition), and sprite_description (visual only — UPDATE if appearance changed!). State should be concise: what matters for play. Sprite description shows only the lasting visible look, never wounds, blood, injuries, death or corpses (a defeated creature looks knocked out); keep health, wounds and death in state. It shows only that object and what it holds or wears, never nearby objects or surroundings; a pose like 'crouched low' is fine. Description should NOT mention any game term like "hp". Use exact object name as key.
+Each entry must have: z_index (higher = on top), in_grid (bool), state (current condition), and sprite_description (visual only — UPDATE if appearance changed!). State should be concise: what matters for play. Sprite description shows only the lasting visible look, never wounds, blood, injuries, death or corpses (a defeated creature looks knocked out); keep health, wounds and death in state. A sprite description never names another object, even when the pose involves one: write 'crouched low, eyes shut', not 'crouched behind a crate'. Description should NOT mention any game term like "hp". Use exact object name as key.
 Only include objects that changed or need to be updated. Remember to update inventory when needed.
+To remove an object entirely (it no longer exists), give it the value null, e.g. "Goblin_3": null; it then leaves every Grid cell too.
+An object is a player's body when its state says ControlledBy that player.
 
 ### Grid Delta
 [JSON object with ONLY the cells whose content changed this turn. Use string keys in "row,col" format (0-based, e.g. "3,5" for row 3, column 5). Value is the new cell string using object names (e.g. "Floor;PlayerBody" or "Wall;Goblin_3"). 

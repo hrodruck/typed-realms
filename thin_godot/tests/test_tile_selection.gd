@@ -55,6 +55,13 @@ func _initialize() -> void:
 	main._insert_tile_reference(Vector2i(4, 8))
 	_check(main.input_buffer.text == "Row: 3, Column: 5 now Row: 8, Column: 4", "later clicks replace only the new coordinate: " + main.input_buffer.text)
 
+	# A click while the box is not focused writes after the text already there.
+	main.input_buffer.text = "I walk to"
+	main.input_buffer.set_caret_column(0)
+	main._place_caret_for_click_insert()
+	main._insert_tile_reference(Vector2i(2, 7))
+	_check(main.input_buffer.text == "I walk to Row: 7, Column: 2", "unfocused click inserts at the end: " + main.input_buffer.text)
+
 	# Placeholder: the opening tick keeps the instruction; later ticks show the queue or "I wait".
 	var opening := {"turn_number": 1, "live_clock": true, "chain_tick": 0, "pending_actions": ""}
 	_check(main._prompt_placeholder_for(opening) == "Type your action when ready... (press Enter to send)", "first tick keeps the instruction")

@@ -9,6 +9,7 @@ This is the heart of Phase 2. It manages:
 """
 
 import copy
+import time
 from typing import Any, Dict, List, Optional
 
 from ..levels import LevelRepository
@@ -20,6 +21,26 @@ from ..prompts import build_turn_prompt_v2
 from ..prompts.prompt_builder import build_arrival_prompt
 from .tick_chain import recompute_enabled
 
+
+
+ROOM_GAP_NOTE_SEC = 30.0
+ROOM_GAP_NOTE_PREFIX = "No player was in this room for"
+
+
+def is_room_gap_note(note: Any) -> bool:
+    return str(note or "").startswith(ROOM_GAP_NOTE_PREFIX)
+
+
+def room_gap_note(seconds: float) -> str:
+    """The catch-up note for a room no player was in (it did not tick meanwhile)."""
+    if seconds < 90:
+        span = f"about {int(round(seconds))} seconds"
+    elif seconds < 5400:
+        span = f"about {int(round(seconds / 60))} minutes"
+    else:
+        span = f"about {seconds / 3600:.1f} hours"
+    return (f"{ROOM_GAP_NOTE_PREFIX} {span}. Before anything else, apply what that much time "
+            "would change here, and mention it briefly in the Player View.")
 
 class GameSession:
     """Represents one active game run/session."""
@@ -61,6 +82,13 @@ class GameSession:
 
         # Session-scoped overlay: editor/library levels registered by the thin client.
         self._registered_levels: Dict[str, Dict[str, Any]] = {}
+
+        # One-shot note about a live scene edit, added to the next turn prompt (see core.api.live_edit).
+        self.designer_note: str = ""
+        # Multiplayer (set by the API, see core.api.multiplayer): the engine's multiplayer prompt
+        # section ("" with one player), and one-shot notes such as a player joining.
+        self.multiplayer_section: str = ""
+        self.prompt_notes: List[str] = []
 
     # ------------------------------------------------------------------
     # Level Loading & Reset
@@ -230,6 +258,7 @@ class GameSession:
         if not self.current_level_name:
             return
         self._saved_room_states[self.current_level_name] = {
+            "left_at": time.time(),  # the room is frozen while no player is in it
             "objects": copy.deepcopy(self.current_objects),
             "grid": copy.deepcopy(self.current_grid),
             "behaviors": copy.deepcopy(self.current_behaviors),
@@ -275,6 +304,10 @@ class GameSession:
         else:
             self._set_prompt_program(self._resolve_level_template(level_name))
         self.current_level_name = level_name
+        gap = time.time() - float(saved.get("left_at") or time.time())
+        if gap >= ROOM_GAP_NOTE_SEC:
+            # Catch-up: the first tick back in the room lets the time that passed take effect.
+            self.prompt_notes.append(room_gap_note(gap))
         print(f"GameSession: Restored previous state for returning to '{level_name}'")
         return True
 
@@ -422,8 +455,27 @@ class GameSession:
     def build_turn_prompt(self, player_input: str, chain: bool = False) -> str:
         level_data = self._build_level_data_for_prompt()
         if prompt_as_code_enabled():
-            return build_turn_prompt_pac(level_data, player_input, chain=chain)
-        return build_turn_prompt_v2(level_data, player_input, chain=chain)
+            prompt = build_turn_prompt_pac(level_data, player_input, chain=chain)
+        else:
+            prompt = build_turn_prompt_v2(level_data, player_input, chain=chain)
+        return self._order_for_cache(prompt)
+
+    def _order_for_cache(self, prompt: str) -> str:
+        """Stable parts first, for the provider's prefix cache: the multiplayer rules and the designer
+        note go before Data (they change rarely); the notes go after the grid, just before the
+        Command; RandomData stays last."""
+        stable = "".join("\n" + part + "\n" for part in (self.multiplayer_section, self.designer_note) if part)
+        notes = "".join(note + "\n" for note in self.prompt_notes if note)
+        data_at = prompt.find("\nData:\n")
+        command_at = prompt.find("\n- Command: ")
+        if data_at < 0 or command_at < data_at:
+            # Unknown layout (e.g. another builder): append as before.
+            return prompt + "".join("\n\n" + p + "\n" for p in
+                                    [self.multiplayer_section, *self.prompt_notes, self.designer_note] if p)
+        head, data, tail = prompt[:data_at], prompt[data_at:command_at], prompt[command_at:]
+        if notes:
+            data += "\n- Notes:\n" + notes.rstrip("\n")
+        return head + ("\n" + stable if stable else "") + data + tail
 
     def _set_prompt_program(self, level_data: Optional[Dict[str, Any]]) -> None:
         """Store Glossary and RuleContracts. Missing keys clear them."""
@@ -517,6 +569,34 @@ class GameSession:
         if not self.current_grid or len(self.current_grid) == 0 or not self.current_objects:
             print("GameSession: Warning - applied level data looks incomplete (empty grid or no objects). "
                   "This may have come from a custom level edit.")
+
+    def apply_live_patch(self, patch: Any, note: str = "") -> None:
+        """Apply a live scene edit (core.api.live_edit.compute_live_patch) without resetting the room.
+
+        The caller validates and moderates first. The room's overlay template gets the same
+        design changes, so later visits see them too.
+        """
+        self.current_behaviors = copy.deepcopy(patch.behaviors)
+        self.current_objects = copy.deepcopy(patch.objects)
+        self.current_states = copy.deepcopy(patch.states)
+        self.current_grid = copy.deepcopy(patch.grid)
+        self._initial_behaviors = copy.deepcopy(patch.template.get("Behaviors") or {})
+        if patch.player_instructions is not None:
+            self._level_player_instructions = patch.player_instructions
+        if patch.initial_message is not None:
+            self._level_initial_message = patch.initial_message
+            if self.current_level_name:
+                self._initial_message_cache[self.current_level_name] = patch.initial_message
+        if patch.entrypoint is not None:
+            self._level_entrypoint = patch.entrypoint
+        if "Glossary" in patch.program:
+            self._prompt_glossary = copy.deepcopy(patch.program["Glossary"])
+        if "RuleContracts" in patch.program:
+            self._prompt_contracts = copy.deepcopy(patch.program["RuleContracts"])
+        if self.current_level_name:
+            self.register_level(self.current_level_name, patch.template, trigger="live_edit")
+        if note:
+            self.designer_note = note
 
     def program_identity(self) -> tuple[str, str]:
         """Hash of the normalized turn program and of the glossary."""

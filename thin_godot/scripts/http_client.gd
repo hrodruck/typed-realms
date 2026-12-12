@@ -47,6 +47,14 @@ signal session_resumed()
 signal narration_streamed(text: String)
 ## Answer to check_saved_session(): whether a saved run can be continued (main screen button).
 signal saved_session_checked(available: bool)
+## Playing together: a polled /state (multiplayer), the run disappearing, a saved display name.
+signal poll_received(state: Dictionary)
+## Server push: a tick started playing (the next state follows on poll_received).
+signal world_moving()
+## Server push: the Player View of a tick another player triggered, as the model writes it.
+signal narration_pushed(text: String)
+signal session_gone(message: String)
+signal member_name_saved(name: String)
 
 const LevelData := preload("res://scripts/level_data.gd")
 const DebugLog := preload("res://scripts/debug_log.gd")
@@ -90,7 +98,7 @@ const PROD_BACKEND_URL := "https://prompt-warrior-2.onrender.com"
 ## Web builds served from a path containing DEV_PATH_MARKER (e.g. www.rodmel.me/godot-dev/) talk to the
 ## dev server, which deploys the develop branch. Everything else uses PROD_BACKEND_URL.
 const DEV_BACKEND_URL := "https://prompt-warrior-dev.onrender.com"
-const DEV_PATH_MARKER := "/godot-dev/"
+const DEV_PATH_MARKER := "/godot-dev"  # a path segment: /godot-dev or /godot-dev/... (not /godot-development)
 const GAME_CLIENT_TOKEN := "WihoQgMVg62zmfgzgdBByu6J2guObop3LuYY3Llfb0wUlB3KC0BXCoXWEK0dQQbMnEoGlDob0SR"
 
 ## Shown when the server refuses for the day (HTTP 429). The client never shows budget or quota figures.
@@ -101,6 +109,10 @@ const SPRITE_LIMIT_MESSAGE := "New sprites can't be drawn right now. Try again t
 @export var game_client_token: String = GAME_CLIENT_TOKEN
 
 var session_id: String = ""
+## This player's id in the session (X-Member-Id). "" means the host of an older run.
+var member_id: String = ""
+var _poll_http: HTTPRequest
+var _poll_busy := false
 static var _session_file: String = SESSION_FILE
 var _pending_starting_level: String = ""
 var _pending_play_from_level: String = ""
@@ -113,6 +125,8 @@ var _pending_request_type: String = ""  # game channel correlation
 var _cheat_pending_type: String = ""
 var _tools_pending_type: String = ""
 var _turn_in_flight := false
+## The last successful /level/apply answer ({"mode": "live" | "replace", "applied", "conflicts", "state", ...}).
+var last_apply_result: Dictionary = {}
 var _game_http_busy := false
 var _tools_http_busy := false
 var _game_queue: Array = []  # {type, method, endpoint, body}
@@ -138,7 +152,15 @@ func _served_from_dev_path() -> bool:
 	if not OS.has_feature("web"):
 		return false
 	var path = JavaScriptBridge.eval("window.location.pathname", true)
-	return typeof(path) == TYPE_STRING and DEV_PATH_MARKER in path
+	return typeof(path) == TYPE_STRING and is_dev_path(path)
+
+
+## Whether a URL path is under the dev client, with or without the trailing slash. Pure, for tests.
+static func is_dev_path(path: String) -> bool:
+	for seg in path.split("/"):
+		if seg == DEV_PATH_MARKER.trim_prefix("/"):
+			return true
+	return false
 
 func _ready() -> void:
 	var godot_env := OS.get_environment("GODOT_ENV")
@@ -169,6 +191,12 @@ func _ready() -> void:
 	add_child(_assistant_http)
 	_assistant_http.request_completed.connect(_on_assistant_request_completed)
 
+	# Own channel for multiplayer polling, so it never waits behind (or delays) a turn.
+	_poll_http = HTTPRequest.new()
+	_poll_http.timeout = TOOLS_TIMEOUT_SEC
+	add_child(_poll_http)
+	_poll_http.request_completed.connect(_on_poll_completed)
+
 
 # ------------------------------------------------------------------
 # Public API used by the UI layer
@@ -183,14 +211,18 @@ func is_turn_busy() -> bool:
 
 func create_and_start_session(starting_level: String = "") -> void:
 	"""Creates a session, syncs the local level library, then starts the run."""
+	close_socket()
 	_run_ended = false
 	DebugLog.clear()  # the debug log is per run
 	_resume_pending_id = ""  # the player chose a new run; ignore a resume still in flight
-	# A new adventure replaces the saved run.
-	var old_id := saved_session_id()
+	# A new adventure replaces the saved run. A guest in a shared session leaves it (the others
+	# get the normal leave note) and starts their own session.
+	var old_id := session_id if not session_id.is_empty() else saved_session_id()
 	if not old_id.is_empty():
 		_close_on_server(old_id)
 		save_session_id("")
+	session_id = ""
+	member_id = ""
 	_pending_starting_level = starting_level.strip_edges()
 	save_session_realm(_pending_starting_level)
 	_enqueue_game_request("create", HTTPClient.METHOD_POST, "/sessions", {})
@@ -218,7 +250,7 @@ func ask_assistant(message: String, level: Dictionary, history: Array = []) -> v
 		assistant_failed.emit("No active session.", false)
 		return
 	var url := backend_url + "/sessions/%s/assistant" % session_id
-	var headers: PackedStringArray = ["X-Game-Token: " + game_client_token, PROTOCOL_HEADER, "Content-Type: application/json"]
+	var headers: PackedStringArray = ["X-Game-Token: " + game_client_token, PROTOCOL_HEADER, _member_header(), "Content-Type: application/json"]
 	# The current library, so the assistant edits other levels of the dungeon from their latest versions.
 	var body := JSON.stringify({"message": message, "level": level, "history": history, "levels": LevelLibrary.export_for_sync()})
 	var err := _assistant_http.request(url, headers, HTTPClient.METHOD_POST, body)
@@ -303,7 +335,7 @@ func _one_shot_request(endpoint: String, method: int, body: Dictionary, timeout:
 			on_done.call(result, code, raw.get_string_from_utf8()),
 		CONNECT_ONE_SHOT
 	)
-	var headers: PackedStringArray = ["X-Game-Token: " + game_client_token, PROTOCOL_HEADER, "Content-Type: application/json"]
+	var headers: PackedStringArray = ["X-Game-Token: " + game_client_token, PROTOCOL_HEADER, _member_header(), "Content-Type: application/json"]
 	var payload := "" if method == HTTPClient.METHOD_GET else JSON.stringify(body)
 	var err := req.request(backend_url + endpoint, headers, method, payload)
 	if err != OK:
@@ -396,7 +428,7 @@ func _start_narration_stream(request_id: String) -> void:
 		_narration_stream.text_received.connect(func(t: String) -> void:
 			if _turn_in_flight:
 				narration_streamed.emit(t))
-	var headers: PackedStringArray = ["X-Game-Token: " + game_client_token, PROTOCOL_HEADER]
+	var headers: PackedStringArray = ["X-Game-Token: " + game_client_token, PROTOCOL_HEADER, _member_header()]
 	_narration_stream.start(backend_url, session_id, request_id, headers)
 
 
@@ -510,7 +542,7 @@ func fetch_sprite(sprite_url: String, object_name: String, size: int) -> void:
 		_on_sprite_request_completed.bind(object_name, size, req),
 		CONNECT_ONE_SHOT
 	)
-	var headers := ["X-Game-Token: " + game_client_token, PROTOCOL_HEADER]
+	var headers := ["X-Game-Token: " + game_client_token, PROTOCOL_HEADER, _member_header()]
 	var err := req.request(full_url, headers, HTTPClient.METHOD_GET)
 	if err != OK:
 		_pending_sprites.erase(key)
@@ -552,7 +584,7 @@ func _pump_game_queue() -> void:
 	var body: Dictionary = item.get("body", {})
 
 	var url = backend_url + endpoint
-	var headers: PackedStringArray = ["X-Game-Token: " + game_client_token, PROTOCOL_HEADER]
+	var headers: PackedStringArray = ["X-Game-Token: " + game_client_token, PROTOCOL_HEADER, _member_header()]
 	var err: Error = OK
 
 	_game_http_busy = true
@@ -601,7 +633,7 @@ func _pump_tools_queue() -> void:
 	var endpoint: String = str(item.get("endpoint", ""))
 	var body: Dictionary = item.get("body", {})
 	var url = backend_url + endpoint
-	var headers: PackedStringArray = ["X-Game-Token: " + game_client_token, PROTOCOL_HEADER]
+	var headers: PackedStringArray = ["X-Game-Token: " + game_client_token, PROTOCOL_HEADER, _member_header()]
 	var err: Error = OK
 	var silent: bool = _tools_pending_type == "chain_hold"
 	_tools_http_busy = true
@@ -650,7 +682,7 @@ func _clear_turn_thinking_if_needed(completed_type: String) -> void:
 
 func _cheat_send_get(endpoint: String) -> void:
 	var url = backend_url + endpoint
-	var headers := ["X-Game-Token: " + game_client_token, PROTOCOL_HEADER]
+	var headers := ["X-Game-Token: " + game_client_token, PROTOCOL_HEADER, _member_header()]
 	var err := _cheat_http.request(url, headers, HTTPClient.METHOD_GET)
 	if err != OK:
 		_on_cheat_request_failed(err)
@@ -658,7 +690,7 @@ func _cheat_send_get(endpoint: String) -> void:
 
 func _cheat_send_post(endpoint: String, body: Dictionary) -> void:
 	var url = backend_url + endpoint
-	var headers := ["Content-Type: application/json", "X-Game-Token: " + game_client_token, PROTOCOL_HEADER]
+	var headers := ["Content-Type: application/json", "X-Game-Token: " + game_client_token, PROTOCOL_HEADER, _member_header()]
 	var json_body = JSON.stringify(body)
 	var err := _cheat_http.request(url, headers, HTTPClient.METHOD_POST, json_body)
 	if err != OK:
@@ -667,7 +699,7 @@ func _cheat_send_post(endpoint: String, body: Dictionary) -> void:
 
 func _cheat_send_put(endpoint: String, body: Dictionary) -> void:
 	var url = backend_url + endpoint
-	var headers := ["Content-Type: application/json", "X-Game-Token: " + game_client_token, PROTOCOL_HEADER]
+	var headers := ["Content-Type: application/json", "X-Game-Token: " + game_client_token, PROTOCOL_HEADER, _member_header()]
 	var json_body = JSON.stringify(body)
 	var err := _cheat_http.request(url, headers, HTTPClient.METHOD_PUT, json_body)
 	if err != OK:
@@ -817,9 +849,34 @@ func _on_request_completed(result: int, response_code: int, headers: PackedStrin
 		error_occurred.emit(friendly_http_error(response_code, "The server's answer could not be read.") if response_code >= 400 else "The server's answer could not be read. Try again.")
 		return
 
+	if req_type == "join":
+		_pending_request_type = ""
+		_finish_game_request(req_type)
+		if response_code == 200 and json is Dictionary and json.has("member_id"):
+			member_id = str(json["member_id"])
+			save_session_id(session_id)
+			save_member_id(member_id)
+			_update_heartbeat()
+			session_resumed.emit()
+			var joined_state = json.get("state", {})
+			if joined_state is Dictionary:
+				DebugLog.take_from_state(joined_state)
+				state_received.emit(joined_state)
+		else:
+			session_id = ""
+			member_id = ""
+			var join_detail := "Could not join that game (HTTP %d)." % response_code
+			if json is Dictionary and json.has("detail"):
+				join_detail = str(json["detail"])
+			error_occurred.emit(join_detail)
+		return
+
 	if req_type == "create" and json is Dictionary and json.has("session_id"):
 		session_id = json["session_id"]
+		member_id = str(json.get("member_id", ""))
 		save_session_id(session_id)
+		save_member_id(member_id)
+		_update_heartbeat()
 		_pending_request_type = ""
 		_game_http_busy = false
 		var library := LevelLibrary.export_for_sync()
@@ -862,9 +919,10 @@ func _on_request_completed(result: int, response_code: int, headers: PackedStrin
 
 	if req_type == "level_apply":
 		if response_code == 200:
+			last_apply_result = json if json is Dictionary else {}
 			level_applied.emit()
 			return
-		if response_code == 400 or response_code == 422:
+		if response_code == 400 or response_code == 409 or response_code == 422:
 			var detail := "Validation failed."
 			if json is Dictionary:
 				detail = str(json.get("detail", json.get("error", "Validation failed.")))
@@ -936,7 +994,127 @@ static func save_session_id(id: String) -> void:
 	cfg.set_value("session", "id", id)
 	if id.is_empty():
 		cfg.set_value("session", "realm", "")
+		cfg.set_value("session", "member", "")
 	cfg.save(_session_file)
+
+
+static func save_member_id(id: String) -> void:
+	var cfg := ConfigFile.new()
+	cfg.load(_session_file)
+	cfg.set_value("session", "member", id)
+	cfg.save(_session_file)
+
+
+## The name this player last used in a shared game (offered again in the join dialog).
+static func save_player_name(player_name: String) -> void:
+	var cfg := ConfigFile.new()
+	cfg.load(_session_file)
+	cfg.set_value("player", "name", player_name)
+	cfg.save(_session_file)
+
+
+static func saved_player_name() -> String:
+	var cfg := ConfigFile.new()
+	if cfg.load(_session_file) != OK:
+		return ""
+	return str(cfg.get_value("player", "name", ""))
+
+
+static func saved_member_id() -> String:
+	var cfg := ConfigFile.new()
+	if cfg.load(_session_file) != OK:
+		return ""
+	return str(cfg.get_value("session", "member", ""))
+
+
+## Web only: a small JavaScript heartbeat tells the server this tab is still open, also while
+## the tab is hidden (the engine's loop stops then, browser timers keep running, slower). The
+## server plays background and multiplayer ticks only while a tab is around.
+const HEARTBEAT_MS := 5000
+
+
+func _update_heartbeat() -> void:
+	if not OS.has_feature("web"):
+		return
+	var url := "" if session_id.is_empty() else backend_url + "/sessions/%s/presence" % session_id
+	var cfg := JSON.stringify({"url": url, "token": game_client_token, "member": member_id, "protocol": PROTOCOL_HEADER.get_slice(": ", 1)})
+	JavaScriptBridge.eval("""
+(function () {
+	window.__pwBeatCfg = %s;
+	if (window.__pwBeat) return;
+	window.__pwBeat = setInterval(function () {
+		var c = window.__pwBeatCfg;
+		if (!c || !c.url) return;
+		fetch(c.url, {cache: 'no-store', headers: {'X-Game-Token': c.token, 'X-Client-Protocol': c.protocol, 'X-Member-Id': c.member}}).catch(function () {});
+	}, %d);
+})();
+""" % [cfg, HEARTBEAT_MS], true)
+
+
+## Who this client is in the session. Empty means the host (single player, older runs).
+func _member_header() -> String:
+	return "X-Member-Id: " + member_id
+
+
+## Opens a friend's game from an invite link: joins as a new player, then behaves like Continue
+## (session_resumed, then state_received). Errors come back on error_occurred.
+func join_session(id: String, player_name: String) -> void:
+	close_socket()
+	_run_ended = false
+	DebugLog.clear()
+	_resume_pending_id = ""
+	var old_id := saved_session_id()
+	if not old_id.is_empty() and old_id != id:
+		_close_on_server(old_id)
+	# Back in the same game (tab closed and reopened): ask for the earlier seat and body.
+	var earlier_member := saved_member_id() if old_id == id else ""
+	session_id = id
+	member_id = ""
+	save_session_id("")
+	save_session_realm("")
+	_enqueue_game_request("join", HTTPClient.METHOD_POST, "/sessions/%s/join" % id, {"name": player_name, "member_id": earlier_member})
+
+
+## Saves this player's display name in the session (shown to the other player and the model).
+func set_member_name(player_name: String) -> void:
+	if session_id.is_empty():
+		return
+	_one_shot_request("/sessions/%s/name" % session_id, HTTPClient.METHOD_POST, {"name": player_name}, TOOLS_TIMEOUT_SEC,
+		func(result: int, code: int, text: String) -> void:
+			var json = JSON.parse_string(text)
+			if result == HTTPRequest.RESULT_SUCCESS and code == 200 and json is Dictionary:
+				member_name_saved.emit(str(json.get("name", player_name)))
+			else:
+				var detail := "Could not save the name."
+				if json is Dictionary and json.has("detail"):
+					detail = str(json["detail"])
+				error_occurred.emit(detail))
+
+
+## Playing together: reads /state on its own channel. Answers with poll_received, or
+## session_gone when the run no longer exists. Skips when a poll is still in flight.
+func poll_state() -> void:
+	if session_id.is_empty() or _poll_busy or _poll_http == null:
+		return
+	var headers: PackedStringArray = ["X-Game-Token: " + game_client_token, PROTOCOL_HEADER, _member_header()]
+	_poll_busy = true
+	if _poll_http.request(backend_url + "/sessions/%s/state" % session_id, headers, HTTPClient.METHOD_GET) != OK:
+		_poll_busy = false
+
+
+func _on_poll_completed(result: int, response_code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
+	_poll_busy = false
+	if result != HTTPRequest.RESULT_SUCCESS or session_id.is_empty():
+		return
+	if response_code == 404 or response_code == 403:
+		session_gone.emit("This game has ended: the host left or it expired." if response_code == 404 else "You are no longer a player in this game.")
+		return
+	if response_code != 200:
+		return
+	var json = JSON.parse_string(body.get_string_from_utf8())
+	if json is Dictionary:
+		DebugLog.take_from_state(json)  # server-played and merged ticks reach the debug panel too
+		poll_received.emit(json)
 
 
 ## The realm (starting entrypoint) the saved run began in; the start card offers Continue only
@@ -969,6 +1147,7 @@ func check_saved_session() -> void:
 	if id.is_empty():
 		saved_session_checked.emit(false)
 		return
+	member_id = saved_member_id()
 	_enqueue_game_request("resume_check", HTTPClient.METHOD_GET, "/sessions/%s/state" % id, {})
 
 
@@ -988,13 +1167,16 @@ func _on_resume_check_completed(result: int, response_code: int, text: String) -
 
 ## The player left the run (main menu, quit): forget it here and tell the server it can drop it.
 func leave_session() -> void:
+	close_socket()
 	var id := session_id if not session_id.is_empty() else saved_session_id()
 	session_id = ""
 	_run_ended = false
 	_resume_pending_id = ""
 	save_session_id("")
 	if not id.is_empty():
-		_close_on_server(id)
+		_close_on_server(id)  # a guest's close only leaves; the host's game goes on
+	member_id = ""
+	_update_heartbeat()
 
 
 func _close_on_server(id: String) -> void:
@@ -1016,8 +1198,10 @@ func resume_saved_session() -> bool:
 	if id.is_empty():
 		return false
 	session_id = id
+	member_id = saved_member_id()
 	_run_ended = false
 	_resume_pending_id = id
+	_update_heartbeat()
 	_enqueue_game_request("resume", HTTPClient.METHOD_GET, "/sessions/%s/state" % id, {})
 	return true
 
@@ -1115,3 +1299,107 @@ static func friendly_http_error(code: int, what: String) -> String:
 
 func _log_failure(what: String, result: int, code: int, body_text: String) -> void:
 	push_warning("[http] %s failed: result=%d http=%d body=%s" % [what, result, code, body_text.substr(0, 500)])
+
+
+
+# ---------------------------------------------------------------- server push (WebSocket)
+# Story, state, clock and status arrive as soon as they change (emitted on poll_received, the
+# same path polling used). Polling is only the fallback when the socket cannot connect. The
+# server sends the full state on every (re)connect, so a reconnect is also a resync.
+
+const SOCKET_PING_SEC := 5.0
+const SOCKET_FAILS_BEFORE_POLLING := 2
+var _ws: WebSocketPeer = null
+var _ws_session := ""
+var _ws_open := false
+var _ws_fails := 0
+var _ws_retry_at := 0.0
+var _ws_ping_at := 0.0
+
+
+func socket_connected() -> bool:
+	return _ws_open
+
+
+## Polling is needed: no open socket and it failed to connect (again).
+func socket_failed() -> bool:
+	return not _ws_open and _ws_fails >= SOCKET_FAILS_BEFORE_POLLING
+
+
+static func socket_url(base_url: String, sid: String) -> String:
+	return base_url.replace("https://", "wss://").replace("http://", "ws://").trim_suffix("/") + "/sessions/%s/ws" % sid
+
+
+func ensure_socket() -> void:
+	if session_id.is_empty():
+		return
+	if _ws != null and _ws_session == session_id:
+		return
+	if Time.get_ticks_msec() / 1000.0 < _ws_retry_at:
+		return
+	close_socket()
+	_ws = WebSocketPeer.new()
+	if _ws.connect_to_url(socket_url(backend_url, session_id)) != OK:
+		_ws = null
+		_socket_attempt_failed()
+		return
+	_ws_session = session_id
+
+
+func close_socket() -> void:
+	if _ws != null:
+		_ws.close()
+	_ws = null
+	_ws_open = false
+	_ws_session = ""
+
+
+## Asks the server for the current state now (tab focus). False when no socket is open.
+func socket_resync() -> bool:
+	if not _ws_open or _ws == null:
+		return false
+	_ws.send_text(JSON.stringify({"type": "resync"}))
+	return true
+
+
+func _socket_attempt_failed() -> void:
+	_ws_fails += 1
+	_ws_retry_at = Time.get_ticks_msec() / 1000.0 + minf(30.0, pow(2.0, _ws_fails))
+
+
+func _process(_delta: float) -> void:
+	if _ws == null:
+		return
+	_ws.poll()
+	var now := Time.get_ticks_msec() / 1000.0
+	match _ws.get_ready_state():
+		WebSocketPeer.STATE_OPEN:
+			if not _ws_open:
+				_ws_open = true
+				_ws.send_text(JSON.stringify({"token": game_client_token, "member_id": member_id}))
+				_ws_ping_at = now + SOCKET_PING_SEC
+			while _ws != null and _ws.get_available_packet_count() > 0:
+				_ws_fails = 0
+				var msg = JSON.parse_string(_ws.get_packet().get_string_from_utf8())
+				if not (msg is Dictionary):
+					continue
+				var kind := str(msg.get("type", ""))
+				if kind == "state" and msg.get("state") is Dictionary and _ws_session == session_id:
+					poll_received.emit(msg["state"])
+				elif kind == "moving":
+					world_moving.emit()
+				elif kind == "narration" and _ws_session == session_id:
+					narration_pushed.emit(str(msg.get("text", "")))
+			if _ws != null and now >= _ws_ping_at:
+				_ws.send_text(JSON.stringify({"type": "ping"}))
+				_ws_ping_at = now + SOCKET_PING_SEC
+		WebSocketPeer.STATE_CLOSED:
+			var was_open := _ws_open
+			var code := _ws.get_close_code()
+			_ws = null
+			_ws_open = false
+			_ws_session = ""
+			if was_open and code < 4000:
+				_ws_retry_at = now + 1.0  # dropped (e.g. a deploy): reconnect soon; the server resends the state
+			else:
+				_socket_attempt_failed()  # never opened, or refused: back off; polling covers meanwhile

@@ -101,7 +101,10 @@ def test_chain_prompt_only_differs_in_chain_mode():
     ) in chained
     assert (
         "Under ### Next Actions put everything the Command still asks for after this tick, "
-        "every remaining step in order, not just the next step. Leave it empty only when the "
+        "every remaining step in order, not just the next step. Repeat a step only while that "
+        "player's last command asked for it and its goal is unmet, like forcing a door until it "
+        "breaks; otherwise never list again a step this tick already did or tried. Leave it empty "
+        "only when the "
         "Command is fully done. Leaving the room does not end them."
     ) in chained
     assert "the rest no longer makes sense" not in chained
@@ -623,7 +626,7 @@ async def test_background_chain_plays_on_and_client_catches_up(monkeypatch):
 
         back = (await client.post(f"/sessions/{sid}/command",
                                   json={"command": "x", "continue_chain": True})).json()
-        assert [t["narrative"] for t in back["missed_ticks"]] == ["Tick two."]
+        assert back["missed_ticks"] == []  # no catch-up replay: the latest state comes at once
         assert back["narrative"] == "Tick three." and back["pending_actions"] == ""
         assert back["turn_number"] == s1["turn_number"] + 2 and len(router.prompts) == 3
         assert sid not in main_module._chain_missed
@@ -664,7 +667,7 @@ async def test_background_chain_pause_stop_and_replace(monkeypatch):
         await client.post(f"/sessions/{sid}/command", json={"command": "b", "background_chain": True})
         await _until(lambda: len(main_module._chain_missed.get(sid, [])) == 1)
         s4 = (await client.post(f"/sessions/{sid}/command", json={"command": "else"})).json()
-        assert [t["narrative"] for t in s4["missed_ticks"]] == ["B2."]
+        assert s4["missed_ticks"] == []
         assert s4["narrative"] == "Else." and s4["pending_actions"] == "" and len(router.prompts) == 5
 
 

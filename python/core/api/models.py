@@ -4,7 +4,7 @@ These define the stable surface exposed to the thin client.
 No internal engine details leak through here.
 """
 
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Literal, Optional
 from pydantic import BaseModel, Field
 
 
@@ -34,6 +34,8 @@ class SessionCreateResponse(BaseModel):
     """Response when creating a new game session."""
     session_id: str
     message: str = "Session created. Call /start next."
+    # The host's member id (send it as X-Member-Id); see core.api.multiplayer.
+    member_id: str = ""
 
 
 class RenderState(BaseModel):
@@ -91,6 +93,25 @@ class RenderState(BaseModel):
 
     # Internal/debug only — thin client should ignore these for display
     level_name: Optional[str] = None
+    # Bumped on every played tick and every scene edit / on every scene edit (live or replace).
+    world_version: int = 0
+    edit_version: int = 0
+    # Multiplayer (core.api.multiplayer). members: [{name, body, host}]; pending: names with a
+    # command waiting for the next tick; you: the requesting member; queued: this command waits
+    # for the other players (waiting_for); last_edit: {by, summary, edit_version}.
+    multiplayer: bool = False
+    members: List[Dict[str, Any]] = Field(default_factory=list)
+    pending: List[str] = Field(default_factory=list)
+    you: Optional[Dict[str, Any]] = None
+    queued: bool = False
+    waiting_for: List[str] = Field(default_factory=list)
+    last_edit: Optional[Dict[str, Any]] = None
+    # Multiplayer shared clock: when the server plays the next tick (epoch ms, 0 = none armed) and
+    # the server's time when this state was made, so every client counts down to the same moment.
+    tick_deadline_ms: int = 0
+    server_time_ms: int = 0
+    # Playing together: this player's own line of the model's Next Actions (the command box hint).
+    suggestion: str = ""
     render_state_version: str = "0.9-phase3"
 
 
@@ -136,6 +157,9 @@ class LevelSnapshotResponse(BaseModel):
     EachVisit: Optional[Dict[str, Any]] = None
     # Art direction for sprites generated in this scene. Not part of the sprite cache key.
     SpriteStyle: Optional[str] = None
+    # Live edit: send base_id back with level/apply mode "live" (see core.api.live_edit).
+    base_id: Optional[str] = None
+    edit_version: Optional[int] = None
 
 
 class LevelApplyRequest(BaseModel):
@@ -163,6 +187,11 @@ class LevelApplyRequest(BaseModel):
     EachVisit: Optional[Dict[str, Any]] = None
     # Art direction for sprites generated in this scene. Not part of the sprite cache key.
     SpriteStyle: Optional[str] = None
+    # "live": merge the edit into the running room (needs base_id from level-snapshot).
+    # "replace": the old behavior, the edited level replaces the room.
+    mode: Literal["replace", "live"] = "replace"
+    base_id: str = Field(default="", max_length=64)
+    edit_version: Optional[int] = None
 
 
 class LevelCatalogEntry(BaseModel):

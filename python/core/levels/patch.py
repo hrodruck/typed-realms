@@ -31,6 +31,7 @@ from pydantic import ValidationError
 
 from core.api.behaviors_moderation import ModerationResult, moderate_behaviors
 from core.api.behaviors_validation import BehaviorsValidationError, validate_behaviors_dict
+from core.domain.players import level_body_key
 from core.llm.usage import LLMUsage
 from core.api.level_validation import (
     MAX_GRID_SIZE,
@@ -268,19 +269,20 @@ def check_grid_references(level: Dict[str, Any]) -> None:
 
 
 def _player_is_on_grid_object(level: Dict[str, Any]) -> bool:
-    """False when PlayerBody is declared with ``in_grid: false`` (e.g. 03_chess keeps it off the grid)."""
+    """False when the player's body is declared with ``in_grid: false`` (e.g. 03_chess keeps it off the grid)."""
     objects = level.get("Objects")
-    player = objects.get("PlayerBody") if isinstance(objects, dict) else None
+    player = objects.get(level_body_key(objects)) if isinstance(objects, dict) else None
     return not (isinstance(player, dict) and player.get("in_grid") is False)
 
 
 def _player_cell_count(level: Dict[str, Any]) -> int:
+    body = level_body_key(level.get("Objects")) or "PlayerBody"
     return sum(
         1
         for row in (level.get("Grid") or [])
         if isinstance(row, list)
         for cell in row
-        if isinstance(cell, str) and "PlayerBody" in split_cell(cell)
+        if isinstance(cell, str) and body in split_cell(cell)
     )
 
 

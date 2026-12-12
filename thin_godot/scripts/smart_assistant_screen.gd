@@ -31,6 +31,10 @@ enum Pending { NONE, SNAPSHOT, LOAD, DOWNLOAD, APPLY }
 
 var backend
 var _level: Dictionary = {}  # the working level (normalized; level_name included)
+## Set when the working level came from the room being played (Load Current): {"base_id",
+## "edit_version", "level_name"}. Applying it then merges into the room instead of replacing it.
+var _live_base: Dictionary = {}
+var _next_live_base: Dictionary = {}
 var _busy := false
 var _pending := Pending.NONE
 var _pending_level: Dictionary = {}
@@ -489,6 +493,10 @@ func _on_level_snapshot_received(data: Dictionary) -> void:
 		return
 	_pending = Pending.NONE
 	_set_busy(false)
+	_next_live_base = {}
+	if str(data.get("base_id", "")) != "":
+		_next_live_base = {"base_id": str(data["base_id"]), "edit_version": data.get("edit_version", null),
+			"level_name": str(data.get("level_name", ""))}
 	_begin_validation(LevelData.normalize_level_dict(data), Pending.LOAD)
 
 
@@ -594,6 +602,8 @@ func _on_level_validate_approved() -> void:
 	_pending_level = {}
 	_set_busy(false)
 	if action == Pending.LOAD:
+		_live_base = _next_live_base  # empty for a library, template or uploaded copy
+		_next_live_base = {}
 		set_level(data)
 	else:
 		_trigger_download(data)
@@ -827,17 +837,31 @@ func _on_apply_pressed() -> void:
 		return
 	_pending = Pending.APPLY
 	_pending_level = data
+	var to_apply := live_apply_payload(data, _live_base)
 	# Retry only re-sends the apply: the library version is already saved.
 	_remember_request(func() -> void:
 		_pending = Pending.APPLY
 		_pending_level = data
 		_set_busy(true, "Applying level to the room (validating behaviors + moderation)...")
-		backend.apply_level(data))
+		backend.apply_level(to_apply))
 	var note := "Applying level to the room (validating behaviors + moderation)..."
 	if not missing.is_empty():
 		note += " Warning: exit targets not in library: %s" % ", ".join(missing)
 	_set_busy(true, note)
-	backend.apply_level(data)
+	backend.apply_level(to_apply)
+
+
+## The apply body: a live edit (merged into the room) when the level came from the room being
+## played and keeps its name; otherwise the level as is (it replaces the room). Pure, for tests.
+static func live_apply_payload(data: Dictionary, live_base: Dictionary) -> Dictionary:
+	if live_base.is_empty() or str(data.get("level_name", "")).strip_edges() != str(live_base.get("level_name", "")):
+		return data
+	var out := data.duplicate(true)
+	out["mode"] = "live"
+	out["base_id"] = str(live_base.get("base_id", ""))
+	if live_base.get("edit_version", null) != null:
+		out["edit_version"] = int(live_base["edit_version"])
+	return out
 
 
 func _on_level_applied() -> void:
@@ -847,6 +871,10 @@ func _on_level_applied() -> void:
 	_pending = Pending.NONE
 	_pending_level = {}
 	_set_busy(false)
+	var result = backend.get("last_apply_result") if backend != null and "last_apply_result" in backend else {}
+	if result is Dictionary and str(result.get("mode", "")) == "live":
+		data["live_result"] = result  # the room keeps running; main applies the returned state
+		_live_base = {}  # used up: the next apply needs a fresh Load Current
 	level_saved.emit(data)
 	close()
 
