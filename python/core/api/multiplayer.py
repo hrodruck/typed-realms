@@ -15,8 +15,7 @@ from typing import Any, Dict, List, Optional
 from ..domain.players import CONTROLLED_RE, controlled_by, level_body_key  # noqa: F401 (re-exported)
 
 MAX_MEMBERS = int(os.getenv("MP_MAX_MEMBERS", "2"))
-# Seconds a pending command waits for the other players before the tick runs anyway, used only
-# when no typing window (the model's Reaction Window) is running, e.g. before the first tick.
+# Fallback seconds for the single-player live clock when the model gave no typing window.
 MERGE_WINDOW_SEC = float(os.getenv("MP_MERGE_WINDOW_SEC", "8"))
 NAME_MAX = 24
 HOST_DEFAULT_NAME = "Player 1"
@@ -216,7 +215,8 @@ def rename_note(old: str, new: str, old_body: str, old_inventory: str, body: str
     return (
         f"{old} is now called {new}. Rename their body and inventory to {new}. Remove {old_body} and "
         f"{old_inventory} entirely and create {body} and {inventory} in their place, with the same contents, "
-        f"the body's state saying ControlledBy: {new}."
+        f"the body's state saying ControlledBy: {new}. If they have a summoned object tagged "
+        f"'(summoned by {old})', change its tag to '(summoned by {new})' wherever it is."
     )
 
 

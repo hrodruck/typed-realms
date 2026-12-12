@@ -2956,7 +2956,10 @@ async def _mp_tick(session_id: str, requester: str | None, use_mock: bool, seq: 
                 # Commands sent while this tick played belong to the next tick: it plays at that deadline,
                 # or earlier once every connected player has a command (checked when a command arrives).
                 window = max(state.reaction_window_ms, 0) / 1000.0
-                _mp_arm(session_id, window if window > 0 else mp.MERGE_WINDOW_SEC)
+                if window > 0:
+                    _mp_arm(session_id, window)
+                elif entry.get("mp_pending"):
+                    _mp_arm(session_id, 0.0)  # no countdown: commands sent while this tick played go right away
                 _stamp_versions(state, entry)  # carries the new deadline
         finally:
             entry["mp_playing"] = False
@@ -3007,7 +3010,15 @@ async def _mp_command(session_id: str, entry: Dict[str, Any], body: CommandReque
             return _stamp_versions(out, entry, member)
         return await _mp_member_state(session_id, entry, member)
     if not playing and not _mp_armed(session_id):
-        _mp_arm(session_id, mp.MERGE_WINDOW_SEC)  # no typing window running (e.g. the first tick)
+        # No countdown is running (e.g. the first move, or a room with no typing window): play right away.
+        _ws_broadcast(session_id, {"type": "moving"})
+        state = await _mp_tick(session_id, member["member_id"], use_mock, seq=int(entry.get("mp_seq", 0)))
+        if state is not None:
+            earlier = _mp_inbox.get(session_id, {}).pop(member["member_id"], [])
+            out = state.model_copy(deep=True)
+            out.debug = _missed_debug(earlier) + list(out.debug or [])
+            return _stamp_versions(out, entry, member)
+        return await _mp_member_state(session_id, entry, member)
     state = await _mp_member_state(session_id, entry, member)
     state.queued = True
     _ws_push(session_id, skip=member["member_id"])  # the others see who they are waiting for
@@ -3089,8 +3100,8 @@ async def join_session(
             window = int(entry.get("last_reaction_window_ms", 0) or 0) / 1000.0
             if entry.get("sp_deadline"):
                 _mp_arm(session_id, max(left, 0.0))
-            else:
-                _mp_arm(session_id, window if window > 0 else mp.MERGE_WINDOW_SEC)
+            elif window > 0:
+                _mp_arm(session_id, window)
         try:
             if log_structured is not None:
                 log_structured("member_joined", session_id=session_id, members=len(entry["members"]))
