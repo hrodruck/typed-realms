@@ -15,6 +15,7 @@ import time
 from datetime import datetime, timezone
 
 from .session import GameSession
+from ..domain.players import level_body_key, player_body_keys
 from ..levels.layout import resets_on_visit
 from .player_debug import debug_call, player_debug_enabled
 from ..parser import ResponseParser
@@ -72,8 +73,9 @@ def full_grid_problem(grid: Any, objects: Dict[str, Any], rows: int, cols: int) 
     unknown = sorted({n for n in names if n not in objects})
     if unknown:
         return f"the Full Grid names unknown objects: {', '.join(unknown[:5])}"
-    if "PlayerBody" in objects and names.count("PlayerBody") != 1:
-        return f"PlayerBody must appear exactly once on the Full Grid, it appears {names.count('PlayerBody')} times"
+    for body in player_body_keys(objects):
+        if names.count(body) != 1:
+            return f"{body} must appear exactly once on the Full Grid, it appears {names.count(body)} times"
     return ""
 
 
@@ -562,7 +564,7 @@ class TurnOrchestrator:
             # No top-level player_view (avoid duplication with simulator_response)
             "simulator_prompt": getattr(self, "_last_prompt_sent", ""),
             "simulator_response": getattr(self, "_last_response_text", ""),
-            "player_state": copy.deepcopy(self.session.current_states.get("PlayerBody", "")),
+            "player_state": copy.deepcopy(self.session.current_states.get(level_body_key(self.session.current_objects) or "PlayerBody", "")),
             "goal_index": getattr(self.session, "current_goal_index", None),
             "metadata": {
                 "captured_by": extra.get("captured_by", "unknown"),

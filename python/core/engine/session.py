@@ -27,6 +27,10 @@ ROOM_GAP_NOTE_SEC = 30.0
 ROOM_GAP_NOTE_PREFIX = "No player was in this room for"
 
 
+def is_room_gap_note(note: Any) -> bool:
+    return str(note or "").startswith(ROOM_GAP_NOTE_PREFIX)
+
+
 def room_gap_note(seconds: float) -> str:
     """The catch-up note for a room no player was in (it did not tick meanwhile)."""
     if seconds < 90:
@@ -35,7 +39,7 @@ def room_gap_note(seconds: float) -> str:
         span = f"about {int(round(seconds / 60))} minutes"
     else:
         span = f"about {seconds / 3600:.1f} hours"
-    return (f"No player was in this room for {span}. Before anything else, apply what that much time "
+    return (f"{ROOM_GAP_NOTE_PREFIX} {span}. Before anything else, apply what that much time "
             "would change here, and mention it briefly in the Player View.")
 
 class GameSession:

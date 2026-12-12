@@ -5,6 +5,8 @@
 			"version": "0.5.4",
 			"date": "2026-12-07",
 			"items": [
+				"One Tool east and exit: when the Poltergeist or a guard acts is now written only in its own rule",
+				"The health line in realms names each player by name when several play, and says \"You\" when one plays; One Tool realms no longer restrict highlight colors to the listed ones",
 				"A player who sends nothing doesn't keep redoing a step that is already done; repeating, like forcing a door until it breaks, keeps going while its goal is unmet",
 				"Closing the tab and opening the invite link again gives you back your seat and body (no more \"This session already has 2 players\")",
 				"A player who closes the tab is noticed within seconds, and the very next tick tells the story of their leaving",

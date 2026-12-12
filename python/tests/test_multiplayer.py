@@ -184,6 +184,21 @@ def test_player_body2_passes_the_arrival_grid_check():
     assert full_grid_problem(grid, objects, 2, 2) == ""
 
 
+def test_arrival_grid_check_finds_bodies_by_controlled_by_not_by_name():
+    objects = {"Floor": {}, "Ana": {"state": "warrior; ControlledBy: Ana"}, "Bo": {"state": "ControlledBy: Bo"},
+               "Rat": {"state": "alive"}}
+    ok = [["Floor;Ana", "Floor;Bo"], ["Floor;Rat", "Floor"]]
+    assert full_grid_problem(ok, objects, 2, 2) == ""
+    assert "Bo must appear exactly once" in full_grid_problem([["Floor;Ana", "Floor"], ["Floor", "Floor"]], objects, 2, 2)
+    off_grid = {**objects, "Bo": {"state": "ControlledBy: Bo", "in_grid": False}}
+    assert full_grid_problem([["Floor;Ana", "Floor"], ["Floor", "Floor"]], off_grid, 2, 2) == ""
+
+
+def test_catch_up_note_is_recognised_by_the_shared_helper():
+    from core.engine.session import is_room_gap_note, room_gap_note
+    assert is_room_gap_note(room_gap_note(600)) and not is_room_gap_note("Bo joins.")
+
+
 @pytest.mark.asyncio
 async def test_edit_bases_are_per_member_and_a_stale_member_gets_409(monkeypatch):
     monkeypatch.setattr("core.main.moderate_behaviors", _ok_moderation)
