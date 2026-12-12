@@ -163,14 +163,18 @@ async def test_join_note_reaches_one_prompt_and_rules_follow_the_party():
         assert "Multiplayer" not in session.build_turn_prompt("look")
         guest, _ = await _joined(client, sid)
         prompt = session.build_turn_prompt("look")
-        assert prompt.count("Bo has joined.") == 1
+        assert prompt.count("Bo joins.") == 1
         assert "Name each new player's body after that player, using only letters, numbers and underscores" in prompt
         assert "Multiplayer" in prompt and "Bo_Inventory" in prompt
         assert "in the third person, naming each player by name" in prompt
+        assert "Create their body Bo with exactly this state:" in prompt and "ControlledBy: Bo." in prompt
+        await _cmd(client, sid, host, "look")  # the mock model does not add Bo: the note is issued again
+        assert session.build_turn_prompt("look").count("Bo joins.") == 1
+        _give_body(sid, "Bo")
         await _cmd(client, sid, host, "look")
         await _cmd(client, sid, guest, "look")
         prompt = session.build_turn_prompt("look")
-        assert "Bo has joined." not in prompt
+        assert "Bo joins." not in prompt
         assert "Multiplayer" in prompt
 
 
@@ -487,9 +491,9 @@ async def test_leaving_frees_the_slot_notes_the_model_and_rejoin_works():
         session = main_module._sessions[sid]["orchestrator"].session
         r = await client.post(f"/sessions/{sid}/close", headers=guest)
         assert r.json() == {"closed": False}
-        assert "Bo has left. Remove their body (Bo)." in session.build_turn_prompt("look")
+        assert "Bo has left. Remove their body (Bo) and their inventory (Bo_Inventory) entirely." in session.build_turn_prompt("look")
         assert len(main_module._sessions[sid]["members"]) == 1
-        assert session.multiplayer_section == ""
+        assert session.multiplayer_section != ""  # once shared, the run keeps naming players
         guest2, out = await _joined(client, sid, name="Bo")
         assert out["name"] == "Bo"
         # A guest whose tab is gone (no requests for MP_LEAVE_SEC) leaves on the next poll.
@@ -583,7 +587,7 @@ async def test_a_guest_renaming_asks_the_model_to_rename_and_tracking_follows_on
         _give_body(sid, "Cy_Inventory")
         main_module._mp_adopt_renames(entry)  # what the tick that carried the note does afterwards
         assert guest_member["body"] == "Cy" and guest_member["inventory"] == "Cy_Inventory"
-        assert "Cy has left. Remove their body (Cy)." == mp.leave_note(guest_member["name"], guest_member["body"])
+        assert "Cy has left. Remove their body (Cy) entirely." == mp.leave_note(guest_member["name"], guest_member["body"])
         # Same name again: nothing to tell the model
         before = list(session.prompt_notes)
         await client.post(f"/sessions/{sid}/name", json={"name": "Cy"}, headers=guest)
@@ -601,11 +605,11 @@ async def test_renaming_the_host_keeps_playerbody_and_renaming_before_the_body_e
         guest_member = next(m for m in entry["members"] if not m["host"])
         assert guest_member["body"] == "Dee"
         prompt = session.build_turn_prompt("look")
-        assert "Dee has joined." in prompt and "Bo has joined." not in prompt and "is now called" not in prompt
+        assert "Dee joins." in prompt and "Bo joins." not in prompt and "is now called" not in prompt
         await client.post(f"/sessions/{sid}/name", json={"name": "Ana"}, headers=host)
         prompt = session.build_turn_prompt("look")
-        assert "Player 1 is now called Ana." in prompt and "Rename their body" not in prompt
-        assert entry["members"][0]["body"] == "PlayerBody"
+        assert "Player 1 is now called Ana. Rename their body and inventory to Ana." in prompt
+        assert "Remove PlayerBody and Inventory entirely" in prompt
 
 
 @pytest.mark.asyncio
@@ -689,3 +693,107 @@ async def test_the_server_feeds_each_players_queued_steps_into_the_shared_tick()
                                      f"{members[1]['name']} ({members[1]['body']}): walk east"]
         text = mp.merged_command(members, {}, "", main_module._mp_steps_for_tick(entry, members, {}))
         assert text.splitlines()[0].endswith(": walk north") and text.splitlines()[1].endswith(": walk east")
+
+
+
+# ---------------------------------------------------------------- batch 4: ControlledBy, open notes, host role
+
+
+def test_null_object_update_removes_the_object_everywhere():
+    from core.parser.response_parser import ResponseParser
+    level = {"objects": {"Bo": {"state": "a"}, "Bo_Inventory": {"state": "[]"}, "Floor": {}},
+             "states": {"Bo": "a"}, "grid": [["Floor;Bo", "Floor"], ["Floor", "Floor"]]}
+    out = ResponseParser().process_response_data(level, {"object_updates": {"Bo": None, "Bo_Inventory": None}})
+    assert "Bo" not in out["current_objects"] and "Bo_Inventory" not in out["current_objects"]
+    assert "Bo" not in out["current_states"]
+    assert out["current_grid"][0][0] == "Floor"
+    assert out["removed_objects"] == ["Bo", "Bo_Inventory"]
+
+
+@pytest.mark.asyncio
+async def test_bodies_carry_controlled_by_and_the_join_note_copies_the_level_start():
+    async with _client() as client:
+        sid, host = await _started(client, level="00_one_tool")
+        session = main_module._sessions[sid]["orchestrator"].session
+        assert mp.controlled_by(session.current_objects["PlayerBody"]["state"]) == "Player 1"
+        await _joined(client, sid)
+        prompt = session.build_turn_prompt("look")
+        assert ("Create their body Bo with exactly this state: Healthy warrior (health 15/15); armored; "
+                "ControlledBy: Bo. Create their inventory Bo_Inventory with exactly this state: [].") in prompt
+        assert "An object is a player's body when its state says ControlledBy that player." in prompt
+        # The model names the body differently: it is still found by ControlledBy.
+        session.current_objects["BoTheBrave"] = {"state": "warrior; ControlledBy: Bo", "in_grid": True}
+        await _cmd(client, sid, host, "look")
+        assert main_module._sessions[sid]["members"][1]["body"] == "BoTheBrave"
+        assert "Bo joins." not in session.build_turn_prompt("look")
+
+
+@pytest.mark.asyncio
+async def test_rename_note_stays_until_the_old_body_is_gone():
+    async with _client() as client:
+        sid, host = await _started(client)
+        guest, _ = await _joined(client, sid)
+        session = main_module._sessions[sid]["orchestrator"].session
+        session.current_objects["Bo"] = {"state": "a; ControlledBy: Bo", "in_grid": True}
+        await client.post(f"/sessions/{sid}/name", json={"name": "Cy"}, headers=guest)
+        session.current_objects["Cy"] = {"state": "a; ControlledBy: Cy", "in_grid": True}
+        await _cmd(client, sid, host, "look")
+        await _cmd(client, sid, guest, "look")  # the model made Cy but left Bo behind
+        assert "Bo is now called Cy." in session.build_turn_prompt("look")
+        session.current_objects.pop("Bo")
+        await _cmd(client, sid, host, "look")
+        await _cmd(client, sid, guest, "look")
+        assert "Bo is now called Cy." not in session.build_turn_prompt("look")
+
+
+@pytest.mark.asyncio
+async def test_host_leaving_passes_the_role_and_the_session_stays_shared():
+    async with _client() as client:
+        sid, host = await _started(client)
+        guest, _ = await _joined(client, sid)
+        entry = main_module._sessions[sid]
+        r = await client.post(f"/sessions/{sid}/close", headers=host)
+        assert r.json() == {"closed": False}
+        assert [m["name"] for m in entry["members"]] == ["Bo"] and entry["members"][0]["host"]
+        assert "Player 1 has left. Remove their body (PlayerBody) and their inventory (Inventory) entirely." \
+            in entry["orchestrator"].session.build_turn_prompt("look")
+        g = (await client.get(f"/sessions/{sid}/state", headers=guest)).json()
+        assert g["multiplayer"] and g["you"]["host"]
+        await _cmd(client, sid, guest, "look")  # the lone player still ticks; the leave note is issued again
+        assert "Player 1 has left." in entry["orchestrator"].session.build_turn_prompt("look")
+        r = await client.post(f"/sessions/{sid}/close", headers=guest)  # the last member: the session ends
+        assert r.json() == {"closed": True} and sid not in main_module._sessions
+
+
+@pytest.mark.asyncio
+async def test_join_hands_over_the_single_player_deadline():
+    import time
+    async with _client() as client:
+        sid, host = await _started(client, level="00_one_tool")
+        entry = main_module._sessions[sid]
+        assert entry.get("chain_pending")
+        entry["sp_deadline"] = time.time() + 40
+        await _joined(client, sid)
+        left = main_module._mp_deadlines[sid] - time.time()
+        assert 35 < left <= 40.5
+
+
+@pytest.mark.asyncio
+async def test_a_live_edit_sent_during_a_tick_is_applied_after_it(monkeypatch):
+    monkeypatch.setattr("core.main.moderate_behaviors", _ok_moderation)
+    async with _client() as client:
+        sid, host = await _started(client)
+        snap = (await client.get(f"/sessions/{sid}/level-snapshot", headers=host)).json()
+        name = next(k for k, v in snap["Objects"].items()
+                    if not k.startswith("PlayerBody") and isinstance(v, dict) and "state" in v)
+        body = {**copy.deepcopy(snap), "mode": "live"}
+        body["Objects"][name]["state"] = "edited mid-tick"
+        lock = main_module._turn_lock(sid)
+        await lock.acquire()  # a tick in flight
+        task = asyncio.create_task(client.post(f"/sessions/{sid}/level/apply", json=body, headers=host))
+        await asyncio.sleep(0.3)
+        assert not task.done()
+        lock.release()
+        r = await task
+        assert r.status_code == 200, r.text
+

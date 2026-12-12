@@ -218,7 +218,15 @@ class ResponseParser:
         # LLM patches are partial: merge into the existing object so omitted
         # fields (z_index, sprite_description, in_grid, …) are preserved.
         object_updates = sections.get("object_updates", {})
+        removed: list[str] = []
         for obj_name, update in object_updates.items():
+            if update is None:
+                # null removes the object entirely (objects, states and every Grid cell below).
+                if obj_name in current_objects:
+                    current_objects.pop(obj_name, None)
+                    current_states.pop(obj_name, None)
+                    removed.append(obj_name)
+                continue
             if isinstance(update, dict):
                 # Narrative markup belongs in the Player View only.
                 for field in ("state", "sprite_description"):
@@ -257,6 +265,16 @@ class ResponseParser:
                 except (ValueError, IndexError):
                     pass
 
+        if removed and isinstance(grid, list):
+            gone = set(removed)
+            for y, row in enumerate(grid):
+                if not isinstance(row, list):
+                    continue
+                for x, cell in enumerate(row):
+                    if isinstance(cell, str) and any(t in gone for t in cell.split(";")):
+                        kept = [t for t in cell.split(";") if t not in gone]
+                        row[x] = ";".join(kept) if kept else "Floor"
+
         # === Ending Status ===
         ending = sections.get("ending_status", {})
         has_ended = ending.get("HasEnded", False)
@@ -282,6 +300,7 @@ class ResponseParser:
             "persistency_keys": persistency_keys,
             "message_to_new_level": message_to_new_level,
             "raw_reasoning": sections.get("raw_reasoning", ""),
+            "removed_objects": removed,
         }
 
     # --- Helper methods ---

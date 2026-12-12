@@ -741,6 +741,9 @@ async def start_session(
         member["name"] = mp.clean_name(name, member.get("name", mp.HOST_DEFAULT_NAME))
     _mp_reset(session_id, entry)
     orchestrator.session.prompt_notes = []
+    entry["open_notes"] = []
+    if len(mp.ensure_members(entry)) == 1:
+        entry.pop("shared", None)  # a new run alone is single-player again
     _mp_sync_party(entry)
 
     _reset_run_flags(entry)
@@ -764,6 +767,7 @@ async def start_session(
     entry["recompute_blocked"] = False
     entry["live_edit_bases"] = {}
     _apply_run_result(entry, result)
+    _mp_claim_bodies(entry)  # the level's body is ControlledBy the host
 
     # Bind reused sprites to the description that was actually drawn, then render.
     await _adopt_sprite_descriptions(orchestrator)
@@ -785,9 +789,11 @@ async def start_session(
     state.debug = _drain_debug(orchestrator.debug_calls)
     # A restarted multiplayer run: the room is fresh, so each guest's body is added again.
     members = mp.ensure_members(entry)
+    start = mp.starting_states(orchestrator.session.current_level_template())
     for m in members[1:]:
-        orchestrator.session.prompt_notes.append(
-            mp.join_note(m["name"], m["body"], m["inventory"], members[0]["body"]))
+        m["in_room"] = False
+        _open_note(entry, "join", mp.join_note(m["name"], m["body"], m["inventory"], members[0]["body"], start),
+                   name=m["name"], body=m["body"])
     _live_clock_forget(session_id)
     entry["mp_steps"] = {}
     if state.live_clock and not flags["has_ended"]:
@@ -802,6 +808,7 @@ async def start_session(
         state.pending_actions = LIVE_CLOCK_WAIT
         state.chain_tick = 0
         state.reaction_window_ms = window
+        entry["sp_deadline"] = time.time() + window / 1000.0
         if mp.is_multiplayer(entry):
             _mp_arm(session_id, window / 1000.0)
         else:
@@ -823,10 +830,13 @@ async def close_session(
     entry = _find_session(session_id)
     if entry is not None and mp.is_multiplayer(entry):
         member = mp.find_member(entry, x_member_id or None)
-        if member is None or not member.get("host"):
-            if member is not None:
-                _mp_leave(session_id, entry, member)  # slot freed; the model removes their body
-            return {"closed": False}  # a guest leaving never ends the host's session
+        if member is None:
+            return {"closed": False}
+        if len(entry.get("members") or []) > 1:
+            # Slot freed; the model removes their body. The session belongs to the server: it ends only
+            # when the last member leaves (a leaving host passes the role on).
+            _mp_leave(session_id, entry, member)
+            return {"closed": False}
     if entry is not None:
         _mp_reset(session_id, entry)
     closed = _sessions.pop(session_id, None) is not None
@@ -993,6 +1003,7 @@ async def _play_tick(
     except Exception:
         pass
 
+    _after_tick_notes(entry)
     await _adopt_sprite_descriptions(orchestrator)
     session_data = orchestrator.session.get_render_data()
     narrative = result.get("player_view", "") or ""
@@ -1028,6 +1039,7 @@ async def _play_tick(
                 window_ms = arrival_window
             state.reaction_window_ms = next_reaction_window_ms(window_ms)
             entry["last_reaction_window_ms"] = state.reaction_window_ms
+            entry["sp_deadline"] = time.time() + state.reaction_window_ms / 1000.0
             # No speculation after a level transition: the arrival just changed the room.
             if speculate and not use_mock and tick_speculation_enabled() and not result.get("new_level"):
                 _start_speculation(session_id, orchestrator, next_actions)
@@ -1982,6 +1994,93 @@ STALE_EDIT_DETAIL = (
 )
 
 
+NOTE_MAX_TRIES = 6
+
+
+def _open_note(entry: Dict[str, Any], kind: str, text: str, **check: Any) -> None:
+    """A join/rename/leave/remove note that stays open (re-issued each tick) until the room shows it done."""
+    session = entry["orchestrator"].session
+    entry.setdefault("open_notes", []).append({"kind": kind, "text": text, "tries": 0, **check})
+    if text not in session.prompt_notes:
+        session.prompt_notes.append(text)
+
+
+def _note_done(note: Dict[str, Any], objects: Dict[str, Any]) -> bool:
+    kind = note.get("kind")
+    if kind == "join":
+        return bool(mp.find_body(objects, note.get("name", ""))) or note.get("body") in objects
+    if kind == "rename":
+        new = (note.get("body"), note.get("inventory"))
+        made = bool(mp.find_body(objects, note.get("name", ""))) or note.get("body") in objects
+        old_gone = all(not k or k in new or k not in objects for k in (note.get("old_body"), note.get("old_inventory")))
+        return made and old_gone
+    if kind in ("leave", "remove"):
+        return all(k not in objects for k in note.get("keys") or [])
+    return True
+
+
+def _mp_claim_bodies(entry: Dict[str, Any]) -> None:
+    """Each player's body is the object whose state says ControlledBy that player. The host takes the
+    level's own body when no object names them yet (single-player start, a new room, a renamed host)."""
+    session = entry["orchestrator"].session
+    objects = session.current_objects or {}
+    members = mp.ensure_members(entry)
+    names = {str(m.get("name", "")).lower() for m in members}
+    busy = {n.get("name") for n in entry.get("open_notes") or [] if n.get("kind") in ("join", "rename")}
+    for m in members:
+        key = mp.find_body(objects, m.get("name", ""))
+        if key:
+            m["body"] = key
+            continue
+        if m.get("name") in busy or m.get("rename"):
+            continue  # the model is still creating or renaming this body
+        candidate = m.get("body") if m.get("body") in objects else ""
+        if not candidate and m.get("host"):
+            candidate = mp.level_body_key(objects)
+        obj = objects.get(candidate) if candidate else None
+        if not isinstance(obj, dict) or mp.controlled_by(obj.get("state", "")).lower() in names:
+            continue
+        obj["state"] = mp.with_controller(obj.get("state", ""), m["name"])
+        if isinstance(session.current_states, dict) and candidate in session.current_states:
+            session.current_states[candidate] = obj["state"]
+        m["body"] = candidate
+
+
+def _after_tick_notes(entry: Dict[str, Any]) -> None:
+    """After each tick: track bodies by ControlledBy, and re-issue every note whose change has not
+    happened yet (capped). A body nobody controls any more gets a remove note (shared sessions)."""
+    session = entry["orchestrator"].session
+    objects = session.current_objects or {}
+    if mp.is_multiplayer(entry):
+        _mp_adopt_renames(entry)
+    _mp_claim_bodies(entry)
+    keep = []
+    for note in entry.get("open_notes") or []:
+        if _note_done(note, objects):
+            continue
+        note["tries"] = int(note.get("tries", 0)) + 1
+        if note["tries"] > NOTE_MAX_TRIES:
+            continue
+        keep.append(note)
+        if note["text"] not in session.prompt_notes:
+            session.prompt_notes.append(note["text"])
+    entry["open_notes"] = keep
+    if not mp.is_multiplayer(entry):
+        return
+    members = mp.ensure_members(entry)
+    names = {str(m.get("name", "")).lower() for m in members}
+    owned = {m.get("body") for m in members} | {m.get("inventory") for m in members}
+    covered = set()
+    for n in keep:
+        covered |= {n.get("old_body"), n.get("old_inventory"), *(n.get("keys") or [])}
+    for key, obj in list(objects.items()):
+        if not isinstance(obj, dict) or key in owned or key in covered:
+            continue
+        who = mp.controlled_by(obj.get("state", ""))
+        if who and who.lower() not in names:
+            _open_note(entry, "remove", mp.remove_note(key, "no player controls it any more"), keys=[key])
+
+
 def _mp_body_in_room(entry: Dict[str, Any], member: Dict[str, Any], state: RenderState) -> bool:
     """Whether this player's body is in the room. The model may name it differently from the name the
     join note asked for, so besides the tracked name: the player's name, and any body with RigidBody
@@ -1991,6 +2090,11 @@ def _mp_body_in_room(entry: Dict[str, Any], member: Dict[str, Any], state: Rende
     if member.get("in_room"):
         return True
     objects = state.objects or {}
+    key = mp.find_body(objects, member.get("name", ""))
+    if key:
+        member["body"] = key
+        member["in_room"] = True
+        return True
     grid_text = " ".join(str(c) for row in (state.grid or []) for c in row)
     names = {str(member.get("body") or ""), str(member.get("name") or "")} - {""}
     found = any(n in objects or n in grid_text.split() or any(n in str(c).split(";") for row in (state.grid or []) for c in row)
@@ -2023,7 +2127,7 @@ def _stamp_versions(state: RenderState, entry: Dict[str, Any],
     state.edit_version = int(entry.get("edit_version", 0))
     members = mp.ensure_members(entry)
     state.members = mp.public_members(entry)
-    state.multiplayer = len(members) > 1
+    state.multiplayer = mp.is_multiplayer(entry)
     pending = entry.get("mp_pending") or {}
     state.pending = [m["name"] for m in members if m.get("member_id") in pending]
     state.last_edit = entry.get("last_edit")
@@ -2273,7 +2377,7 @@ def _mp_sync_party(entry: Dict[str, Any]) -> None:
     """The engine's multiplayer prompt section follows the member list."""
     members = mp.ensure_members(entry)
     session = entry["orchestrator"].session
-    session.multiplayer_section = mp.multiplayer_rules(mp.party(members)) if len(members) > 1 else ""
+    session.multiplayer_section = mp.multiplayer_rules(mp.party(members)) if mp.is_multiplayer(entry) else ""
 
 
 def _mp_armed(session_id: str) -> bool:
@@ -2325,12 +2429,19 @@ def _mp_adopt_renames(entry: Dict[str, Any]) -> None:
 def _mp_prune(session_id: str, entry: Dict[str, Any]) -> List[str]:
     """Guests whose client has been gone for MP_LEAVE_SEC leave: slot freed, a note asks the model
     to remove their body. Returns the names that left."""
-    if not mp.is_multiplayer(entry):
+    members = entry.get("members") or []
+    if len(members) < 2:
         return []
     seen = _client_seen.get(session_id) or {}
     now = time.monotonic()
-    gone = [m for m in entry["members"][1:]
-            if now - seen.get(m["member_id"], now) > MP_LEAVE_SEC]
+
+    def last(m: Dict[str, Any]) -> float:
+        t = seen.get(m["member_id"], now)
+        return max(t, seen["host"]) if m.get("host") and "host" in seen else t
+
+    gone = [m for m in members if now - last(m) > MP_LEAVE_SEC]
+    if len(gone) >= len(members):
+        return []  # nobody is connected: the clock pauses, nobody is dropped
     return [_mp_leave(session_id, entry, m) for m in gone]
 
 
@@ -2341,8 +2452,13 @@ def _mp_leave(session_id: str, entry: Dict[str, Any], member: Dict[str, Any]) ->
     (entry.get("mp_pending") or {}).pop(left["member_id"], None)
     _mp_inbox.get(session_id, {}).pop(left["member_id"], None)
     (_client_seen.get(session_id) or {}).pop(left["member_id"], None)
-    session = entry["orchestrator"].session
-    session.prompt_notes.append(mp.leave_note(left["name"], left["body"]))
+    if left.get("host"):
+        (_client_seen.get(session_id) or {}).pop("host", None)  # the old host's presence
+    # Its pending notes no longer apply.
+    entry["open_notes"] = [n for n in entry.get("open_notes") or [] if n.get("name") != left["name"]]
+    keys = [k for k in (left.get("body"), left.get("inventory")) if k]
+    _open_note(entry, "leave", mp.leave_note(left["name"], left.get("body", ""), left.get("inventory", "")),
+               name=left["name"], keys=keys)
     _mp_sync_party(entry)
     if not mp.is_multiplayer(entry):
         _mp_disarm(session_id)  # back to one player: their client drives the clock again
@@ -2557,11 +2673,14 @@ async def join_session(
         except mp.MembersFull as e:
             raise HTTPException(status_code=409, detail=str(e)) from e
         member["objects_at_join"] = sorted((session.current_objects or {}).keys())
+        entry["shared"] = True
         _client_seen.setdefault(session_id, {})[member["member_id"]] = time.monotonic()
         entry["last_activity"] = time.time()
         _mp_sync_party(entry)
         host = mp.ensure_members(entry)[0]
-        session.prompt_notes.append(mp.join_note(member["name"], member["body"], member["inventory"], host["body"]))
+        start = mp.starting_states(session.current_level_template())
+        _open_note(entry, "join", mp.join_note(member["name"], member["body"], member["inventory"], host["body"], start),
+                   name=member["name"], body=member["body"])
         # From now on only the server plays ticks: no client chain, no background play, no speculation.
         _cancel_speculation(session_id)
         _disarm_chain_watch(session_id)
@@ -2571,8 +2690,13 @@ async def join_session(
         for missed in _chain_missed.pop(session_id, []):
             _mp_deliver(session_id, entry, missed, member["member_id"])
         if entry.get("chain_pending") and not _mp_armed(session_id):
+            # The server clock takes over the deadline the single-player clock was counting to.
+            left = float(entry.get("sp_deadline") or 0) - time.time()
             window = int(entry.get("last_reaction_window_ms", 0) or 0) / 1000.0
-            _mp_arm(session_id, window if window > 0 else mp.MERGE_WINDOW_SEC)
+            if entry.get("sp_deadline"):
+                _mp_arm(session_id, max(left, mp.MERGE_WINDOW_SEC))
+            else:
+                _mp_arm(session_id, window if window > 0 else mp.MERGE_WINDOW_SEC)
         try:
             if log_structured is not None:
                 log_structured("member_joined", session_id=session_id, members=len(entry["members"]))
@@ -2615,9 +2739,6 @@ def _mp_rename_note(entry: Dict[str, Any], member: Dict[str, Any], old: str, nam
     """The model renames the player's body and inventory on the next tick; the code only tells it and
     tracks the names it expects (adopted once the model has done it, see _mp_adopt_renames)."""
     session = entry["orchestrator"].session
-    if member.get("host"):
-        session.prompt_notes.append(mp.renamed_host_note(old, name))
-        return
     objects = session.current_objects or {}
     used = set(objects) | {m.get("body") for m in entry["members"] if m is not member} \
         | {m.get("inventory") for m in entry["members"] if m is not member}
@@ -2627,14 +2748,20 @@ def _mp_rename_note(entry: Dict[str, Any], member: Dict[str, Any], old: str, nam
     if member.get("body") not in objects:
         # Not in the room yet: the join note has not been seen, so it is rewritten with the new name.
         member["body"], member["inventory"] = new_body, new_inventory
-        notes = session.prompt_notes
-        for i, note in enumerate(notes):
-            if note.startswith(f"{old} has joined."):
-                notes[i] = mp.join_note(name, new_body, new_inventory, host.get("body", "PlayerBody"))
-                return
+        stale = [n for n in entry.get("open_notes") or [] if n.get("kind") == "join" and n.get("name") == old]
+        if stale or any(n.startswith(f"{old} joins.") for n in session.prompt_notes):
+            session.prompt_notes = [n for n in session.prompt_notes
+                                    if not n.startswith(f"{old} joins.") and n not in [s["text"] for s in stale]]
+            entry["open_notes"] = [n for n in entry.get("open_notes") or [] if n not in stale]
+            start = mp.starting_states(session.current_level_template())
+            _open_note(entry, "join", mp.join_note(name, new_body, new_inventory, host.get("body", "PlayerBody"), start),
+                       name=name, body=new_body)
         return
-    session.prompt_notes.append(mp.rename_note(old, name, member.get("body", ""), member.get("inventory", ""),
-                                               new_body, new_inventory))
+    entry["open_notes"] = [n for n in entry.get("open_notes") or [] if n.get("name") != old]
+    _open_note(entry, "rename", mp.rename_note(old, name, member.get("body", ""), member.get("inventory", ""),
+                                               new_body, new_inventory),
+               name=name, body=new_body, inventory=new_inventory,
+               old_body=member.get("body", ""), old_inventory=member.get("inventory", ""))
     member["rename"] = {"body": new_body, "inventory": new_inventory}
 
 

@@ -78,6 +78,24 @@ func _initialize() -> void:
 	_check(MP.empty_enter_command("I wait", first) == "I wait", "empty Enter sends I wait")
 	_check(MP.empty_enter_command(first, first) == "", "empty Enter on the opening instruction sends nothing")
 
+	_check(MP.empty_enter_command("wait", first) == "wait", "empty Enter sends wait")
+
+	# One status line, one state at a time
+	var none := PackedStringArray()
+	_check(MP.status_text(30000, true, none, false) == "The world is moving...", "a tick in flight: no countdown")
+	_check(MP.status_text(30000, false, none, false) == "The world moves in 30s. Send your move now (Enter on an empty box to wait).", "waiting for this player")
+	_check(MP.status_text(4200, false, PackedStringArray(["Bo"]), false) == "Waiting for Bo to move. The world moves in 5s.", "sent, waiting on the others")
+	var st := {"members": [{"name": "Ana"}, {"name": "Bo"}], "pending": ["Ana"]}
+	_check(MP.waiting_names(st, "Ana") == PackedStringArray(["Bo"]) and MP.waiting_names(st, "Bo").is_empty(), "who is waited for")
+	_check(MP.notices(st, st, "Ana", 0).is_empty(), "waiting is not a separate notice")
+
+	# Bodies are found by ControlledBy
+	var objs := {"PlayerBody": {"state": "warrior; ControlledBy: Ana"}, "Bo": {"state": "warrior; ControlledBy: Bo"}, "Rat": {"state": "rat"}}
+	_check(MP.body_for(objs, "ana") == "PlayerBody" and MP.body_for(objs, "Bo") == "Bo" and MP.body_for(objs, "Cy") == "", "body by ControlledBy")
+	_check(MP.has_player_body({"Hero": {"state": "x; ControlledBy: Ana"}}) and not MP.has_player_body({"Rat": {"state": "rat"}}), "a scene has a player's body")
+	var Hk := load("res://scripts/hotkeys.gd")
+	_check(Hk.find_player([["Floor", "Floor;Bo"]], "Bo") == Vector2i(1, 0), "hotkeys find this player's body")
+
 	# Smart Assistant: an apply of the scene loaded from the room is a live edit
 	var SA := load("res://scripts/smart_assistant_screen.gd")
 	var base := {"base_id": "b1", "edit_version": 3, "level_name": "00_one_tool"}

@@ -94,17 +94,26 @@ def add_member(entry: Dict[str, Any], name: Any, taken_objects: Any = ()) -> Dic
 
 
 def remove_member(entry: Dict[str, Any], member_id: str) -> Optional[Dict[str, Any]]:
-    """Drop a guest (never the host) and free their slot. Returns the member, or None."""
+    """Drop a member and free their slot; never the last one (the session ends instead). When the host
+    leaves, the role passes to the longest-connected remaining member (members are in join order)."""
     members = ensure_members(entry)
+    if len(members) < 2:
+        return None
     for i, m in enumerate(members):
-        if m.get("member_id") == member_id and not m.get("host"):
-            return members.pop(i)
+        if m.get("member_id") == member_id:
+            left = members.pop(i)
+            if left.get("host"):
+                for other in members:
+                    other["host"] = False
+                members[0]["host"] = True
+            return left
     return None
 
 
 def is_multiplayer(entry: Dict[str, Any]) -> bool:
+    """More than one player, or a session that has been shared (it stays multiplayer for the run)."""
     members = entry.get("members")
-    return isinstance(members, list) and len(members) > 1
+    return isinstance(members, list) and (len(members) > 1 or bool(entry.get("shared")))
 
 
 def public_members(entry: Dict[str, Any]) -> List[Dict[str, Any]]:
@@ -150,27 +159,82 @@ def split_steps(members: List[Dict[str, Any]], next_actions: str) -> Dict[str, s
     return out
 
 
-def join_note(name: str, body: str, inventory: str, host_body: str = "PlayerBody") -> str:
+_CONTROLLED_RE = re.compile(r"ControlledBy\s*:\s*([^;,()\n]+)", re.IGNORECASE)
+
+
+def controlled_by(state: Any) -> str:
+    """The player named in a state's "ControlledBy: <name>" ("" when none)."""
+    m = _CONTROLLED_RE.search(str(state or ""))
+    return m.group(1).strip().rstrip(".") if m else ""
+
+
+def with_controller(state: Any, name: str) -> str:
+    """The state with "ControlledBy: <name>" set (replaced, or appended)."""
+    text = str(state or "").strip()
+    if _CONTROLLED_RE.search(text):
+        return _CONTROLLED_RE.sub(f"ControlledBy: {name}", text, count=1)
+    return f"{text}; ControlledBy: {name}" if text else f"ControlledBy: {name}"
+
+
+def without_controller(state: Any) -> str:
+    text = _CONTROLLED_RE.sub("", str(state or ""))
+    return re.sub(r"\s*;\s*;\s*", "; ", text).strip().strip(";").strip()
+
+
+def find_body(objects: Dict[str, Any], name: str) -> str:
+    """The object whose state says ControlledBy <name> ("" when none)."""
+    want = str(name or "").strip().lower()
+    if not want or not isinstance(objects, dict):
+        return ""
+    for key, obj in objects.items():
+        if isinstance(obj, dict) and controlled_by(obj.get("state", "")).lower() == want:
+            return key
+    return ""
+
+
+def level_body_key(objects: Dict[str, Any]) -> str:
+    """The level's own player body: the object with a ControlledBy state, else PlayerBody (older levels)."""
+    if not isinstance(objects, dict):
+        return ""
+    for key, obj in objects.items():
+        if isinstance(obj, dict) and controlled_by(obj.get("state", "")):
+            return key
+    return "PlayerBody" if "PlayerBody" in objects else ""
+
+
+def starting_states(level: Optional[Dict[str, Any]]) -> Dict[str, str]:
+    """The starting body and inventory states of the level file's own player (no ControlledBy)."""
+    objects = (level or {}).get("Objects") or {}
+    body = level_body_key(objects)
+    body_state = without_controller((objects.get(body) or {}).get("state", "")) if body else ""
+    inv = objects.get("Inventory") or {}
+    return {"body": body_state, "inventory": str(inv.get("state", "")) if isinstance(inv, dict) else ""}
+
+
+def join_note(name: str, body: str, inventory: str, host_body: str = "PlayerBody",
+              start: Optional[Dict[str, str]] = None) -> str:
+    start = start or {}
+    exact = ""
+    if start.get("body"):
+        exact = (f" Create their body {body} with exactly this state: {start['body']}; ControlledBy: {name}. "
+                 f"Create their inventory {inventory} with exactly this state: {start.get('inventory') or '[]'}.")
+    else:
+        exact = (f" Create their body {body} (its state includes RigidBody and ControlledBy: {name}) with its "
+                 f"own health, and their own inventory object {inventory}.")
     return (
-        f"{name} has joined. Add a player body for {name} (its state includes RigidBody) on a free floor "
-        f"tile next to {host_body}, with its own inventory object {inventory} and its own health. Name "
-        "each new player's body after that player, using only letters, numbers and underscores: this "
-        f"one is {body}. From now on every command is prefixed with the acting player's name and body."
+        f"{name} joins.{exact} Put the body on a free floor tile next to {host_body}. Name each new "
+        "player's body after that player, using only letters, numbers and underscores. From now on "
+        "every command is prefixed with the acting player's name and body."
     )
 
 
 def rename_note(old: str, new: str, old_body: str, old_inventory: str, body: str, inventory: str) -> str:
-    """A guest changed their name: the model renames their body and inventory (no code renaming)."""
+    """A player changed their name: the model renames their body and inventory (no code renaming)."""
     return (
-        f"{old} is now called {new}. Rename their body and inventory to {new}. "
-        f"Their body is {old_body} and their inventory {old_inventory}: use {body} for the body and "
-        f"{inventory} for the inventory (letters, numbers and underscores only)."
+        f"{old} is now called {new}. Rename their body and inventory to {new}. Remove {old_body} and "
+        f"{old_inventory} entirely and create {body} and {inventory} in their place, with the same contents, "
+        f"the body's state saying ControlledBy: {new}."
     )
-
-
-def renamed_host_note(old: str, new: str) -> str:
-    """The host's body stays PlayerBody (the rooms' rules use it): only the name changes."""
-    return f"{old} is now called {new}. Their body keeps its name; use {new} in the story."
 
 
 def suggestion_for(member: Dict[str, Any], next_actions: str) -> str:
@@ -188,8 +252,13 @@ def suggestion_for(member: Dict[str, Any], next_actions: str) -> str:
     return ""
 
 
-def leave_note(name: str, body: str) -> str:
-    return f"{name} has left. Remove their body ({body})."
+def leave_note(name: str, body: str, inventory: str = "") -> str:
+    inv = f" and their inventory ({inventory})" if inventory else ""
+    return f"{name} has left. Remove their body ({body}){inv} entirely."
+
+
+def remove_note(key: str, reason: str) -> str:
+    return f"Remove {key} entirely: {reason}."
 
 
 def replaced_note(players: List[Dict[str, str]]) -> str:
