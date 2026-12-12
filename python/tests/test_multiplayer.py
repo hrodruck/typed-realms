@@ -908,24 +908,6 @@ async def test_prompt_puts_stable_parts_first_and_volatile_last():
 
 
 # ---------------------------------------------------------------- batch 7: playtest fixes
-def test_nothing_left_lines_are_not_queued_steps():
-    members = [{"member_id": "a", "name": "Ana"}, {"member_id": "b", "name": "Bo"}]
-    steps = mp.split_steps(members, "Ana: (none \u2013 the single action is resolved)\nBo: open the chest")
-    assert steps == {"b": "open the chest"}
-
-
-def test_a_replayed_step_is_dropped_and_steps_stop_after_a_few_ticks():
-    from core.api.models import RenderState
-    entry = {"members": [{"member_id": "a", "name": "Ana", "host": True}, {"member_id": "b", "name": "Bo"}]}
-    entry["mp_steps"] = {"b": "knock on the iron door"}
-    state = RenderState.model_construct(pending_actions="Bo: Knock on the iron door.")
-    main_module._mp_store_steps(entry, state)
-    assert entry["mp_steps"] == {}  # the same step again right after it was fed: Bo just waits
-    entry["mp_steps"] = {"b": "walk north"}
-    entry["mp_step_runs"] = {"b": main_module.MP_STEP_MAX_TICKS}
-    assert main_module._mp_steps_for_tick(entry, entry["members"], {}) == {}
-
-
 @pytest.mark.asyncio
 async def test_a_returning_player_reclaims_their_seat():
     async with _client() as client:

@@ -5,7 +5,7 @@
 			"version": "0.5.4",
 			"date": "2026-12-07",
 			"items": [
-				"A player who sends nothing just waits: the game no longer replays their earlier command or a step the model kept queueing",
+				"A player who sends nothing doesn't keep redoing a step that is already done; repeating, like forcing a door until it breaks, keeps going while its goal is unmet",
 				"Closing the tab and opening the invite link again gives you back your seat and body (no more \"This session already has 2 players\")",
 				"A player who closes the tab is noticed within seconds, and the very next tick tells the story of their leaving",
 				"Coming back after everybody was away: the first tick applies the time that passed and the story mentions it",

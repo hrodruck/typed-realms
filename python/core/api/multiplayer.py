@@ -154,13 +154,9 @@ def split_steps(members: List[Dict[str, Any]], next_actions: str) -> Dict[str, s
         return out
     for m in members:
         line = suggestion_for(m, text)
-        if line and not _NOTHING_LEFT_RE.match(line):
+        if line:
             out[m["member_id"]] = line
     return out
-
-
-# A Next Actions line that says the player has nothing left ("(none - the action is resolved)").
-_NOTHING_LEFT_RE = re.compile(r"^\W*(none|nothing|n/a|no further|no remaining)\b", re.IGNORECASE)
 
 
 _CONTROLLED_RE = re.compile(r"ControlledBy\s*:\s*([^;,()\n]+)", re.IGNORECASE)

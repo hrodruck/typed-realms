@@ -2376,7 +2376,6 @@ def _live_render_state(entry: Dict[str, Any], session_id: str, orchestrator: Tur
 MP_INBOX_MAX = 20
 # A guest not seen for this long has left: their slot is freed and the model removes their body.
 MP_LEAVE_SEC = float(os.getenv("MP_LEAVE_SEC", "30"))  # fallback for a client that drops silently
-MP_STEP_MAX_TICKS = int(os.getenv("MP_STEP_MAX_TICKS", "4"))  # queued steps fed without a new command
 WS_LEAVE_GRACE_SEC = float(os.getenv("WS_LEAVE_GRACE_SEC", "8"))  # a closed socket not back by then: left
 _mp_timers: Dict[str, Tuple[float, asyncio.Task]] = {}
 _mp_deadlines: Dict[str, float] = {}  # session -> wall-clock time (epoch s) of the next server tick
@@ -2455,22 +2454,13 @@ def _mp_steps_for_tick(entry: Dict[str, Any], members: List[Dict[str, Any]],
     command replaces their queued steps."""
     steps = dict(entry.get("mp_steps") or {})
     ids = {m["member_id"] for m in members}
-    runs = entry.get("mp_step_runs") or {}
-    return {k: v for k, v in steps.items()
-            if k in ids and k not in pending and v and int(runs.get(k, 0)) < MP_STEP_MAX_TICKS}
+    return {k: v for k, v in steps.items() if k in ids and k not in pending and v}
 
 
 def _mp_store_steps(entry: Dict[str, Any], state: RenderState) -> None:
     """After a tick: hold each player's own queued steps from the model's Next Actions."""
     members = mp.ensure_members(entry)
-    old = entry.get("mp_steps") or {}
-    new = mp.split_steps(members, state.pending_actions or "") if not entry.get("run_ended") else {}
-    # The same step queued again right after it was fed is a replay, not progress: the player waits.
-    entry["mp_steps"] = {k: v for k, v in new.items() if _step_key(v) != _step_key(old.get(k, ""))}
-
-
-def _step_key(text: str) -> str:
-    return re.sub(r"[^a-z0-9]+", " ", str(text or "").lower()).strip()
+    entry["mp_steps"] = mp.split_steps(members, state.pending_actions or "") if not entry.get("run_ended") else {}
 
 
 def _missed_debug(missed: list) -> list:
@@ -2941,11 +2931,6 @@ async def _mp_tick(session_id: str, requester: str | None, use_mock: bool, seq: 
             body = CommandRequest.model_construct(command="(chain)", continue_chain=True, request_id=None,
                                                   background_chain=False)
         entry["mp_pending"] = {k: v for k, v in (entry.get("mp_pending") or {}).items() if k in elsewhere}
-        runs = entry.setdefault("mp_step_runs", {})
-        for k in pending:
-            runs[k] = 0  # their own command: queued steps may follow it again
-        for k in steps:
-            runs[k] = int(runs.get(k, 0)) + 1
         entry["mp_seq"] = int(entry.get("mp_seq", 0)) + 1
         entry["mp_last_action"] = text
         _mp_disarm(session_id)
