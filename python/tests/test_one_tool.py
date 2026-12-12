@@ -18,11 +18,11 @@ TYPING_WINDOW = (
     "The next tick gives the players 30 seconds to type, or 60 seconds when any player is in immediate danger. "
     "A player is in immediate danger whenever a hostile creature is alive and close enough to harm them, "
     "or harm to them is marked or under way, even if they are not standing where the harm is shown and even "
-    "if they are protected from it for now. Write that many seconds under ### Reaction Window."
+    "if they are protected from it for now. When no player is in immediate danger and Next Actions lists an action for every player, the next tick gives the players 8 seconds to type instead. Write that many seconds under ### Reaction Window."
 )
 
 EXIT_TYPING_WINDOW = (
-    "The next tick gives the players 60 seconds to type. Write that many seconds under ### Reaction Window."
+    "The next tick gives the players 60 seconds to type. When no player is in immediate danger and Next Actions lists an action for every player, the next tick gives the players 8 seconds to type instead. Write that many seconds under ### Reaction Window."
 )
 
 MEDUSA_TYPING_WINDOW = (
