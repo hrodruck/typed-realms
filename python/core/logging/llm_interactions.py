@@ -26,7 +26,7 @@ from __future__ import annotations
 import re
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Dict, Optional
 
 from core.llm.usage import account_cost, cost_usd, format_cost_usd, is_reported_usage
 
@@ -212,6 +212,56 @@ def _session_totals_line(totals: dict[str, Any]) -> str:
     )
 
 
+# Cost tags for game calls (context-local, so concurrent sessions never mix). The engine sets them
+# around a tick; the ledger adds them to each game call written inside.
+import contextvars
+
+GAME_SOURCES = {"game_llm", "start", "tick", "arrival", "multiplayer", "background", "speculation", "recompute"}
+
+_ledger_tags: "contextvars.ContextVar[dict | None]" = contextvars.ContextVar("ledger_tags", default=None)
+_ledger_buffer: "contextvars.ContextVar[list | None]" = contextvars.ContextVar("ledger_buffer", default=None)
+
+
+def set_ledger_tags(tags):
+    return _ledger_tags.set(dict(tags) if tags else None)
+
+
+def reset_ledger_tags(token) -> None:
+    _ledger_tags.reset(token)
+
+
+def start_ledger_buffer() -> list:
+    buf: list = []
+    _ledger_buffer.set(buf)
+    return buf
+
+
+def flush_ledger_buffer(buf: list, **extra) -> list:
+    """Write the buffered game calls (with extra fields such as at_rest). Returns their timestamps."""
+    _ledger_buffer.set(None)
+    out = []
+    for rec in buf:
+        rec.update(extra)
+        try:
+            _append_ledger(rec)
+        except Exception:
+            pass
+        out.append(rec.get("ts"))
+    buf.clear()
+    return out
+
+
+def write_ledger_event(source: str, session_id: str | None, **fields) -> None:
+    """A follow-up line (e.g. the outcome of speculative calls); not a paid call itself."""
+    rec = {"ts": datetime.now(timezone.utc).isoformat(timespec="milliseconds"), "source": source,
+           "session_id": session_id, "cost_usd": None, "cost_status": "event"}
+    rec.update(fields)
+    try:
+        _append_ledger(rec)
+    except Exception:
+        pass
+
+
 def record_paid_call(
     *,
     source: str,
@@ -263,17 +313,39 @@ def record_paid_call(
         "note": note,
         **numbers,
     }
+    tags = _ledger_tags.get() if source in GAME_SOURCES else None
+    if tags:
+        record.update({k: v for k, v in tags.items() if k not in record or record.get(k) is None})
+        if source in ("arrival", "start", "speculation"):
+            record["trigger"] = source
+    buffer = _ledger_buffer.get()
+    if buffer is not None and tags:
+        buffer.append(record)  # written by the tick once its outcome (at_rest) is known
+        return record.get("ts")
+    _append_ledger(record)
+    if session_id and status == "priced" and images:
+        _add_session_image_cost(session_id, images=int(images), cost=float(amount or 0.0))
+    return record.get("ts")
+
+
+def _append_ledger(record: Dict[str, Any]) -> None:
+    import json
+
+    from core.headless.paths import LLM_LOGS_DIR
+
     path = LLM_LOGS_DIR / "costs.jsonl"
     path.parent.mkdir(parents=True, exist_ok=True)
     if path.exists() and path.stat().st_size >= 4_000_000:
-        backup = path.with_name(path.name + ".1")
-        if backup.exists():
-            backup.unlink()
+        # Rotate to a dated file (nothing is deleted; older rotations used costs.jsonl.1).
+        stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+        backup = path.with_name(f"costs.{stamp}.jsonl")
+        n = 1
+        while backup.exists():
+            backup = path.with_name(f"costs.{stamp}.{n}.jsonl")
+            n += 1
         path.replace(backup)
     with path.open("a", encoding="utf-8") as handle:
         handle.write(json.dumps(record, ensure_ascii=False, default=str) + "\n")
-    if session_id and status == "priced" and images:
-        _add_session_image_cost(session_id, images=int(images), cost=float(amount or 0.0))
 
 
 def _add_session_image_cost(session_id: str, *, images: int, cost: float) -> None:

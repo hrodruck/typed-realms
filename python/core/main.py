@@ -90,6 +90,7 @@ from .api.behaviors_moderation import (
 from core.sprites.sprite_manager import get_sprite_manager
 from core.sprites import preview as sprite_preview
 from core.logging.call_log import log_call
+from core.logging import llm_interactions as ledger
 from core.assistant.models import AssistantRequest, AssistantResponse
 from core.assistant.quota import DailyQuota, QuotaExhaustedError, get_daily_quota
 from core.assistant.service import (
@@ -758,10 +759,16 @@ async def start_session(
     if not orchestrator.session._resolve_level_template(chosen_level):
         raise HTTPException(status_code=400, detail=f"Unknown starting level: {chosen_level}")
 
-    result = await orchestrator.start_run(
-        use_mock=use_mock,
-        starting_level=chosen_level,
-    )
+    tags_token = ledger.set_ledger_tags(_cost_tags(session_id, entry, "start"))
+    buf = ledger.start_ledger_buffer()
+    try:
+        result = await orchestrator.start_run(
+            use_mock=use_mock,
+            starting_level=chosen_level,
+        )
+    finally:
+        ledger.flush_ledger_buffer(buf, at_rest=False)
+        ledger.reset_ledger_tags(tags_token)
 
     entry["turn"] = 1
     entry["world_version"] = int(entry.get("world_version", 0)) + 1
@@ -915,7 +922,61 @@ async def _play_command(
     return state
 
 
+def _mp_trigger(session_id: str, entry: Dict[str, Any], pending: Dict[str, str], chain: str,
+                requester: str | None, steps_queued: bool = False) -> str:
+    if pending:
+        return "command"
+    trigger = _chain_trigger(session_id, entry, chain, requester is None)
+    if trigger == "timer" and steps_queued:
+        return "queued step"  # nobody typed, but players' own queued steps play
+    return trigger
+
+
+def _cost_tags(session_id: str, entry: Dict[str, Any], trigger: str) -> Dict[str, Any]:
+    """Tags written on every paid game call of this tick (costs.jsonl)."""
+    members = mp.ensure_members(entry)
+    return {
+        "trigger": trigger,
+        "multiplayer": bool(mp.is_multiplayer(entry)),
+        "members": len(members),
+        "room": str(getattr(entry["orchestrator"].session, "current_level_name", "") or ""),
+    }
+
+
+def _chain_trigger(session_id: str, entry: Dict[str, Any], pending: str, fired_by_timer: bool) -> str:
+    """Why a chain tick (continue_chain) ran: catch-up (a room re-entered after being empty),
+    queued step (the player's remaining steps), or timer (the clock's "wait" tick)."""
+    session = entry["orchestrator"].session
+    notes = list(getattr(session, "prompt_notes", []) or []) + [n.get("text", "") for n in entry.get("open_notes") or []]
+    if any(str(n).startswith("No player was in this room for") for n in notes):
+        return "catch-up"
+    text = (pending or "").strip().lower()
+    if text and not text.startswith(("wait", "i wait")):
+        return "queued step"
+    return "timer" if fired_by_timer else "command"
+
+
 async def _play_tick(
+    session_id: str, entry: Dict[str, Any], body: CommandRequest, use_mock: bool,
+    log_kind: str = "tick", speculate: bool = True, trigger: str | None = None,
+) -> RenderState:
+    if trigger is None:
+        if log_kind == "recompute":
+            trigger = "recompute"
+        elif body.continue_chain:
+            trigger = _chain_trigger(session_id, entry, entry.get("chain_pending", ""), log_kind == "background")
+        else:
+            trigger = "command"
+    tags_token = ledger.set_ledger_tags(_cost_tags(session_id, entry, trigger))
+    buf = ledger.start_ledger_buffer()
+    try:
+        return await _play_tick_inner(session_id, entry, body, use_mock, log_kind, speculate)
+    finally:
+        ledger.flush_ledger_buffer(buf, at_rest=bool(entry.get("at_rest")))
+        ledger.reset_ledger_tags(tags_token)
+
+
+async def _play_tick_inner(
     session_id: str, entry: Dict[str, Any], body: CommandRequest, use_mock: bool,
     log_kind: str = "tick", speculate: bool = True,
 ) -> RenderState:
@@ -982,6 +1043,8 @@ async def _play_tick(
     for call in orchestrator.debug_calls:
         if call.get("kind") == "speculation":
             call["kind"] = "tick (precomputed)" if accepted_speculation else "speculation (discarded)"
+    if spec is not None:
+        _speculation_outcome(session_id, spec, "used" if accepted_speculation else "discarded")
 
     if result.get("safety_rejected"):
         session_data = orchestrator.session.get_render_data()
@@ -1153,10 +1216,31 @@ class _Speculation:
 _speculations: Dict[str, _Speculation] = {}
 
 
+def _speculation_outcome(session_id: str, spec: "_Speculation", outcome: str) -> None:
+    """Ledger follow-up: whether the speculative calls of this speculation were used or discarded."""
+    if getattr(spec, "outcome_written", False):
+        return
+    spec.outcome_written = True
+
+    async def write_when_done() -> None:
+        task = spec.task
+        if task is not None:
+            await asyncio.wait([task])
+        refs = list(getattr(spec, "ledger_ts", []) or [])
+        if refs:
+            ledger.write_ledger_event("speculation_outcome", session_id, outcome=outcome, refs=refs)
+
+    try:
+        asyncio.get_running_loop().create_task(write_when_done())
+    except RuntimeError:
+        pass
+
+
 def _cancel_speculation(session_id: str) -> None:
     spec = _speculations.pop(session_id, None)
     if spec is not None:
         spec.cancel()
+        _speculation_outcome(session_id, spec, "discarded")
 
 
 def _start_speculation(session_id: str, orchestrator: TurnOrchestrator, command: str) -> None:
@@ -1167,10 +1251,20 @@ def _start_speculation(session_id: str, orchestrator: TurnOrchestrator, command:
         return  # no model to precompute with
     _cancel_speculation(session_id)
     spec = _Speculation(command, orchestrator.state_fingerprint())
-    spec.task = asyncio.create_task(
-        orchestrator.compute_turn(command, chain=True, tick_router=router,
-                                 on_narration=spec.on_narration, log_kind="speculation")
-    )
+    spec.ledger_ts = []
+
+    async def run_tagged() -> Any:
+        token = ledger.set_ledger_tags(_cost_tags(session_id, entry_for_tags, "speculation"))
+        buf = ledger.start_ledger_buffer()
+        try:
+            return await orchestrator.compute_turn(command, chain=True, tick_router=router,
+                                                   on_narration=spec.on_narration, log_kind="speculation")
+        finally:
+            spec.ledger_ts = ledger.flush_ledger_buffer(buf, at_rest=bool(entry_for_tags.get("at_rest")))
+            ledger.reset_ledger_tags(token)
+
+    entry_for_tags = _sessions.get(session_id) or {"orchestrator": orchestrator}
+    spec.task = asyncio.create_task(run_tagged())
     # A discarded speculation's error must not surface as "exception never retrieved".
     spec.task.add_done_callback(lambda t: t.cancelled() or t.exception())
     _speculations[session_id] = spec
@@ -2734,7 +2828,8 @@ async def _mp_tick(session_id: str, requester: str | None, use_mock: bool, seq: 
         _mp_disarm(session_id)
         _cancel_speculation(session_id)
         _ws_broadcast(session_id, {"type": "moving"})
-        state = await _play_tick(session_id, entry, body, use_mock, log_kind="multiplayer", speculate=False)
+        state = await _play_tick(session_id, entry, body, use_mock, log_kind="multiplayer", speculate=False,
+                                 trigger=_mp_trigger(session_id, entry, pending, chain, requester, bool(steps)))
         new_room = _clock_key(session_id)[1]
         for m in members:
             m["room"] = new_room  # they travel together
