@@ -654,6 +654,7 @@ class GameSession:
         """Initialize a new run on the default (or caller-specified) starting level."""
         initial_level = starting_level or "01_treasure_dungeon"
         self.load_level(initial_level, trigger="start")
+        self._restore_start_body()
         self.persistent_player_data.clear()
         self.persistent_player_behaviors.clear()
         self._saved_room_states.clear()
@@ -661,6 +662,45 @@ class GameSession:
 
         # Return the initial prompt for this run
         return self.build_initial_prompt()
+
+    def _restore_start_body(self) -> None:
+        """A direct start in a later room that defines no player body (its body normally arrives
+        through PersistencyKeys) gets the body of its dungeon's entrypoint, on the grid if the
+        entrypoint's body is. Nothing happens when the room already has a body."""
+        from ..domain.players import level_body_key, player_body_keys
+        from ..levels.dungeon import dungeon_entrypoints, merge_levels
+
+        if player_body_keys(self.current_objects, on_grid_only=False):
+            return
+        levels = merge_levels(
+            {n: self.level_repo.get_level(n) or {} for n in self.level_repo.list_levels()},
+            self.get_registered_levels(),
+        )
+        for entry in dungeon_entrypoints(self.current_level_name or "", levels):
+            source = levels.get(entry) or {}
+            key = level_body_key(source.get("Objects"))
+            body = (source.get("Objects") or {}).get(key) if key else None
+            if not isinstance(body, dict):
+                continue
+            self.current_objects[key] = copy.deepcopy(body)
+            if "state" in body:
+                self.current_states[key] = body["state"]
+            on_grid = any(
+                isinstance(cell, str) and key in [part.strip() for part in cell.split(";")]
+                for row in self.current_grid if isinstance(row, list) for cell in row
+            )
+            if body.get("in_grid") is not False and not on_grid:
+                self._place_body_on_first_floor(key)
+            return
+
+    def _place_body_on_first_floor(self, key: str) -> None:
+        for y, row in enumerate(self.current_grid):
+            if not isinstance(row, list):
+                continue
+            for x, cell in enumerate(row):
+                if isinstance(cell, str) and "Floor" in [part.strip() for part in cell.split(";")]:
+                    row[x] = f"{cell};{key}" if cell.strip() else key
+                    return
 
     def get_and_clear_initial_message(self) -> str:
         """Mimic original behavior for showing intro text on level load."""

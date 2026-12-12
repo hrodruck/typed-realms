@@ -1213,6 +1213,8 @@ func _on_resume_completed(result: int, response_code: int, text: String) -> void
 	var json = JSON.parse_string(text)
 	if _is_continuable(result, response_code, json):
 		session_resumed.emit()
+		if json is Dictionary:
+			DebugLog.take_from_state(json)
 		state_received.emit(json)
 		return
 	if response_code == 404 or response_code == 200:
@@ -1385,6 +1387,7 @@ func _process(_delta: float) -> void:
 					continue
 				var kind := str(msg.get("type", ""))
 				if kind == "state" and msg.get("state") is Dictionary and _ws_session == session_id:
+					DebugLog.take_from_state(msg["state"])  # ticks played by others or the timer reach the debug panel too
 					poll_received.emit(msg["state"])
 				elif kind == "moving":
 					world_moving.emit()

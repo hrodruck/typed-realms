@@ -262,7 +262,9 @@ def check_grid_references(level: Dict[str, Any]) -> None:
             if not isinstance(cell, str):
                 continue
             for name in split_cell(cell):
-                if name not in objects:
+                # A later room may leave out the player body: it arrives through PersistencyKeys,
+                # and a direct start there gets the entrypoint's body.
+                if name not in objects and name != "PlayerBody":
                     raise LevelStructureError(
                         f"Grid cell (x={x}, y={y}) references unknown object '{name}'."
                     )
