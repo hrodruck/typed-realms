@@ -123,7 +123,8 @@ class LivePatch:
 
 
 def compute_live_patch(
-    base: Dict[str, Any], edited: Dict[str, Any], live: Dict[str, Any], template: Dict[str, Any]
+    base: Dict[str, Any], edited: Dict[str, Any], live: Dict[str, Any], template: Dict[str, Any],
+    extra_player_keys: Any = (),
 ) -> LivePatch:
     """Merge the designer's changes (base -> edited) into the live world and the room template.
 
@@ -239,7 +240,8 @@ def compute_live_patch(
         applied.append(f"changed cells {listed}{more}")
 
     # Player bodies stay where play put them, unless the designer moved them.
-    player_keys = sorted(k for k in (set(lo) | set(bo) | set(eo)) if PLAYER_KEY_RE.match(k))
+    extra = {k for k in (extra_player_keys or ()) if k}
+    player_keys = sorted(k for k in (set(lo) | set(bo) | set(eo)) if PLAYER_KEY_RE.match(k) or k in extra)
     moved = any(_positions(bg, k) != _positions(eg, k) for k in player_keys)
     for k in player_keys:
         targets = _positions(eg, k) if moved else _positions(lg, k)

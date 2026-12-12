@@ -58,7 +58,7 @@ async def test_join_returns_a_member_and_the_cap_holds():
     async with _client() as client:
         sid, host = await _started(client)
         guest, out = await _joined(client, sid)
-        assert out["body"] == "PlayerBody2" and out["name"] == "Bo"
+        assert out["body"] == "Bo" and out["name"] == "Bo"
         assert out["state"]["multiplayer"] is True
         r = await client.post(f"/sessions/{sid}/join", json={"name": "Cy"})
         assert r.status_code == 409
@@ -97,7 +97,7 @@ async def test_both_commands_merge_into_one_tick():
         second = await _cmd(client, sid, guest, "light the torch")
         assert second["world_version"] == v + 1 and not second["queued"]
         action = main_module._sessions[sid]["mp_last_action"]
-        assert action.splitlines()[:2] == ["Player 1 (PlayerBody): open the chest", "Bo (PlayerBody2): light the torch"]
+        assert action.splitlines()[:2] == ["Player 1 (PlayerBody): open the chest", "Bo (Bo): light the torch"]
         host_state = (await client.get(f"/sessions/{sid}/state", headers=host)).json()
         assert host_state["world_version"] == second["world_version"]
         assert host_state["pending"] == []
@@ -116,7 +116,7 @@ async def test_merge_window_expiry_plays_with_wait(monkeypatch):
             if _version(sid) > v:
                 break
         assert _version(sid) == v + 1
-        assert "Bo (PlayerBody2): wait" in main_module._sessions[sid]["mp_last_action"]
+        assert "Bo (Bo): wait" in main_module._sessions[sid]["mp_last_action"]
         assert "Player 1 (PlayerBody): search the walls" in main_module._sessions[sid]["mp_last_action"]
 
 
@@ -163,13 +163,14 @@ async def test_join_note_reaches_one_prompt_and_rules_follow_the_party():
         assert "Multiplayer" not in session.build_turn_prompt("look")
         guest, _ = await _joined(client, sid)
         prompt = session.build_turn_prompt("look")
-        assert prompt.count("has joined as PlayerBody2") == 1
-        assert "Multiplayer" in prompt and "Inventory2" in prompt
+        assert prompt.count("Bo has joined.") == 1
+        assert "Name each new player's body after that player, using only letters, numbers and underscores" in prompt
+        assert "Multiplayer" in prompt and "Bo_Inventory" in prompt
         assert "in the third person, naming each player by name" in prompt
         await _cmd(client, sid, host, "look")
         await _cmd(client, sid, guest, "look")
         prompt = session.build_turn_prompt("look")
-        assert "has joined as PlayerBody2" not in prompt
+        assert "Bo has joined." not in prompt
         assert "Multiplayer" in prompt
 
 
@@ -245,8 +246,9 @@ def test_template_is_live_clock():
 # ---------------------------------------------------------------- presence
 
 
-def _forget_presence(sid):
-    main_module._client_seen[sid] = {k: v - 3600 for k, v in main_module._client_seen.get(sid, {"host": 0}).items()}
+def _forget_presence(sid, gone=None):
+    gone = gone or main_module.MP_PRESENCE_SEC + 1  # by default: long enough to pause, not to leave
+    main_module._client_seen[sid] = {k: v - gone for k, v in main_module._client_seen.get(sid, {"host": 0}).items()}
 
 
 @pytest.mark.asyncio
@@ -307,7 +309,7 @@ async def test_background_tick_stops_when_the_tab_is_gone(monkeypatch):
         entry["chain_pending"] = "keep walking"
         for seen_recently, expected in ((False, 0), (True, 1)):
             if not seen_recently:
-                _forget_presence(sid)
+                _forget_presence(sid, 3600)
             else:
                 await client.get(f"/sessions/{sid}/presence")
             watch = main_module._ChainWatch()
@@ -363,3 +365,155 @@ async def test_live_edit_adding_a_grid_object_shows_in_the_running_room(monkeypa
         await _cmd(client, sid, guest, "look around")
         state = (await client.get(f"/sessions/{sid}/state", headers=host)).json()
         assert "Lantern" in state["grid"][placed[0]][placed[1]].split(";")  # still there after the next tick
+
+
+
+# ---------------------------------------------------------------- One Tool playtest batch
+
+
+def _move_body(session, body, to):
+    """Simulate play moving a body (as a tick would)."""
+    for y, row in enumerate(session.current_grid):
+        for x, cell in enumerate(row):
+            toks = [t for t in cell.split(";") if t and t != body]
+            session.current_grid[y][x] = ";".join(toks)
+    y, x = to
+    session.current_grid[y][x] = session.current_grid[y][x] + ";" + body
+
+
+def _free_cell(session, avoid=()):
+    for y, row in enumerate(session.current_grid):
+        for x, cell in enumerate(row):
+            toks = cell.split(";")
+            if (y, x) not in avoid and toks and toks[0] == "Floor" and len(toks) == 1:
+                return (y, x)
+    raise AssertionError("no free floor")
+
+
+def _cells_of(grid, key):
+    return [(y, x) for y, row in enumerate(grid) for x, c in enumerate(row) if key in c.split(";")]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("how", ["assistant", "editor_live"])
+async def test_edit_during_play_merges_and_the_mover_keeps_their_new_position(monkeypatch, how):
+    """Repro of the playtest bug: an edit while both players play replaced the room ('replaced the
+    scene with ...') and a player who had just moved snapped back."""
+    monkeypatch.setattr("core.main.moderate_behaviors", _ok_moderation)
+    async with _client() as client:
+        sid, host = await _started(client, level="00_one_tool")
+        guest, _ = await _joined(client, sid)
+        snap = (await client.get(f"/sessions/{sid}/level-snapshot", headers=guest)).json()
+        session = main_module._sessions[sid]["orchestrator"].session
+        start = _cells_of(session.current_grid, "PlayerBody")[0]
+        moved_to = _free_cell(session, avoid={start})
+        _move_body(session, "PlayerBody", moved_to)  # the host moves while the guest edits
+        body = copy.deepcopy(snap)
+        for k in ("base_id", "edit_version"):
+            body.pop(k, None)
+        name = next(k for k, v in body["Objects"].items()
+                    if k not in ("PlayerBody", "Floor") and isinstance(v, dict) and "state" in v)
+        body["Objects"][name]["state"] = "edited during play"
+        if how == "editor_live":
+            body["mode"] = "live"
+            body["base_id"] = snap["base_id"]
+        r = await client.post(f"/sessions/{sid}/level/apply", json=body, headers=guest)
+        assert r.status_code == 200, r.text
+        out = r.json()
+        assert out["mode"] == "live"
+        assert "replaced" not in out["last_edit"]["summary"]
+        assert out["last_edit"]["by"] == "Bo"
+        assert _cells_of(session.current_grid, "PlayerBody") == [moved_to]
+        assert session.current_objects[name]["state"] == "edited during play"
+
+
+@pytest.mark.asyncio
+async def test_single_player_replace_path_is_unchanged(monkeypatch):
+    monkeypatch.setattr("core.main.moderate_behaviors", _ok_moderation)
+    async with _client() as client:
+        sid, host = await _started(client, level="00_one_tool")
+        snap = (await client.get(f"/sessions/{sid}/level-snapshot", headers=host)).json()
+        for k in ("base_id", "edit_version"):
+            snap.pop(k, None)
+        r = await client.post(f"/sessions/{sid}/level/apply", json=snap, headers=host)
+        assert r.status_code == 200 and r.json()["mode"] == "replace"
+
+
+@pytest.mark.asyncio
+async def test_tick_fires_when_every_connected_player_sent_and_ignores_gone_ones():
+    async with _client() as client:
+        sid, host = await _started(client)
+        guest, _ = await _joined(client, sid)
+        v = _version(sid)
+        main_module._client_seen[sid][guest["X-Member-Id"]] -= main_module.MP_PRESENCE_SEC + 1
+        state = await _cmd(client, sid, host, "look")
+        assert not state["queued"] and state["world_version"] == v + 1
+
+
+@pytest.mark.asyncio
+async def test_a_command_never_shortens_the_typing_window_and_states_carry_the_deadline():
+    async with _client() as client:
+        sid, host = await _started(client)
+        guest, _ = await _joined(client, sid)
+        main_module._mp_arm(sid, 20.0)  # the typing window the model gave after the last tick
+        deadline = main_module._mp_deadlines[sid]
+        state = await _cmd(client, sid, host, "look")
+        assert state["queued"] and main_module._mp_deadlines[sid] == deadline
+        g = (await client.get(f"/sessions/{sid}/state", headers=guest)).json()
+        assert g["tick_deadline_ms"] == int(deadline * 1000)
+        assert 15000 < g["tick_deadline_ms"] - g["server_time_ms"] <= 20000
+        main_module._mp_disarm(sid)
+        g = (await client.get(f"/sessions/{sid}/state", headers=guest)).json()
+        assert g["tick_deadline_ms"] == 0
+
+
+def test_body_names_follow_the_player_and_stay_unique():
+    assert mp.body_name_for("Bo Smith") == "Bo_Smith"
+    assert mp.body_name_for("Rato!", {"Rato"}) == "Rato_2"
+    assert mp.body_name_for("123") == "Player_123"
+    assert mp.body_name_for("PlayerBody") == "Player_PlayerBody"
+    entry = {}
+    mp.ensure_members(entry)
+    m = mp.add_member(entry, "Wall", {"Wall", "Floor"})
+    assert m["body"] == "Wall_2" and m["inventory"] == "Wall_2_Inventory"
+
+
+@pytest.mark.asyncio
+async def test_leaving_frees_the_slot_notes_the_model_and_rejoin_works():
+    async with _client() as client:
+        sid, host = await _started(client)
+        guest, _ = await _joined(client, sid)
+        session = main_module._sessions[sid]["orchestrator"].session
+        r = await client.post(f"/sessions/{sid}/close", headers=guest)
+        assert r.json() == {"closed": False}
+        assert "Bo has left. Remove their body (Bo)." in session.build_turn_prompt("look")
+        assert len(main_module._sessions[sid]["members"]) == 1
+        assert session.multiplayer_section == ""
+        guest2, out = await _joined(client, sid, name="Bo")
+        assert out["name"] == "Bo"
+        # A guest whose tab is gone (no requests for MP_LEAVE_SEC) leaves on the next poll.
+        main_module._client_seen[sid][guest2["X-Member-Id"]] -= main_module.MP_LEAVE_SEC + 1
+        h = (await client.get(f"/sessions/{sid}/state", headers=host)).json()
+        assert [m["name"] for m in h["members"]] == ["Player 1"]
+        assert (await client.get(f"/sessions/{sid}/state", headers=guest2)).status_code == 403
+        await _joined(client, sid, name="Cy")  # the slot is free again
+
+
+def test_turn_order_rule_and_stable_command_order():
+    rules = mp.multiplayer_rules([{"name": "Ana", "body": "PlayerBody", "inventory": "Inventory"},
+                                  {"name": "Bo", "body": "Bo", "inventory": "Bo_Inventory"}])
+    assert "use the first RandomData number to choose who acts first" in rules
+    assert "Resolve each player's action fully before the next one." in rules
+    members = [{"member_id": "a", "name": "Ana", "body": "PlayerBody"}, {"member_id": "b", "name": "Bo", "body": "Bo"}]
+    text = mp.merged_command(members, {"b": "jump", "a": "run"})
+    assert text.splitlines() == ["Ana (PlayerBody): run", "Bo (Bo): jump"]
+
+
+def test_one_tool_rooms_speak_of_several_players():
+    import json
+    from pathlib import Path
+    levels = Path(__file__).resolve().parents[1] / "levels"
+    for name in ("00_one_tool", "one_tool_east", "one_tool_west", "one_tool_medusa", "one_tool_exit"):
+        b = json.loads((levels / f"{name}.json").read_text(encoding="utf-8"))["Behaviors"]
+        assert b["SeveralPlayers"] == "There may be several players. Every rule about the player applies to each player."
+        assert "when they are in immediate danger" not in b["TypingWindow"]

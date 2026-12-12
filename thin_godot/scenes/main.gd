@@ -547,16 +547,9 @@ func _hide_game_ui() -> void:
 	_stop_status_pulse()
 	if cheat_mode_button:
 		cheat_mode_button.visible = false
-	if debug_button:
-		debug_button.visible = false
-	if level_editor_button:
-		level_editor_button.visible = false
-	if smart_assistant_button:
-		smart_assistant_button.visible = false
+	_set_top_buttons(false)
 	if help_button:
 		help_button.visible = false
-	if play_together_button:
-		play_together_button.visible = false
 	if main_menu_button:
 		main_menu_button.visible = false
 	if hotkeys_button:
@@ -568,22 +561,22 @@ func _hide_game_ui() -> void:
 		help_popup.visible = false
 
 
+## Play together, Debug, Scene Editor and Smart Assistant always show and hide together.
+func _set_top_buttons(on: bool) -> void:
+	for b in [play_together_button, debug_button, level_editor_button, smart_assistant_button]:
+		if b:
+			b.visible = on
+
+
 func _show_game_ui() -> void:
 	for node in _game_ui_nodes:
 		if node:
 			node.visible = true
 	if cheat_mode_button:
 		cheat_mode_button.visible = false
-	if debug_button:
-		debug_button.visible = true
-	if level_editor_button:
-		level_editor_button.visible = true
-	if smart_assistant_button:
-		smart_assistant_button.visible = true
+	_set_top_buttons(true)
 	if help_button:
 		help_button.visible = true
-	if play_together_button:
-		play_together_button.visible = true
 	if main_menu_button:
 		main_menu_button.visible = true
 	if hotkeys_button:
@@ -690,7 +683,7 @@ func _on_error(message: String) -> void:
 	if play_level_picker and play_level_picker.visible and play_level_picker.has_method("set_status"):
 		play_level_picker.set_status(message)
 	elif play_level_picker and play_level_picker.has_method("open_picker"):
-		_show_game_ui()
+		_hide_game_ui()
 		play_level_picker.open_picker()
 		if play_level_picker.has_method("set_status"):
 			play_level_picker.set_status(message)
@@ -1026,6 +1019,8 @@ func _hold_chain(action: String) -> void:
 
 
 func _on_state_received(state: Dictionary) -> void:
+	if debug_screen and debug_screen.has_method("refresh_if_open"):
+		debug_screen.refresh_if_open()
 	var was_multiplayer := _multiplayer
 	var notes := _mp_observe(state)
 	if _multiplayer or was_multiplayer:
@@ -1132,6 +1127,9 @@ func _apply_state_received(state: Dictionary, replay: bool = false) -> void:
 func _schedule_chain_tick(state: Dictionary) -> void:
 	_chain_token += 1
 	_chain_paused = false
+	if _multiplayer:
+		_chain_pending_text = ""  # the server plays the next tick; the shared countdown shows it
+		return
 	var pending := str(state.get("pending_actions", ""))
 	_chain_pending_text = pending
 	if pending.is_empty() or _is_run_ended():
@@ -1769,6 +1767,10 @@ var _mp_last: Dictionary = {}
 var _mp_my_name := ""
 var _mp_seen_edit_version := 0
 var _mp_poll_timer: Timer
+var _mp_countdown_timer: Timer
+var _mp_deadline_tick := -1  # Time.get_ticks_msec() of the shared next tick, -1 when none
+var _mp_joining := false
+var _mp_countdown_shown := false
 var play_together_button: Button
 var _invite_dialog: AcceptDialog
 var _invite_link_edit: LineEdit
@@ -1860,6 +1862,12 @@ func _setup_multiplayer() -> void:
 	_join_dialog.add_child(join_box)
 	_join_dialog.confirmed.connect(_on_join_confirmed)
 	canvas.add_child(_join_dialog)
+
+	_mp_countdown_timer = Timer.new()
+	_mp_countdown_timer.wait_time = 0.25
+	_mp_countdown_timer.autostart = true
+	_mp_countdown_timer.timeout.connect(_mp_countdown_tick)
+	add_child(_mp_countdown_timer)
 
 	_mp_poll_timer = Timer.new()
 	_mp_poll_timer.wait_time = MP_POLL_SEC
@@ -1956,10 +1964,26 @@ func _on_join_confirmed() -> void:
 
 
 func _mp_reset_local() -> void:
+	_mp_deadline_tick = -1
+	_mp_joining = false
 	_multiplayer = false
 	_mp_invited = false
 	_mp_last = {}
 	_mp_seen_edit_version = 0
+
+
+## The shared countdown (every player counts down to the server's tick deadline) and the join
+## indicator, above the prompt.
+func _mp_countdown_tick() -> void:
+	if not _multiplayer or input_buffer == null or not input_buffer.is_visible_in_tree():
+		if _mp_countdown_shown:
+			_show_live_countdown("")
+			_mp_countdown_shown = false
+		return
+	var remaining := -1 if _mp_deadline_tick < 0 else maxi(0, _mp_deadline_tick - Time.get_ticks_msec())
+	var text := MP.countdown_text(remaining, _mp_joining)
+	_show_live_countdown(text)
+	_mp_countdown_shown = text != ""
 
 
 func _mp_poll_tick() -> void:
@@ -1978,6 +2002,8 @@ func _on_mp_poll_received(state: Dictionary) -> void:
 	if MP.is_multiplayer(state) and MP.should_apply(state, _current_state):
 		_on_state_received(state)
 	else:
+		if debug_screen and debug_screen.has_method("refresh_if_open"):
+			debug_screen.refresh_if_open()
 		_show_mp_notices(_mp_observe(state))
 
 
@@ -1997,6 +2023,9 @@ func _mp_observe(state: Dictionary) -> Array[String]:
 		_mp_my_name = str(you.get("name"))
 	var notes: Array[String] = MP.notices(_mp_last, state, _mp_my_name, _mp_seen_edit_version)
 	_multiplayer = MP.is_multiplayer(state)
+	var remaining := MP.remaining_ms(state)
+	_mp_deadline_tick = Time.get_ticks_msec() + remaining if remaining >= 0 else -1
+	_mp_joining = MP.is_joining(state)
 	var edit = state.get("last_edit", null)
 	if edit is Dictionary:
 		_mp_seen_edit_version = maxi(_mp_seen_edit_version, int(edit.get("edit_version", 0)))

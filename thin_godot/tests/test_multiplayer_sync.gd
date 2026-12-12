@@ -55,6 +55,24 @@ func _initialize() -> void:
 	_check(MP.waiting_text(waiting, "Ana") == "Waiting for Bo…", "waiting for the other player")
 	_check(MP.waiting_text(waiting, "Bo") == "", "no waiting text when I have not sent")
 
+	# Shared countdown and join indicator
+	_check(MP.remaining_ms({"tick_deadline_ms": 50000, "server_time_ms": 38000}) == 12000, "remaining from the server's own clock")
+	_check(MP.remaining_ms({"tick_deadline_ms": 0, "server_time_ms": 38000}) == -1, "no deadline armed")
+	var joining := {"multiplayer": true, "members": [{"name": "Ana"}, {"name": "Bo"}], "you": {"name": "Bo", "body": "Bo"}, "objects": {"PlayerBody": {}}}
+	_check(MP.is_joining(joining), "joining until the body exists")
+	joining["objects"]["Bo"] = {}
+	_check(not MP.is_joining(joining), "joined once the body exists")
+	_check(MP.countdown_text(12000, true) == "Next tick in 12 s — Joining... you'll appear on the next tick", "countdown with the join indicator")
+	_check(MP.countdown_text(-1, false) == "", "nothing to show")
+
+	# Smart Assistant: an apply of the scene loaded from the room is a live edit
+	var SA := load("res://scripts/smart_assistant_screen.gd")
+	var base := {"base_id": "b1", "edit_version": 3, "level_name": "00_one_tool"}
+	var live: Dictionary = SA.live_apply_payload({"level_name": "00_one_tool"}, base)
+	_check(live.get("mode", "") == "live" and live.get("base_id", "") == "b1" and int(live.get("edit_version", -1)) == 3, "assistant apply is live")
+	_check(not SA.live_apply_payload({"level_name": "other"}, base).has("mode"), "another scene keeps the replace path")
+	_check(not SA.live_apply_payload({"level_name": "00_one_tool"}, {}).has("mode"), "no base keeps the replace path")
+
 	if _failures == 0:
 		print("test_multiplayer_sync: all passed")
 	else:

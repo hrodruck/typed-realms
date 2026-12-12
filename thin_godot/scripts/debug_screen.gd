@@ -31,6 +31,12 @@ func open() -> void:
 	_refresh()
 
 
+## New ticks while the panel is open show up right away.
+func refresh_if_open() -> void:
+	if visible:
+		_refresh()
+
+
 func _refresh() -> void:
 	_calls = DebugLog.all()
 	turn_list.clear()

@@ -74,6 +74,35 @@ static func notices(previous: Dictionary, current: Dictionary, my_name: String, 
 	return out
 
 
+## Milliseconds from when the server made this state to its next tick; -1 when none is armed.
+## Counting from receipt (not the local clock) keeps every client on the same deadline.
+static func remaining_ms(state: Dictionary) -> int:
+	var deadline := int(state.get("tick_deadline_ms", 0))
+	if deadline <= 0:
+		return -1
+	return maxi(0, deadline - int(state.get("server_time_ms", deadline)))
+
+
+## True while this player has joined but the model has not added their body yet.
+static func is_joining(state: Dictionary) -> bool:
+	var you = state.get("you", null)
+	if not (you is Dictionary) or not is_multiplayer(state):
+		return false
+	var body := str(you.get("body", ""))
+	var objects = state.get("objects", {})
+	return body != "" and objects is Dictionary and not (objects as Dictionary).has(body)
+
+
+## The shared countdown line, with the join indicator next to it.
+static func countdown_text(remaining: int, joining: bool) -> String:
+	var parts := PackedStringArray()
+	if remaining >= 0:
+		parts.append("Next tick in %d s" % ceili(remaining / 1000.0))
+	if joining:
+		parts.append("Joining... you'll appear on the next tick")
+	return " — ".join(parts)
+
+
 ## "Waiting for <names>…" while this player's command waits for the others ("" otherwise).
 static func waiting_text(state: Dictionary, my_name: String) -> String:
 	var pending = state.get("pending", [])

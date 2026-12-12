@@ -845,6 +845,7 @@ func _on_request_completed(result: int, response_code: int, headers: PackedStrin
 			session_resumed.emit()
 			var joined_state = json.get("state", {})
 			if joined_state is Dictionary:
+				DebugLog.take_from_state(joined_state)
 				state_received.emit(joined_state)
 		else:
 			session_id = ""
@@ -1079,6 +1080,7 @@ func _on_poll_completed(result: int, response_code: int, _headers: PackedStringA
 		return
 	var json = JSON.parse_string(body.get_string_from_utf8())
 	if json is Dictionary:
+		DebugLog.take_from_state(json)  # server-played and merged ticks reach the debug panel too
 		poll_received.emit(json)
 
 
