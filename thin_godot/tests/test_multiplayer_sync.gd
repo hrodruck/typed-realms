@@ -65,6 +65,12 @@ func _initialize() -> void:
 	_check(MP.countdown_text(12000, true) == "Next tick in 12 s — Joining... you'll appear on the next tick", "countdown with the join indicator")
 	_check(MP.countdown_text(-1, false) == "", "nothing to show")
 
+	# Empty Enter sends the box's suggestion, never the opening instruction
+	var first := "Type your action when ready... (press Enter to send)"
+	_check(MP.empty_enter_command("open the chest", first) == "open the chest", "empty Enter sends the suggestion")
+	_check(MP.empty_enter_command("I wait", first) == "I wait", "empty Enter sends I wait")
+	_check(MP.empty_enter_command(first, first) == "", "empty Enter on the opening instruction sends nothing")
+
 	# Smart Assistant: an apply of the scene loaded from the room is a live edit
 	var SA := load("res://scripts/smart_assistant_screen.gd")
 	var base := {"base_id": "b1", "edit_version": 3, "level_name": "00_one_tool"}

@@ -89,6 +89,7 @@ async def test_both_commands_merge_into_one_tick():
     async with _client() as client:
         sid, host = await _started(client)
         guest, _ = await _joined(client, sid)
+        _give_body(sid, "Bo")  # Bo is in the room: the early tick waits for Bo
         v = _version(sid)
         first = await _cmd(client, sid, host, "open the chest")
         assert first["queued"] is True and first["waiting_for"] == ["Bo"]
@@ -455,6 +456,7 @@ async def test_a_command_never_shortens_the_typing_window_and_states_carry_the_d
     async with _client() as client:
         sid, host = await _started(client)
         guest, _ = await _joined(client, sid)
+        _give_body(sid, "Bo")  # Bo is in the room: the early tick waits for Bo
         main_module._mp_arm(sid, 20.0)  # the typing window the model gave after the last tick
         deadline = main_module._mp_deadlines[sid]
         state = await _cmd(client, sid, host, "look")
@@ -517,3 +519,116 @@ def test_one_tool_rooms_speak_of_several_players():
         b = json.loads((levels / f"{name}.json").read_text(encoding="utf-8"))["Behaviors"]
         assert b["SeveralPlayers"] == "There may be several players. Every rule about the player applies to each player."
         assert "when they are in immediate danger" not in b["TypingWindow"]
+
+
+# ---------------------------------------------------------------- batch 2: suggestions, rename, early tick
+
+
+def _give_body(sid, name):
+    """The model has added this player's body to the room (as the join tick would)."""
+    session = main_module._sessions[sid]["orchestrator"].session
+    session.current_objects[name] = {"state": "adventurer", "in_grid": True}
+
+
+@pytest.mark.asyncio
+async def test_early_tick_does_not_wait_for_a_player_who_has_no_body_yet():
+    async with _client() as client:
+        sid, host = await _started(client)
+        guest, _ = await _joined(client, sid)
+        v = _version(sid)
+        state = await _cmd(client, sid, host, "look")  # Bo is still joining: the host's command ticks
+        assert not state["queued"] and state["world_version"] == v + 1
+        _give_body(sid, "Bo")
+        state = await _cmd(client, sid, host, "look again")  # now Bo counts: the tick waits for Bo
+        assert state["queued"] and state["waiting_for"] == ["Bo"]
+        state = await _cmd(client, sid, guest, "wave")
+        assert not state["queued"]
+
+
+@pytest.mark.asyncio
+async def test_each_player_gets_their_own_suggestion_and_single_player_has_none():
+    async with _client() as client:
+        sid, host = await _started(client)
+        guest, _ = await _joined(client, sid)
+        entry = main_module._sessions[sid]
+        entry["chain_pending"] = "Player 1: open the chest\nBo (Bo): step to the door and knock"
+        h = (await client.get(f"/sessions/{sid}/state", headers=host)).json()
+        g = (await client.get(f"/sessions/{sid}/state", headers=guest)).json()
+        assert h["suggestion"] == "open the chest" and g["suggestion"] == "step to the door and knock"
+        entry["chain_pending"] = "walk to the door and open it"  # one shared line: nobody sees it as theirs
+        h = (await client.get(f"/sessions/{sid}/state", headers=host)).json()
+        assert h["suggestion"] == ""
+    rules = mp.multiplayer_rules([{"name": "Ana", "body": "PlayerBody", "inventory": "Inventory"},
+                                  {"name": "Bo", "body": "Bo", "inventory": "Bo_Inventory"}])
+    assert "Under Next Actions, write each player's remaining steps on their own line" in rules
+    assert mp.suggestion_for({"name": "Ana"}, "- Ana: dig\nBo: sit") == "dig"
+    assert mp.suggestion_for({"name": "Bo"}, "Ana: dig") == ""
+
+
+@pytest.mark.asyncio
+async def test_a_guest_renaming_asks_the_model_to_rename_and_tracking_follows_once_it_did():
+    async with _client() as client:
+        sid, host = await _started(client)
+        guest, _ = await _joined(client, sid)
+        _give_body(sid, "Bo")
+        _give_body(sid, "Bo_Inventory")
+        entry = main_module._sessions[sid]
+        session = entry["orchestrator"].session
+        r = await client.post(f"/sessions/{sid}/name", json={"name": "Cy"}, headers=guest)
+        assert r.status_code == 200 and r.json()["name"] == "Cy"
+        prompt = session.build_turn_prompt("look")
+        assert "Bo is now called Cy. Rename their body and inventory to Cy." in prompt
+        guest_member = next(m for m in entry["members"] if not m["host"])
+        assert guest_member["body"] == "Bo"  # still tracked under the old name: the model has not renamed yet
+        _give_body(sid, "Cy")
+        _give_body(sid, "Cy_Inventory")
+        main_module._mp_adopt_renames(entry)  # what the tick that carried the note does afterwards
+        assert guest_member["body"] == "Cy" and guest_member["inventory"] == "Cy_Inventory"
+        assert "Cy has left. Remove their body (Cy)." == mp.leave_note(guest_member["name"], guest_member["body"])
+        # Same name again: nothing to tell the model
+        before = list(session.prompt_notes)
+        await client.post(f"/sessions/{sid}/name", json={"name": "Cy"}, headers=guest)
+        assert session.prompt_notes == before
+
+
+@pytest.mark.asyncio
+async def test_renaming_the_host_keeps_playerbody_and_renaming_before_the_body_exists_fixes_the_join_note():
+    async with _client() as client:
+        sid, host = await _started(client)
+        guest, _ = await _joined(client, sid)
+        entry = main_module._sessions[sid]
+        session = entry["orchestrator"].session
+        await client.post(f"/sessions/{sid}/name", json={"name": "Dee"}, headers=guest)  # body not in the room yet
+        guest_member = next(m for m in entry["members"] if not m["host"])
+        assert guest_member["body"] == "Dee"
+        prompt = session.build_turn_prompt("look")
+        assert "Dee has joined." in prompt and "Bo has joined." not in prompt and "is now called" not in prompt
+        await client.post(f"/sessions/{sid}/name", json={"name": "Ana"}, headers=host)
+        prompt = session.build_turn_prompt("look")
+        assert "Player 1 is now called Ana." in prompt and "Rename their body" not in prompt
+        assert entry["members"][0]["body"] == "PlayerBody"
+
+
+@pytest.mark.asyncio
+async def test_an_edit_without_a_base_merges_against_the_last_copy_the_editor_got(monkeypatch):
+    """Old cached clients send no base: a creature that moved before the editor loaded the room, and
+    again afterwards, must not snap back to where the loaded copy had it."""
+    monkeypatch.setattr("core.main.moderate_behaviors", _ok_moderation)
+    async with _client() as client:
+        sid, host = await _started(client, level="00_one_tool")
+        guest, _ = await _joined(client, sid)
+        session = main_module._sessions[sid]["orchestrator"].session
+        design = _cells_of(session.current_grid, "Rat")[0]
+        first = _free_cell(session, avoid={design})
+        _move_body(session, "Rat", first)  # play moved the rat before the editor loaded the room
+        snap = (await client.get(f"/sessions/{sid}/level-snapshot", headers=guest)).json()
+        second = _free_cell(session, avoid={design, first})
+        _move_body(session, "Rat", second)  # and again while the editor was open
+        body = copy.deepcopy(snap)
+        for k in ("base_id", "edit_version"):
+            body.pop(k, None)
+        body["PlayerInstructions"] = "edited by an old client"
+        r = await client.post(f"/sessions/{sid}/level/apply", json=body, headers=guest)
+        assert r.status_code == 200, r.text
+        assert r.json()["mode"] == "live"
+        assert _cells_of(session.current_grid, "Rat") == [second]
