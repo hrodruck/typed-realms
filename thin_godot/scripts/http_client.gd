@@ -113,6 +113,8 @@ var _pending_request_type: String = ""  # game channel correlation
 var _cheat_pending_type: String = ""
 var _tools_pending_type: String = ""
 var _turn_in_flight := false
+## The last successful /level/apply answer ({"mode": "live" | "replace", "applied", "conflicts", "state", ...}).
+var last_apply_result: Dictionary = {}
 var _game_http_busy := false
 var _tools_http_busy := false
 var _game_queue: Array = []  # {type, method, endpoint, body}
@@ -862,9 +864,10 @@ func _on_request_completed(result: int, response_code: int, headers: PackedStrin
 
 	if req_type == "level_apply":
 		if response_code == 200:
+			last_apply_result = json if json is Dictionary else {}
 			level_applied.emit()
 			return
-		if response_code == 400 or response_code == 422:
+		if response_code == 400 or response_code == 409 or response_code == 422:
 			var detail := "Validation failed."
 			if json is Dictionary:
 				detail = str(json.get("detail", json.get("error", "Validation failed.")))

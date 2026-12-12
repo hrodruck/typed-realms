@@ -475,6 +475,10 @@ func _on_editor_smart_assistant_requested(level: Dictionary) -> void:
 
 
 func _on_level_editor_saved(data: Dictionary) -> void:
+	if data.get("live_result", null) is Dictionary:
+		# A live edit: the room keeps running. Apply it once the editor has closed (game UI visible).
+		_apply_live_edit_result.call_deferred(data["live_result"])
+		return
 	# Preview the edited data immediately for responsiveness.
 	_apply_player_instructions(str(data.get("PlayerInstructions", "")))
 	var initial_msg := str(data.get("InitialMessage", ""))
@@ -497,6 +501,22 @@ func _on_level_editor_saved(data: Dictionary) -> void:
 
 	# Light sanity check for custom levels (graceful recovery)
 	_check_level_sanity(g, o)
+
+
+## The room after a live scene edit: the server's state (ticks it played meanwhile first), no intro.
+func _apply_live_edit_result(result: Dictionary) -> void:
+	var line := "Scene updated."
+	var conflicts: Array = result.get("conflicts", [])
+	if not conflicts.is_empty():
+		var parts := PackedStringArray()
+		for c in conflicts:
+			parts.append(str(c))
+		line += " Conflicts: " + "; ".join(parts) + "."
+	var state = result.get("state", {})
+	if state is Dictionary and not (state as Dictionary).is_empty():
+		_on_state_received(state)
+	if status_label:
+		status_label.text = line
 
 
 # Recompute is off by default; only realms with "Recompute": true (state.recompute_enabled) show the button.

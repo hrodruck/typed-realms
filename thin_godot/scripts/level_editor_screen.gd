@@ -52,6 +52,12 @@ var _grid_cols := 0
 var _pending_action := PendingAction.NONE
 var _pending_level_data: Dictionary = {}
 var _level_name: String = ""
+## Set when the scene came from Load Current: {"base_id", "edit_version", "level_name"}. Saving it
+## then updates the room being played live instead of replacing it (see python core/api/live_edit.py).
+var _live_base: Dictionary = {}
+var _pending_live_base: Dictionary = {}
+const LIVE_NOTE := "This is the room you are playing: saving updates it live, without restarting it."
+const REPLACE_NOTE := "Saving applies this scene as a fresh room (it restarts the room you are playing). Use Load Current to edit the room live."
 ## Top-level keys this screen does not edit (glossary, contracts, anything else on the file).
 var _untouched: Dictionary = {}
 ## Rule names as loaded, so a contract map can follow a rename without touching the glossary.
@@ -225,6 +231,8 @@ func open(reopen_level: String = "") -> void:
 	_clear_error()
 	_set_busy(false)
 	_level_name = ""
+	_live_base = {}
+	_pending_live_base = {}
 	title_label.text = "Scene Editor"
 	_clear_all_sections()
 	move_to_front()
@@ -305,7 +313,10 @@ func _on_level_snapshot_received(data: Dictionary) -> void:
 	else:
 		title_label.text = "Scene Editor"
 	var level_data := _normalize_level_dict(data)
-	_begin_validation(level_data, PendingAction.LOAD)
+	var live_base := {}
+	if str(data.get("base_id", "")) != "":
+		live_base = {"base_id": str(data.get("base_id", "")), "edit_version": data.get("edit_version", null), "level_name": _level_name}
+	_begin_validation(level_data, PendingAction.LOAD, live_base)
 
 
 func _on_load_template_pressed() -> void:
@@ -448,19 +459,37 @@ func _on_save_pressed(part: String = LevelData.PART_ALL) -> void:
 
 	_pending_action = PendingAction.SAVE
 	_pending_level_data = assembled
+	var to_apply := _with_live_mode(assembled, part)
+	var busy_text := "Updating the room you are playing (validating behaviors + moderation)..." if to_apply.get("mode", "") == "live" \
+			else "Applying level to session, as a fresh room (validating behaviors + moderation)..."
 	# Retry only re-sends the apply: the library version is already saved.
 	_remember_request(func() -> void:
 		_pending_action = PendingAction.SAVE
 		_pending_level_data = assembled
-		_set_busy(true, "Applying level to session (validating behaviors + moderation)...")
-		_backend.apply_level(assembled))
-	_set_busy(true, "Applying level to session (validating behaviors + moderation)...")
+		_set_busy(true, busy_text)
+		_backend.apply_level(to_apply))
+	_set_busy(true, busy_text)
 	if _backend and _backend.has_method("apply_level"):
-		_backend.apply_level(assembled)
+		_backend.apply_level(to_apply)
 	else:
 		level_saved.emit(assembled)
 		close()
 		_set_busy(false)
+
+
+## A full save of the scene that came from Load Current is applied live (merged into the running
+## room). Anything else (another scene, a partial save, a library or template copy) replaces the room.
+func _with_live_mode(assembled: Dictionary, part: String) -> Dictionary:
+	if _live_base.is_empty() or part != LevelData.PART_ALL:
+		return assembled
+	if str(assembled.get("level_name", "")).strip_edges() != str(_live_base.get("level_name", "")):
+		return assembled
+	var out := assembled.duplicate(true)
+	out["mode"] = "live"
+	out["base_id"] = str(_live_base.get("base_id", ""))
+	if _live_base.get("edit_version", null) != null:
+		out["edit_version"] = int(_live_base["edit_version"])
+	return out
 
 
 func _on_cancel_pressed() -> void:
@@ -482,7 +511,7 @@ func _is_valid_name(value: String) -> bool:
 	return LevelData.is_valid_name(value)
 
 
-func _begin_validation(level_data: Dictionary, action: PendingAction) -> void:
+func _begin_validation(level_data: Dictionary, action: PendingAction, live_base: Dictionary = {}) -> void:
 	var structural := _structural_validate(level_data)
 	if not structural.get("ok", false):
 		_show_error(str(structural.get("error", "Validation failed.")))
@@ -491,7 +520,9 @@ func _begin_validation(level_data: Dictionary, action: PendingAction) -> void:
 
 	_pending_action = action
 	_pending_level_data = level_data
-	_remember_request(_begin_validation.bind(level_data.duplicate(true), action))
+	if action == PendingAction.LOAD:
+		_pending_live_base = live_base.duplicate()
+	_remember_request(_begin_validation.bind(level_data.duplicate(true), action, live_base.duplicate()))
 	_set_busy(true, "Checking content safety...")
 	if _backend and _backend.has_method("validate_level_behaviors"):
 		_backend.validate_level_behaviors(level_data.get("Behaviors", {}))
@@ -510,10 +541,13 @@ func _on_level_validate_approved() -> void:
 
 	match action:
 		PendingAction.LOAD:
+			_live_base = _pending_live_base
+			_pending_live_base = {}
 			_populate_from_level(data)
 			_set_busy(false)
 			_clear_error()
-			var load_status := (_load_note + " " + LevelData.long_rules_warning(data.get("Behaviors", {}))).strip_edges()
+			var mode_note := LIVE_NOTE if not _live_base.is_empty() else REPLACE_NOTE
+			var load_status := (_load_note + " " + mode_note + " " + LevelData.long_rules_warning(data.get("Behaviors", {}))).strip_edges()
 			if load_status != "" and status_label:
 				status_label.text = load_status
 				status_label.visible = true
@@ -562,6 +596,10 @@ func _on_level_applied() -> void:
 	_pending_action = PendingAction.NONE
 	_pending_level_data = {}
 	_set_busy(false)
+	var result = _backend.get("last_apply_result") if _backend != null and "last_apply_result" in _backend else {}
+	if result is Dictionary and str(result.get("mode", "")) == "live":
+		data["live_result"] = result  # main applies the returned state instead of restarting the room
+		_live_base = {}  # this base is used up; Load Current again for the next live edit
 	level_saved.emit(data)
 	close()
 

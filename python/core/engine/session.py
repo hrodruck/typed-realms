@@ -62,6 +62,9 @@ class GameSession:
         # Session-scoped overlay: editor/library levels registered by the thin client.
         self._registered_levels: Dict[str, Dict[str, Any]] = {}
 
+        # One-shot note about a live scene edit, added to the next turn prompt (see core.api.live_edit).
+        self.designer_note: str = ""
+
     # ------------------------------------------------------------------
     # Level Loading & Reset
     # ------------------------------------------------------------------
@@ -422,8 +425,12 @@ class GameSession:
     def build_turn_prompt(self, player_input: str, chain: bool = False) -> str:
         level_data = self._build_level_data_for_prompt()
         if prompt_as_code_enabled():
-            return build_turn_prompt_pac(level_data, player_input, chain=chain)
-        return build_turn_prompt_v2(level_data, player_input, chain=chain)
+            prompt = build_turn_prompt_pac(level_data, player_input, chain=chain)
+        else:
+            prompt = build_turn_prompt_v2(level_data, player_input, chain=chain)
+        if self.designer_note:
+            prompt += "\n\n" + self.designer_note + "\n"
+        return prompt
 
     def _set_prompt_program(self, level_data: Optional[Dict[str, Any]]) -> None:
         """Store Glossary and RuleContracts. Missing keys clear them."""
@@ -517,6 +524,34 @@ class GameSession:
         if not self.current_grid or len(self.current_grid) == 0 or not self.current_objects:
             print("GameSession: Warning - applied level data looks incomplete (empty grid or no objects). "
                   "This may have come from a custom level edit.")
+
+    def apply_live_patch(self, patch: Any, note: str = "") -> None:
+        """Apply a live scene edit (core.api.live_edit.compute_live_patch) without resetting the room.
+
+        The caller validates and moderates first. The room's overlay template gets the same
+        design changes, so later visits see them too.
+        """
+        self.current_behaviors = copy.deepcopy(patch.behaviors)
+        self.current_objects = copy.deepcopy(patch.objects)
+        self.current_states = copy.deepcopy(patch.states)
+        self.current_grid = copy.deepcopy(patch.grid)
+        self._initial_behaviors = copy.deepcopy(patch.template.get("Behaviors") or {})
+        if patch.player_instructions is not None:
+            self._level_player_instructions = patch.player_instructions
+        if patch.initial_message is not None:
+            self._level_initial_message = patch.initial_message
+            if self.current_level_name:
+                self._initial_message_cache[self.current_level_name] = patch.initial_message
+        if patch.entrypoint is not None:
+            self._level_entrypoint = patch.entrypoint
+        if "Glossary" in patch.program:
+            self._prompt_glossary = copy.deepcopy(patch.program["Glossary"])
+        if "RuleContracts" in patch.program:
+            self._prompt_contracts = copy.deepcopy(patch.program["RuleContracts"])
+        if self.current_level_name:
+            self.register_level(self.current_level_name, patch.template, trigger="live_edit")
+        if note:
+            self.designer_note = note
 
     def program_identity(self) -> tuple[str, str]:
         """Hash of the normalized turn program and of the glossary."""
