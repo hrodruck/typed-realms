@@ -461,9 +461,9 @@ async def test_a_command_never_shortens_the_typing_window_and_states_carry_the_d
         guest, _ = await _joined(client, sid)
         _give_body(sid, "Bo")  # Bo is in the room: the early tick waits for Bo
         main_module._mp_arm(sid, 20.0)  # the typing window the model gave after the last tick
-        deadline = main_module._mp_deadlines[sid]
+        deadline = main_module._mp_deadlines[main_module._clock_key(sid)[0]]
         state = await _cmd(client, sid, host, "look")
-        assert state["queued"] and main_module._mp_deadlines[sid] == deadline
+        assert state["queued"] and main_module._mp_deadlines[main_module._clock_key(sid)[0]] == deadline
         g = (await client.get(f"/sessions/{sid}/state", headers=guest)).json()
         assert g["tick_deadline_ms"] == int(deadline * 1000)
         assert 15000 < g["tick_deadline_ms"] - g["server_time_ms"] <= 20000
@@ -774,7 +774,7 @@ async def test_join_hands_over_the_single_player_deadline():
         assert entry.get("chain_pending")
         entry["sp_deadline"] = time.time() + 40
         await _joined(client, sid)
-        left = main_module._mp_deadlines[sid] - time.time()
+        left = main_module._mp_deadlines[main_module._clock_key(sid)[0]] - time.time()
         assert 35 < left <= 40.5
 
 
@@ -797,3 +797,101 @@ async def test_a_live_edit_sent_during_a_tick_is_applied_after_it(monkeypatch):
         r = await task
         assert r.status_code == 200, r.text
 
+
+
+
+# ---------------------------------------------------------------- batch 5: push, rooms, rest, cache order
+
+
+def test_socket_pushes_state_to_the_other_player():
+    from starlette.testclient import TestClient
+    with TestClient(app) as tc:
+        created = tc.post("/sessions").json()
+        sid, host_id = created["session_id"], created["member_id"]
+        assert tc.post(f"/sessions/{sid}/start?use_mock=true&starting_level=01_treasure_dungeon",
+                       headers={"X-Member-Id": host_id}).status_code == 200
+        with tc.websocket_connect(f"/sessions/{sid}/ws") as ws:
+            ws.send_json({"token": main_module.GAME_CLIENT_TOKEN or "", "member_id": host_id})
+            first = ws.receive_json()
+            assert first["type"] == "state" and len(first["state"]["members"]) == 1
+            guest = tc.post(f"/sessions/{sid}/join", json={"name": "Bo"}).json()
+            pushed = ws.receive_json()
+            assert pushed["type"] == "state" and [m["name"] for m in pushed["state"]["members"]] == ["Player 1", "Bo"]
+            ws.send_json({"type": "resync"})
+            assert ws.receive_json()["type"] == "state"
+            assert guest["member_id"]
+        with tc.websocket_connect(f"/sessions/{sid}/ws") as bad:
+            bad.send_json({"token": "x", "member_id": "nobody"})
+            import pytest as _p
+            from starlette.websockets import WebSocketDisconnect as _D
+            with _p.raises(_D):
+                bad.receive_json()
+
+
+def test_reaction_window_rest_is_parsed():
+    from core.parser.response_parser import ResponseParser
+    p = ResponseParser()
+    s = p.parse_response_sections("<response>\n### Player View\nQuiet.\n\n### Reaction Window\nrest\n</response>")
+    assert s["at_rest"] is True and s["next_event_ms"] is None and s["reaction_window_ms"] is None
+    s = p.parse_response_sections("<response>\n### Player View\nQuiet.\n\n### Reaction Window\nrest 45\n</response>")
+    assert s["at_rest"] is True and s["next_event_ms"] == 45000 and s["reaction_window_ms"] is None
+    s = p.parse_response_sections("<response>\n### Player View\nGo.\n\n### Reaction Window\n20\n</response>")
+    assert not s.get("at_rest") and s["reaction_window_ms"] == 20000
+
+
+@pytest.mark.asyncio
+async def test_world_at_rest_stops_the_shared_clock_until_a_command(monkeypatch):
+    async with _client() as client:
+        sid, host = await _started(client, level="00_one_tool")
+        guest, _ = await _joined(client, sid)
+        _give_body(sid, "Bo")
+        orch = main_module._sessions[sid]["orchestrator"]
+        original = orch.process_command
+
+        async def resting(*a, **k):
+            result = await original(*a, **k)
+            result["at_rest"] = True
+            result["next_actions"] = ""
+            return result
+        monkeypatch.setattr(orch, "process_command", resting)
+        await _cmd(client, sid, host, "wait")
+        state = await _cmd(client, sid, guest, "wait")
+        assert state["at_rest"] and not state["pending_actions"]
+        assert not main_module._mp_armed(sid) and state["tick_deadline_ms"] == 0
+        g = (await client.get(f"/sessions/{sid}/state", headers=guest)).json()
+        assert g["at_rest"]
+
+
+@pytest.mark.asyncio
+async def test_each_room_has_its_own_clock_and_an_empty_room_does_not_tick():
+    async with _client() as client:
+        sid, host = await _started(client, level="00_one_tool")
+        await _joined(client, sid)
+        entry = main_module._sessions[sid]
+        key, room = main_module._clock_key(sid)
+        assert room == "00_one_tool" and key in main_module._mp_timers
+        # Everybody left this room: its timer fires but plays nothing (the room is frozen).
+        for m in entry["members"]:
+            m["room"] = "one_tool_medusa"
+        assert main_module._room_members(entry, "00_one_tool") == []
+        v = _version(sid)
+        await main_module._mp_timer(sid, 0, "00_one_tool")
+        assert _version(sid) == v
+
+
+def test_a_room_left_empty_gets_a_catch_up_note_on_return():
+    from core.engine.session import room_gap_note
+    assert room_gap_note(600) == "No player was in this room for about 10 minutes. Let that much world time pass here first, where it matters."
+
+
+@pytest.mark.asyncio
+async def test_prompt_puts_stable_parts_first_and_volatile_last():
+    async with _client() as client:
+        sid, host = await _started(client)
+        await _joined(client, sid)
+        session = main_module._sessions[sid]["orchestrator"].session
+        session.designer_note = "Designer note: keep it spooky."
+        p = session.build_turn_prompt("look")
+        data = p.index("\nData:\n")
+        assert p.index("Multiplayer") < data and p.index("Designer note") < data
+        assert data < p.index("- Notes:") < p.index("Bo joins.") < p.index("- Command: look") < p.index("- RandomData:")

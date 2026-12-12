@@ -49,6 +49,8 @@ signal narration_streamed(text: String)
 signal saved_session_checked(available: bool)
 ## Playing together: a polled /state (multiplayer), the run disappearing, a saved display name.
 signal poll_received(state: Dictionary)
+## Server push: a tick started playing (the next state follows on poll_received).
+signal world_moving()
 signal session_gone(message: String)
 signal member_name_saved(name: String)
 
@@ -199,6 +201,7 @@ func is_turn_busy() -> bool:
 
 func create_and_start_session(starting_level: String = "") -> void:
 	"""Creates a session, syncs the local level library, then starts the run."""
+	close_socket()
 	_run_ended = false
 	DebugLog.clear()  # the debug log is per run
 	_resume_pending_id = ""  # the player chose a new run; ignore a resume still in flight
@@ -1031,6 +1034,7 @@ func _member_header() -> String:
 ## Opens a friend's game from an invite link: joins as a new player, then behaves like Continue
 ## (session_resumed, then state_received). Errors come back on error_occurred.
 func join_session(id: String, player_name: String) -> void:
+	close_socket()
 	_run_ended = false
 	DebugLog.clear()
 	_resume_pending_id = ""
@@ -1136,6 +1140,7 @@ func _on_resume_check_completed(result: int, response_code: int, text: String) -
 
 ## The player left the run (main menu, quit): forget it here and tell the server it can drop it.
 func leave_session() -> void:
+	close_socket()
 	var id := session_id if not session_id.is_empty() else saved_session_id()
 	session_id = ""
 	_run_ended = false
@@ -1267,3 +1272,105 @@ static func friendly_http_error(code: int, what: String) -> String:
 
 func _log_failure(what: String, result: int, code: int, body_text: String) -> void:
 	push_warning("[http] %s failed: result=%d http=%d body=%s" % [what, result, code, body_text.substr(0, 500)])
+
+
+
+# ---------------------------------------------------------------- server push (WebSocket)
+# Story, state, clock and status arrive as soon as they change (emitted on poll_received, the
+# same path polling used). Polling is only the fallback when the socket cannot connect. The
+# server sends the full state on every (re)connect, so a reconnect is also a resync.
+
+const SOCKET_PING_SEC := 5.0
+const SOCKET_FAILS_BEFORE_POLLING := 2
+var _ws: WebSocketPeer = null
+var _ws_session := ""
+var _ws_open := false
+var _ws_fails := 0
+var _ws_retry_at := 0.0
+var _ws_ping_at := 0.0
+
+
+func socket_connected() -> bool:
+	return _ws_open
+
+
+## Polling is needed: no open socket and it failed to connect (again).
+func socket_failed() -> bool:
+	return not _ws_open and _ws_fails >= SOCKET_FAILS_BEFORE_POLLING
+
+
+static func socket_url(base_url: String, sid: String) -> String:
+	return base_url.replace("https://", "wss://").replace("http://", "ws://").trim_suffix("/") + "/sessions/%s/ws" % sid
+
+
+func ensure_socket() -> void:
+	if session_id.is_empty():
+		return
+	if _ws != null and _ws_session == session_id:
+		return
+	if Time.get_ticks_msec() / 1000.0 < _ws_retry_at:
+		return
+	close_socket()
+	_ws = WebSocketPeer.new()
+	if _ws.connect_to_url(socket_url(backend_url, session_id)) != OK:
+		_ws = null
+		_socket_attempt_failed()
+		return
+	_ws_session = session_id
+
+
+func close_socket() -> void:
+	if _ws != null:
+		_ws.close()
+	_ws = null
+	_ws_open = false
+	_ws_session = ""
+
+
+## Asks the server for the current state now (tab focus). False when no socket is open.
+func socket_resync() -> bool:
+	if not _ws_open or _ws == null:
+		return false
+	_ws.send_text(JSON.stringify({"type": "resync"}))
+	return true
+
+
+func _socket_attempt_failed() -> void:
+	_ws_fails += 1
+	_ws_retry_at = Time.get_ticks_msec() / 1000.0 + minf(30.0, pow(2.0, _ws_fails))
+
+
+func _process(_delta: float) -> void:
+	if _ws == null:
+		return
+	_ws.poll()
+	var now := Time.get_ticks_msec() / 1000.0
+	match _ws.get_ready_state():
+		WebSocketPeer.STATE_OPEN:
+			if not _ws_open:
+				_ws_open = true
+				_ws.send_text(JSON.stringify({"token": game_client_token, "member_id": member_id}))
+				_ws_ping_at = now + SOCKET_PING_SEC
+			while _ws != null and _ws.get_available_packet_count() > 0:
+				_ws_fails = 0
+				var msg = JSON.parse_string(_ws.get_packet().get_string_from_utf8())
+				if not (msg is Dictionary):
+					continue
+				var kind := str(msg.get("type", ""))
+				if kind == "state" and msg.get("state") is Dictionary and _ws_session == session_id:
+					poll_received.emit(msg["state"])
+				elif kind == "moving":
+					world_moving.emit()
+			if _ws != null and now >= _ws_ping_at:
+				_ws.send_text(JSON.stringify({"type": "ping"}))
+				_ws_ping_at = now + SOCKET_PING_SEC
+		WebSocketPeer.STATE_CLOSED:
+			var was_open := _ws_open
+			var code := _ws.get_close_code()
+			_ws = null
+			_ws_open = false
+			_ws_session = ""
+			if was_open and code < 4000:
+				_ws_retry_at = now + 1.0  # dropped (e.g. a deploy): reconnect soon; the server resends the state
+			else:
+				_socket_attempt_failed()  # never opened, or refused: back off; polling covers meanwhile

@@ -5,6 +5,12 @@
 			"version": "0.5.4",
 			"date": "2026-12-07",
 			"items": [
+				"Live updates: the story, clock and status line reach every player the moment they change (a WebSocket); the game only falls back to asking every few seconds if that connection fails, and catches up when you come back to the tab",
+				"Each room keeps its own tick clock, and a tick only involves the players in that room",
+				"A room nobody is in stays frozen; when players return, the first tick lets the time that passed take effect",
+				"The world can rest: when nothing will change until someone acts, the clock stops until a move (or the next due event) and the status line says \"The world is still. Send your move.\"",
+				"Faster, cheaper turns: the prompt now puts the unchanging rules first and the changing state last, so more of it is reused between ticks",
+				"A player's body without a sprite yet is drawn in the player colour based on ControlledBy, not its name",
 				"One status line: \"The world is moving...\" while a tick plays, otherwise the countdown (\"The world moves in Ns...\") or \"Waiting for <names> to move. The world moves in Ns.\" once you have sent your move. The separate \"Processing your turn\" indicator is gone",
 				"Every player's body says ControlledBy <player> in its state; the game finds bodies that way, and One Tool rooms and the Scene Template speak of \"a player's body\" instead of PlayerBody",
 				"The world can now remove an object entirely (a null in Optional Object Updates): a player who leaves or renames no longer leaves an old body behind",

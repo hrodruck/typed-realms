@@ -452,6 +452,8 @@ class TurnOrchestrator:
             result.update(tick_info)
             # None: the tick set no window (the caller uses the cap). A number is milliseconds.
             result["reaction_window_ms"] = sections.get("reaction_window_ms")
+            result["at_rest"] = bool(sections.get("at_rest"))
+            result["next_event_ms"] = sections.get("next_event_ms")
 
         if processed["new_level"] and not (
             processed.get("has_ended") and (processed.get("has_won") or processed.get("has_lost"))

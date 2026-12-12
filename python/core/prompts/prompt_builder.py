@@ -107,7 +107,7 @@ NEXT_ACTIONS_SECTION = """### Next Actions
 """
 
 REACTION_WINDOW_SECTION = """### Reaction Window
-[How many seconds the player has to type before the next tick. One whole number, or empty. When the Rules set that number, write it here.]
+[How many seconds the player has to type before the next tick. One whole number, or empty. When the Rules set that number, write it here. Write rest instead when nothing in the world will change until a player acts, or rest N when the next thing is due in N seconds.]
 
 """
 
