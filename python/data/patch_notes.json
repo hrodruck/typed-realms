@@ -5,6 +5,7 @@
 			"version": "0.5.4",
 			"date": "2026-12-07",
 			"items": [
+				"Sprites are now generated with FLUX.2 klein 9B on Runware (faster, fewer refused images).",
 				"Several players in One Tool: each player has their own summoned object (tagged with their name), the run is lost only when every player is down, a player whose summoned object is in another room cannot summon a new one until they return there, a rename retags it, and the typing time is given to all players",
 				"Clicking a square on the grid now writes its position in the command box even when the box was not selected",
 				"A command sent while a turn is playing waits for the next countdown (or for everyone's command); no extra wait is added, and when no countdown is running a command plays right away",

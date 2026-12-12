@@ -23,6 +23,7 @@ Resilience (final phase):
 from __future__ import annotations
 
 import os
+import uuid
 import re
 import shutil
 import asyncio
@@ -47,6 +48,9 @@ from core.sprites.appearance_match import AppearanceJudge, decide_match, judge_f
 
 FAL_DEV_URL = "https://fal.run/fal-ai/flux-2"
 FAL_MODEL = "fal-ai/flux-2"
+RUNWARE_URL = "https://api.runware.ai/v1"
+RUNWARE_DEFAULT_MODEL = "runware:400@2"  # FLUX.2 klein 9B
+RUNWARE_STEPS = 4
 GROK_IMAGE_MODEL = "grok-imagine-image-2.0"
 _sprite_session: contextvars.ContextVar[str] = contextvars.ContextVar("sprite_log_session", default="")
 # Scene art direction (level JSON "SpriteStyle"). Appended to the image prompt only.
@@ -202,9 +206,12 @@ class SpriteManager:
         # Accept both our preferred names and the legacy Godot names for convenience
         self.img_api_url = os.getenv("IMG_API_URL") or os.getenv("IMG_URL", "")
         self.img_api_key = os.getenv("IMG_API_KEY") or os.getenv("IMG_API_KEY", "")
+        self._runware_cost: Optional[float] = None
         self.fal_api_key = os.getenv("FAL_API_KEY", "").strip()
+        self.runware_api_key = os.getenv("RUNWARE_API_KEY", "").strip()
+        self.runware_model = os.getenv("RUNWARE_MODEL", "").strip() or RUNWARE_DEFAULT_MODEL
 
-        if not self.fal_api_key and not self.img_api_key:
+        if not self.runware_api_key and not self.fal_api_key and not self.img_api_key:
             raise ValueError(
                 "IMG_API_KEY is required for sprite generation unless FAL_API_KEY is set.\n"
                 "FAL_API_KEY uses FLUX.2 dev. Otherwise Grok Imagine uses IMG_API_KEY and IMG_API_URL.\n"
@@ -256,6 +263,8 @@ class SpriteManager:
 
     def _active_image_backend(self) -> tuple[str, str]:
         """Model id and endpoint actually used for sprite generation."""
+        if self.runware_api_key:
+            return self.runware_model, RUNWARE_URL
         if self.fal_api_key:
             return "fal-ai/flux-2", FAL_DEV_URL
         return "grok-imagine-image-2.0", self.img_api_url or "(default)"
@@ -719,7 +728,7 @@ class SpriteManager:
         to callers; ultimate failure still produces a fallback tile in _generate.
         A 422 (provider guardrail) sets rejected=True so the wording is not retried.
         """
-        if not self.fal_api_key and (not self.img_api_key or not self.img_api_url):
+        if not self.runware_api_key and not self.fal_api_key and (not self.img_api_key or not self.img_api_url):
             return _ImagineResult()
 
         clean = description.strip()
@@ -755,6 +764,9 @@ class SpriteManager:
                     timeout=httpx.Timeout(60.0, connect=10.0, read=50.0, write=30.0)
                 )
 
+            if self.runware_api_key:
+                _log_event("sprite_api_call", model=self.runware_model, prompt_len=len(prompt))
+                return await self._post_runware(prompt)
             if self.fal_api_key:
                 _log_event("sprite_api_call", model=FAL_MODEL, prompt_len=len(prompt))
                 return await self._post_fal(prompt)
@@ -771,6 +783,18 @@ class SpriteManager:
             try:
                 from core.logging.llm_interactions import record_paid_call
 
+                if self.runware_api_key:
+                    record_paid_call(
+                        source="sprite_runware",
+                        model=self.runware_model,
+                        provider="runware",
+                        session_id=_sprite_session.get() or None,
+                        error=error,
+                        cost_usd=self._runware_cost if images else (0.0 if not error else None),
+                        cost_status="priced" if images and self._runware_cost is not None else ("not_billed" if not images and not error else "unpriced"),
+                        images=images,
+                    )
+                    return
                 if self.fal_api_key:
                     from core.llm.usage import image_charge
 
@@ -876,6 +900,47 @@ class SpriteManager:
         data = resp.json()
         raw = BytesIO(base64.b64decode(data["data"][0]["b64_json"]))
         return Image.open(raw).convert("RGBA")
+
+    async def _post_runware(self, prompt: str) -> tuple[Image.Image, int, bool]:
+        """One image from Runware (FLUX.2 klein 9B by default), content filter off."""
+        self._runware_cost = None
+        headers = {
+            "Content-Type": "application/json",
+            "Authorization": f"Bearer {self.runware_api_key}",
+        }
+        task = {
+            "taskType": "imageInference",
+            "taskUUID": str(uuid.uuid4()),
+            "model": self.runware_model,
+            "positivePrompt": prompt,
+            "width": 512,
+            "height": 512,
+            "steps": RUNWARE_STEPS,
+            "numberResults": 1,
+            "outputType": "base64Data",
+            "outputFormat": "PNG",
+            "includeCost": True,
+            "safety": {"checkContent": False},
+        }
+        resp = await self._http.post(RUNWARE_URL, json=[task], headers=headers)
+        resp.raise_for_status()
+        payload = resp.json() or {}
+        data = payload.get("data") or []
+        if not data or not isinstance(data[0], dict):
+            errors = payload.get("errors") or payload
+            raise RuntimeError(f"runware response missing image: {str(errors)[:200]}")
+        item = data[0]
+        cost = item.get("cost")
+        self._runware_cost = float(cost) if isinstance(cost, (int, float)) else None
+        b64 = item.get("imageBase64Data")
+        if b64:
+            return Image.open(BytesIO(base64.b64decode(b64))).convert("RGBA"), 1, self._runware_cost is not None
+        url = str(item.get("imageURL") or "")
+        if url.startswith("http"):
+            img_resp = await self._http.get(url)
+            img_resp.raise_for_status()
+            return Image.open(BytesIO(img_resp.content)).convert("RGBA"), 1, self._runware_cost is not None
+        raise RuntimeError("runware response has no image")
 
     async def _post_fal(self, prompt: str) -> tuple[Image.Image, int, bool]:
         headers = {
