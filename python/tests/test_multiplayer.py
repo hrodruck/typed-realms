@@ -165,6 +165,7 @@ async def test_join_note_reaches_one_prompt_and_rules_follow_the_party():
         prompt = session.build_turn_prompt("look")
         assert prompt.count("has joined as PlayerBody2") == 1
         assert "Multiplayer" in prompt and "Inventory2" in prompt
+        assert "in the third person, naming each player by name" in prompt
         await _cmd(client, sid, host, "look")
         await _cmd(client, sid, guest, "look")
         prompt = session.build_turn_prompt("look")

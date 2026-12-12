@@ -5,6 +5,8 @@
 			"version": "0.5.4",
 			"date": "2026-12-07",
 			"items": [
+				"Playing together: the story now names each player (\"Ana opens the chest; Bo waits by the door\") instead of saying \"you\", since both players read the same text.",
+				"Scene template: the next tick now gives players 20 seconds to type.",
 				"Play together: press Play together to get an invite link. A friend who opens it joins your scene with their own character, and each tick plays both players' commands together.",
 				"Playing together: the world moves on its own clock, pauses while neither player has the game open, and waits a few seconds for the other player's command.",
 				"Playing together: either player can edit the live scene; the other sees the change with a short notice, and must press Load Current before saving their own edit.",

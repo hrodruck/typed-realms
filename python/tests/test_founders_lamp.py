@@ -35,7 +35,7 @@ def test_every_scene_validates_and_keeps_the_standard_rules(level_repo: LevelRep
     for name, data in _levels(level_repo).items():
         validate_behaviors_dict(data["Behaviors"])
         validate_level_structure(LevelApplyRequest(level_name=name, **data), require_name=True)
-        assert all(data["Behaviors"][k] == v for k, v in template.items() if k != "Routing"), name  # Routing is per room
+        assert all(data["Behaviors"][k] == v for k, v in template.items() if k not in ("Routing", "TypingWindow")), name  # Routing is per room; TypingWindow is new in the template
         assert all(len(v) <= VALUE_MAX_LEN for v in data["Behaviors"].values()), name
         placed = {t.strip() for row in data["Grid"] for cell in row for t in cell.split(";") if t.strip()}
         assert placed <= set(data["Objects"]), (name, placed - set(data["Objects"]))
