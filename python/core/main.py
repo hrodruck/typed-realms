@@ -2465,6 +2465,15 @@ def _mp_store_steps(entry: Dict[str, Any], state: RenderState) -> None:
     entry["mp_steps"] = mp.split_steps(members, state.pending_actions or "") if not entry.get("run_ended") else {}
 
 
+def _mp_attach_missed(final: RenderState, missed: list) -> None:
+    """Earlier queued ticks go out as separate missed_ticks, each with its own debug and turn_number,
+    so the debug panel labels every call with the turn it belongs to. Only the debug panel reads them."""
+    if missed:
+        final.missed_ticks = list(final.missed_ticks or []) + [
+            {"turn_number": m.turn_number, "debug": list(m.debug or [])} for m in missed
+        ]
+
+
 def _missed_debug(missed: list) -> list:
     """Debug entries of ticks the player did not see one by one (they only get the current state)."""
     out = []
@@ -2980,7 +2989,7 @@ async def _mp_member_state(session_id: str, entry: Dict[str, Any], member: Dict[
     if inbox and inbox[-1].world_version == version:
         final = inbox[-1].model_copy(deep=True)
         missed = inbox[:-1]
-    final.debug = _missed_debug(missed) + list(final.debug or [])
+    _mp_attach_missed(final, missed)
     return _stamp_versions(final, entry, member)
 
 
@@ -3006,7 +3015,7 @@ async def _mp_command(session_id: str, entry: Dict[str, Any], body: CommandReque
         if state is not None:
             earlier = _mp_inbox.get(session_id, {}).pop(member["member_id"], [])
             out = state.model_copy(deep=True)
-            out.debug = _missed_debug(earlier) + list(out.debug or [])
+            _mp_attach_missed(out, earlier)
             return _stamp_versions(out, entry, member)
         return await _mp_member_state(session_id, entry, member)
     if not playing and not _mp_armed(session_id):
@@ -3016,7 +3025,7 @@ async def _mp_command(session_id: str, entry: Dict[str, Any], body: CommandReque
         if state is not None:
             earlier = _mp_inbox.get(session_id, {}).pop(member["member_id"], [])
             out = state.model_copy(deep=True)
-            out.debug = _missed_debug(earlier) + list(out.debug or [])
+            _mp_attach_missed(out, earlier)
             return _stamp_versions(out, entry, member)
         return await _mp_member_state(session_id, entry, member)
     state = await _mp_member_state(session_id, entry, member)

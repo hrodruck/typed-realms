@@ -6,12 +6,6 @@
   "InitialMessage": "You step into a dim containment chamber, the heart of this prison. Ahead, a Medusa stands with writhing snake-hair — the most dangerous thing held here, placed at the center so that nothing else can reach the way out. A stone statue of a previous captive stands to one side. Archways to the north, east, and west are filled with a shimmering barrier. You have the intuition that the barriers are linked to the Medusa's vital energy, and won't open until she is dead or incapacitated. The southern passage you entered through stands open.",
   "PlayerInstructions": "This realm does not wait for you. After your first command the world acts every few seconds, whether you type or not. Watch the Medusa closely.\nYou can move up to 3 tiles or do one thing per tick. Click a tile to put its coordinates in your command, like \"move to 3,5\".\n[b]Special power:[/b] summon one ordinary, non-magical object, such as a rope, crowbar or lantern. Type e.g. \"summon a rope\". A new summon makes the previous one vanish.",
   "Objects": {
-    "PlayerBody": {
-      "z_index": 500,
-      "in_grid": true,
-      "state": "Healthy warrior (health 15/15); armored; ControlledBy: Player",
-      "sprite_description": "armored adventurer with flowing red cape. Their armor is dark."
-    },
     "Inventory": {
       "z_index": 0,
       "in_grid": false,
