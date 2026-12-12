@@ -17,6 +17,49 @@ from core.sprites.sprite_manager import SpriteManager, get_sprite_manager
 from core.headless import paths as paths_module
 
 
+@pytest.fixture(autouse=True)
+def _no_runware_unless_a_test_sets_it(monkeypatch):
+    monkeypatch.delenv("RUNWARE_API_KEY", raising=False)
+    monkeypatch.delenv("RUNWARE_MODEL", raising=False)
+
+
+@pytest.mark.asyncio
+async def test_runware_key_calls_klein_9b_at_512_with_filter_off(tmp_path, monkeypatch):
+    monkeypatch.setenv("RUNWARE_API_KEY", "rw-test-key")
+    monkeypatch.setenv("FAL_API_KEY", "fal-test-key")  # Runware wins over fal
+    monkeypatch.delenv("IMG_API_KEY", raising=False)
+    monkeypatch.setattr(paths_module, "SPRITE_CACHE_DIR", tmp_path)
+    import core.sprites.sprite_manager as sm_mod
+    monkeypatch.setattr(sm_mod, "SPRITE_CACHE_DIR", tmp_path)
+
+    m = SpriteManager()
+    assert m._active_image_backend() == ("runware:400@2", "https://api.runware.ai/v1")
+    seen = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        import base64
+        seen["url"] = str(request.url)
+        seen["auth"] = request.headers["authorization"]
+        seen["task"] = json.loads(request.content.decode())[0]
+        img = Image.new("RGB", (512, 512), (255, 0, 255))
+        from PIL import ImageDraw
+        ImageDraw.Draw(img).rectangle([40, 40, 472, 472], fill=(40, 90, 160))
+        buf = BytesIO()
+        img.save(buf, format="PNG")
+        return httpx.Response(200, json={"data": [{"imageBase64Data": base64.b64encode(buf.getvalue()).decode(), "cost": 0.001}]})
+
+    m._http = httpx.AsyncClient(transport=httpx.MockTransport(handler), timeout=5.0)
+    data = await m.get_bytes("RunwareSlime", "a blue slime", 64)
+    assert data is not None
+    assert seen["url"] == "https://api.runware.ai/v1"
+    assert seen["auth"] == "Bearer rw-test-key"
+    t = seen["task"]
+    assert t["model"] == "runware:400@2" and t["steps"] == 4
+    assert (t["width"], t["height"]) == (512, 512)
+    assert t["safety"] == {"checkContent": False}
+    assert "a blue slime" in t["positivePrompt"]
+
+
 def test_missing_key_raises_clear_error(monkeypatch):
     monkeypatch.delenv("IMG_API_KEY", raising=False)
     monkeypatch.delenv("IMG_API_KEY", raising=False)  # legacy name
