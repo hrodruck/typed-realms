@@ -19,7 +19,7 @@ from typing import Any, Dict, List, Optional, Tuple
 # The player's body (and, later, other players' bodies: PlayerBody2, ...).
 PLAYER_KEY_RE = re.compile(r"^PlayerBody\w*$")
 # Bases kept per session (one per Load Current); older ones are dropped.
-MAX_BASES = 3
+MAX_BASES = 6
 REALM_KEYS = ("LiveClock", "MaxTicks", "Recompute", "EachVisit", "SpriteStyle")
 PROGRAM_KEYS = ("Glossary", "RuleContracts")
 MAX_NOTE_CHARS = 1200
@@ -30,13 +30,15 @@ def new_base_id() -> str:
     return uuid.uuid4().hex
 
 
-def remember_base(entry: Dict[str, Any], snapshot: Dict[str, Any]) -> str:
-    """Store a Load Current snapshot as an edit base in the session entry; return its id."""
+def remember_base(entry: Dict[str, Any], snapshot: Dict[str, Any], member_id: str = "") -> str:
+    """Store a Load Current snapshot as an edit base in the session entry; return its id.
+    Each base belongs to the member who loaded it (multiplayer)."""
     base_id = new_base_id()
     bases = entry.setdefault("live_edit_bases", {})
     bases[base_id] = {
         "level_name": snapshot.get("level_name", ""),
         "edit_version": int(entry.get("edit_version", 0)),
+        "member_id": member_id,
         "snapshot": copy.deepcopy(snapshot),
     }
     while len(bases) > MAX_BASES:

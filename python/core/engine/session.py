@@ -64,6 +64,10 @@ class GameSession:
 
         # One-shot note about a live scene edit, added to the next turn prompt (see core.api.live_edit).
         self.designer_note: str = ""
+        # Multiplayer (set by the API, see core.api.multiplayer): the engine's multiplayer prompt
+        # section ("" with one player), and one-shot notes such as a player joining.
+        self.multiplayer_section: str = ""
+        self.prompt_notes: List[str] = []
 
     # ------------------------------------------------------------------
     # Level Loading & Reset
@@ -428,6 +432,10 @@ class GameSession:
             prompt = build_turn_prompt_pac(level_data, player_input, chain=chain)
         else:
             prompt = build_turn_prompt_v2(level_data, player_input, chain=chain)
+        if self.multiplayer_section:
+            prompt += "\n\n" + self.multiplayer_section + "\n"
+        for note in self.prompt_notes:
+            prompt += "\n\n" + note + "\n"
         if self.designer_note:
             prompt += "\n\n" + self.designer_note + "\n"
         return prompt

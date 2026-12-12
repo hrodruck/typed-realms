@@ -412,6 +412,9 @@ class TurnOrchestrator:
         note = getattr(self.session, "designer_note", "")
         if note and note in (prompt or ""):
             self.session.designer_note = ""  # the model has seen the live edit once
+        notes = getattr(self.session, "prompt_notes", None)
+        if notes:
+            self.session.prompt_notes = [n for n in notes if n not in (prompt or "")]  # one-shot
         chain = call["chain"]
         response_text = call["response_text"]
         tick_info = call["tick_info"]
@@ -729,6 +732,8 @@ class TurnOrchestrator:
             base_prompt = build_arrival_prompt(
                 level_data, carried, keys, intro, revisit, previous_level_id=previous_level_id,
             )
+        if getattr(s, "multiplayer_section", ""):
+            base_prompt += "\n\n" + s.multiplayer_section + "\n"
         self._last_prompt_sent = base_prompt
         client = self.arrival_client or self.llm_client
         model = "mock" if use_mock else (_model_of(client) if client is not None else None)

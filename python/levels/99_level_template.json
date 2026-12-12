@@ -180,5 +180,7 @@
     ]
   ],
   "PlayerInstructions": "Be creative! A move goes up to 3 tiles in one of the 4 directions.\nYou can interact with anything in adjacent squares.",
-  "Entrypoint": true
+  "Entrypoint": true,
+  "LiveClock": true,
+  "MaxTicks": 30
 }

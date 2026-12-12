@@ -1,0 +1,89 @@
+extends RefCounted
+
+## Playing together: pure helpers for join links, which polled state to apply, and the short
+## notices players see. No nodes or network here, so tests can call them headless.
+
+const JOIN_PARAM := "join"
+
+
+## The session id in a page query such as "?join=<id>" ("" when there is none or it is malformed).
+static func join_id_from_search(search: String) -> String:
+	var q := search.strip_edges()
+	if q.begins_with("?"):
+		q = q.substr(1)
+	for part in q.split("&", false):
+		var kv := part.split("=", true, 1)
+		if kv.size() == 2 and kv[0] == JOIN_PARAM:
+			var id := kv[1].uri_decode().strip_edges()
+			if is_valid_session_id(id):
+				return id
+	return ""
+
+
+## Session ids are uuid4 strings: hex digits and dashes, 8 to 64 characters.
+static func is_valid_session_id(id: String) -> bool:
+	if id.length() < 8 or id.length() > 64:
+		return false
+	for i in id.length():
+		var c := id.unicode_at(i)
+		var ok := (c >= 48 and c <= 57) or (c >= 65 and c <= 70) or (c >= 97 and c <= 102) or c == 45
+		if not ok:
+			return false
+	return true
+
+
+## The invite link for this page: its address without query or fragment, plus ?join=<id>.
+static func join_link(page_url: String, session_id: String) -> String:
+	var base := page_url.split("#")[0].split("?")[0]
+	return "%s?%s=%s" % [base, JOIN_PARAM, session_id]
+
+
+static func is_multiplayer(state: Dictionary) -> bool:
+	var members = state.get("members", [])
+	return bool(state.get("multiplayer", false)) or (members is Array and (members as Array).size() > 1)
+
+
+## A polled state is applied only when it is newer than what is shown, or brings missed ticks.
+## An older or equal state never overwrites the screen.
+static func should_apply(polled: Dictionary, shown: Dictionary) -> bool:
+	var missed = polled.get("missed_ticks", [])
+	if missed is Array and not (missed as Array).is_empty():
+		return true
+	return int(polled.get("world_version", 0)) > int(shown.get("world_version", -1))
+
+
+## Short notices for what changed from `previous` to `current`, from this player's side.
+static func notices(previous: Dictionary, current: Dictionary, my_name: String, seen_edit_version: int) -> Array[String]:
+	var out: Array[String] = []
+	if not previous.is_empty():
+		var before := {}
+		for m in previous.get("members", []):
+			before[str(m.get("name", ""))] = true
+		for m in current.get("members", []):
+			var n := str(m.get("name", ""))
+			if n != "" and n != my_name and not before.has(n):
+				out.append("%s joined." % n)
+	var edit = current.get("last_edit", null)
+	if edit is Dictionary:
+		var by := str(edit.get("by", ""))
+		if int(edit.get("edit_version", 0)) > seen_edit_version and by != "" and by != my_name:
+			out.append("Scene edited by %s: %s" % [by, str(edit.get("summary", ""))])
+	var waiting := waiting_text(current, my_name)
+	if waiting != "":
+		out.append(waiting)
+	return out
+
+
+## "Waiting for <names>…" while this player's command waits for the others ("" otherwise).
+static func waiting_text(state: Dictionary, my_name: String) -> String:
+	var pending = state.get("pending", [])
+	if not (pending is Array) or my_name == "" or not (pending as Array).has(my_name):
+		return ""
+	var others := PackedStringArray()
+	for m in state.get("members", []):
+		var n := str(m.get("name", ""))
+		if n != my_name and not (pending as Array).has(n):
+			others.append(n)
+	if others.is_empty():
+		return ""
+	return "Waiting for %s…" % ", ".join(others)

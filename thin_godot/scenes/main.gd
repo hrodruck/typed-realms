@@ -7,6 +7,7 @@ const CommandHistory := preload("res://scripts/command_history.gd")
 const ChainTiming := preload("res://scripts/chain_timing.gd")
 const Hotkeys := preload("res://scripts/hotkeys.gd")
 const HotkeysMenu := preload("res://scripts/hotkeys_menu.gd")
+const MP := preload("res://scripts/multiplayer_sync.gd")
 
 @onready var grid_panel: GridPanel = $GridPanel
 @onready var narrative_panel: NarrativePanel = $NarrativePanel
@@ -142,6 +143,7 @@ func _ready() -> void:
 	if play_level_picker and play_level_picker.has_method("open_picker"):
 		play_level_picker.open_picker()
 	_setup_resume()
+	_setup_multiplayer()
 
 	# Show the gray instructional placeholder until the player hovers a populated cell
 	if hover_instruction:
@@ -175,6 +177,8 @@ func _on_continue_requested() -> void:
 
 
 func _on_session_resumed() -> void:
+	_current_state = {}  # the resumed or joined run's state comes next; never compare with an older run
+	_mp_reset_local()
 	if play_level_picker:
 		play_level_picker.hide()
 	if intro_screen:
@@ -219,6 +223,7 @@ func _on_play_from_start_requested(entrypoint: String, edited_level: String) -> 
 
 
 func _start_session_at(level_name: String) -> void:
+	_mp_reset_local()
 	_show_game_ui()
 	status_label.text = "Connecting to Python backend..."
 	if _backend and _backend.has_method("create_and_start_session"):
@@ -549,6 +554,8 @@ func _hide_game_ui() -> void:
 		smart_assistant_button.visible = false
 	if help_button:
 		help_button.visible = false
+	if play_together_button:
+		play_together_button.visible = false
 	if main_menu_button:
 		main_menu_button.visible = false
 	if hotkeys_button:
@@ -574,6 +581,8 @@ func _show_game_ui() -> void:
 		smart_assistant_button.visible = true
 	if help_button:
 		help_button.visible = true
+	if play_together_button:
+		play_together_button.visible = true
 	if main_menu_button:
 		main_menu_button.visible = true
 	if hotkeys_button:
@@ -1016,7 +1025,19 @@ func _hold_chain(action: String) -> void:
 
 
 func _on_state_received(state: Dictionary) -> void:
+	var was_multiplayer := _multiplayer
+	var notes := _mp_observe(state)
+	if _multiplayer or was_multiplayer:
+		if bool(state.get("queued", false)):
+			# Our command waits for the other player (or the merge window): nothing to show yet.
+			_show_mp_notices(notes)
+			return
+		if not MP.should_apply(state, _current_state):
+			_show_mp_notices(notes)
+			return
 	var missed: Array = state.get("missed_ticks", [])
+	if not notes.is_empty():
+		_show_mp_notices.call_deferred(notes)
 	if missed.is_empty():
 		_apply_state_received(state)
 		return
@@ -1133,7 +1154,7 @@ func _chain_wait(token: int, pending: String, deadline_ms: int) -> void:
 			text = ChainTiming.paused_text(pending)
 		elif now >= deadline_ms:
 			var busy: bool = _backend.has_method("is_turn_busy") and _backend.is_turn_busy()
-			if not busy:
+			if not busy and not _multiplayer:  # with two players the server plays the next tick
 				_show_live_countdown("")
 				_continue_chain_now()
 				return
@@ -1205,7 +1226,7 @@ func _prompt_placeholder_for(state: Dictionary) -> String:
 
 ## Play the next queued tick right away (empty Enter, or the window ran out).
 func _continue_chain_now() -> void:
-	if _chain_pending_text.is_empty() or _is_run_ended():
+	if _chain_pending_text.is_empty() or _is_run_ended() or _multiplayer:
 		return
 	if _backend.has_method("is_turn_busy") and _backend.is_turn_busy():
 		return
@@ -1729,3 +1750,247 @@ func _flush_buffered_enter() -> void:
 	if input_buffer.text.strip_edges() != text:
 		return  # the player changed the prompt meanwhile: keep what they typed
 	_submit_command()
+
+
+# ----------------------------------------------------------------------------
+# Play together: invite link, join dialog, polling and notices (see multiplayer_sync.gd).
+# With two players the server owns the clock; this client never sends continue_chain.
+# ----------------------------------------------------------------------------
+
+const MP_POLL_SEC := 1.5
+const DESKTOP_PAGE_URL := "https://rodmel.me/godot-dev/"
+
+var _multiplayer := false
+var _mp_invited := false  # the host opened the invite: poll to notice the guest
+var _mp_last: Dictionary = {}
+var _mp_my_name := ""
+var _mp_seen_edit_version := 0
+var _mp_poll_timer: Timer
+var play_together_button: Button
+var _invite_dialog: AcceptDialog
+var _invite_link_edit: LineEdit
+var _invite_name_edit: LineEdit
+var _invite_members_label: Label
+var _join_dialog: ConfirmationDialog
+var _join_name_edit: LineEdit
+var _join_session_id := ""
+
+
+func _setup_multiplayer() -> void:
+	var canvas := get_node_or_null("UICanvas")
+	if canvas == null:
+		return
+	play_together_button = Button.new()
+	play_together_button.name = "PlayTogetherButton"
+	play_together_button.text = "Play together"
+	play_together_button.tooltip_text = "Invite a friend to this scene with a link"
+	play_together_button.focus_mode = Control.FOCUS_NONE
+	play_together_button.anchor_left = 1.0
+	play_together_button.anchor_right = 1.0
+	play_together_button.offset_left = -600.0
+	play_together_button.offset_right = -460.0
+	play_together_button.offset_top = 10.0
+	play_together_button.offset_bottom = 50.0
+	if debug_button:
+		play_together_button.offset_top = debug_button.offset_top
+		play_together_button.offset_bottom = debug_button.offset_bottom
+	play_together_button.visible = false
+	play_together_button.pressed.connect(_open_invite_dialog)
+	canvas.add_child(play_together_button)
+
+	_invite_dialog = AcceptDialog.new()
+	_invite_dialog.title = "Play together"
+	_invite_dialog.ok_button_text = "Close"
+	var box := VBoxContainer.new()
+	box.custom_minimum_size = Vector2(560, 0)
+	var intro := Label.new()
+	intro.text = "Send this link to a friend. They join this scene with their own character, and you both play the same ticks."
+	intro.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	box.add_child(intro)
+	var link_row := HBoxContainer.new()
+	_invite_link_edit = LineEdit.new()
+	_invite_link_edit.editable = false
+	_invite_link_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	link_row.add_child(_invite_link_edit)
+	var copy := Button.new()
+	copy.text = "Copy link"
+	copy.pressed.connect(_copy_invite_link)
+	link_row.add_child(copy)
+	box.add_child(link_row)
+	var name_label := Label.new()
+	name_label.text = "Your name"
+	box.add_child(name_label)
+	var name_row := HBoxContainer.new()
+	_invite_name_edit = LineEdit.new()
+	_invite_name_edit.max_length = 24
+	_invite_name_edit.placeholder_text = "Player 1"
+	_invite_name_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	name_row.add_child(_invite_name_edit)
+	var save_name := Button.new()
+	save_name.text = "Save name"
+	save_name.pressed.connect(func() -> void: _backend.set_member_name(_invite_name_edit.text.strip_edges()))
+	name_row.add_child(save_name)
+	box.add_child(name_row)
+	_invite_members_label = Label.new()
+	box.add_child(_invite_members_label)
+	_invite_dialog.add_child(box)
+	canvas.add_child(_invite_dialog)
+
+	_join_dialog = ConfirmationDialog.new()
+	_join_dialog.title = "Join a friend's game"
+	_join_dialog.ok_button_text = "Join"
+	var join_box := VBoxContainer.new()
+	var join_label := Label.new()
+	join_label.text = "Your name"
+	join_box.add_child(join_label)
+	_join_name_edit = LineEdit.new()
+	_join_name_edit.max_length = 24
+	_join_name_edit.text = "Player 2"
+	_join_name_edit.custom_minimum_size = Vector2(360, 0)
+	_join_name_edit.text_submitted.connect(func(_t: String) -> void:
+		_join_dialog.hide()
+		_on_join_confirmed())
+	join_box.add_child(_join_name_edit)
+	_join_dialog.add_child(join_box)
+	_join_dialog.confirmed.connect(_on_join_confirmed)
+	canvas.add_child(_join_dialog)
+
+	_mp_poll_timer = Timer.new()
+	_mp_poll_timer.wait_time = MP_POLL_SEC
+	_mp_poll_timer.autostart = true
+	_mp_poll_timer.timeout.connect(_mp_poll_tick)
+	add_child(_mp_poll_timer)
+
+	if _backend.has_signal("poll_received"):
+		_backend.poll_received.connect(_on_mp_poll_received)
+		_backend.session_gone.connect(_on_mp_session_gone)
+		_backend.member_name_saved.connect(_on_member_name_saved)
+	_check_join_link.call_deferred()
+
+
+func _page_url() -> String:
+	if OS.has_feature("web"):
+		var href = JavaScriptBridge.eval("window.location.href", true)
+		if href != null and str(href) != "":
+			return str(href)
+	return DESKTOP_PAGE_URL
+
+
+func _open_invite_dialog() -> void:
+	if _backend.session_id.is_empty():
+		status_label.text = "Start a scene first, then invite a friend."
+		return
+	_mp_invited = true
+	_invite_link_edit.text = MP.join_link(_page_url(), _backend.session_id)
+	if _invite_name_edit.text.strip_edges().is_empty():
+		_invite_name_edit.text = _mp_my_name if _mp_my_name != "" else "Player 1"
+	_refresh_invite_members()
+	_invite_dialog.popup_centered(Vector2i(620, 260))
+
+
+func _copy_invite_link() -> void:
+	DisplayServer.clipboard_set(_invite_link_edit.text)
+	status_label.text = "Invite link copied."
+
+
+func _refresh_invite_members() -> void:
+	if _invite_members_label == null:
+		return
+	var names := PackedStringArray()
+	for m in _mp_last.get("members", []):
+		names.append("%s (%s)" % [str(m.get("name", "")), "host" if m.get("host", false) else "guest"])
+	_invite_members_label.text = ("Players: " + ", ".join(names)) if not names.is_empty() else ""
+
+
+func _on_member_name_saved(saved: String) -> void:
+	_mp_my_name = saved
+	status_label.text = "Name saved: %s" % saved
+
+
+## Opening the page with ?join=<id> asks for a name, then joins that game.
+func _check_join_link() -> void:
+	if not OS.has_feature("web"):
+		return
+	var search = JavaScriptBridge.eval("window.location.search", true)
+	var sid := MP.join_id_from_search(str(search) if search != null else "")
+	if sid.is_empty():
+		return
+	JavaScriptBridge.eval("history.replaceState(null, '', window.location.pathname)", true)
+	_join_session_id = sid
+	_join_dialog.popup_centered(Vector2i(420, 160))
+	_join_name_edit.grab_focus()
+
+
+func _on_join_confirmed() -> void:
+	if _join_session_id.is_empty():
+		return
+	var sid := _join_session_id
+	_join_session_id = ""
+	_editor_return_level = ""
+	_current_state = {}
+	_mp_last = {}
+	_mp_seen_edit_version = 0
+	_mp_my_name = _join_name_edit.text.strip_edges()
+	if play_level_picker:
+		play_level_picker.hide()
+	if intro_screen:
+		intro_screen.hide()
+	_show_game_ui()
+	status_label.text = "Joining your friend's game..."
+	_backend.join_session(sid, _mp_my_name)
+
+
+func _mp_reset_local() -> void:
+	_multiplayer = false
+	_mp_invited = false
+	_mp_last = {}
+	_mp_seen_edit_version = 0
+
+
+func _mp_poll_tick() -> void:
+	if not (_multiplayer or _mp_invited) or _backend.session_id.is_empty() or _replaying_missed:
+		return
+	if play_level_picker and play_level_picker.visible:
+		return
+	if _backend.has_method("is_turn_busy") and _backend.is_turn_busy():
+		return
+	_backend.poll_state()
+
+
+func _on_mp_poll_received(state: Dictionary) -> void:
+	if _replaying_missed or _backend.session_id.is_empty():
+		return
+	if MP.is_multiplayer(state) and MP.should_apply(state, _current_state):
+		_on_state_received(state)
+	else:
+		_show_mp_notices(_mp_observe(state))
+
+
+func _on_mp_session_gone(message: String) -> void:
+	if not _multiplayer:
+		return
+	_mp_reset_local()
+	status_label.text = message
+
+
+## Records members, pending and the last edit; returns the notices for what changed.
+func _mp_observe(state: Dictionary) -> Array[String]:
+	if not state.has("members"):
+		return []
+	var you = state.get("you", null)
+	if you is Dictionary and str(you.get("name", "")) != "":
+		_mp_my_name = str(you.get("name"))
+	var notes: Array[String] = MP.notices(_mp_last, state, _mp_my_name, _mp_seen_edit_version)
+	_multiplayer = MP.is_multiplayer(state)
+	var edit = state.get("last_edit", null)
+	if edit is Dictionary:
+		_mp_seen_edit_version = maxi(_mp_seen_edit_version, int(edit.get("edit_version", 0)))
+	_mp_last = {"members": state.get("members", []), "pending": state.get("pending", []), "last_edit": edit}
+	_refresh_invite_members()
+	return notes
+
+
+func _show_mp_notices(notes: Array[String]) -> void:
+	if notes.is_empty() or status_label == null:
+		return
+	status_label.text = " ".join(PackedStringArray(notes))

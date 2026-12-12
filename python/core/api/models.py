@@ -34,6 +34,8 @@ class SessionCreateResponse(BaseModel):
     """Response when creating a new game session."""
     session_id: str
     message: str = "Session created. Call /start next."
+    # The host's member id (send it as X-Member-Id); see core.api.multiplayer.
+    member_id: str = ""
 
 
 class RenderState(BaseModel):
@@ -94,6 +96,16 @@ class RenderState(BaseModel):
     # Bumped on every played tick and every scene edit / on every scene edit (live or replace).
     world_version: int = 0
     edit_version: int = 0
+    # Multiplayer (core.api.multiplayer). members: [{name, body, host}]; pending: names with a
+    # command waiting for the next tick; you: the requesting member; queued: this command waits
+    # for the other players (waiting_for); last_edit: {by, summary, edit_version}.
+    multiplayer: bool = False
+    members: List[Dict[str, Any]] = Field(default_factory=list)
+    pending: List[str] = Field(default_factory=list)
+    you: Optional[Dict[str, Any]] = None
+    queued: bool = False
+    waiting_for: List[str] = Field(default_factory=list)
+    last_edit: Optional[Dict[str, Any]] = None
     render_state_version: str = "0.9-phase3"
 
 
