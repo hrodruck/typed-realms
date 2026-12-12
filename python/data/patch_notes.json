@@ -5,6 +5,11 @@
 			"version": "0.5.4",
 			"date": "2026-12-07",
 			"items": [
+				"Play together: press Play together to get an invite link. A friend who opens it joins your scene with their own character, and each tick plays both players' commands together.",
+				"Playing together: the world moves on its own clock, pauses while neither player has the game open, and waits a few seconds for the other player's command.",
+				"Playing together: either player can edit the live scene; the other sees the change with a short notice, and must press Load Current before saving their own edit.",
+				"New scenes from the template now run on a live clock.",
+				"Background play stops when you close the tab; it goes on while the tab is only hidden.",
 				"Scene editor: saving a scene you opened with Load Current now updates the room you are playing without restarting it. Your position, health, inventory and what happened in play stay; only what you changed in the editor is updated. If the scene changed since you loaded it, press Load Current again.",
 				"One Tool Medusa: the red danger squares are drawn just above the floor, below the statue, walls and creatures.",
 				"Hall of Inspiration is now marked as a prototype in the realm list.",
