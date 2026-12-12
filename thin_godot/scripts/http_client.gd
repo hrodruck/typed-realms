@@ -51,6 +51,8 @@ signal saved_session_checked(available: bool)
 signal poll_received(state: Dictionary)
 ## Server push: a tick started playing (the next state follows on poll_received).
 signal world_moving()
+## Server push: the Player View of a tick another player triggered, as the model writes it.
+signal narration_pushed(text: String)
 signal session_gone(message: String)
 signal member_name_saved(name: String)
 
@@ -1369,6 +1371,8 @@ func _process(_delta: float) -> void:
 					poll_received.emit(msg["state"])
 				elif kind == "moving":
 					world_moving.emit()
+				elif kind == "narration" and _ws_session == session_id:
+					narration_pushed.emit(str(msg.get("text", "")))
 			if _ws != null and now >= _ws_ping_at:
 				_ws.send_text(JSON.stringify({"type": "ping"}))
 				_ws_ping_at = now + SOCKET_PING_SEC

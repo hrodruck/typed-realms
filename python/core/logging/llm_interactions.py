@@ -236,12 +236,15 @@ def start_ledger_buffer() -> list:
     return buf
 
 
-def flush_ledger_buffer(buf: list, **extra) -> list:
-    """Write the buffered game calls (with extra fields such as at_rest). Returns their timestamps."""
+def flush_ledger_buffer(buf: list, arrival_room: str | None = None, **extra) -> list:
+    """Write the buffered game calls. A start or arrival call is in the room the player ended up in
+    (arrival_room), which is only known once the call is done. Returns their timestamps."""
     _ledger_buffer.set(None)
     out = []
     for rec in buf:
         rec.update(extra)
+        if arrival_room and rec.get("source") in ("arrival", "start"):
+            rec["room"] = arrival_room
         try:
             _append_ledger(rec)
         except Exception:
@@ -320,7 +323,7 @@ def record_paid_call(
             record["trigger"] = source
     buffer = _ledger_buffer.get()
     if buffer is not None and tags:
-        buffer.append(record)  # written by the tick once its outcome (at_rest) is known
+        buffer.append(record)  # written when the tick ends (an arrival's room is known by then)
         return record.get("ts")
     _append_ledger(record)
     if session_id and status == "priced" and images:

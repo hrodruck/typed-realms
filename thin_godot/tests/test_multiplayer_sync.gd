@@ -61,7 +61,9 @@ func _initialize() -> void:
 	_check(MP.is_joining(joining), "joining until the body exists")
 	joining["objects"]["Bo"] = {}
 	_check(not MP.is_joining(joining), "joined once the body exists")
-	_check(MP.countdown_text(12000, true) == "The world moves in 12s. Send your move now (Enter on an empty box to wait). — Joining... you'll appear on the next tick", "countdown with the join indicator")
+	_check(MP.countdown_text(12000) == "The world moves in 12s. Send your move now (Enter on an empty box to wait).", "the countdown alone")
+	_check(MP.status_text(12000, false, PackedStringArray(), true) == "Joining... you'll appear on the next tick", "joining is its own state, no countdown")
+	_check(MP.status_text(12000, true, PackedStringArray(), true) == "The world is moving...", "a tick in flight wins over joining")
 	# The countdown comes from the server deadline and this client's server-clock offset.
 	var off := MP.clock_offset({"server_time_ms": 100000}, 40000)  # server clock is 60 s ahead of this client
 	_check(off == 60000, "offset estimated from the response")
@@ -70,13 +72,13 @@ func _initialize() -> void:
 	_check(MP.remaining_to_deadline(0, off, 45000) == -1, "no deadline")
 	_check(not MP.is_joining({"multiplayer": true, "members": [{"name": "A"}, {"name": "R"}], "you": {"name": "R", "body": "Rafa", "in_room": true}, "objects": {}}), "server says in room: not joining even if the name differs")
 	_check(MP.is_joining({"multiplayer": true, "members": [{"name": "A"}, {"name": "R"}], "you": {"name": "R", "body": "Rafa", "in_room": false}, "objects": {"Rafa": {}}}), "server says not in room yet")
-	_check(MP.countdown_text(-1, false) == "", "nothing to show")
+	_check(MP.countdown_text(-1) == "", "nothing to show")
 
 	# Empty Enter sends the box's suggestion, never the opening instruction
 	var first := "Type your action when ready... (press Enter to send)"
 	_check(MP.empty_enter_command("open the chest", first) == "open the chest", "empty Enter sends the suggestion")
 	_check(MP.empty_enter_command("I wait", first) == "I wait", "empty Enter sends I wait")
-	_check(MP.empty_enter_command(first, first) == "", "empty Enter on the opening instruction sends nothing")
+	_check(MP.empty_enter_command(first, first) == "wait", "empty Enter before the first tick (no suggestion yet) sends wait")
 
 	_check(MP.empty_enter_command("wait", first) == "wait", "empty Enter sends wait")
 
@@ -89,8 +91,9 @@ func _initialize() -> void:
 	_check(MP.waiting_names(st, "Ana") == PackedStringArray(["Bo"]) and MP.waiting_names(st, "Bo").is_empty(), "who is waited for")
 	_check(MP.notices(st, st, "Ana", 0).is_empty(), "waiting is not a separate notice")
 
-	_check(MP.status_text(-1, false, none, false, true) == "The world is still. Send your move.", "at rest: no countdown")
-	_check(MP.status_text(-1, true, none, false, true) == "The world is moving...", "a tick in flight wins over rest")
+	_check(MP.status_text(-1, false, none, false) == "Send your move now (Enter on an empty box to wait).", "no tick armed: the plain request")
+	_check(MP.status_text(-1, false, PackedStringArray(["Bo"]), false) == "Waiting for Bo to move.", "no tick armed, waiting on the others")
+	_check(MP.status_text(-1, true, none, false) == "The world is moving...", "a tick in flight wins")
 	var HC := load("res://scripts/http_client.gd")
 	_check(HC.socket_url("https://prompt-warrior-dev.onrender.com", "abc") == "wss://prompt-warrior-dev.onrender.com/sessions/abc/ws", "socket url from the backend url")
 	_check(HC.socket_url("http://127.0.0.1:8000/", "abc") == "ws://127.0.0.1:8000/sessions/abc/ws", "local socket url")

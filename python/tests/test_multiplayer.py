@@ -491,7 +491,7 @@ async def test_leaving_frees_the_slot_notes_the_model_and_rejoin_works():
         session = main_module._sessions[sid]["orchestrator"].session
         r = await client.post(f"/sessions/{sid}/close", headers=guest)
         assert r.json() == {"closed": False}
-        assert "Bo has left. Remove their body (Bo) and their inventory (Bo_Inventory) entirely." in session.build_turn_prompt("look")
+        assert "Bo has left. Mention it and remove their body." in session.build_turn_prompt("look")
         assert len(main_module._sessions[sid]["members"]) == 1
         assert session.multiplayer_section != ""  # once shared, the run keeps naming players
         guest2, out = await _joined(client, sid, name="Bo")
@@ -587,7 +587,7 @@ async def test_a_guest_renaming_asks_the_model_to_rename_and_tracking_follows_on
         _give_body(sid, "Cy_Inventory")
         main_module._mp_adopt_renames(entry)  # what the tick that carried the note does afterwards
         assert guest_member["body"] == "Cy" and guest_member["inventory"] == "Cy_Inventory"
-        assert "Cy has left. Remove their body (Cy) entirely." == mp.leave_note(guest_member["name"], guest_member["body"])
+        assert "Cy has left. Mention it and remove their body." == mp.leave_note(guest_member["name"], guest_member["body"])
         # Same name again: nothing to tell the model
         before = list(session.prompt_notes)
         await client.post(f"/sessions/{sid}/name", json={"name": "Cy"}, headers=guest)
@@ -755,7 +755,7 @@ async def test_host_leaving_passes_the_role_and_the_session_stays_shared():
         r = await client.post(f"/sessions/{sid}/close", headers=host)
         assert r.json() == {"closed": False}
         assert [m["name"] for m in entry["members"]] == ["Bo"] and entry["members"][0]["host"]
-        assert "Player 1 has left. Remove their body (PlayerBody) and their inventory (Inventory) entirely." \
+        assert "Player 1 has left. Mention it and remove their body." \
             in entry["orchestrator"].session.build_turn_prompt("look")
         g = (await client.get(f"/sessions/{sid}/state", headers=guest)).json()
         assert g["multiplayer"] and g["you"]["host"]
@@ -828,38 +828,46 @@ def test_socket_pushes_state_to_the_other_player():
                 bad.receive_json()
 
 
-def test_reaction_window_rest_is_parsed():
+def test_reaction_window_has_no_rest_any_more():
     from core.parser.response_parser import ResponseParser
+    from core.prompts.prompt_builder import REACTION_WINDOW_SECTION
     p = ResponseParser()
-    s = p.parse_response_sections("<response>\n### Player View\nQuiet.\n\n### Reaction Window\nrest\n</response>")
-    assert s["at_rest"] is True and s["next_event_ms"] is None and s["reaction_window_ms"] is None
-    s = p.parse_response_sections("<response>\n### Player View\nQuiet.\n\n### Reaction Window\nrest 45\n</response>")
-    assert s["at_rest"] is True and s["next_event_ms"] == 45000 and s["reaction_window_ms"] is None
+    s = p.parse_response_sections("<response>\n### Player View\nQuiet.\n\n### Reaction Window\n\n</response>")
+    assert "at_rest" not in s and "next_event_ms" not in s and s["reaction_window_ms"] is None
     s = p.parse_response_sections("<response>\n### Player View\nGo.\n\n### Reaction Window\n20\n</response>")
-    assert not s.get("at_rest") and s["reaction_window_ms"] == 20000
+    assert s["reaction_window_ms"] == 20000
+    assert "rest" not in REACTION_WINDOW_SECTION.lower().split()
 
 
 @pytest.mark.asyncio
-async def test_world_at_rest_stops_the_shared_clock_until_a_command(monkeypatch):
+async def test_narration_is_pushed_to_the_other_players_in_the_room():
     async with _client() as client:
         sid, host = await _started(client, level="00_one_tool")
         guest, _ = await _joined(client, sid)
-        _give_body(sid, "Bo")
-        orch = main_module._sessions[sid]["orchestrator"]
-        original = orch.process_command
+        entry = main_module._sessions[sid]
+        host_m, guest_m = entry["members"][0], entry["members"][1]
+        sent = []
 
-        async def resting(*a, **k):
-            result = await original(*a, **k)
-            result["at_rest"] = True
-            result["next_actions"] = ""
-            return result
-        monkeypatch.setattr(orch, "process_command", resting)
-        await _cmd(client, sid, host, "wait")
-        state = await _cmd(client, sid, guest, "wait")
-        assert state["at_rest"] and not state["pending_actions"]
-        assert not main_module._mp_armed(sid) and state["tick_deadline_ms"] == 0
-        g = (await client.get(f"/sessions/{sid}/state", headers=guest)).json()
-        assert g["at_rest"]
+        class Sock:
+            def __init__(self, who): self.who = who
+        socks = {host_m["member_id"]: Sock("host"), guest_m["member_id"]: Sock("guest")}
+        main_module._ws_clients[sid] = {k: {v} for k, v in socks.items()}
+
+        async def fake_send(ws, message):
+            sent.append((ws.who, message))
+            return True
+        orig = main_module._ws_send
+        main_module._ws_send = fake_send
+        try:
+            feed = main_module._open_feed(sid, "r1")
+            publish = main_module._narration_publisher(sid, entry, feed, host_m["member_id"])
+            publish("The door creaks")
+            await asyncio.sleep(0.05)
+        finally:
+            main_module._ws_send = orig
+            main_module._ws_clients.pop(sid, None)
+        assert sent == [("guest", {"type": "narration", "text": "The door creaks"})]  # not the sender
+        assert feed.text == "The door creaks"
 
 
 @pytest.mark.asyncio
@@ -881,7 +889,8 @@ async def test_each_room_has_its_own_clock_and_an_empty_room_does_not_tick():
 
 def test_a_room_left_empty_gets_a_catch_up_note_on_return():
     from core.engine.session import room_gap_note
-    assert room_gap_note(600) == "No player was in this room for about 10 minutes. Let that much world time pass here first, where it matters."
+    assert room_gap_note(600) == ("No player was in this room for about 10 minutes. Before anything else, apply what "
+                                  "that much time would change here, and mention it briefly in the Player View.")
 
 
 @pytest.mark.asyncio

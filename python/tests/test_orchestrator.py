@@ -243,3 +243,23 @@ async def test_real_repro_snapshot_loading_and_continue(orchestrator):
     orchestrator.restore_from_snapshot(snap)
     result = await orchestrator.process_command("wait", use_mock=True)
     assert "player_view" in result or result.get("has_ended") is not None
+
+
+@pytest.mark.asyncio
+async def test_arrival_prompt_carries_pending_notes_and_consumes_them(orchestrator, monkeypatch):
+    import core.engine.orchestrator as orch_module
+    await orchestrator.start_run(use_mock=True, starting_level="00_one_tool")
+    note = "No player was in this room for about 10 minutes. Before anything else, apply it."
+    orchestrator.session.prompt_notes = [note, "Bo joins."]
+    seen = []
+
+    async def fake_generate(client, prompt, on_text=None, **kw):
+        seen.append(prompt)
+        if len(seen) == 1:
+            orchestrator.session.prompt_notes.append("Cy joins.")  # a note added meanwhile is kept
+        return orchestrator._get_mock_arrival_response("Opening.")
+    monkeypatch.setattr(orch_module, "generate_text", fake_generate)
+    orchestrator.llm_client = object()
+    await orchestrator._arrive({"persistency_keys": [], "message_to_new_level": ""}, False, "")
+    assert note in seen[0] and "Bo joins." in seen[0]
+    assert orchestrator.session.prompt_notes == ["Cy joins."]

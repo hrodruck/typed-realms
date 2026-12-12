@@ -750,7 +750,6 @@ async def start_session(
     _reset_run_flags(entry)
     entry["chain_pending"] = ""
     entry["chain_tick"] = 0
-    entry["at_rest"] = False
     _cancel_speculation(session_id)
     _forget_background_chain(session_id)
     orchestrator.session.designer_note = ""
@@ -767,7 +766,7 @@ async def start_session(
             starting_level=chosen_level,
         )
     finally:
-        ledger.flush_ledger_buffer(buf, at_rest=False)
+        ledger.flush_ledger_buffer(buf, arrival_room=str(orchestrator.session.current_level_name or ""))
         ledger.reset_ledger_tags(tags_token)
 
     entry["turn"] = 1
@@ -959,6 +958,7 @@ def _chain_trigger(session_id: str, entry: Dict[str, Any], pending: str, fired_b
 async def _play_tick(
     session_id: str, entry: Dict[str, Any], body: CommandRequest, use_mock: bool,
     log_kind: str = "tick", speculate: bool = True, trigger: str | None = None,
+    skip_member: str | None = None,
 ) -> RenderState:
     if trigger is None:
         if log_kind == "recompute":
@@ -970,15 +970,15 @@ async def _play_tick(
     tags_token = ledger.set_ledger_tags(_cost_tags(session_id, entry, trigger))
     buf = ledger.start_ledger_buffer()
     try:
-        return await _play_tick_inner(session_id, entry, body, use_mock, log_kind, speculate)
+        return await _play_tick_inner(session_id, entry, body, use_mock, log_kind, speculate, skip_member)
     finally:
-        ledger.flush_ledger_buffer(buf, at_rest=bool(entry.get("at_rest")))
+        ledger.flush_ledger_buffer(buf, arrival_room=str(entry["orchestrator"].session.current_level_name or ""))
         ledger.reset_ledger_tags(tags_token)
 
 
 async def _play_tick_inner(
     session_id: str, entry: Dict[str, Any], body: CommandRequest, use_mock: bool,
-    log_kind: str = "tick", speculate: bool = True,
+    log_kind: str = "tick", speculate: bool = True, skip_member: str | None = None,
 ) -> RenderState:
     orchestrator: TurnOrchestrator = entry["orchestrator"]
     if log_kind not in ("background", "multiplayer"):
@@ -1009,6 +1009,7 @@ async def _play_tick_inner(
     spec = _speculations.pop(session_id, None)
     accepted_speculation = False
     feed = _open_feed(session_id, body.request_id)
+    publish = _narration_publisher(session_id, entry, feed, skip_member)
     orchestrator.arrival_client = _get_arrival_client()
     try:
         result = None
@@ -1024,7 +1025,7 @@ async def _play_tick_inner(
                 if call is not None:
                     accepted_speculation = True
                     orchestrator.session.backup_for_recompute(command)
-                    result = await orchestrator.apply_turn(command, call, on_narration=feed.publish)
+                    result = await orchestrator.apply_turn(command, call, on_narration=publish)
             else:
                 spec.cancel()  # the player typed something else (or the world changed)
         if result is None:
@@ -1033,7 +1034,7 @@ async def _play_tick_inner(
                 use_mock=use_mock,
                 chain=chain,
                 tick_router=None if (use_mock or not chain) else _get_tick_router(),
-                on_narration=feed.publish,
+                on_narration=publish,
                 log_kind=log_kind,
             )
     finally:
@@ -1088,20 +1089,11 @@ async def _play_tick_inner(
         new_level=result.get("new_level", ""),
     )
     state.debug = _drain_debug(orchestrator.debug_calls)
-    entry["at_rest"] = False
-    event_ms = 0
     if chain:
         level = orchestrator.session.current_level_template()  # the room after this tick
         state.live_clock = realm_live_clock(level)
         next_actions = (result.get("next_actions") or "").strip()
-        # World at rest (the model wrote "rest" as its Reaction Window): no scheduled tick until a
-        # command arrives, or until its next due event. A player's own queued steps still play.
-        rest = bool(result.get("at_rest")) and (not next_actions or next_actions.lower().startswith(("wait", "i wait")))
-        if rest:
-            entry["at_rest"] = True
-            event_ms = min(int(result.get("next_event_ms") or 0), REST_EVENT_MAX_MS)
-            next_actions = LIVE_CLOCK_WAIT if event_ms > 0 else ""
-        elif not next_actions and state.live_clock:
+        if not next_actions and state.live_clock:
             next_actions = LIVE_CLOCK_WAIT  # the world does not wait for the player
         if next_actions and tick < realm_max_ticks(level) and not flags["has_ended"]:
             entry["chain_pending"] = next_actions
@@ -1115,8 +1107,6 @@ async def _play_tick_inner(
             if arrival_window is not None:
                 window_ms = arrival_window
             state.reaction_window_ms = next_reaction_window_ms(window_ms)
-            if event_ms > 0:
-                state.reaction_window_ms = event_ms  # at rest until the next due event
             entry["last_reaction_window_ms"] = state.reaction_window_ms
             entry["sp_deadline"] = time.time() + state.reaction_window_ms / 1000.0
             # No speculation after a level transition: the arrival just changed the room.
@@ -1260,7 +1250,7 @@ def _start_speculation(session_id: str, orchestrator: TurnOrchestrator, command:
             return await orchestrator.compute_turn(command, chain=True, tick_router=router,
                                                    on_narration=spec.on_narration, log_kind="speculation")
         finally:
-            spec.ledger_ts = ledger.flush_ledger_buffer(buf, at_rest=bool(entry_for_tags.get("at_rest")))
+            spec.ledger_ts = ledger.flush_ledger_buffer(buf)
             ledger.reset_ledger_tags(token)
 
     entry_for_tags = _sessions.get(session_id) or {"orchestrator": orchestrator}
@@ -2245,7 +2235,6 @@ def _stamp_versions(state: RenderState, entry: Dict[str, Any],
     deadline = _mp_deadlines.get(_clock_key(session_id)[0]) if session_id else None
     state.server_time_ms = int(time.time() * 1000)
     state.tick_deadline_ms = int(deadline * 1000) if (deadline and _mp_armed(session_id)) else 0
-    state.at_rest = bool(entry.get("at_rest"))
     if member is not None:
         state.you = {"name": member.get("name", ""), "body": member.get("body", ""),
                      "host": bool(member.get("host")),
@@ -2369,7 +2358,6 @@ _mp_timers: Dict[str, Tuple[float, asyncio.Task]] = {}
 _mp_deadlines: Dict[str, float] = {}  # session -> wall-clock time (epoch s) of the next server tick
 _mp_inbox: Dict[str, Dict[str, list]] = {}
 _mp_paused: Dict[str, float] = {}  # session -> delay of the tick that waits for a player to return
-REST_EVENT_MAX_MS = 600_000  # a world at rest waits at most this long for its next due event
 FIRST_LIVE_WINDOW_MS = 120_000  # the opening window of a live-clock run, before any model output
 OPENING_SLACK_SEC = 3.0  # the server's opening tick waits this much past the window: the client goes first
 _live_clock_tasks: Dict[str, Tuple[float, asyncio.Task]] = {}  # single player, before the first command
@@ -2585,8 +2573,8 @@ def _mp_leave(session_id: str, entry: Dict[str, Any], member: Dict[str, Any]) ->
         (_client_seen.get(session_id) or {}).pop("host", None)  # the old host's presence
     # Its pending notes no longer apply.
     entry["open_notes"] = [n for n in entry.get("open_notes") or [] if n.get("name") != left["name"]]
-    keys = [k for k in (left.get("body"), left.get("inventory")) if k]
-    _open_note(entry, "leave", mp.leave_note(left["name"], left.get("body", ""), left.get("inventory", "")),
+    keys = [k for k in (left.get("body"),) if k]
+    _open_note(entry, "leave", mp.leave_note(left["name"]),
                name=left["name"], keys=keys)
     _mp_sync_party(entry)
     _ws_push(session_id)
@@ -2720,6 +2708,46 @@ def _ws_push(session_id: str, skip: str | None = None) -> None:
         pass
 
 
+NARRATION_PUSH_SEC = 0.12
+
+
+def _narration_publisher(session_id: str, entry: Dict[str, Any], feed: "_NarrationFeed", skip_member: str | None):
+    """The narration callback of a tick: it feeds the sender's HTTP stream and, in a shared session,
+    pushes the growing Player View over the socket to the other players in the room."""
+    if not mp.is_multiplayer(entry):
+        return feed.publish
+    last = {"t": 0.0, "text": ""}
+
+    def publish(text: str) -> None:
+        feed.publish(text)
+        now = time.monotonic()
+        if text and text != last["text"] and now - last["t"] >= NARRATION_PUSH_SEC:
+            last["t"], last["text"] = now, text
+            _ws_narration(session_id, entry, text, skip_member)
+
+    return publish
+
+
+def _ws_narration(session_id: str, entry: Dict[str, Any], text: str, skip: str | None) -> None:
+    clients = _ws_clients.get(session_id)
+    if not clients:
+        return
+    room = _clock_key(session_id)[1]
+    ids = {m["member_id"] for m in _room_members(entry, room)} - ({skip} if skip else set())
+    sockets = [ws for mid in ids for ws in list(clients.get(mid) or ())]
+    if not sockets:
+        return
+
+    async def send() -> None:
+        for ws in sockets:
+            await _ws_send(ws, {"type": "narration", "text": text})
+
+    try:
+        asyncio.get_running_loop().create_task(send())
+    except RuntimeError:
+        pass
+
+
 def _ws_broadcast(session_id: str, message: Dict[str, Any]) -> None:
     """A small status event (e.g. {"type": "moving"}: a tick is playing) to every connected player."""
     async def send() -> None:
@@ -2829,7 +2857,8 @@ async def _mp_tick(session_id: str, requester: str | None, use_mock: bool, seq: 
         _cancel_speculation(session_id)
         _ws_broadcast(session_id, {"type": "moving"})
         state = await _play_tick(session_id, entry, body, use_mock, log_kind="multiplayer", speculate=False,
-                                 trigger=_mp_trigger(session_id, entry, pending, chain, requester, bool(steps)))
+                                 trigger=_mp_trigger(session_id, entry, pending, chain, requester, bool(steps)),
+                                 skip_member=requester)
         new_room = _clock_key(session_id)[1]
         for m in members:
             m["room"] = new_room  # they travel together
