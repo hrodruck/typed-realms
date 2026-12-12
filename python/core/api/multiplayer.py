@@ -252,9 +252,8 @@ def suggestion_for(member: Dict[str, Any], next_actions: str) -> str:
     return ""
 
 
-def leave_note(name: str, body: str, inventory: str = "") -> str:
-    inv = f" and their inventory ({inventory})" if inventory else ""
-    return f"{name} has left. Remove their body ({body}){inv} entirely."
+def leave_note(name: str, body: str = "", inventory: str = "") -> str:
+    return f"{name} has left. Mention it and remove their body."
 
 
 def remove_note(key: str, reason: str) -> str:

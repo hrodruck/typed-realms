@@ -30,12 +30,13 @@ def test_game_calls_get_tags_and_wait_for_the_tick_end(logs):
     ledger.record_paid_call(source="arrival", model="m", session_id="s1")
     ledger.record_paid_call(source="sprite_fal", model="f", session_id="s1")  # not a game call: untagged, written now
     assert [r["source"] for r in _lines(logs)] == ["sprite_fal"] and "trigger" not in _lines(logs)[0]
-    ledger.flush_ledger_buffer(buf, at_rest=True)
+    ledger.flush_ledger_buffer(buf, arrival_room="one_tool_medusa")
     ledger.reset_ledger_tags(token)
     rows = {r["source"]: r for r in _lines(logs)}
     mp = rows["multiplayer"]
-    assert (mp["trigger"], mp["multiplayer"], mp["members"], mp["room"], mp["at_rest"]) == ("timer", True, 2, "00_one_tool", True)
+    assert (mp["trigger"], mp["multiplayer"], mp["members"], mp["room"]) == ("timer", True, 2, "00_one_tool")
     assert rows["arrival"]["trigger"] == "arrival"
+    assert rows["arrival"]["room"] == "one_tool_medusa"  # an arrival is in the room the players ended up in
     ledger.record_paid_call(source="tick", model="m", session_id="s1")  # outside a tick: no tags
     assert "trigger" not in _lines(logs)[-1]
 

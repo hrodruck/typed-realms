@@ -110,8 +110,6 @@ class RenderState(BaseModel):
     # the server's time when this state was made, so every client counts down to the same moment.
     tick_deadline_ms: int = 0
     server_time_ms: int = 0
-    # The model declared the world at rest: no scheduled tick until a command (or its next due event).
-    at_rest: bool = False
     # Playing together: this player's own line of the model's Next Actions (the command box hint).
     suggestion: str = ""
     render_state_version: str = "0.9-phase3"

@@ -599,8 +599,6 @@ func _submit_command() -> void:
 		# Multiplayer: the server plays the ticks, so empty Enter sends the box's suggestion ("wait" too).
 		# Empty Enter sends what the box suggests (not the opening instruction).
 		cmd = MP.empty_enter_command(input_buffer.placeholder_text, FIRST_TICK_PLACEHOLDER)
-		if cmd.is_empty():
-			return
 	if _backend and _backend.has_method("is_turn_busy") and _backend.is_turn_busy():
 		if _chain_in_flight:
 			# A chain tick is playing and cannot be taken back: stop the rest of the chain and
@@ -1108,11 +1106,9 @@ func _schedule_chain_tick(state: Dictionary) -> void:
 		return
 	var pending := str(state.get("pending_actions", ""))
 	_chain_pending_text = pending
-	_sp_at_rest = bool(state.get("at_rest", false))
 	if pending.is_empty() or _is_run_ended():
 		_chain_pending_text = ""
-		# At rest: no tick is scheduled until the player acts.
-		_show_live_countdown(MP.WORLD_STILL_TEXT if _sp_at_rest and not _is_run_ended() else "")
+		_show_live_countdown("")
 		return
 	# The window starts now: the tick (and its narration) is on screen.
 	var window := ChainTiming.window_ms(int(state.get("reaction_window_ms", 0)), str(state.get("narrative", "")))
@@ -1136,15 +1132,13 @@ func _chain_wait(token: int, pending: String, deadline_ms: int) -> void:
 				_continue_chain_now()
 				return
 			text = ChainTiming.live_countdown_text(0) if _live_clock else ChainTiming.countdown_text(0, pending)
-		elif _sp_at_rest:
-			text = MP.WORLD_STILL_TEXT  # at rest until its next due event: no countdown
 		elif _live_clock:
 			text = ChainTiming.live_countdown_text(deadline_ms - now)
 		else:
 			text = ChainTiming.countdown_text(deadline_ms - now, pending)
 		if text != shown:
 			shown = text
-			if _live_clock or _sp_at_rest:
+			if _live_clock:
 				_show_live_countdown(text)
 			else:
 				_show_live_countdown("")
@@ -1872,6 +1866,8 @@ func _setup_multiplayer() -> void:
 
 	if _backend.has_signal("poll_received"):
 		_backend.poll_received.connect(_on_mp_poll_received)
+		if _backend.has_signal("narration_pushed"):
+			_backend.narration_pushed.connect(_on_narration_streamed)  # another player's tick, as it is written
 		if _backend.has_signal("world_moving"):
 			_backend.world_moving.connect(func() -> void:
 				_mp_world_moving = true
@@ -1963,9 +1959,7 @@ func _on_join_confirmed() -> void:
 
 
 var _mp_chain_running := false
-var _mp_at_rest := false
 var _mp_world_moving := false
-var _sp_at_rest := false
 
 
 ## This player's body: the server tracks it by ControlledBy; older levels use PlayerBody.
@@ -2046,7 +2040,7 @@ func _mp_countdown_tick() -> void:
 	var remaining := MP.remaining_to_deadline(_mp_deadline_ms, _mp_clock_offset, _wall_ms())
 	# Deadline reached, or none armed while the chain runs: the server is playing the tick.
 	var moving := _mp_world_moving or remaining == 0 or (remaining < 0 and _mp_chain_running)
-	var text := MP.status_text(remaining, moving, MP.waiting_names(_mp_last, _mp_my_name), _mp_joining, _mp_at_rest)
+	var text := MP.status_text(remaining, moving, MP.waiting_names(_mp_last, _mp_my_name), _mp_joining)
 	_show_live_countdown(text)
 	_mp_countdown_shown = text != ""
 
@@ -2100,7 +2094,6 @@ func _mp_observe(state: Dictionary) -> Array[String]:
 		_chain_pending_text = ""
 		_chain_paused = false
 	_mp_chain_running = str(state.get("pending_actions", "")) != ""
-	_mp_at_rest = bool(state.get("at_rest", false))
 	_mp_world_moving = false
 	_mp_sync_clock(state)
 	_mp_joining = MP.is_joining(state)

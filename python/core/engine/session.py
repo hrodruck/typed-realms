@@ -34,7 +34,8 @@ def room_gap_note(seconds: float) -> str:
         span = f"about {int(round(seconds / 60))} minutes"
     else:
         span = f"about {seconds / 3600:.1f} hours"
-    return f"No player was in this room for {span}. Let that much world time pass here first, where it matters."
+    return (f"No player was in this room for {span}. Before anything else, apply what that much time "
+            "would change here, and mention it briefly in the Player View.")
 
 class GameSession:
     """Represents one active game run/session."""
