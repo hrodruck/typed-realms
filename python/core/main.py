@@ -277,6 +277,8 @@ def _note_client_seen(session_id: str, member_id: str = "") -> None:
     _client_seen.setdefault(session_id, {})[member_id or "host"] = time.monotonic()
     if session_id in _mp_paused:
         _mp_resume(session_id)
+    if session_id in _live_clock_paused:
+        _live_clock_resume(session_id)
 
 
 def _client_recent(session_id: str, within_sec: float) -> bool:
@@ -786,6 +788,24 @@ async def start_session(
     for m in members[1:]:
         orchestrator.session.prompt_notes.append(
             mp.join_note(m["name"], m["body"], m["inventory"], members[0]["body"]))
+    _live_clock_forget(session_id)
+    entry["mp_steps"] = {}
+    if state.live_clock and not flags["has_ended"]:
+        # The live clock starts as soon as the game loads: the first tick is queued as "wait" and its
+        # window is the opening window (no model output exists yet) or the model's last window.
+        window = FIRST_LIVE_WINDOW_MS if not entry.get("live_opening_used") else \
+            int(entry.get("last_reaction_window_ms", 0) or 0) or FIRST_LIVE_WINDOW_MS
+        entry["live_opening_used"] = True
+        entry["chain_pending"] = LIVE_CLOCK_WAIT
+        entry["chain_tick"] = 0
+        entry["last_reaction_window_ms"] = window
+        state.pending_actions = LIVE_CLOCK_WAIT
+        state.chain_tick = 0
+        state.reaction_window_ms = window
+        if mp.is_multiplayer(entry):
+            _mp_arm(session_id, window / 1000.0)
+        else:
+            _live_clock_arm(session_id, window / 1000.0 + OPENING_SLACK_SEC)
     return _stamp_versions(state, entry, member)
 
 
@@ -861,21 +881,22 @@ async def _play_command(
     ticks the server played meanwhile come back in missed_ticks (a continue_chain with such
     ticks plays nothing new; it only hands them over)."""
     _disarm_chain_watch(session_id)
+    _live_clock_disarm(session_id)  # the client takes the opening clock over
     _chain_hold.pop(session_id, None)
     if body.background_chain:
         _chain_clients.add(session_id)
     else:
         _chain_clients.discard(session_id)
-    missed = _chain_missed.pop(session_id, [])
+    missed = _live_clock_missed.pop(session_id, []) + _chain_missed.pop(session_id, [])
     if missed and body.continue_chain and not entry.get("run_ended"):
         state = missed.pop()
         if not entry.get("chain_pending"):  # stopped after that tick was played
             state.pending_actions = ""
-        state.missed_ticks = [m.model_dump(exclude={"missed_ticks"}) for m in missed]
+        state.debug = _missed_debug(missed) + list(state.debug or [])
         _arm_chain_watch(session_id, state, use_mock)  # still pending: the client may leave again
         return state
     state = await _play_tick(session_id, entry, body, use_mock)
-    state.missed_ticks = [m.model_dump(exclude={"missed_ticks"}) for m in missed]
+    state.debug = _missed_debug(missed) + list(state.debug or [])  # the debug panel keeps every tick
     return state
 
 
@@ -1961,6 +1982,40 @@ STALE_EDIT_DETAIL = (
 )
 
 
+def _mp_body_in_room(entry: Dict[str, Any], member: Dict[str, Any], state: RenderState) -> bool:
+    """Whether this player's body is in the room. The model may name it differently from the name the
+    join note asked for, so besides the tracked name: the player's name, and any body with RigidBody
+    that no other player owns. Once seen, the player stays "in" (a rename does not make them join again)."""
+    if member.get("host"):
+        return True
+    if member.get("in_room"):
+        return True
+    objects = state.objects or {}
+    grid_text = " ".join(str(c) for row in (state.grid or []) for c in row)
+    names = {str(member.get("body") or ""), str(member.get("name") or "")} - {""}
+    found = any(n in objects or n in grid_text.split() or any(n in str(c).split(";") for row in (state.grid or []) for c in row)
+                for n in names)
+    if not found:
+        # The model chose another name: a body (RigidBody) that no player owns and that was not in the
+        # room when this player joined.
+        before = set(member.get("objects_at_join") or [])
+        if "objects_at_join" in member:
+            owned = set()
+            for m in mp.ensure_members(entry):
+                owned |= {m.get("body"), m.get("inventory"), m.get("name")}
+            owned |= {"PlayerBody", "Inventory"}
+            for key, obj in objects.items():
+                if key in owned or key in before or not isinstance(obj, dict):
+                    continue
+                if "rigidbody" in str(obj.get("state", "")).lower().replace(" ", ""):
+                    found = True
+                    member["body"] = key  # track the name the model used
+                    break
+    if found and len(mp.ensure_members(entry)) > 1:
+        member["in_room"] = True
+    return found
+
+
 def _stamp_versions(state: RenderState, entry: Dict[str, Any],
                     member: Dict[str, Any] | None = None) -> RenderState:
     """Versions and the multiplayer fields every response carries."""
@@ -1978,7 +2033,8 @@ def _stamp_versions(state: RenderState, entry: Dict[str, Any],
     state.tick_deadline_ms = int(deadline * 1000) if (deadline and _mp_armed(session_id)) else 0
     if member is not None:
         state.you = {"name": member.get("name", ""), "body": member.get("body", ""),
-                     "host": bool(member.get("host"))}
+                     "host": bool(member.get("host")),
+                     "in_room": _mp_body_in_room(entry, member, state)}
         state.suggestion = mp.suggestion_for(member, state.pending_actions) if len(members) > 1 else ""
     return state
 
@@ -2047,7 +2103,7 @@ async def _apply_live_edit(
     missed = _chain_missed.pop(session_id, [])
     await _adopt_sprite_descriptions(orchestrator)
     state = _live_render_state(entry, session_id, orchestrator)
-    state.missed_ticks = [m.model_dump(exclude={"missed_ticks"}) for m in missed]
+    state.debug = _missed_debug(missed) + list(state.debug or [])
     try:
         if log_structured is not None:
             log_structured("live_edit_applied", session_id=session_id, changes=len(patch.applied),
@@ -2095,6 +2151,94 @@ _mp_timers: Dict[str, Tuple[float, asyncio.Task]] = {}
 _mp_deadlines: Dict[str, float] = {}  # session -> wall-clock time (epoch s) of the next server tick
 _mp_inbox: Dict[str, Dict[str, list]] = {}
 _mp_paused: Dict[str, float] = {}  # session -> delay of the tick that waits for a player to return
+FIRST_LIVE_WINDOW_MS = 120_000  # the opening window of a live-clock run, before any model output
+OPENING_SLACK_SEC = 3.0  # the server's opening tick waits this much past the window: the client goes first
+_live_clock_tasks: Dict[str, Tuple[float, asyncio.Task]] = {}  # single player, before the first command
+_live_clock_paused: Dict[str, float] = {}  # session -> delay waiting for the player to come back
+_live_clock_missed: Dict[str, list] = {}  # ticks the server played before the first command
+
+
+def _live_clock_disarm(session_id: str) -> None:
+    timer = _live_clock_tasks.pop(session_id, None)
+    _live_clock_paused.pop(session_id, None)
+    if timer is not None and not timer[1].done() and timer[1] is not asyncio.current_task():
+        timer[1].cancel()
+
+
+def _live_clock_forget(session_id: str) -> None:
+    _live_clock_disarm(session_id)
+    _live_clock_missed.pop(session_id, None)
+
+
+def _live_clock_arm(session_id: str, delay: float) -> None:
+    """Single player before the first command: the server plays the opening tick when its window ends,
+    unless the client's own countdown got there first (any command disarms this)."""
+    _live_clock_disarm(session_id)
+    try:
+        task = asyncio.create_task(_live_clock_timer(session_id, max(delay, 0.0)))
+    except RuntimeError:
+        return
+    _live_clock_tasks[session_id] = (time.monotonic() + max(delay, 0.0), task)
+
+
+async def _live_clock_timer(session_id: str, delay: float) -> None:
+    try:
+        await asyncio.sleep(delay)
+        timer = _live_clock_tasks.get(session_id)
+        if timer is not None and timer[1] is asyncio.current_task():
+            _live_clock_tasks.pop(session_id, None)
+        async with _turn_lock(session_id):
+            entry = _find_session(session_id)
+            if (entry is None or _draining or entry.get("run_ended") or mp.is_multiplayer(entry)
+                    or not entry.get("chain_pending")):
+                return
+            if not _client_recent(session_id, BACKGROUND_PRESENCE_SEC):
+                _live_clock_paused[session_id] = delay  # nobody is looking: wait for the player
+                return
+            body = CommandRequest.model_construct(command="(chain)", continue_chain=True, request_id=None,
+                                                  background_chain=False)
+            state = await _play_tick(session_id, entry, body, False, log_kind="background", speculate=False)
+            _live_clock_missed.setdefault(session_id, []).append(state)
+            await _persist_session(session_id)
+        if entry.get("chain_pending"):
+            window = int(entry.get("last_reaction_window_ms", 0) or 0) / 1000.0
+            _live_clock_arm(session_id, (window if window > 0 else mp.MERGE_WINDOW_SEC) + OPENING_SLACK_SEC)
+    except asyncio.CancelledError:
+        raise
+    except Exception as e:
+        print(f"[PromptWarrior] opening live-clock tick failed: {e!r}")
+
+
+def _live_clock_resume(session_id: str) -> None:
+    delay = _live_clock_paused.pop(session_id, None)
+    entry = _sessions.get(session_id)
+    if delay is None or entry is None or entry.get("run_ended") or mp.is_multiplayer(entry):
+        return
+    if entry.get("chain_pending"):
+        _live_clock_arm(session_id, delay)
+
+
+def _mp_steps_for_tick(entry: Dict[str, Any], members: List[Dict[str, Any]],
+                       pending: Dict[str, str]) -> Dict[str, str]:
+    """Queued steps the server feeds for players who sent no command this tick. A player's own
+    command replaces their queued steps."""
+    steps = dict(entry.get("mp_steps") or {})
+    ids = {m["member_id"] for m in members}
+    return {k: v for k, v in steps.items() if k in ids and k not in pending and v}
+
+
+def _mp_store_steps(entry: Dict[str, Any], state: RenderState) -> None:
+    """After a tick: hold each player's own queued steps from the model's Next Actions."""
+    members = mp.ensure_members(entry)
+    entry["mp_steps"] = mp.split_steps(members, state.pending_actions or "") if not entry.get("run_ended") else {}
+
+
+def _missed_debug(missed: list) -> list:
+    """Debug entries of ticks the player did not see one by one (they only get the current state)."""
+    out = []
+    for m in missed:
+        out.extend(m.debug or [])
+    return out
 
 
 def _mp_resume(session_id: str) -> None:
@@ -2286,14 +2430,22 @@ async def _mp_tick(session_id: str, requester: str | None, use_mock: bool, seq: 
         members = mp.ensure_members(entry)
         pending = dict(entry.get("mp_pending") or {})
         chain = entry.get("chain_pending", "") or ""
+        steps = _mp_steps_for_tick(entry, members, pending)
         if not pending and not chain:
             return None
+        if pending or steps:
+            # Every player's current step (their command, else their own queued steps) in one tick.
+            text = mp.merged_command(members, pending, chain, steps)
+        else:
+            text = chain
         if pending:
-            text = mp.merged_command(members, pending, chain)
             body = CommandRequest.model_construct(command=text, continue_chain=False, request_id=None,
                                                   background_chain=False)
         else:
-            text = chain
+            # Nobody typed: the next tick of the chain (MaxTicks counts it). The chain's text is the
+            # per-player lines when the server holds queued steps.
+            if steps:
+                entry["chain_pending"] = text
             body = CommandRequest.model_construct(command="(chain)", continue_chain=True, request_id=None,
                                                   background_chain=False)
         entry["mp_pending"] = {}
@@ -2302,6 +2454,7 @@ async def _mp_tick(session_id: str, requester: str | None, use_mock: bool, seq: 
         _mp_disarm(session_id)
         _cancel_speculation(session_id)
         state = await _play_tick(session_id, entry, body, use_mock, log_kind="multiplayer", speculate=False)
+        _mp_store_steps(entry, state)
         _mp_adopt_renames(entry)
         _stamp_versions(state, entry)
         _mp_deliver(session_id, entry, state, requester)
@@ -2329,7 +2482,7 @@ async def _mp_member_state(session_id: str, entry: Dict[str, Any], member: Dict[
     if inbox and inbox[-1].world_version == version:
         final = inbox[-1].model_copy(deep=True)
         missed = inbox[:-1]
-    final.missed_ticks = [m.model_dump(exclude={"missed_ticks"}) for m in missed]
+    final.debug = _missed_debug(missed) + list(final.debug or [])
     return _stamp_versions(final, entry, member)
 
 
@@ -2351,7 +2504,7 @@ async def _mp_command(session_id: str, entry: Dict[str, Any], body: CommandReque
         if state is not None:
             earlier = _mp_inbox.get(session_id, {}).pop(member["member_id"], [])
             out = state.model_copy(deep=True)
-            out.missed_ticks = [m.model_dump(exclude={"missed_ticks"}) for m in earlier]
+            out.debug = _missed_debug(earlier) + list(out.debug or [])
             return _stamp_versions(out, entry, member)
         return await _mp_member_state(session_id, entry, member)
     if not _mp_armed(session_id):
@@ -2403,6 +2556,7 @@ async def join_session(
             member = mp.add_member(entry, body.name, (session.current_objects or {}).keys())
         except mp.MembersFull as e:
             raise HTTPException(status_code=409, detail=str(e)) from e
+        member["objects_at_join"] = sorted((session.current_objects or {}).keys())
         _client_seen.setdefault(session_id, {})[member["member_id"]] = time.monotonic()
         entry["last_activity"] = time.time()
         _mp_sync_party(entry)
@@ -2411,6 +2565,7 @@ async def join_session(
         # From now on only the server plays ticks: no client chain, no background play, no speculation.
         _cancel_speculation(session_id)
         _disarm_chain_watch(session_id)
+        _live_clock_disarm(session_id)
         _chain_hold.pop(session_id, None)
         _chain_clients.discard(session_id)
         for missed in _chain_missed.pop(session_id, []):

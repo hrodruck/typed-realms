@@ -29,10 +29,6 @@ func _initialize() -> void:
 	var paused := ChainTiming.paused_text("go north")
 	_check(paused.begins_with("Chain paused. Enter to continue, Esc to stop."), "paused line names Enter and Esc")
 	_check("go north" in paused, "paused line keeps the next actions")
-	_check(ChainTiming.catchup_ms("") == ChainTiming.CATCHUP_BASE_MS, "catch-up beat with no text")
-	_check(ChainTiming.catchup_ms("x".repeat(100)) == ChainTiming.CATCHUP_BASE_MS + 1500, "catch-up grows with the text")
-	_check(ChainTiming.catchup_ms("x".repeat(5000)) == ChainTiming.CATCHUP_MAX_MS, "catch-up is capped")
-	_check(ChainTiming.catchup_text(1, 3).begins_with("Catching up on the chain (1 of 3)"), "catch-up line counts ticks")
 	if _failures == 0:
 		print("test_chain_timing: OK")
 	quit(1 if _failures > 0 else 0)

@@ -43,12 +43,9 @@ static func is_multiplayer(state: Dictionary) -> bool:
 	return bool(state.get("multiplayer", false)) or (members is Array and (members as Array).size() > 1)
 
 
-## A polled state is applied only when it is newer than what is shown, or brings missed ticks.
+## A polled state is applied only when it is newer than what is shown.
 ## An older or equal state never overwrites the screen.
 static func should_apply(polled: Dictionary, shown: Dictionary) -> bool:
-	var missed = polled.get("missed_ticks", [])
-	if missed is Array and not (missed as Array).is_empty():
-		return true
 	return int(polled.get("world_version", 0)) > int(shown.get("world_version", -1))
 
 
@@ -94,16 +91,32 @@ static func is_joining(state: Dictionary) -> bool:
 	var you = state.get("you", null)
 	if not (you is Dictionary) or not is_multiplayer(state):
 		return false
+	if you.has("in_room"):
+		return not bool(you.get("in_room"))  # the server knows whether the body is in (any name, renames)
 	var body := str(you.get("body", ""))
 	var objects = state.get("objects", {})
 	return body != "" and objects is Dictionary and not (objects as Dictionary).has(body)
 
 
-## The shared countdown line, with the join indicator next to it.
+## Seconds left until the server's deadline, from this client's estimate of the server clock
+## (server time minus local wall-clock time, in ms). Recomputed every time, never counted down.
+static func remaining_to_deadline(deadline_ms: int, offset_ms: int, local_now_ms: int) -> int:
+	if deadline_ms <= 0:
+		return -1
+	return maxi(0, deadline_ms - (local_now_ms + offset_ms))
+
+
+## The server-clock offset from one response: server_time_ms minus the local time it arrived.
+static func clock_offset(state: Dictionary, local_now_ms: int) -> int:
+	return int(state.get("server_time_ms", local_now_ms)) - local_now_ms
+
+
+## The shared countdown line (the long live-clock wording), with the join indicator next to it.
 static func countdown_text(remaining: int, joining: bool) -> String:
 	var parts := PackedStringArray()
 	if remaining >= 0:
-		parts.append("Next tick in %d s" % ceili(remaining / 1000.0))
+		var secs := maxi(ceili(remaining / 1000.0), 1)
+		parts.append("The world moves in %ds. Send your move now (Enter on an empty box to wait)." % secs)
 	if joining:
 		parts.append("Joining... you'll appear on the next tick")
 	return " — ".join(parts)

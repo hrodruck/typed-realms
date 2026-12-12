@@ -5,6 +5,11 @@
 			"version": "0.5.4",
 			"date": "2026-12-07",
 			"items": [
+				"Live-clock rooms: the tick clock now starts as soon as the game loads, with a 120-second first window, instead of waiting for your first command.",
+				"Playing together: the \"Joining...\" note disappears once your character is in the room.",
+				"Playing together: everyone sees the same countdown line, in the \"The world moves in …\" wording, and it stays in step after switching tabs.",
+				"Playing together: when several players have steps queued, they all move in the same tick.",
+				"Coming back to the tab now shows the current state right away; the tick-by-tick catch-up replay is gone.",
 				"The Debug panel keeps the tick you selected when new ticks arrive; it follows the newest tick only while the newest is selected.",
 				"Pressing Enter on an empty command box sends the suggestion shown in it (\"I wait\" when there is none).",
 				"Playing together: each player's command box suggests their own next action.",
