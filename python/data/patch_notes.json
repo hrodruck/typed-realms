@@ -5,6 +5,7 @@
 			"version": "0.5.4",
 			"date": "2026-12-07",
 			"items": [
+				"When every player already has a next action queued (like walking across an empty room), the typing window is now just 8 seconds.",
 				"Sprites are now generated with FLUX.2 klein 9B on Runware (faster, fewer refused images).",
 				"Debug screen in multiplayer: turns played by the other player or the timer now show up too, each call is labeled with its own turn, and the newest 60 turns are kept",
 				"One Tool: the later rooms no longer define their own PlayerBody; your body carries over from the previous room, and starting directly in a later room still gives you a body",
