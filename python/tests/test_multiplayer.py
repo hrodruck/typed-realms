@@ -90,6 +90,7 @@ async def test_both_commands_merge_into_one_tick():
         sid, host = await _started(client)
         guest, _ = await _joined(client, sid)
         _give_body(sid, "Bo")  # Bo is in the room: the early tick waits for Bo
+        main_module._mp_arm(sid, 20.0)  # a countdown is running: the tick waits for Bo until it ends
         v = _version(sid)
         first = await _cmd(client, sid, host, "open the chest")
         assert first["queued"] is True and first["waiting_for"] == ["Bo"]
@@ -105,17 +106,13 @@ async def test_both_commands_merge_into_one_tick():
 
 
 @pytest.mark.asyncio
-async def test_merge_window_expiry_plays_with_wait(monkeypatch):
-    monkeypatch.setattr(mp, "MERGE_WINDOW_SEC", 0.2)
+async def test_with_no_countdown_a_command_plays_right_away_with_wait_for_the_others():
     async with _client() as client:
         sid, host = await _started(client)
         guest, _ = await _joined(client, sid)
+        main_module._mp_disarm(sid)  # no countdown running
         v = _version(sid)
-        await _cmd(client, sid, host, "search the walls")
-        for _ in range(40):
-            await asyncio.sleep(0.05)
-            if _version(sid) > v:
-                break
+        await _cmd(client, sid, host, "search the walls")  # Bo has not sent anything: no fixed wait either
         assert _version(sid) == v + 1
         assert "Bo (Bo): wait" in main_module._sessions[sid]["mp_last_action"]
         assert "Player 1 (PlayerBody): search the walls" in main_module._sessions[sid]["mp_last_action"]
@@ -557,6 +554,7 @@ async def test_early_tick_does_not_wait_for_a_player_who_has_no_body_yet():
         state = await _cmd(client, sid, host, "look")  # Bo is still joining: the host's command ticks
         assert not state["queued"] and state["world_version"] == v + 1
         _give_body(sid, "Bo")
+        main_module._mp_arm(sid, 20.0)  # a countdown is running
         state = await _cmd(client, sid, host, "look again")  # now Bo counts: the tick waits for Bo
         assert state["queued"] and state["waiting_for"] == ["Bo"]
         state = await _cmd(client, sid, guest, "wave")
@@ -778,6 +776,26 @@ async def test_host_leaving_passes_the_role_and_the_session_stays_shared():
         assert "Player 1 has left." in entry["orchestrator"].session.build_turn_prompt("look")
         r = await client.post(f"/sessions/{sid}/close", headers=guest)  # the last member: the session ends
         assert r.json() == {"closed": True} and sid not in main_module._sessions
+
+
+@pytest.mark.asyncio
+async def test_commands_sent_while_a_tick_plays_wait_for_the_next_deadline_not_for_a_merge_timer():
+    async with _client() as client:
+        sid, host = await _started(client)
+        guest, _ = await _joined(client, sid)
+        _give_body(sid, "Bo")
+        entry = main_module._sessions[sid]
+        key = main_module._clock_key(sid)[0]
+        v = _version(sid)
+        deadline = main_module._mp_deadlines.get(key)
+        entry["mp_playing"] = True  # a tick is loading
+        await _cmd(client, sid, host, "look")
+        state = await _cmd(client, sid, guest, "look")  # everybody has a command, but the tick is still playing
+        assert state["queued"] and _version(sid) == v
+        assert main_module._mp_deadlines.get(key) == deadline  # no new fixed timer was armed
+        entry["mp_playing"] = False
+        await _cmd(client, sid, guest, "look again")  # a command after loading finds everyone ready
+        assert _version(sid) == v + 1
 
 
 @pytest.mark.asyncio

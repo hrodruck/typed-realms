@@ -2935,27 +2935,34 @@ async def _mp_tick(session_id: str, requester: str | None, use_mock: bool, seq: 
         entry["mp_pending"] = {k: v for k, v in (entry.get("mp_pending") or {}).items() if k in elsewhere}
         entry["mp_seq"] = int(entry.get("mp_seq", 0)) + 1
         entry["mp_last_action"] = text
-        _mp_disarm(session_id)
-        _cancel_speculation(session_id)
-        _ws_broadcast(session_id, {"type": "moving"})
-        state = await _play_tick(session_id, entry, body, use_mock, log_kind="multiplayer", speculate=False,
-                                 trigger=_mp_trigger(session_id, entry, pending, chain, requester, bool(steps)),
-                                 skip_member=requester)
-        new_room = _clock_key(session_id)[1]
-        for m in members:
-            m["room"] = new_room  # they travel together
-        _mp_store_steps(entry, state)
-        _mp_adopt_renames(entry)
-        _stamp_versions(state, entry)
-        _mp_deliver(session_id, entry, state, requester)
-        await _persist_session(session_id)
-        if state.pending_actions and not entry.get("run_ended"):
-            # The model's typing window is the shared tick deadline every client counts down to.
-            window = max(state.reaction_window_ms, 0) / 1000.0
-            _mp_arm(session_id, window if window > 0 else mp.MERGE_WINDOW_SEC)
-            _stamp_versions(state, entry)  # carries the new deadline
-        elif entry.get("mp_pending"):
-            _mp_arm(session_id, mp.MERGE_WINDOW_SEC)  # commands sent while this tick was playing
+        entry["mp_playing"] = True  # commands sent from here on go to the next tick
+        try:
+            _mp_disarm(session_id)
+            _cancel_speculation(session_id)
+            _ws_broadcast(session_id, {"type": "moving"})
+            state = await _play_tick(session_id, entry, body, use_mock, log_kind="multiplayer", speculate=False,
+                                     trigger=_mp_trigger(session_id, entry, pending, chain, requester, bool(steps)),
+                                     skip_member=requester)
+            new_room = _clock_key(session_id)[1]
+            for m in members:
+                m["room"] = new_room  # they travel together
+            _mp_store_steps(entry, state)
+            _mp_adopt_renames(entry)
+            _stamp_versions(state, entry)
+            _mp_deliver(session_id, entry, state, requester)
+            await _persist_session(session_id)
+            if not entry.get("run_ended") and (state.pending_actions or entry.get("mp_pending")):
+                # The model's typing window is the shared tick deadline every client counts down to.
+                # Commands sent while this tick played belong to the next tick: it plays at that deadline,
+                # or earlier once every connected player has a command (checked when a command arrives).
+                window = max(state.reaction_window_ms, 0) / 1000.0
+                if window > 0:
+                    _mp_arm(session_id, window)
+                elif entry.get("mp_pending"):
+                    _mp_arm(session_id, 0.0)  # no countdown: commands sent while this tick played go right away
+                _stamp_versions(state, entry)  # carries the new deadline
+        finally:
+            entry["mp_playing"] = False
         _ws_push(session_id, skip=requester)  # the requester gets this tick as its response
         return state
 
@@ -2989,8 +2996,10 @@ async def _mp_command(session_id: str, entry: Dict[str, Any], body: CommandReque
     members = mp.ensure_members(entry)
     connected = _mp_expected(session_id, entry, member["member_id"])
     # The tick fires when every connected player (already in the room) has sent a command, or when
-    # the deadline (the typing window) runs out, whichever comes first.
-    if all(m["member_id"] in entry["mp_pending"] for m in connected):
+    # the deadline (the typing window) runs out, whichever comes first. While a tick plays, a command
+    # only waits: the tick arms the next deadline when it ends.
+    playing = bool(entry.get("mp_playing"))  # a tick is loading: this command is for the next one
+    if not playing and all(m["member_id"] in entry["mp_pending"] for m in connected):
         # Everybody has moved: the others see it now, even if a tick still holds the lock.
         _ws_broadcast(session_id, {"type": "moving"})
         state = await _mp_tick(session_id, member["member_id"], use_mock, seq=int(entry.get("mp_seq", 0)))
@@ -3000,8 +3009,16 @@ async def _mp_command(session_id: str, entry: Dict[str, Any], body: CommandReque
             out.debug = _missed_debug(earlier) + list(out.debug or [])
             return _stamp_versions(out, entry, member)
         return await _mp_member_state(session_id, entry, member)
-    if not _mp_armed(session_id):
-        _mp_arm(session_id, mp.MERGE_WINDOW_SEC)  # no typing window running (e.g. the first tick)
+    if not playing and not _mp_armed(session_id):
+        # No countdown is running (e.g. the first move, or a room with no typing window): play right away.
+        _ws_broadcast(session_id, {"type": "moving"})
+        state = await _mp_tick(session_id, member["member_id"], use_mock, seq=int(entry.get("mp_seq", 0)))
+        if state is not None:
+            earlier = _mp_inbox.get(session_id, {}).pop(member["member_id"], [])
+            out = state.model_copy(deep=True)
+            out.debug = _missed_debug(earlier) + list(out.debug or [])
+            return _stamp_versions(out, entry, member)
+        return await _mp_member_state(session_id, entry, member)
     state = await _mp_member_state(session_id, entry, member)
     state.queued = True
     _ws_push(session_id, skip=member["member_id"])  # the others see who they are waiting for
@@ -3082,9 +3099,9 @@ async def join_session(
             left = float(entry.get("sp_deadline") or 0) - time.time()
             window = int(entry.get("last_reaction_window_ms", 0) or 0) / 1000.0
             if entry.get("sp_deadline"):
-                _mp_arm(session_id, max(left, mp.MERGE_WINDOW_SEC))
-            else:
-                _mp_arm(session_id, window if window > 0 else mp.MERGE_WINDOW_SEC)
+                _mp_arm(session_id, max(left, 0.0))
+            elif window > 0:
+                _mp_arm(session_id, window)
         try:
             if log_structured is not None:
                 log_structured("member_joined", session_id=session_id, members=len(entry["members"]))

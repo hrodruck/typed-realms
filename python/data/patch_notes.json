@@ -5,6 +5,10 @@
 			"version": "0.5.4",
 			"date": "2026-12-07",
 			"items": [
+				"Several players in One Tool: each player has their own summoned object (tagged with their name), the run is lost only when every player is down, a player whose summoned object is in another room cannot summon a new one until they return there, a rename retags it, and the typing time is given to all players",
+				"Clicking a square on the grid now writes its position in the command box even when the box was not selected",
+				"A command sent while a turn is playing waits for the next countdown (or for everyone's command); no extra wait is added, and when no countdown is running a command plays right away",
+				"Sprites no longer describe other objects (a pose like crouched low stays, but not crouched behind a crate)",
 				"One Tool east and exit: when the Poltergeist or a guard acts is now written only in its own rule",
 				"The health line in realms names each player by name when several play, and says \"You\" when one plays; One Tool realms no longer restrict highlight colors to the listed ones",
 				"A player who sends nothing doesn't keep redoing a step that is already done; repeating, like forcing a door until it breaks, keeps going while its goal is unmet",
