@@ -24,6 +24,7 @@ from .tick_chain import recompute_enabled
 
 
 ROOM_GAP_NOTE_SEC = 30.0
+ROOM_GAP_NOTE_PREFIX = "No player was in this room for"
 
 
 def room_gap_note(seconds: float) -> str:

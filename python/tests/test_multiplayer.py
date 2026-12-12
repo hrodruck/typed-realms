@@ -904,3 +904,79 @@ async def test_prompt_puts_stable_parts_first_and_volatile_last():
         data = p.index("\nData:\n")
         assert p.index("Multiplayer") < data and p.index("Designer note") < data
         assert data < p.index("- Notes:") < p.index("Bo joins.") < p.index("- Command: look") < p.index("- RandomData:")
+
+
+
+# ---------------------------------------------------------------- batch 7: playtest fixes
+def test_nothing_left_lines_are_not_queued_steps():
+    members = [{"member_id": "a", "name": "Ana"}, {"member_id": "b", "name": "Bo"}]
+    steps = mp.split_steps(members, "Ana: (none \u2013 the single action is resolved)\nBo: open the chest")
+    assert steps == {"b": "open the chest"}
+
+
+def test_a_replayed_step_is_dropped_and_steps_stop_after_a_few_ticks():
+    from core.api.models import RenderState
+    entry = {"members": [{"member_id": "a", "name": "Ana", "host": True}, {"member_id": "b", "name": "Bo"}]}
+    entry["mp_steps"] = {"b": "knock on the iron door"}
+    state = RenderState.model_construct(pending_actions="Bo: Knock on the iron door.")
+    main_module._mp_store_steps(entry, state)
+    assert entry["mp_steps"] == {}  # the same step again right after it was fed: Bo just waits
+    entry["mp_steps"] = {"b": "walk north"}
+    entry["mp_step_runs"] = {"b": main_module.MP_STEP_MAX_TICKS}
+    assert main_module._mp_steps_for_tick(entry, entry["members"], {}) == {}
+
+
+@pytest.mark.asyncio
+async def test_a_returning_player_reclaims_their_seat():
+    async with _client() as client:
+        sid, host = await _started(client)
+        guest, out = await _joined(client, sid)
+        entry = main_module._sessions[sid]
+        # Same browser, same game: the earlier member id gets the seat back, no new join note.
+        notes = list(entry["orchestrator"].session.prompt_notes)
+        r = await client.post(f"/sessions/{sid}/join", json={"name": "Bo", "member_id": out["member_id"]})
+        assert r.status_code == 200 and r.json()["member_id"] == out["member_id"] and r.json()["rejoined"]
+        assert len(entry["members"]) == 2 and entry["orchestrator"].session.prompt_notes == notes
+        # Another device, same name, while Bo's client is still around: no takeover.
+        assert (await client.post(f"/sessions/{sid}/join", json={"name": "Bo"})).status_code == 409
+        # Bo's client is gone: the seat under his name is his again.
+        main_module._client_seen[sid][out["member_id"]] -= 60
+        r = await client.post(f"/sessions/{sid}/join", json={"name": "Bo"})
+        assert r.status_code == 200 and r.json()["member_id"] == out["member_id"]
+
+
+@pytest.mark.asyncio
+async def test_a_closed_socket_leaves_after_the_grace_and_notes_the_next_tick(monkeypatch):
+    monkeypatch.setattr(main_module, "WS_LEAVE_GRACE_SEC", 0.0)
+    async with _client() as client:
+        sid, host = await _started(client)
+        guest, out = await _joined(client, sid)
+        entry = main_module._sessions[sid]
+        main_module._client_seen[sid][out["member_id"]] -= 5  # its last heartbeat was before the close
+        main_module._schedule_ws_leave(sid, out["member_id"])
+        await asyncio.sleep(0.05)
+        assert [m["name"] for m in entry["members"]] == ["Player 1"]
+        assert "Bo has left. Mention it and remove their body." in entry["orchestrator"].session.build_turn_prompt("look")
+        # The last player's socket closing drops nobody: the session just freezes.
+        main_module._schedule_ws_leave(sid, entry["members"][0]["member_id"])
+        await asyncio.sleep(0.05)
+        assert len(entry["members"]) == 1
+
+
+@pytest.mark.asyncio
+async def test_coming_back_after_everybody_was_gone_gets_the_catch_up_note():
+    async with _client() as client:
+        sid, host = await _started(client, level="00_one_tool")
+        entry = main_module._sessions[sid]
+        session = entry["orchestrator"].session
+        session.prompt_notes = []
+        await client.get(f"/sessions/{sid}/state", headers=host)
+        assert session.prompt_notes == []  # the player never left
+        for k in main_module._client_seen[sid]:
+            main_module._client_seen[sid][k] -= 200
+        entry["last_tick_mono"] = 0.0
+        await client.get(f"/sessions/{sid}/state", headers=host)
+        assert len(session.prompt_notes) == 1 and session.prompt_notes[0].startswith(
+            "No player was in this room for about 3 minutes.")
+        await client.get(f"/sessions/{sid}/state", headers=host)
+        assert len(session.prompt_notes) == 1

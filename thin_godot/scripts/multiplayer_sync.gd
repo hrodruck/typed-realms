@@ -119,6 +119,7 @@ static func countdown_text(remaining: int) -> String:
 
 const WORLD_MOVING_TEXT := "The world is moving..."
 const JOINING_TEXT := "Joining... you'll appear on the next tick"
+const NAME_HINT := "Your name (up to 24 characters: letters, digits, spaces, - _ ' .)"
 const IDLE_TEXT := "Send your move now (Enter on an empty box to wait)."
 
 
@@ -168,14 +169,16 @@ static func waiting_names(state: Dictionary, my_name: String) -> PackedStringArr
 	return others
 
 
-## The one status line, exactly one state at a time: the world is moving (a tick in flight), joining
-## (a guest not in the room yet), waiting on the others with the countdown, the countdown asking for
-## this player's move, or (no tick armed yet) the plain request for a move.
+## The one status line, exactly one state at a time: the world is moving (a tick in flight), waiting
+## on the others, joining (a guest not in the room yet; with the countdown once a tick is armed), the
+## countdown asking for this player's move, or (no tick armed yet) the plain request for a move.
 static func status_text(remaining: int, moving: bool, waiting: PackedStringArray, joining: bool) -> String:
 	if moving:
 		return WORLD_MOVING_TEXT
-	if joining:
-		return JOINING_TEXT
+	if joining and waiting.is_empty():
+		if remaining < 0:
+			return JOINING_TEXT
+		return "Joining... you'll appear when the world moves in %ds." % maxi(ceili(remaining / 1000.0), 1)
 	if remaining < 0:
 		if not waiting.is_empty():
 			return "Waiting for %s to move." % " and ".join(waiting)
