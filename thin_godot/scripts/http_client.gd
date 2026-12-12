@@ -96,7 +96,7 @@ const PROD_BACKEND_URL := "https://prompt-warrior-2.onrender.com"
 ## Web builds served from a path containing DEV_PATH_MARKER (e.g. www.rodmel.me/godot-dev/) talk to the
 ## dev server, which deploys the develop branch. Everything else uses PROD_BACKEND_URL.
 const DEV_BACKEND_URL := "https://prompt-warrior-dev.onrender.com"
-const DEV_PATH_MARKER := "/godot-dev/"
+const DEV_PATH_MARKER := "/godot-dev"  # a path segment: /godot-dev or /godot-dev/... (not /godot-development)
 const GAME_CLIENT_TOKEN := "WihoQgMVg62zmfgzgdBByu6J2guObop3LuYY3Llfb0wUlB3KC0BXCoXWEK0dQQbMnEoGlDob0SR"
 
 ## Shown when the server refuses for the day (HTTP 429). The client never shows budget or quota figures.
@@ -150,7 +150,15 @@ func _served_from_dev_path() -> bool:
 	if not OS.has_feature("web"):
 		return false
 	var path = JavaScriptBridge.eval("window.location.pathname", true)
-	return typeof(path) == TYPE_STRING and DEV_PATH_MARKER in path
+	return typeof(path) == TYPE_STRING and is_dev_path(path)
+
+
+## Whether a URL path is under the dev client, with or without the trailing slash. Pure, for tests.
+static func is_dev_path(path: String) -> bool:
+	for seg in path.split("/"):
+		if seg == DEV_PATH_MARKER.trim_prefix("/"):
+			return true
+	return false
 
 func _ready() -> void:
 	var godot_env := OS.get_environment("GODOT_ENV")
