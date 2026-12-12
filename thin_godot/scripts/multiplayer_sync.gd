@@ -76,6 +76,12 @@ static func notices(previous: Dictionary, current: Dictionary, my_name: String, 
 
 ## Milliseconds from when the server made this state to its next tick; -1 when none is armed.
 ## Counting from receipt (not the local clock) keeps every client on the same deadline.
+## What an empty Enter sends: the box's suggestion, never the opening instruction. Pure, for tests.
+static func empty_enter_command(placeholder: String, first_tick_placeholder: String) -> String:
+	var text := placeholder.strip_edges()
+	return "" if text == first_tick_placeholder.strip_edges() else text
+
+
 static func remaining_ms(state: Dictionary) -> int:
 	var deadline := int(state.get("tick_deadline_ms", 0))
 	if deadline <= 0:

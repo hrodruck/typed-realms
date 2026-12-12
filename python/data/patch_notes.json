@@ -5,6 +5,12 @@
 			"version": "0.5.4",
 			"date": "2026-12-07",
 			"items": [
+				"The Debug panel keeps the tick you selected when new ticks arrive; it follows the newest tick only while the newest is selected.",
+				"Pressing Enter on an empty command box sends the suggestion shown in it (\"I wait\" when there is none).",
+				"Playing together: each player's command box suggests their own next action.",
+				"Playing together: when you change your name, the model renames your body and inventory to match.",
+				"Playing together: a player who is still joining no longer holds up the tick; the host's command plays it right away.",
+				"Playing together: a Scene Editor or assistant change from an older page no longer puts a moving player back.",
 				"Playing together: Scene Editor and Smart Assistant changes now merge into the running room (\"Scene edited by …\") instead of restarting it, so a player who moves at the same moment keeps their new position.",
 				"Playing together: everyone sees the same countdown to the next tick, and the tick happens early once every connected player has sent a command.",
 				"Playing together: a joining player sees \"Joining... you'll appear on the next tick\" until their body is in the room, and the body is named after the player.",

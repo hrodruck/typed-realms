@@ -1668,6 +1668,8 @@ async def get_level_snapshot(
     # The live room is the base of a later live apply (see core.api.live_edit).
     member = _member_or_403(entry, x_member_id)
     base_id = remember_live_base(entry, snap, member["member_id"])
+    entry["last_editor_snapshot"] = {"level_name": orchestrator.session.current_level_name or "",
+                                     "snapshot": copy.deepcopy(snap)}
     await _persist_session(session_id)
     return LevelSnapshotResponse(**snap, base_id=base_id, edit_version=int(entry.get("edit_version", 0)))
 
@@ -1924,8 +1926,15 @@ async def apply_level(
         if mp.is_multiplayer(entry) and _is_current_level(body, orchestrator):
             # Playing together the room is never replaced: an edit without a Load Current base
             # (a library copy, an assistant change) is merged against the room's design instead.
-            design = copy.deepcopy(orchestrator.session.current_level_template() or {})
-            base = {"level_name": orchestrator.session.current_level_name or "", "snapshot": design}
+            # An old client sends no base: merge against the last copy the room handed to an editor
+            # (so a player who moved since is not put back); else against the design.
+            last = entry.get("last_editor_snapshot") or {}
+            level_now = orchestrator.session.current_level_name or ""
+            if last.get("level_name") == level_now and last.get("snapshot"):
+                design = copy.deepcopy(last["snapshot"])
+            else:
+                design = copy.deepcopy(orchestrator.session.current_level_template() or {})
+            base = {"level_name": level_now, "snapshot": design}
             return await _apply_live_edit(session_id, entry, orchestrator, body, record, member, base=base)
 
         orchestrator.session.apply_level_data(record)
@@ -1970,6 +1979,7 @@ def _stamp_versions(state: RenderState, entry: Dict[str, Any],
     if member is not None:
         state.you = {"name": member.get("name", ""), "body": member.get("body", ""),
                      "host": bool(member.get("host"))}
+        state.suggestion = mp.suggestion_for(member, state.pending_actions) if len(members) > 1 else ""
     return state
 
 
@@ -2140,6 +2150,34 @@ def _mp_connected(session_id: str, entry: Dict[str, Any], requester: str | None 
     return out
 
 
+def _mp_expected(session_id: str, entry: Dict[str, Any], requester: str | None = None) -> List[Dict[str, Any]]:
+    """The connected players the early tick waits for. A joining player whose body is not in the room
+    yet is not counted: the host's command fires the tick that adds them."""
+    connected = _mp_connected(session_id, entry, requester)
+    objects = entry["orchestrator"].session.current_objects or {}
+    counted = [m for m in connected if m.get("host") or m.get("body") in objects]
+    return counted or connected
+
+
+def _mp_adopt_renames(entry: Dict[str, Any]) -> None:
+    """After the tick that carried a rename note: a body or inventory the model renamed is tracked
+    under its new name from now on (one that it did not rename keeps its old name)."""
+    objects = entry["orchestrator"].session.current_objects or {}
+    changed = False
+    for m in mp.ensure_members(entry):
+        want = m.pop("rename", None)
+        if not want:
+            continue
+        if want.get("body") in objects:
+            m["body"] = want["body"]
+            changed = True
+        if want.get("inventory") in objects:
+            m["inventory"] = want["inventory"]
+            changed = True
+    if changed:
+        _mp_sync_party(entry)
+
+
 def _mp_prune(session_id: str, entry: Dict[str, Any]) -> List[str]:
     """Guests whose client has been gone for MP_LEAVE_SEC leave: slot freed, a note asks the model
     to remove their body. Returns the names that left."""
@@ -2264,6 +2302,7 @@ async def _mp_tick(session_id: str, requester: str | None, use_mock: bool, seq: 
         _mp_disarm(session_id)
         _cancel_speculation(session_id)
         state = await _play_tick(session_id, entry, body, use_mock, log_kind="multiplayer", speculate=False)
+        _mp_adopt_renames(entry)
         _stamp_versions(state, entry)
         _mp_deliver(session_id, entry, state, requester)
         await _persist_session(session_id)
@@ -2304,9 +2343,9 @@ async def _mp_command(session_id: str, entry: Dict[str, Any], body: CommandReque
     entry.setdefault("mp_pending", {})[member["member_id"]] = body.command.strip()[:500]
     entry["mp_use_mock"] = use_mock
     members = mp.ensure_members(entry)
-    connected = _mp_connected(session_id, entry, member["member_id"])
-    # The tick fires when every connected player has sent a command, or when the deadline (the
-    # typing window) runs out, whichever comes first.
+    connected = _mp_expected(session_id, entry, member["member_id"])
+    # The tick fires when every connected player (already in the room) has sent a command, or when
+    # the deadline (the typing window) runs out, whichever comes first.
     if all(m["member_id"] in entry["mp_pending"] for m in connected):
         state = await _mp_tick(session_id, member["member_id"], use_mock, seq=int(entry.get("mp_seq", 0)))
         if state is not None:
@@ -2409,9 +2448,39 @@ async def rename_member(
     name = mp.clean_name(body.name, member.get("name", ""))
     if name in taken:
         raise HTTPException(status_code=409, detail="The other player already uses that name.")
+    old = member.get("name", "")
     member["name"] = name
+    if name != old and mp.is_multiplayer(entry):
+        _mp_rename_note(entry, member, old, name)
     _mp_sync_party(entry)
     return {"name": name, "members": mp.public_members(entry)}
+
+
+def _mp_rename_note(entry: Dict[str, Any], member: Dict[str, Any], old: str, name: str) -> None:
+    """The model renames the player's body and inventory on the next tick; the code only tells it and
+    tracks the names it expects (adopted once the model has done it, see _mp_adopt_renames)."""
+    session = entry["orchestrator"].session
+    if member.get("host"):
+        session.prompt_notes.append(mp.renamed_host_note(old, name))
+        return
+    objects = session.current_objects or {}
+    used = set(objects) | {m.get("body") for m in entry["members"] if m is not member} \
+        | {m.get("inventory") for m in entry["members"] if m is not member}
+    new_body = mp.body_name_for(name, used)
+    new_inventory = mp.body_name_for(f"{new_body}_Inventory", used | {new_body})
+    host = mp.ensure_members(entry)[0]
+    if member.get("body") not in objects:
+        # Not in the room yet: the join note has not been seen, so it is rewritten with the new name.
+        member["body"], member["inventory"] = new_body, new_inventory
+        notes = session.prompt_notes
+        for i, note in enumerate(notes):
+            if note.startswith(f"{old} has joined."):
+                notes[i] = mp.join_note(name, new_body, new_inventory, host.get("body", "PlayerBody"))
+                return
+        return
+    session.prompt_notes.append(mp.rename_note(old, name, member.get("body", ""), member.get("inventory", ""),
+                                               new_body, new_inventory))
+    member["rename"] = {"body": new_body, "inventory": new_inventory}
 
 
 _assistant_clients: Dict[str, CelerisClient] = {}

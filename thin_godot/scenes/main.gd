@@ -601,7 +601,11 @@ func _submit_command() -> void:
 	if cmd.is_empty():
 		if not _chain_pending_text.is_empty():
 			_continue_chain_now()  # empty Enter: play the next tick now
-		return
+			return
+		# Empty Enter sends what the box suggests (not the opening instruction).
+		cmd = MP.empty_enter_command(input_buffer.placeholder_text, FIRST_TICK_PLACEHOLDER)
+		if cmd.is_empty():
+			return
 	if _backend and _backend.has_method("is_turn_busy") and _backend.is_turn_busy():
 		if _chain_in_flight:
 			# A chain tick is playing and cannot be taken back: stop the rest of the chain and
@@ -1219,7 +1223,9 @@ func _prompt_placeholder_for(state: Dictionary) -> String:
 	if not _past_first_tick:
 		return FIRST_TICK_PLACEHOLDER
 	if _multiplayer:
-		return LATER_TICK_PLACEHOLDER  # the shared queued action can mention the other player
+		# Each player's own line of the model's Next Actions (the shared text can mention the other player).
+		var mine := str(state.get("suggestion", "")).strip_edges()
+		return mine.replace("\n", " ") if mine != "" else LATER_TICK_PLACEHOLDER
 	if queued:
 		return pending.replace("\n", " ")
 	return LATER_TICK_PLACEHOLDER

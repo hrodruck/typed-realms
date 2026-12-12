@@ -138,6 +138,35 @@ def join_note(name: str, body: str, inventory: str, host_body: str = "PlayerBody
     )
 
 
+def rename_note(old: str, new: str, old_body: str, old_inventory: str, body: str, inventory: str) -> str:
+    """A guest changed their name: the model renames their body and inventory (no code renaming)."""
+    return (
+        f"{old} is now called {new}. Rename their body and inventory to {new}. "
+        f"Their body is {old_body} and their inventory {old_inventory}: use {body} for the body and "
+        f"{inventory} for the inventory (letters, numbers and underscores only)."
+    )
+
+
+def renamed_host_note(old: str, new: str) -> str:
+    """The host's body stays PlayerBody (the rooms' rules use it): only the name changes."""
+    return f"{old} is now called {new}. Their body keeps its name; use {new} in the story."
+
+
+def suggestion_for(member: Dict[str, Any], next_actions: str) -> str:
+    """This player's own line of the model's Next Actions ("Name: steps"). Empty when the model
+    wrote no line for them (a shared line is never shown, it could mention another player)."""
+    name = str(member.get("name") or "").strip()
+    if not name or not next_actions:
+        return ""
+    pattern = re.compile(r"^\s*(?:[-*\u2022]\s*)?" + re.escape(name) + r"\s*(?:\([^)]*\))?\s*:\s*(.+?)\s*$",
+                         re.IGNORECASE)
+    for line in str(next_actions).splitlines():
+        m = pattern.match(line)
+        if m:
+            return m.group(1).strip()
+    return ""
+
+
 def leave_note(name: str, body: str) -> str:
     return f"{name} has left. Remove their body ({body})."
 
@@ -163,5 +192,8 @@ def multiplayer_rules(players: List[Dict[str, str]]) -> str:
         "When several players act in the same tick, use the first RandomData number to choose who acts "
         "first: divide it by the number of players and take the remainder, where 0 is the first player "
         "listed under Command, 1 the second, and so on. The other players follow in listed order. "
-        "Resolve each player's action fully before the next one."
+        "Resolve each player's action fully before the next one. Under Next Actions, write each "
+        "player's remaining steps on their own line that starts with that player's name and a colon "
+        "(for example \u201cAna: open the chest\u201d), and leave out any player who has nothing left; "
+        "a line never mentions another player's actions."
     )

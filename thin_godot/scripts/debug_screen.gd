@@ -28,6 +28,8 @@ func open() -> void:
 	move_to_front()
 	show()
 	visible = true
+	turn_list.clear()  # opening shows the newest call; later refreshes keep the player's pick
+	_calls = []
 	_refresh()
 
 
@@ -38,19 +40,47 @@ func refresh_if_open() -> void:
 
 
 func _refresh() -> void:
-	_calls = DebugLog.all()
-	turn_list.clear()
-	response_edit.text = ""
+	var old_calls := _calls
+	var old_selected := -1
+	var picked := turn_list.get_selected_items()
+	if not picked.is_empty():
+		old_selected = picked[0]
+	_calls = DebugLog.all().duplicate()
 	if _calls.is_empty():
+		turn_list.clear()
+		response_edit.text = ""
 		_set_status("No model calls recorded for this run yet. Play a turn, then open this again.")
 		return
-	for call in _calls:
-		turn_list.add_item(DebugLog.label(call))
+	var selected := selection_after_refresh(old_calls, old_selected, _calls)
+	var appended := turn_list.item_count > 0 and turn_list.item_count <= _calls.size() \
+			and turn_list.item_count == old_calls.size() and old_calls.size() > 0 and is_same(old_calls[0], _calls[0])
+	if appended:
+		for i in range(turn_list.item_count, _calls.size()):
+			turn_list.add_item(DebugLog.label(_calls[i]))  # the list keeps its scroll position
+	else:
+		turn_list.clear()
+		for call in _calls:
+			turn_list.add_item(DebugLog.label(call))
 	_set_status("%d model call(s) from your run, kept in this browser." % _calls.size())
-	var last := _calls.size() - 1
-	turn_list.select(last)
-	turn_list.ensure_current_is_visible()
-	_show_call(last)
+	turn_list.select(selected)
+	var same_call := old_selected >= 0 and old_selected < old_calls.size() and is_same(old_calls[old_selected], _calls[selected])
+	if not same_call:
+		turn_list.ensure_current_is_visible()
+		_show_call(selected)
+
+
+## Which call stays selected after the list is refreshed: the latest only while the latest was
+## selected (or nothing was); otherwise the same call the player picked (found again if older
+## calls were dropped; the oldest if it is gone). Pure, for tests.
+static func selection_after_refresh(old_calls: Array, old_selected: int, new_calls: Array) -> int:
+	if new_calls.is_empty():
+		return -1
+	if old_selected < 0 or old_selected >= old_calls.size() or old_selected == old_calls.size() - 1:
+		return new_calls.size() - 1
+	for i in new_calls.size():
+		if is_same(new_calls[i], old_calls[old_selected]):
+			return i
+	return 0
 
 
 func _on_call_selected(index: int) -> void:
