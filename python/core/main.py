@@ -68,6 +68,7 @@ from .api import (
 from .api.behaviors_validation import BehaviorsValidationError, validate_behaviors_dict
 from .api.level_validation import LevelStructureError, validate_level_structure
 from .api.level_sync import level_record, register_library_levels
+from .api.live_edit import compute_live_patch, designer_note as live_designer_note, remember_base as remember_live_base
 from .api.patch_notes import load_patch_notes
 from core.engine.player_debug import drain as _drain_debug
 from .api.session_store import SessionStore, restore_into as _session_store_restore
@@ -700,6 +701,7 @@ async def start_session(
     entry["chain_tick"] = 0
     _cancel_speculation(session_id)
     _forget_background_chain(session_id)
+    orchestrator.session.designer_note = ""
 
     chosen_level = (starting_level or DEFAULT_STARTING_LEVEL or "01_treasure_dungeon").strip()
     if not orchestrator.session._resolve_level_template(chosen_level):
@@ -711,6 +713,9 @@ async def start_session(
     )
 
     entry["turn"] = 1
+    entry["world_version"] = int(entry.get("world_version", 0)) + 1
+    entry["recompute_blocked"] = False
+    entry["live_edit_bases"] = {}
     _apply_run_result(entry, result)
 
     # Bind reused sprites to the description that was actually drawn, then render.
@@ -731,7 +736,7 @@ async def start_session(
     )
     state.live_clock = realm_live_clock(orchestrator.session.current_level_template())
     state.debug = _drain_debug(orchestrator.debug_calls)
-    return state
+    return _stamp_versions(state, entry)
 
 
 @app.post("/sessions/{session_id}/close")
@@ -778,7 +783,7 @@ async def send_command(
             cached = entry.get("last_request_state")
             if cached:
                 return RenderState(**cached)
-        state = await _play_command(session_id, entry, body, use_mock)
+        state = _stamp_versions(await _play_command(session_id, entry, body, use_mock), entry)
         if body.request_id:
             entry["last_request_id"] = body.request_id
             entry["last_request_state"] = state.model_dump()
@@ -893,6 +898,8 @@ async def _play_tick(
         return state
 
     entry["turn"] += 1
+    entry["world_version"] = int(entry.get("world_version", 0)) + 1
+    entry["recompute_blocked"] = False  # this tick's backup comes after any edit
     _apply_run_result(entry, result)
     try:
         if get_metrics is not None:
@@ -934,6 +941,7 @@ async def _play_tick(
             if arrival_window is not None:
                 window_ms = arrival_window
             state.reaction_window_ms = next_reaction_window_ms(window_ms)
+            entry["last_reaction_window_ms"] = state.reaction_window_ms
             # No speculation after a level transition: the arrival just changed the room.
             if not use_mock and tick_speculation_enabled() and not result.get("new_level"):
                 _start_speculation(session_id, orchestrator, next_actions)
@@ -1301,6 +1309,11 @@ async def recompute(
         if entry.get("run_ended"):
             await _adopt_sprite_descriptions(orchestrator)
             return _ended_render_state(entry, session_id, orchestrator)
+        if entry.get("recompute_blocked"):
+            raise HTTPException(
+                status_code=409,
+                detail="The scene was edited after the last tick. Recompute works again after the next tick.",
+            )
 
         # Take the chain back: no background tick, no precomputed tick of the discarded outcome.
         _disarm_chain_watch(session_id)
@@ -1321,7 +1334,7 @@ async def recompute(
             entry["chain_pending"] = command
             entry["chain_tick"] = max(int(played.get("tick", 1)) - 1, 0)
         body = CommandRequest(command=command, continue_chain=continue_chain)
-        return await _play_tick(session_id, entry, body, use_mock, log_kind="recompute")
+        return _stamp_versions(await _play_tick(session_id, entry, body, use_mock, log_kind="recompute"), entry)
 
 
 @app.get("/sessions/{session_id}/state", response_model=RenderState)
@@ -1371,7 +1384,7 @@ async def get_state(
         has_won=flags["has_won"],
         has_lost=flags["has_lost"],
     )
-    return state
+    return _stamp_versions(state, entry)
 
 
 # ------------------------------------------------------------------
@@ -1563,7 +1576,10 @@ async def get_level_snapshot(
     entry["last_activity"] = time.time()
 
     snap = orchestrator.session.get_level_editor_snapshot()
-    return LevelSnapshotResponse(**snap)
+    # The live room is the base of a later live apply (see core.api.live_edit).
+    base_id = remember_live_base(entry, snap)
+    await _persist_session(session_id)
+    return LevelSnapshotResponse(**snap, base_id=base_id, edit_version=int(entry.get("edit_version", 0)))
 
 
 @app.post("/sessions/{session_id}/level/validate", response_model=LevelValidateResponse)
@@ -1767,6 +1783,8 @@ async def apply_level(
 
     Only if everything passes do we mutate the live session.
     This centralizes moderation and prevents double execution on the Save path.
+    mode "live" (with base_id from level-snapshot) merges the edit into the running room instead
+    of replacing it (see core.api.live_edit); a stale base returns 409.
     """
     _require_game_token(x_game_token, x_game_token_header)
 
@@ -1779,6 +1797,10 @@ async def apply_level(
 
     _validate_level_apply_structural(body, require_name=True)
     _check_dungeon_rules(orchestrator.session, body)
+    _validate_level_apply_structural(body, require_name=True)
+    _check_dungeon_rules(orchestrator.session, body)
+    if _is_live_apply(body, orchestrator):
+        _check_live_base(entry, orchestrator, body)  # checked again under the turn lock
 
     try:
         normalized_behaviors = validate_behaviors_dict(body.Behaviors or {})
@@ -1799,14 +1821,117 @@ async def apply_level(
 
     # All checks passed — apply. Checker notes are written to disk and do not reject the save.
     record = level_record(body, normalized_behaviors)
-    orchestrator.session.apply_level_data(record)
 
-    # Editor apply replaces the live level — show its intro as the player-facing narrative.
-    entry["last_narrative"] = body.InitialMessage or ""
-    orchestrator._last_response_text = ""
+    async with _turn_lock(session_id):  # never in the middle of a tick
+        entry = _find_session(session_id)
+        if entry is None:
+            raise HTTPException(status_code=404, detail="Unknown session_id")
+        orchestrator = entry["orchestrator"]
+        if _is_live_apply(body, orchestrator):
+            return await _apply_live_edit(session_id, entry, orchestrator, body, record)
 
-    level_name = orchestrator.session.current_level_name or ""
-    return {"ok": True, "level_name": level_name}
+        orchestrator.session.apply_level_data(record)
+        _cancel_speculation(session_id)
+        _note_scene_edit(entry)
+
+        # Editor apply replaces the live level — show its intro as the player-facing narrative.
+        entry["last_narrative"] = body.InitialMessage or ""
+        orchestrator._last_response_text = ""
+
+        level_name = orchestrator.session.current_level_name or ""
+        return {"ok": True, "mode": "replace", "level_name": level_name,
+                "edit_version": entry["edit_version"], "world_version": entry["world_version"]}
+
+
+STALE_EDIT_DETAIL = (
+    "The scene changed since you loaded it (another edit, or the room changed). "
+    "Press Load Current again, then redo your edit."
+)
+
+
+def _stamp_versions(state: RenderState, entry: Dict[str, Any]) -> RenderState:
+    state.world_version = int(entry.get("world_version", 0))
+    state.edit_version = int(entry.get("edit_version", 0))
+    return state
+
+
+def _note_scene_edit(entry: Dict[str, Any]) -> None:
+    """A scene edit: both versions go up, every stored base is stale, and recompute waits a tick."""
+    entry["world_version"] = int(entry.get("world_version", 0)) + 1
+    entry["edit_version"] = int(entry.get("edit_version", 0)) + 1
+    entry["live_edit_bases"] = {}
+    entry["recompute_blocked"] = True
+
+
+def _is_live_apply(body: LevelApplyRequest, orchestrator: TurnOrchestrator) -> bool:
+    """Live only for the room being played. Another level (or no base) keeps the replace path."""
+    if body.mode != "live" or not body.base_id:
+        return False
+    current = orchestrator.session.current_level_name or ""
+    return bool(current) and GameSession.normalize_level_stem(body.level_name) == current
+
+
+def _check_live_base(entry: Dict[str, Any], orchestrator: TurnOrchestrator, body: LevelApplyRequest) -> Dict[str, Any]:
+    base = (entry.get("live_edit_bases") or {}).get(body.base_id)
+    version = int(entry.get("edit_version", 0))
+    if (base is None or base.get("level_name") != (orchestrator.session.current_level_name or "")
+            or int(base.get("edit_version", -1)) != version
+            or (body.edit_version is not None and int(body.edit_version) != version)):
+        raise HTTPException(status_code=409, detail=STALE_EDIT_DETAIL)
+    return base
+
+
+async def _apply_live_edit(
+    session_id: str, entry: Dict[str, Any], orchestrator: TurnOrchestrator,
+    body: LevelApplyRequest, record: Dict[str, Any],
+) -> dict:
+    """Merge the designer's edit into the running room (caller holds the turn lock)."""
+    base = _check_live_base(entry, orchestrator, body)
+    session = orchestrator.session
+    patch = compute_live_patch(
+        base["snapshot"],
+        record,
+        {"Behaviors": session.current_behaviors, "Objects": session.current_objects,
+         "States": session.current_states, "Grid": session.current_grid},
+        session.current_level_template() or {},
+    )
+    if patch.applied:
+        session.apply_live_patch(patch, live_designer_note(patch.applied))
+        _cancel_speculation(session_id)  # it was computed for the world before the edit
+        _note_scene_edit(entry)
+    # Ticks the server played while the designer was editing come first, then the edited room.
+    missed = _chain_missed.pop(session_id, [])
+    await _adopt_sprite_descriptions(orchestrator)
+    state = _live_render_state(entry, session_id, orchestrator)
+    state.missed_ticks = [m.model_dump(exclude={"missed_ticks"}) for m in missed]
+    try:
+        if log_structured is not None:
+            log_structured("live_edit_applied", session_id=session_id, changes=len(patch.applied),
+                           conflicts=len(patch.conflicts))
+    except Exception:
+        pass
+    return {
+        "ok": True,
+        "mode": "live",
+        "level_name": session.current_level_name or "",
+        "applied": patch.applied,
+        "conflicts": patch.conflicts,
+        "edit_version": entry.get("edit_version", 0),
+        "world_version": entry.get("world_version", 0),
+        "state": state.model_dump(),
+    }
+
+
+def _live_render_state(entry: Dict[str, Any], session_id: str, orchestrator: TurnOrchestrator) -> RenderState:
+    """The current room after a live edit: no turn played, the chain (if any) goes on."""
+    state = _idle_render_state(entry, session_id, orchestrator)
+    state.live_clock = realm_live_clock(orchestrator.session.current_level_template())
+    pending = entry.get("chain_pending", "") or ""
+    if pending and not entry.get("run_ended"):
+        state.pending_actions = pending
+        state.chain_tick = int(entry.get("chain_tick", 0))
+        state.reaction_window_ms = int(entry.get("last_reaction_window_ms", 0) or 0)
+    return _stamp_versions(state, entry)
 
 
 _assistant_clients: Dict[str, CelerisClient] = {}

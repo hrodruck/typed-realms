@@ -4,7 +4,7 @@ These define the stable surface exposed to the thin client.
 No internal engine details leak through here.
 """
 
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Literal, Optional
 from pydantic import BaseModel, Field
 
 
@@ -91,6 +91,9 @@ class RenderState(BaseModel):
 
     # Internal/debug only — thin client should ignore these for display
     level_name: Optional[str] = None
+    # Bumped on every played tick and every scene edit / on every scene edit (live or replace).
+    world_version: int = 0
+    edit_version: int = 0
     render_state_version: str = "0.9-phase3"
 
 
@@ -136,6 +139,9 @@ class LevelSnapshotResponse(BaseModel):
     EachVisit: Optional[Dict[str, Any]] = None
     # Art direction for sprites generated in this scene. Not part of the sprite cache key.
     SpriteStyle: Optional[str] = None
+    # Live edit: send base_id back with level/apply mode "live" (see core.api.live_edit).
+    base_id: Optional[str] = None
+    edit_version: Optional[int] = None
 
 
 class LevelApplyRequest(BaseModel):
@@ -163,6 +169,11 @@ class LevelApplyRequest(BaseModel):
     EachVisit: Optional[Dict[str, Any]] = None
     # Art direction for sprites generated in this scene. Not part of the sprite cache key.
     SpriteStyle: Optional[str] = None
+    # "live": merge the edit into the running room (needs base_id from level-snapshot).
+    # "replace": the old behavior, the edited level replaces the room.
+    mode: Literal["replace", "live"] = "replace"
+    base_id: str = Field(default="", max_length=64)
+    edit_version: Optional[int] = None
 
 
 class LevelCatalogEntry(BaseModel):

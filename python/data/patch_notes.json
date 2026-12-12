@@ -5,6 +5,9 @@
 			"version": "0.5.4",
 			"date": "2026-12-07",
 			"items": [
+				"Scene editor: saving a scene you opened with Load Current now updates the room you are playing without restarting it. Your position, health, inventory and what happened in play stay; only what you changed in the editor is updated. If the scene changed since you loaded it, press Load Current again.",
+				"One Tool Medusa: the red danger squares are drawn just above the floor, below the statue, walls and creatures.",
+				"Hall of Inspiration is now marked as a prototype in the realm list.",
 				"One Tool Medusa: her gaze is always on while she is alive and can see. It follows her and the way she faces, and moving or attacking never turns it off.",
 				"One Tool guard room: the guards now know you are a newcomer held in a cell, not the alchemist.",
 				"Scene editor: a new Sprite style box in the Messages section sets how every sprite in the scene is drawn. It applies only to newly drawn sprites.",

@@ -55,7 +55,8 @@ DANGER_MARK = (
     "Marks stay on the grid and only shift as the threatened area moves. Each tick the threatened area is "
     "where the threat reaches from its current position and facing: move the marks already there onto the "
     "new tiles. Do not remove them and add new ones. Add a mark only for a threatened tile that has none, "
-    "and remove a mark only when its tile is no longer threatened."
+    "and remove a mark only when its tile is no longer threatened. A DangerMark's z_index sits just above "
+    "the terrain and below every object."
 )
 
 

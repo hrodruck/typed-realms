@@ -409,6 +409,9 @@ class TurnOrchestrator:
         before_objects = copy.deepcopy(self.session.current_objects)
         before_grid = copy.deepcopy(self.session.current_grid)
         prompt = call["prompt"]
+        note = getattr(self.session, "designer_note", "")
+        if note and note in (prompt or ""):
+            self.session.designer_note = ""  # the model has seen the live edit once
         chain = call["chain"]
         response_text = call["response_text"]
         tick_info = call["tick_info"]
