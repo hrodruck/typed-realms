@@ -12,6 +12,8 @@ import re
 import uuid
 from typing import Any, Dict, List, Optional
 
+from ..domain.players import CONTROLLED_RE, controlled_by, level_body_key  # noqa: F401 (re-exported)
+
 MAX_MEMBERS = int(os.getenv("MP_MAX_MEMBERS", "2"))
 # Seconds a pending command waits for the other players before the tick runs anyway, used only
 # when no typing window (the model's Reaction Window) is running, e.g. before the first tick.
@@ -159,25 +161,16 @@ def split_steps(members: List[Dict[str, Any]], next_actions: str) -> Dict[str, s
     return out
 
 
-_CONTROLLED_RE = re.compile(r"ControlledBy\s*:\s*([^;,()\n]+)", re.IGNORECASE)
-
-
-def controlled_by(state: Any) -> str:
-    """The player named in a state's "ControlledBy: <name>" ("" when none)."""
-    m = _CONTROLLED_RE.search(str(state or ""))
-    return m.group(1).strip().rstrip(".") if m else ""
-
-
 def with_controller(state: Any, name: str) -> str:
     """The state with "ControlledBy: <name>" set (replaced, or appended)."""
     text = str(state or "").strip()
-    if _CONTROLLED_RE.search(text):
-        return _CONTROLLED_RE.sub(f"ControlledBy: {name}", text, count=1)
+    if CONTROLLED_RE.search(text):
+        return CONTROLLED_RE.sub(f"ControlledBy: {name}", text, count=1)
     return f"{text}; ControlledBy: {name}" if text else f"ControlledBy: {name}"
 
 
 def without_controller(state: Any) -> str:
-    text = _CONTROLLED_RE.sub("", str(state or ""))
+    text = CONTROLLED_RE.sub("", str(state or ""))
     return re.sub(r"\s*;\s*;\s*", "; ", text).strip().strip(";").strip()
 
 
@@ -190,16 +183,6 @@ def find_body(objects: Dict[str, Any], name: str) -> str:
         if isinstance(obj, dict) and controlled_by(obj.get("state", "")).lower() == want:
             return key
     return ""
-
-
-def level_body_key(objects: Dict[str, Any]) -> str:
-    """The level's own player body: the object with a ControlledBy state, else PlayerBody (older levels)."""
-    if not isinstance(objects, dict):
-        return ""
-    for key, obj in objects.items():
-        if isinstance(obj, dict) and controlled_by(obj.get("state", "")):
-            return key
-    return "PlayerBody" if "PlayerBody" in objects else ""
 
 
 def starting_states(level: Optional[Dict[str, Any]]) -> Dict[str, str]:

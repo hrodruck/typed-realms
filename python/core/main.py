@@ -70,7 +70,7 @@ from .api.behaviors_validation import BehaviorsValidationError, validate_behavio
 from .api.level_validation import LevelStructureError, validate_level_structure
 from .api.level_sync import level_record, register_library_levels
 from .api import multiplayer as mp
-from .engine.session import ROOM_GAP_NOTE_PREFIX, ROOM_GAP_NOTE_SEC, room_gap_note
+from .engine.session import ROOM_GAP_NOTE_SEC, is_room_gap_note, room_gap_note
 from .api.live_edit import compute_live_patch, designer_note as live_designer_note, remember_base as remember_live_base
 from .api.patch_notes import load_patch_notes
 from core.engine.player_debug import drain as _drain_debug
@@ -299,7 +299,7 @@ def _note_absence_gap(session_id: str, entry: Dict[str, Any], seen: Dict[str, fl
     if gap < ROOM_GAP_NOTE_SEC:
         return
     notes = session.prompt_notes
-    if not any(str(n).startswith(ROOM_GAP_NOTE_PREFIX) for n in notes):
+    if not any(is_room_gap_note(n) for n in notes):
         notes.append(room_gap_note(gap))
 
 
@@ -968,7 +968,7 @@ def _chain_trigger(session_id: str, entry: Dict[str, Any], pending: str, fired_b
     queued step (the player's remaining steps), or timer (the clock's "wait" tick)."""
     session = entry["orchestrator"].session
     notes = list(getattr(session, "prompt_notes", []) or []) + [n.get("text", "") for n in entry.get("open_notes") or []]
-    if any(str(n).startswith("No player was in this room for") for n in notes):
+    if any(is_room_gap_note(n) for n in notes):
         return "catch-up"
     text = (pending or "").strip().lower()
     if text and not text.startswith(("wait", "i wait")):
@@ -2229,10 +2229,12 @@ def _mp_body_in_room(entry: Dict[str, Any], member: Dict[str, Any], state: Rende
             owned = set()
             for m in mp.ensure_members(entry):
                 owned |= {m.get("body"), m.get("inventory"), m.get("name")}
-            owned |= {"PlayerBody", "Inventory"}
+            owned.add(mp.level_body_key(objects))
             for key, obj in objects.items():
                 if key in owned or key in before or not isinstance(obj, dict):
                     continue
+                if mp.controlled_by(obj.get("state", "")):
+                    continue  # already someone's body
                 if "rigidbody" in str(obj.get("state", "")).lower().replace(" ", ""):
                     found = True
                     member["body"] = key  # track the name the model used
@@ -3137,12 +3139,11 @@ def _mp_rename_note(entry: Dict[str, Any], member: Dict[str, Any], old: str, nam
         # Not in the room yet: the join note has not been seen, so it is rewritten with the new name.
         member["body"], member["inventory"] = new_body, new_inventory
         stale = [n for n in entry.get("open_notes") or [] if n.get("kind") == "join" and n.get("name") == old]
-        if stale or any(n.startswith(f"{old} joins.") for n in session.prompt_notes):
-            session.prompt_notes = [n for n in session.prompt_notes
-                                    if not n.startswith(f"{old} joins.") and n not in [s["text"] for s in stale]]
+        if stale:
+            session.prompt_notes = [n for n in session.prompt_notes if n not in [s["text"] for s in stale]]
             entry["open_notes"] = [n for n in entry.get("open_notes") or [] if n not in stale]
             start = mp.starting_states(session.current_level_template())
-            _open_note(entry, "join", mp.join_note(name, new_body, new_inventory, host.get("body", "PlayerBody"), start),
+            _open_note(entry, "join", mp.join_note(name, new_body, new_inventory, host.get("body") or mp.body_for(0), start),
                        name=name, body=new_body)
         return
     entry["open_notes"] = [n for n in entry.get("open_notes") or [] if n.get("name") != old]
