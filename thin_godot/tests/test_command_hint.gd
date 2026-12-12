@@ -64,12 +64,12 @@ func _initialize() -> void:
 	main._submit_command()
 	_check(fake.sent == ["I wait"], "empty Enter sends the hint: %s" % [fake.sent])
 
-	# The opening instruction is never sent.
+	# The opening instruction is never sent as such: before the first tick an empty Enter sends "wait".
 	fake.sent.clear()
 	main._past_first_tick = false
 	main.input_buffer.placeholder_text = main.FIRST_TICK_PLACEHOLDER
 	main._submit_command()
-	_check(fake.sent.is_empty(), "the opening instruction is not a command")
+	_check(fake.sent == ["wait"], "empty Enter before the first tick sends wait: %s" % [fake.sent])
 
 	# Multiplayer: each player's own line; the shared text is not shown.
 	var mp_state := _state({"turn_number": 4, "world_version": 5, "multiplayer": true,
