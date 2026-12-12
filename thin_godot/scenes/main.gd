@@ -89,10 +89,6 @@ var _live_clock := false
 var _queued_command := ""  # submitted while a chain tick was playing: sent right after it
 var _last_sent_command := ""  # restored to the box when the server rejects it
 var _narration_streamed := false  # this turn's narration was already shown as it streamed in
-# Ticks the server played while this tab was in the background arrive with the next response
-# (missed_ticks); they are shown one after another before that response itself.
-var _replaying_missed := false
-var _replay_skip := false  # Enter: show the next missed tick now
 
 func _ready() -> void:
 	# Center like the legacy client
@@ -144,6 +140,7 @@ func _ready() -> void:
 		play_level_picker.open_picker()
 	_setup_resume()
 	_setup_multiplayer()
+	_setup_tab_visibility()
 	_setup_mp_banner()
 
 	# Show the gray instructional placeholder until the player hovers a populated cell
@@ -594,9 +591,6 @@ func _show_game_ui() -> void:
 func _submit_command() -> void:
 	if _is_run_ended():
 		return
-	if _replaying_missed:
-		_replay_skip = true  # Enter while catching up: on to the next tick (typed text stays)
-		return
 	var cmd = input_buffer.text.strip_edges()
 	if cmd.is_empty():
 		if not _chain_pending_text.is_empty():
@@ -1035,39 +1029,19 @@ func _on_state_received(state: Dictionary) -> void:
 		if not MP.should_apply(state, _current_state):
 			_show_mp_notices(notes)
 			return
-	var missed: Array = state.get("missed_ticks", [])
 	if not notes.is_empty():
 		_show_mp_notices.call_deferred(notes)
-	if missed.is_empty():
-		_apply_state_received(state)
-		return
-	_replay_missed_ticks(state, missed)
-
-
-## The server played these ticks while the tab was hidden: show them in order, then the response.
-func _replay_missed_ticks(state: Dictionary, missed: Array) -> void:
-	_replaying_missed = true
-	_replay_skip = false
-	_chain_token += 1  # nothing is scheduled until the newest state is applied
-	for i in missed.size():
-		var tick: Dictionary = missed[i]
-		_apply_state_received(tick, true)
-		status_label.text = ChainTiming.catchup_text(i + 1, missed.size())
-		var until := Time.get_ticks_msec() + ChainTiming.catchup_ms(str(tick.get("narrative", "")))
-		while Time.get_ticks_msec() < until and not _replay_skip and is_inside_tree():
-			await get_tree().create_timer(0.1).timeout
-		_replay_skip = false
-	_replaying_missed = false
+	# Coming back to the tab: the current state is shown at once, however many ticks happened.
 	_apply_state_received(state)
 
 
-func _apply_state_received(state: Dictionary, replay: bool = false) -> void:
+func _apply_state_received(state: Dictionary) -> void:
 	var previous_level := str(_current_state.get("level_name", ""))
 	var arrived_level := str(state.get("level_name", ""))
 	var entered_room := arrived_level != "" and arrived_level != previous_level
 	_current_state = state
 	_reset_hotkey_target_for_turn()
-	if not replay and input_buffer:
+	if input_buffer:
 		input_buffer.placeholder_text = _prompt_placeholder_for(state)
 	_live_clock = bool(state.get("live_clock", false))
 	_update_recompute_button()
@@ -1101,8 +1075,6 @@ func _apply_state_received(state: Dictionary, replay: bool = false) -> void:
 	_show_narrative(str(state.get("narrative", "")), safety_note)
 
 	_refresh_status_from_state(state)
-	if replay:
-		return  # a missed tick: only what it showed; chain and queue go on with the newest state
 
 	if safety_note and not _chain_in_flight and input_buffer.text.is_empty():
 		input_buffer.text = _last_sent_command  # rejected: keep it to edit
@@ -1774,7 +1746,10 @@ var _mp_my_name := ""
 var _mp_seen_edit_version := 0
 var _mp_poll_timer: Timer
 var _mp_countdown_timer: Timer
-var _mp_deadline_tick := -1  # Time.get_ticks_msec() of the shared next tick, -1 when none
+var _mp_deadline_ms := 0  # the server's tick deadline (server clock, epoch ms), 0 when none
+var _mp_clock_offset := 0  # server clock minus this client's wall clock, ms
+var _mp_clock_offset_set := false
+var _mp_focus_cb = null
 var _mp_joining := false
 var _mp_countdown_shown := false
 var play_together_button: Button
@@ -1970,12 +1945,55 @@ func _on_join_confirmed() -> void:
 
 
 func _mp_reset_local() -> void:
-	_mp_deadline_tick = -1
+	_mp_deadline_ms = 0
 	_mp_joining = false
 	_multiplayer = false
 	_mp_invited = false
 	_mp_last = {}
 	_mp_seen_edit_version = 0
+
+
+func _wall_ms() -> int:
+	return int(Time.get_unix_time_from_system() * 1000.0)
+
+
+## Keep the server's deadline and this client's offset to the server clock. The offset is the
+## smallest (server_time - arrival) seen, i.e. the sample with the least network delay.
+func _mp_sync_clock(state: Dictionary) -> void:
+	if not state.has("server_time_ms"):
+		return
+	var off := MP.clock_offset(state, _wall_ms())
+	if not _mp_clock_offset_set or off > _mp_clock_offset:
+		_mp_clock_offset = off
+		_mp_clock_offset_set = true
+	_mp_deadline_ms = int(state.get("tick_deadline_ms", 0))
+
+
+## Back on the tab (focus or visible again): refresh the state and the countdown at once.
+func _on_tab_back() -> void:
+	_mp_clock_offset_set = false  # estimate the offset again from fresh responses
+	_mp_countdown_tick()
+	if _backend.session_id.is_empty():
+		return
+	if (_multiplayer or _mp_invited) and _backend.has_method("poll_state"):
+		_backend.poll_state()
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_IN or what == NOTIFICATION_WM_WINDOW_FOCUS_IN:
+		_on_tab_back()
+
+
+func _setup_tab_visibility() -> void:
+	if not OS.has_feature("web"):
+		return
+	_mp_focus_cb = JavaScriptBridge.create_callback(func(_args: Array) -> void: _on_tab_back())
+	var doc = JavaScriptBridge.get_interface("document")
+	if doc != null:
+		doc.addEventListener("visibilitychange", _mp_focus_cb)
+	var win = JavaScriptBridge.get_interface("window")
+	if win != null:
+		win.addEventListener("focus", _mp_focus_cb)
 
 
 ## The shared countdown (every player counts down to the server's tick deadline) and the join
@@ -1986,14 +2004,14 @@ func _mp_countdown_tick() -> void:
 			_show_live_countdown("")
 			_mp_countdown_shown = false
 		return
-	var remaining := -1 if _mp_deadline_tick < 0 else maxi(0, _mp_deadline_tick - Time.get_ticks_msec())
+	var remaining := MP.remaining_to_deadline(_mp_deadline_ms, _mp_clock_offset, _wall_ms())
 	var text := MP.countdown_text(remaining, _mp_joining)
 	_show_live_countdown(text)
 	_mp_countdown_shown = text != ""
 
 
 func _mp_poll_tick() -> void:
-	if not (_multiplayer or _mp_invited) or _backend.session_id.is_empty() or _replaying_missed:
+	if not (_multiplayer or _mp_invited) or _backend.session_id.is_empty():
 		return
 	if play_level_picker and play_level_picker.visible:
 		return
@@ -2003,7 +2021,7 @@ func _mp_poll_tick() -> void:
 
 
 func _on_mp_poll_received(state: Dictionary) -> void:
-	if _replaying_missed or _backend.session_id.is_empty():
+	if _backend.session_id.is_empty():
 		return
 	if MP.is_multiplayer(state) and MP.should_apply(state, _current_state):
 		_on_state_received(state)
@@ -2029,8 +2047,7 @@ func _mp_observe(state: Dictionary) -> Array[String]:
 		_mp_my_name = str(you.get("name"))
 	var notes: Array[String] = MP.notices(_mp_last, state, _mp_my_name, _mp_seen_edit_version)
 	_multiplayer = MP.is_multiplayer(state)
-	var remaining := MP.remaining_ms(state)
-	_mp_deadline_tick = Time.get_ticks_msec() + remaining if remaining >= 0 else -1
+	_mp_sync_clock(state)
 	_mp_joining = MP.is_joining(state)
 	var edit = state.get("last_edit", null)
 	if edit is Dictionary:

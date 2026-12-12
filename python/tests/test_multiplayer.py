@@ -149,11 +149,10 @@ async def test_each_member_gets_the_ticks_they_missed():
             await main_module._mp_tick(sid, None, True)
         assert _version(sid) == v + 2
         g = (await client.get(f"/sessions/{sid}/state", headers=guest)).json()
-        assert g["world_version"] == v + 2 and len(g["missed_ticks"]) == 1
-        again = (await client.get(f"/sessions/{sid}/state", headers=guest)).json()
-        assert again["missed_ticks"] == []  # delivered once
+        # No catch-up replay any more: each member gets the current state at once.
+        assert g["world_version"] == v + 2 and g["missed_ticks"] == []
         h = (await client.get(f"/sessions/{sid}/state", headers=host)).json()
-        assert len(h["missed_ticks"]) == 1  # the host's copy is separate
+        assert h["world_version"] == v + 2 and h["missed_ticks"] == []
 
 
 @pytest.mark.asyncio
@@ -632,3 +631,61 @@ async def test_an_edit_without_a_base_merges_against_the_last_copy_the_editor_go
         assert r.status_code == 200, r.text
         assert r.json()["mode"] == "live"
         assert _cells_of(session.current_grid, "Rat") == [second]
+
+
+# ---------------------------------------------------------------- batch 3
+
+
+@pytest.mark.asyncio
+async def test_live_clock_starts_when_the_game_loads_with_a_120s_opening_window():
+    async with _client() as client:
+        sid, host = await _started(client, level="00_one_tool")
+        entry = main_module._sessions[sid]
+        state = (await client.post(f"/sessions/{sid}/start?use_mock=true&starting_level=00_one_tool", headers=host)).json()
+        assert state["live_clock"] is True
+        assert state["pending_actions"] == main_module.LIVE_CLOCK_WAIT
+        assert state["reaction_window_ms"] == 120000
+        assert entry["chain_pending"]
+        # A restart of the same session no longer uses the opening window.
+        entry["last_reaction_window_ms"] = 30000
+        again = (await client.post(f"/sessions/{sid}/start?use_mock=true&starting_level=00_one_tool", headers=host)).json()
+        assert again["reaction_window_ms"] == 30000
+        # A level without a live clock does not start a clock on load.
+        sid2, host2 = await _started(client, level="01_treasure_dungeon")
+        s2 = (await client.get(f"/sessions/{sid2}/state", headers=host2)).json()
+        assert s2["pending_actions"] == ""
+
+
+@pytest.mark.asyncio
+async def test_join_indicator_clears_when_the_model_used_another_body_name_and_stays_clear_after_rename():
+    async with _client() as client:
+        sid, host = await _started(client)
+        guest, out = await _joined(client, sid, name="Rafa")
+        assert out["state"]["you"]["in_room"] is False
+        session = main_module._sessions[sid]["orchestrator"].session
+        session.current_objects["Rafael_ adventurer"] = {"state": "adventurer; RigidBody"}
+        g = (await client.get(f"/sessions/{sid}/state", headers=guest)).json()
+        assert g["you"]["in_room"] is True
+        # renamed later: still in the room
+        session.current_objects.pop("Rafael_ adventurer")
+        g = (await client.get(f"/sessions/{sid}/state", headers=guest)).json()
+        assert g["you"]["in_room"] is True
+
+
+@pytest.mark.asyncio
+async def test_the_server_feeds_each_players_queued_steps_into_the_shared_tick():
+    async with _client() as client:
+        sid, host = await _started(client)
+        guest, _ = await _joined(client, sid)
+        entry = main_module._sessions[sid]
+        members = entry["members"]
+        a, b = members[0]["member_id"], members[1]["member_id"]
+        entry["mp_steps"] = mp.split_steps(members, f"{members[0]['name']}: walk north\n{members[1]['name']}: walk east")
+        assert entry["mp_steps"] == {a: "walk north", b: "walk east"}
+        steps = main_module._mp_steps_for_tick(entry, members, {a: "jump"})
+        assert steps == {b: "walk east"}  # A's own command replaces A's queued steps
+        text = mp.merged_command(members, {a: "jump"}, "", steps)
+        assert text.splitlines() == [f"{members[0]['name']} ({members[0]['body']}): jump",
+                                     f"{members[1]['name']} ({members[1]['body']}): walk east"]
+        text = mp.merged_command(members, {}, "", main_module._mp_steps_for_tick(entry, members, {}))
+        assert text.splitlines()[0].endswith(": walk north") and text.splitlines()[1].endswith(": walk east")

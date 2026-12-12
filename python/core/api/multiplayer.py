@@ -118,15 +118,36 @@ def party(members: List[Dict[str, Any]]) -> List[Dict[str, str]]:
             for m in members]
 
 
-def merged_command(members: List[Dict[str, Any]], pending: Dict[str, str], chain_pending: str = "") -> str:
-    """One line per player, in member order: "Name (Body): command". No command means wait."""
-    lines = [f"{m.get('name')} ({m.get('body')}): {(pending.get(m.get('member_id')) or 'wait').strip()}"
-             for m in members]
+def merged_command(members: List[Dict[str, Any]], pending: Dict[str, str], chain_pending: str = "",
+                   steps: Optional[Dict[str, str]] = None) -> str:
+    """One line per player, in member order: "Name (Body): command". A player who sent nothing
+    continues their own queued steps (held by the server), else waits."""
+    steps = steps or {}
+    lines = []
+    for m in members:
+        cmd = (pending.get(m.get("member_id")) or "").strip()
+        if not cmd:
+            cmd = (steps.get(m.get("member_id")) or "").strip() or "wait"
+        lines.append(f"{m.get('name')} ({m.get('body')}): {cmd}")
     text = "\n".join(lines)
-    if chain_pending:
+    if chain_pending and not steps:
         text += ("\nUnfinished actions from the previous tick, for any player above who sent no new "
                  f"command: {chain_pending}")
     return text
+
+
+def split_steps(members: List[Dict[str, Any]], next_actions: str) -> Dict[str, str]:
+    """Each player's own queued steps from the model's Next Actions ("Name: steps" lines), by member id.
+    A single unnamed line belongs to the only player who could have it: the one who acted alone."""
+    out: Dict[str, str] = {}
+    text = str(next_actions or "").strip()
+    if not text:
+        return out
+    for m in members:
+        line = suggestion_for(m, text)
+        if line:
+            out[m["member_id"]] = line
+    return out
 
 
 def join_note(name: str, body: str, inventory: str, host_body: str = "PlayerBody") -> str:

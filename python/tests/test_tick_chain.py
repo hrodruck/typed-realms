@@ -623,7 +623,7 @@ async def test_background_chain_plays_on_and_client_catches_up(monkeypatch):
 
         back = (await client.post(f"/sessions/{sid}/command",
                                   json={"command": "x", "continue_chain": True})).json()
-        assert [t["narrative"] for t in back["missed_ticks"]] == ["Tick two."]
+        assert back["missed_ticks"] == []  # no catch-up replay: the latest state comes at once
         assert back["narrative"] == "Tick three." and back["pending_actions"] == ""
         assert back["turn_number"] == s1["turn_number"] + 2 and len(router.prompts) == 3
         assert sid not in main_module._chain_missed
@@ -664,7 +664,7 @@ async def test_background_chain_pause_stop_and_replace(monkeypatch):
         await client.post(f"/sessions/{sid}/command", json={"command": "b", "background_chain": True})
         await _until(lambda: len(main_module._chain_missed.get(sid, [])) == 1)
         s4 = (await client.post(f"/sessions/{sid}/command", json={"command": "else"})).json()
-        assert [t["narrative"] for t in s4["missed_ticks"]] == ["B2."]
+        assert s4["missed_ticks"] == []
         assert s4["narrative"] == "Else." and s4["pending_actions"] == "" and len(router.prompts) == 5
 
 

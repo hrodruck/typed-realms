@@ -32,7 +32,6 @@ func _initialize() -> void:
 	_check(MP.should_apply({"world_version": 6}, shown), "newer state applied")
 	_check(not MP.should_apply({"world_version": 5}, shown), "same state not applied")
 	_check(not MP.should_apply({"world_version": 4}, shown), "older state never applied")
-	_check(MP.should_apply({"world_version": 5, "missed_ticks": [{}]}, shown), "missed ticks applied")
 	_check(MP.should_apply({"world_version": 0}, {}), "first state applied")
 
 	# Multiplayer detection
@@ -62,7 +61,15 @@ func _initialize() -> void:
 	_check(MP.is_joining(joining), "joining until the body exists")
 	joining["objects"]["Bo"] = {}
 	_check(not MP.is_joining(joining), "joined once the body exists")
-	_check(MP.countdown_text(12000, true) == "Next tick in 12 s — Joining... you'll appear on the next tick", "countdown with the join indicator")
+	_check(MP.countdown_text(12000, true) == "The world moves in 12s. Send your move now (Enter on an empty box to wait). — Joining... you'll appear on the next tick", "countdown with the join indicator")
+	# The countdown comes from the server deadline and this client's server-clock offset.
+	var off := MP.clock_offset({"server_time_ms": 100000}, 40000)  # server clock is 60 s ahead of this client
+	_check(off == 60000, "offset estimated from the response")
+	_check(MP.remaining_to_deadline(112000, off, 45000) == 7000, "remaining from deadline and corrected clock")
+	_check(MP.remaining_to_deadline(112000, off, 45000) == MP.remaining_to_deadline(112000, 0, 105000), "two clients with different clocks agree")
+	_check(MP.remaining_to_deadline(0, off, 45000) == -1, "no deadline")
+	_check(not MP.is_joining({"multiplayer": true, "members": [{"name": "A"}, {"name": "R"}], "you": {"name": "R", "body": "Rafa", "in_room": true}, "objects": {}}), "server says in room: not joining even if the name differs")
+	_check(MP.is_joining({"multiplayer": true, "members": [{"name": "A"}, {"name": "R"}], "you": {"name": "R", "body": "Rafa", "in_room": false}, "objects": {"Rafa": {}}}), "server says not in room yet")
 	_check(MP.countdown_text(-1, false) == "", "nothing to show")
 
 	# Empty Enter sends the box's suggestion, never the opening instruction
