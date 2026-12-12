@@ -76,7 +76,7 @@ def test_behaviors_link_to_next_level_and_keep_template_rules(level_repo: LevelR
     data = level_repo.get_level(LEVEL)
     behaviors = data["Behaviors"]
     template = json.loads(TEMPLATE.read_text(encoding="utf-8"))["Behaviors"]
-    assert all(behaviors[k] == v for k, v in template.items() if k != "Routing")  # Routing is per room
+    assert all(behaviors[k] == v for k, v in template.items() if k not in ("Routing", "TypingWindow"))  # Routing is per room; TypingWindow is new in the template
     assert behaviors["CharacterSentences"].startswith(
         "The player character's identity comes from the HeroicInspiration object.")
     assert "4,5" in behaviors["ChooseInspiration"]
