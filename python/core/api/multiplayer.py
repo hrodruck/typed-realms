@@ -13,7 +13,8 @@ import uuid
 from typing import Any, Dict, List, Optional
 
 MAX_MEMBERS = int(os.getenv("MP_MAX_MEMBERS", "2"))
-# Seconds a pending command waits for the other players before the tick runs anyway.
+# Seconds a pending command waits for the other players before the tick runs anyway, used only
+# when no typing window (the model's Reaction Window) is running, e.g. before the first tick.
 MERGE_WINDOW_SEC = float(os.getenv("MP_MERGE_WINDOW_SEC", "8"))
 NAME_MAX = 24
 HOST_DEFAULT_NAME = "Player 1"
@@ -60,7 +61,21 @@ def find_member(entry: Dict[str, Any], member_id: Optional[str]) -> Optional[Dic
     return next((m for m in members if m.get("member_id") == member_id), None)
 
 
-def add_member(entry: Dict[str, Any], name: Any) -> Dict[str, Any]:
+def body_name_for(name: str, taken: Any = ()) -> str:
+    """The body name the join note asks the model to use: the player's name with only letters,
+    numbers and underscores, made unique among the room's objects. Only the model creates it."""
+    base = re.sub(r"[^A-Za-z0-9_]", "", str(name or "").replace(" ", "_")).strip("_")[:NAME_MAX]
+    if not base or base[0].isdigit() or base.lower().startswith("playerbody") or base.lower().startswith("inventory"):
+        base = "Player_" + base if base else "Player"
+    taken = set(taken or ())
+    out, n = base, 2
+    while out in taken:
+        out = f"{base}_{n}"
+        n += 1
+    return out
+
+
+def add_member(entry: Dict[str, Any], name: Any, taken_objects: Any = ()) -> Dict[str, Any]:
     members = ensure_members(entry)
     if len(members) >= MAX_MEMBERS:
         raise MembersFull(f"This session already has {len(members)} players.")
@@ -69,10 +84,22 @@ def add_member(entry: Dict[str, Any], name: Any) -> Dict[str, Any]:
     nice = clean_name(name, f"Player {index + 1}")
     if nice in taken:
         nice = f"{nice} {index + 1}"[:NAME_MAX]
-    member = {"member_id": new_member_id(), "name": nice, "body": body_for(index),
-              "inventory": inventory_for(index), "host": False}
+    used = set(taken_objects or ()) | {m.get("body") for m in members} | {m.get("inventory") for m in members}
+    body = body_name_for(nice, used)
+    inventory = body_name_for(f"{body}_Inventory", used | {body})
+    member = {"member_id": new_member_id(), "name": nice, "body": body,
+              "inventory": inventory, "host": False}
     members.append(member)
     return member
+
+
+def remove_member(entry: Dict[str, Any], member_id: str) -> Optional[Dict[str, Any]]:
+    """Drop a guest (never the host) and free their slot. Returns the member, or None."""
+    members = ensure_members(entry)
+    for i, m in enumerate(members):
+        if m.get("member_id") == member_id and not m.get("host"):
+            return members.pop(i)
+    return None
 
 
 def is_multiplayer(entry: Dict[str, Any]) -> bool:
@@ -104,10 +131,15 @@ def merged_command(members: List[Dict[str, Any]], pending: Dict[str, str], chain
 
 def join_note(name: str, body: str, inventory: str, host_body: str = "PlayerBody") -> str:
     return (
-        f"{name} has joined as {body}. Add {body} (a second player body whose state includes RigidBody) "
-        f"on a free floor tile next to {host_body}, with its own inventory object {inventory} and its "
-        "own health. From now on every command is prefixed with the acting player's name and body."
+        f"{name} has joined. Add a player body for {name} (its state includes RigidBody) on a free floor "
+        f"tile next to {host_body}, with its own inventory object {inventory} and its own health. Name "
+        "each new player's body after that player, using only letters, numbers and underscores: this "
+        f"one is {body}. From now on every command is prefixed with the acting player's name and body."
     )
+
+
+def leave_note(name: str, body: str) -> str:
+    return f"{name} has left. Remove their body ({body})."
 
 
 def replaced_note(players: List[Dict[str, str]]) -> str:
@@ -125,7 +157,11 @@ def multiplayer_rules(players: List[Dict[str, str]]) -> str:
         f"Multiplayer: {len(players)} players share this world. {who}. Each line of the Command "
         "starts with the acting player's name and body; a player controls only their own body, and a "
         "line that says wait means that body holds still. Player View describes what happens to every "
-        "player in the third person, naming each player by name (for example \u201cAna opens the chest; Bo waits by the door\u201d), never as \u201cyou\u201d. Show players by their names only, never by body or object names such as PlayerBody or PlayerBody2: the health line lists each player by name (for example \u201cHealth: Ana 20/20, Bo 10/10\u201d), and each inventory line uses the player's name (for example \u201cAna's inventory now has: pebble\u201d), never \u201cyour\u201d. When one player "
+        "player in the third person, naming each player by name (for example \u201cAna opens the chest; Bo waits by the door\u201d), never as \u201cyou\u201d. Show players by their names only, never by body or object names such as PlayerBody: the health line lists each player by name (for example \u201cHealth: Ana 20/20, Bo 10/10\u201d), and each inventory line uses the player's name (for example \u201cAna's inventory now has: pebble\u201d), never \u201cyour\u201d. When one player "
         "takes an exit to another level, both player bodies go to the next room together: put every "
-        "player body and every player's inventory in PersistencyKeys and name them in MessageToNewLevel."
+        "player body and every player's inventory in PersistencyKeys and name them in MessageToNewLevel. "
+        "When several players act in the same tick, use the first RandomData number to choose who acts "
+        "first: divide it by the number of players and take the remainder, where 0 is the first player "
+        "listed under Command, 1 the second, and so on. The other players follow in listed order. "
+        "Resolve each player's action fully before the next one."
     )

@@ -56,6 +56,8 @@ var _level_name: String = ""
 ## then updates the room being played live instead of replacing it (see python core/api/live_edit.py).
 var _live_base: Dictionary = {}
 var _pending_live_base: Dictionary = {}
+## The scene as Load Current returned it: the other part of a partial live save comes from here.
+var _live_base_level: Dictionary = {}
 const LIVE_NOTE := "This is the room you are playing: saving updates it live, without restarting it."
 const REPLACE_NOTE := "Saving applies this scene as a fresh room (it restarts the room you are playing). Use Load Current to edit the room live."
 ## Top-level keys this screen does not edit (glossary, contracts, anything else on the file).
@@ -233,6 +235,7 @@ func open(reopen_level: String = "") -> void:
 	_level_name = ""
 	_live_base = {}
 	_pending_live_base = {}
+	_live_base_level = {}
 	title_label.text = "Scene Editor"
 	_clear_all_sections()
 	move_to_front()
@@ -432,6 +435,7 @@ func _on_save_pressed(part: String = LevelData.PART_ALL) -> void:
 	var assembled := _assemble_level_dict()
 	if assembled.has("_error"):
 		return
+	var edited_all := assembled.duplicate(true)
 	if part != LevelData.PART_ALL:
 		var saved := LevelLibrary.get_level(str(assembled.get("level_name", "")).strip_edges())
 		if saved.is_empty():
@@ -460,6 +464,11 @@ func _on_save_pressed(part: String = LevelData.PART_ALL) -> void:
 	_pending_action = PendingAction.SAVE
 	_pending_level_data = assembled
 	var to_apply := _with_live_mode(assembled, part)
+	if part != LevelData.PART_ALL and not _live_base.is_empty() and not _live_base_level.is_empty():
+		# A partial save of the scene being played: the saved part on top of the Load Current copy,
+		# applied live, so only what was edited changes in the room.
+		var live_source := LevelData.merge_parts(_live_base_level, edited_all, part)
+		to_apply = _with_live_mode(live_source, LevelData.PART_ALL)
 	var busy_text := "Updating the room you are playing (validating behaviors + moderation)..." if to_apply.get("mode", "") == "live" \
 			else "Applying level to session, as a fresh room (validating behaviors + moderation)..."
 	# Retry only re-sends the apply: the library version is already saved.
@@ -543,6 +552,7 @@ func _on_level_validate_approved() -> void:
 		PendingAction.LOAD:
 			_live_base = _pending_live_base
 			_pending_live_base = {}
+			_live_base_level = data.duplicate(true) if not _live_base.is_empty() else {}
 			_populate_from_level(data)
 			_set_busy(false)
 			_clear_error()
@@ -600,6 +610,7 @@ func _on_level_applied() -> void:
 	if result is Dictionary and str(result.get("mode", "")) == "live":
 		data["live_result"] = result  # main applies the returned state instead of restarting the room
 		_live_base = {}  # this base is used up; Load Current again for the next live edit
+		_live_base_level = {}
 	level_saved.emit(data)
 	close()
 

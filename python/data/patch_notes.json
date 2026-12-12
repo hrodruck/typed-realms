@@ -5,6 +5,13 @@
 			"version": "0.5.4",
 			"date": "2026-12-07",
 			"items": [
+				"Playing together: Scene Editor and Smart Assistant changes now merge into the running room (\"Scene edited by …\") instead of restarting it, so a player who moves at the same moment keeps their new position.",
+				"Playing together: everyone sees the same countdown to the next tick, and the tick happens early once every connected player has sent a command.",
+				"Playing together: a joining player sees \"Joining... you'll appear on the next tick\" until their body is in the room, and the body is named after the player.",
+				"Playing together: a player who leaves or loses connection has their body removed and can rejoin with the same link.",
+				"Playing together: when several players act in the same tick, a random draw decides who acts first.",
+				"The Debug panel now updates on every tick, including ticks that happen while you wait.",
+				"After a failed join, the start screen no longer shows stray top-bar buttons.",
 				"Playing together: health and inventory lines name each player (\"Health: Ana 20/20, Bo 10/10\", \"Ana's inventory now has: pebble\") without body names like PlayerBody.",
 				"Playing together: the command box no longer suggests the shared next action, which could mention the other player.",
 				"Playing together: \"Scene edited by …\" now shows as a banner at the top for 8 seconds, readable in a narrow window, and the invite link wraps to fit.",

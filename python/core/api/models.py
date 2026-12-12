@@ -106,6 +106,10 @@ class RenderState(BaseModel):
     queued: bool = False
     waiting_for: List[str] = Field(default_factory=list)
     last_edit: Optional[Dict[str, Any]] = None
+    # Multiplayer shared clock: when the server plays the next tick (epoch ms, 0 = none armed) and
+    # the server's time when this state was made, so every client counts down to the same moment.
+    tick_deadline_ms: int = 0
+    server_time_ms: int = 0
     render_state_version: str = "0.9-phase3"
 
 

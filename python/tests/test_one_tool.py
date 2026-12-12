@@ -15,7 +15,7 @@ ROOMS = (
 )
 
 TYPING_WINDOW = (
-    "The next tick gives the player 30 seconds to type, or 60 seconds when they are in immediate danger. "
+    "The next tick gives the player 30 seconds to type, or 60 seconds when any player is in immediate danger. "
     "The player is in immediate danger whenever a hostile creature is alive and close enough to harm them, "
     "or harm to them is marked or under way, even if they are not standing where the harm is shown and even "
     "if they are protected from it for now. Write that many seconds under ### Reaction Window."

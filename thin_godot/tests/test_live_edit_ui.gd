@@ -80,6 +80,30 @@ func _initialize() -> void:
 	fake.level_applied.emit()
 	_check(_saved.size() == 1 and _saved[0].get("live_result", {}).get("mode", "") == "live", "level_saved carries the live result")
 
+	# A partial save ("Save grid only") of a Load Current scene is live too (it used to replace the
+	# room, the playtest's 'replaced the scene' bug): the grid part on top of the loaded copy.
+	editor.open()
+	editor._on_load_current_pressed()
+	snap["base_id"] = "def456"
+	fake.level_snapshot_received.emit(snap)
+	fake.level_validate_approved.emit()
+	editor._on_save_pressed()  # a library version must exist for a partial save
+	fake.last_apply_result = {"mode": "live", "state": {"grid": []}}
+	fake.level_applied.emit()
+	editor.open()
+	editor._on_load_current_pressed()
+	snap["base_id"] = "ghi789"
+	fake.level_snapshot_received.emit(snap)
+	fake.level_validate_approved.emit()
+	editor._on_save_pressed(LevelData.PART_GRID)
+	sent = fake.last_apply()
+	_check(sent.get("mode", "") == "live" and sent.get("base_id", "") == "ghi789", "grid-only save of the played scene is live: %s" % [sent.get("mode", "")])
+	_check(sent.get("Behaviors", {}).size() == (snap.get("Behaviors", {}) as Dictionary).size(), "the other part comes from the loaded copy")
+	fake.last_apply_result = {"mode": "live", "state": {"grid": []}}
+	fake.level_applied.emit()
+	_saved.clear()
+	_saved.append({})
+
 	# A template copy: replace path, and the status says so.
 	editor.open()
 	editor._on_load_template_pressed()
