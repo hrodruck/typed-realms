@@ -62,7 +62,9 @@ func _initialize() -> void:
 	joining["objects"]["Bo"] = {}
 	_check(not MP.is_joining(joining), "joined once the body exists")
 	_check(MP.countdown_text(12000) == "The world moves in 12s. Send your move now (Enter on an empty box to wait).", "the countdown alone")
-	_check(MP.status_text(12000, false, PackedStringArray(), true) == "Joining... you'll appear on the next tick", "joining is its own state, no countdown")
+	_check(MP.status_text(-1, false, PackedStringArray(), true) == "Joining... you'll appear on the next tick", "joining, no tick armed yet")
+	_check(MP.status_text(12000, false, PackedStringArray(), true) == "Joining... you'll appear when the world moves in 12s.", "joining shows the countdown once one is armed")
+	_check(MP.status_text(12000, false, PackedStringArray(["Ana"]), true) == "Waiting for Ana to move. The world moves in 12s.", "a joining player who sent sees who they wait for")
 	_check(MP.status_text(12000, true, PackedStringArray(), true) == "The world is moving...", "a tick in flight wins over joining")
 	# The countdown comes from the server deadline and this client's server-clock offset.
 	var off := MP.clock_offset({"server_time_ms": 100000}, 40000)  # server clock is 60 s ahead of this client

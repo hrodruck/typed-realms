@@ -1005,6 +1005,21 @@ static func save_member_id(id: String) -> void:
 	cfg.save(_session_file)
 
 
+## The name this player last used in a shared game (offered again in the join dialog).
+static func save_player_name(player_name: String) -> void:
+	var cfg := ConfigFile.new()
+	cfg.load(_session_file)
+	cfg.set_value("player", "name", player_name)
+	cfg.save(_session_file)
+
+
+static func saved_player_name() -> String:
+	var cfg := ConfigFile.new()
+	if cfg.load(_session_file) != OK:
+		return ""
+	return str(cfg.get_value("player", "name", ""))
+
+
 static func saved_member_id() -> String:
 	var cfg := ConfigFile.new()
 	if cfg.load(_session_file) != OK:
@@ -1051,11 +1066,13 @@ func join_session(id: String, player_name: String) -> void:
 	var old_id := saved_session_id()
 	if not old_id.is_empty() and old_id != id:
 		_close_on_server(old_id)
+	# Back in the same game (tab closed and reopened): ask for the earlier seat and body.
+	var earlier_member := saved_member_id() if old_id == id else ""
 	session_id = id
 	member_id = ""
 	save_session_id("")
 	save_session_realm("")
-	_enqueue_game_request("join", HTTPClient.METHOD_POST, "/sessions/%s/join" % id, {"name": player_name})
+	_enqueue_game_request("join", HTTPClient.METHOD_POST, "/sessions/%s/join" % id, {"name": player_name, "member_id": earlier_member})
 
 
 ## Saves this player's display name in the session (shown to the other player and the model).

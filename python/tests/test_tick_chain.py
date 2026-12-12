@@ -101,7 +101,9 @@ def test_chain_prompt_only_differs_in_chain_mode():
     ) in chained
     assert (
         "Under ### Next Actions put everything the Command still asks for after this tick, "
-        "every remaining step in order, not just the next step. Leave it empty only when the "
+        "every remaining step in order, not just the next step. Never list again a step this tick "
+        "already did or tried; a repeat with no set count, such as “repeatedly”, is done after "
+        "one try. Leave it empty only when the "
         "Command is fully done. Leaving the room does not end them."
     ) in chained
     assert "the rest no longer makes sense" not in chained

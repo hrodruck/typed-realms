@@ -1815,12 +1815,13 @@ func _setup_multiplayer() -> void:
 	link_row.add_child(copy)
 	box.add_child(link_row)
 	var name_label := Label.new()
-	name_label.text = "Your name"
+	name_label.text = MP.NAME_HINT
 	box.add_child(name_label)
 	var name_row := HBoxContainer.new()
 	_invite_name_edit = LineEdit.new()
 	_invite_name_edit.max_length = 24
 	_invite_name_edit.placeholder_text = "Player 1"
+	_invite_name_edit.tooltip_text = MP.NAME_HINT
 	_invite_name_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	name_row.add_child(_invite_name_edit)
 	var save_name := Button.new()
@@ -1838,7 +1839,7 @@ func _setup_multiplayer() -> void:
 	_join_dialog.ok_button_text = "Join"
 	var join_box := VBoxContainer.new()
 	var join_label := Label.new()
-	join_label.text = "Your name"
+	join_label.text = MP.NAME_HINT
 	join_box.add_child(join_label)
 	_join_name_edit = LineEdit.new()
 	_join_name_edit.max_length = 24
@@ -1894,7 +1895,8 @@ func _open_invite_dialog() -> void:
 	_invite_link_label.text = _invite_link_edit.text
 	_fit_invite_box()
 	if _invite_name_edit.text.strip_edges().is_empty():
-		_invite_name_edit.text = _mp_my_name if _mp_my_name != "" else "Player 1"
+		var remembered := _remembered_name()
+		_invite_name_edit.text = _mp_my_name if _mp_my_name != "" else (remembered if remembered != "" else "Player 1")
 	_refresh_invite_members()
 	_invite_dialog.popup_centered(Vector2i(620, 260))
 
@@ -1920,9 +1922,28 @@ func _refresh_invite_members() -> void:
 	_invite_members_label.text = ("Players: " + ", ".join(names)) if not names.is_empty() else ""
 
 
+## The name used last time in a shared game (kept on this device).
+func _remembered_name() -> String:
+	if _backend and _backend.has_method("saved_player_name"):
+		return str(_backend.saved_player_name())
+	return ""
+
+
+func _remember_name(player_name: String) -> void:
+	if player_name != "" and _backend and _backend.has_method("save_player_name"):
+		_backend.save_player_name(player_name)
+
+
 func _on_member_name_saved(saved: String) -> void:
 	_mp_my_name = saved
-	status_label.text = "Name saved: %s" % saved
+	_remember_name(saved)
+	var typed := _invite_name_edit.text.strip_edges() if _invite_name_edit else saved
+	if typed != "" and typed != saved:
+		# The server keeps letters, digits, spaces and - _ ' . only, up to 24 characters.
+		status_label.text = "Name saved as %s (letters, digits, spaces and - _ ' . only, up to 24)." % saved
+		_invite_name_edit.text = saved
+	else:
+		status_label.text = "Name saved: %s" % saved
 
 
 ## Opening the page with ?join=<id> asks for a name, then joins that game.
@@ -1935,6 +1956,9 @@ func _check_join_link() -> void:
 		return
 	JavaScriptBridge.eval("history.replaceState(null, '', window.location.pathname)", true)
 	_join_session_id = sid
+	var remembered := _remembered_name()
+	if remembered != "":
+		_join_name_edit.text = remembered
 	_join_dialog.popup_centered(Vector2i(420, 160))
 	_join_name_edit.grab_focus()
 
@@ -1949,6 +1973,7 @@ func _on_join_confirmed() -> void:
 	_mp_last = {}
 	_mp_seen_edit_version = 0
 	_mp_my_name = _join_name_edit.text.strip_edges()
+	_remember_name(_mp_my_name)
 	if play_level_picker:
 		play_level_picker.hide()
 	if intro_screen:

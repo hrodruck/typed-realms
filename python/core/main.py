@@ -70,6 +70,7 @@ from .api.behaviors_validation import BehaviorsValidationError, validate_behavio
 from .api.level_validation import LevelStructureError, validate_level_structure
 from .api.level_sync import level_record, register_library_levels
 from .api import multiplayer as mp
+from .engine.session import ROOM_GAP_NOTE_PREFIX, ROOM_GAP_NOTE_SEC, room_gap_note
 from .api.live_edit import compute_live_patch, designer_note as live_designer_note, remember_base as remember_live_base
 from .api.patch_notes import load_patch_notes
 from core.engine.player_debug import drain as _drain_debug
@@ -275,11 +276,31 @@ def _note_client_seen(session_id: str, member_id: str = "") -> None:
     members = entry.get("members") or []
     if member_id and members and not any(m.get("member_id") == member_id for m in members):
         return  # not a player in this session
-    _client_seen.setdefault(session_id, {})[member_id or "host"] = time.monotonic()
+    seen = _client_seen.setdefault(session_id, {})
+    now = time.monotonic()
+    _note_absence_gap(session_id, entry, seen, now)
+    seen[member_id or "host"] = now
     if session_id in _mp_paused:
         _mp_resume(session_id)
     if session_id in _live_clock_paused:
         _live_clock_resume(session_id)
+
+
+def _note_absence_gap(session_id: str, entry: Dict[str, Any], seen: Dict[str, float], now: float) -> None:
+    """Nobody's client was around for a while (and no tick ran): the world stood frozen, so the next
+    tick gets the same catch-up note as a room entered again after being empty."""
+    if not seen or entry.get("run_ended") or not int(entry.get("turn", 0) or 0):
+        return
+    session = entry["orchestrator"].session
+    if not (mp.is_multiplayer(entry) or entry.get("shared")
+            or realm_live_clock(session.current_level_template())):
+        return  # a turn-based realm: no time passes between commands anyway
+    gap = now - max(max(seen.values()), float(entry.get("last_tick_mono") or 0.0))
+    if gap < ROOM_GAP_NOTE_SEC:
+        return
+    notes = session.prompt_notes
+    if not any(str(n).startswith(ROOM_GAP_NOTE_PREFIX) for n in notes):
+        notes.append(room_gap_note(gap))
 
 
 def _client_recent(session_id: str, within_sec: float) -> bool:
@@ -972,6 +993,7 @@ async def _play_tick(
     try:
         return await _play_tick_inner(session_id, entry, body, use_mock, log_kind, speculate, skip_member)
     finally:
+        entry["last_tick_mono"] = time.monotonic()
         ledger.flush_ledger_buffer(buf, arrival_room=str(entry["orchestrator"].session.current_level_name or ""))
         ledger.reset_ledger_tags(tags_token)
 
@@ -2353,7 +2375,9 @@ def _live_render_state(entry: Dict[str, Any], session_id: str, orchestrator: Tur
 
 MP_INBOX_MAX = 20
 # A guest not seen for this long has left: their slot is freed and the model removes their body.
-MP_LEAVE_SEC = float(os.getenv("MP_LEAVE_SEC", "30"))
+MP_LEAVE_SEC = float(os.getenv("MP_LEAVE_SEC", "30"))  # fallback for a client that drops silently
+MP_STEP_MAX_TICKS = int(os.getenv("MP_STEP_MAX_TICKS", "4"))  # queued steps fed without a new command
+WS_LEAVE_GRACE_SEC = float(os.getenv("WS_LEAVE_GRACE_SEC", "8"))  # a closed socket not back by then: left
 _mp_timers: Dict[str, Tuple[float, asyncio.Task]] = {}
 _mp_deadlines: Dict[str, float] = {}  # session -> wall-clock time (epoch s) of the next server tick
 _mp_inbox: Dict[str, Dict[str, list]] = {}
@@ -2431,13 +2455,22 @@ def _mp_steps_for_tick(entry: Dict[str, Any], members: List[Dict[str, Any]],
     command replaces their queued steps."""
     steps = dict(entry.get("mp_steps") or {})
     ids = {m["member_id"] for m in members}
-    return {k: v for k, v in steps.items() if k in ids and k not in pending and v}
+    runs = entry.get("mp_step_runs") or {}
+    return {k: v for k, v in steps.items()
+            if k in ids and k not in pending and v and int(runs.get(k, 0)) < MP_STEP_MAX_TICKS}
 
 
 def _mp_store_steps(entry: Dict[str, Any], state: RenderState) -> None:
     """After a tick: hold each player's own queued steps from the model's Next Actions."""
     members = mp.ensure_members(entry)
-    entry["mp_steps"] = mp.split_steps(members, state.pending_actions or "") if not entry.get("run_ended") else {}
+    old = entry.get("mp_steps") or {}
+    new = mp.split_steps(members, state.pending_actions or "") if not entry.get("run_ended") else {}
+    # The same step queued again right after it was fed is a replay, not progress: the player waits.
+    entry["mp_steps"] = {k: v for k, v in new.items() if _step_key(v) != _step_key(old.get(k, ""))}
+
+
+def _step_key(text: str) -> str:
+    return re.sub(r"[^a-z0-9]+", " ", str(text or "").lower()).strip()
 
 
 def _missed_debug(missed: list) -> list:
@@ -2463,6 +2496,7 @@ def _mp_resume(session_id: str) -> None:
 
 class JoinRequest(BaseModel):
     name: str = Field(default="", max_length=60)
+    member_id: str = Field(default="", max_length=64)  # this browser's earlier seat in the session
 
 
 class NameRequest(BaseModel):
@@ -2589,6 +2623,27 @@ def _mp_leave(session_id: str, entry: Dict[str, Any], member: Dict[str, Any]) ->
     except Exception:
         pass
     return left["name"]
+
+
+def _mp_reclaimable(session_id: str, entry: Dict[str, Any], body: "JoinRequest") -> Dict[str, Any] | None:
+    """The seat a returning player takes back: the member id this browser had, else a seat with the
+    same name whose client is gone (no socket, not seen for MP_PRESENCE_SEC)."""
+    if body.member_id:
+        member = mp.find_member(entry, body.member_id)
+        if member is not None:
+            return member
+    name = mp.clean_name(body.name, "").lower()
+    if not name:
+        return None
+    seen = _client_seen.get(session_id) or {}
+    now = time.monotonic()
+    for m in mp.ensure_members(entry):
+        if str(m.get("name", "")).lower() != name or (_ws_clients.get(session_id) or {}).get(m["member_id"]):
+            continue
+        last = max(seen.get(m["member_id"], 0.0), seen.get("host", 0.0) if m.get("host") else 0.0)
+        if now - last > MP_PRESENCE_SEC:
+            return m
+    return None
 
 
 def _mp_disarm(session_id: str) -> None:
@@ -2804,6 +2859,41 @@ async def session_socket(websocket: WebSocket, session_id: str) -> None:
         if sockets is not None:
             sockets.discard(websocket)
         await _ws_close(websocket)
+        if member_id and not sockets:
+            _schedule_ws_leave(session_id, member_id)
+
+
+def _schedule_ws_leave(session_id: str, member_id: str) -> None:
+    """A player's last socket closed (tab closed): unless it comes back (or the tab's heartbeat shows
+    it is still open) within WS_LEAVE_GRACE_SEC, the player leaves. The leave waits for a tick in
+    flight, so its note goes into the very next tick."""
+    closed_at = time.monotonic()
+
+    async def check() -> None:
+        await asyncio.sleep(WS_LEAVE_GRACE_SEC)
+        if _draining:
+            return  # a restart closes every socket: nobody left
+        async with _turn_lock(session_id):
+            entry = _find_session(session_id)
+            member = mp.find_member(entry, member_id) if entry is not None else None
+            if member is None or (_ws_clients.get(session_id) or {}).get(member_id):
+                return
+            seen = _client_seen.get(session_id) or {}
+            last = max(seen.get(member_id, 0.0), seen.get("host", 0.0) if member.get("host") else 0.0)
+            if last > closed_at + 1.0:
+                return  # the tab is still open (heartbeat): only the socket dropped
+            now = time.monotonic()
+            others = [m for m in mp.ensure_members(entry) if m["member_id"] != member_id and (
+                (_ws_clients.get(session_id) or {}).get(m["member_id"])
+                or now - seen.get(m["member_id"], 0.0) <= MP_PRESENCE_SEC)]
+            if not others:
+                return  # the last player: the session freezes, nobody is dropped
+            _mp_leave(session_id, entry, member)
+
+    try:
+        asyncio.get_running_loop().create_task(check())
+    except RuntimeError:
+        pass
 
 
 def _mp_deliver(session_id: str, entry: Dict[str, Any], state: RenderState, skip: str | None) -> None:
@@ -2851,6 +2941,11 @@ async def _mp_tick(session_id: str, requester: str | None, use_mock: bool, seq: 
             body = CommandRequest.model_construct(command="(chain)", continue_chain=True, request_id=None,
                                                   background_chain=False)
         entry["mp_pending"] = {k: v for k, v in (entry.get("mp_pending") or {}).items() if k in elsewhere}
+        runs = entry.setdefault("mp_step_runs", {})
+        for k in pending:
+            runs[k] = 0  # their own command: queued steps may follow it again
+        for k in steps:
+            runs[k] = int(runs.get(k, 0)) + 1
         entry["mp_seq"] = int(entry.get("mp_seq", 0)) + 1
         entry["mp_last_action"] = text
         _mp_disarm(session_id)
@@ -2909,6 +3004,8 @@ async def _mp_command(session_id: str, entry: Dict[str, Any], body: CommandReque
     # The tick fires when every connected player (already in the room) has sent a command, or when
     # the deadline (the typing window) runs out, whichever comes first.
     if all(m["member_id"] in entry["mp_pending"] for m in connected):
+        # Everybody has moved: the others see it now, even if a tick still holds the lock.
+        _ws_broadcast(session_id, {"type": "moving"})
         state = await _mp_tick(session_id, member["member_id"], use_mock, seq=int(entry.get("mp_seq", 0)))
         if state is not None:
             earlier = _mp_inbox.get(session_id, {}).pop(member["member_id"], [])
@@ -2960,6 +3057,16 @@ async def join_session(
             raise HTTPException(status_code=404, detail="That game is not running anymore. Ask for a new link.")
         if entry.get("run_ended"):
             raise HTTPException(status_code=409, detail="That run has ended. Ask for a new link.")
+        back = _mp_reclaimable(session_id, entry, body)
+        if back is not None:
+            # The same player again (their earlier seat, or a seat under their name whose client is
+            # gone): they get it back with its body, no join note.
+            _client_seen.setdefault(session_id, {})[back["member_id"]] = time.monotonic()
+            entry["last_activity"] = time.time()
+            state = await _mp_member_state(session_id, entry, back)
+            _ws_push(session_id, skip=back["member_id"])
+            return {"session_id": session_id, "member_id": back["member_id"], "name": back["name"],
+                    "body": back["body"], "state": state.model_dump(), "rejoined": True}
         _mp_prune(session_id, entry)  # a player who left frees their slot
         session = entry["orchestrator"].session
         try:

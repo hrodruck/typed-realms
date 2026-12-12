@@ -98,7 +98,7 @@ CHAIN_TICK_INSTRUCTION = (
     "This turn is one tick, and a tick is exactly one action. Resolve only the FIRST atomic action "
     "in the Command (one Move or one Interact, as the Rules define them), whatever the Rules say "
     "about several actions per turn; never add a tip about unused actions. When that action needs the player somewhere else first, such as next to an object, the first action is a Move toward it, and the original action goes under ### Next Actions. Every other creature "
-    "or mob takes at most one action during the tick. Under ### Next Actions put everything the Command still asks for after this tick, every remaining step in order, not just the next step. Leave it empty only when the Command is fully done. Leaving the room does not end them.\n\n"
+    "or mob takes at most one action during the tick. Under ### Next Actions put everything the Command still asks for after this tick, every remaining step in order, not just the next step. Never list again a step this tick already did or tried; a repeat with no set count, such as “repeatedly”, is done after one try. Leave it empty only when the Command is fully done. Leaving the room does not end them.\n\n"
 )
 
 NEXT_ACTIONS_SECTION = """### Next Actions
