@@ -878,9 +878,10 @@ func _draw_tile_selection() -> void:
 	_selection_overlay.draw_rect(r.grow(-1.5), Color(1, 0.84, 0.35), false, 3.0)
 
 
-## Left click on the play grid: select (pin) the tile; clicking it again unpins it. If the
-## command box had focus, also type the tile's position at the caret, in the engine's own
-## 0-based "row 0 = top, col 0 = left" convention.
+## Left click on the play grid: select (pin) the tile; clicking it again unpins it. Selecting also
+## types the tile's position into the command box, in the engine's own 0-based "row 0 = top,
+## col 0 = left" convention: at the caret when the box had focus, else after the text already
+## there (or where a keyboard pick wrote its coordinate). The box takes focus either way.
 func _on_grid_gui_input(event: InputEvent) -> void:
 	if not (event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT):
 		return
@@ -891,11 +892,26 @@ func _on_grid_gui_input(event: InputEvent) -> void:
 		_clear_tile_selection()
 	else:
 		_select_tile(cell)
-		if _input_focused_at_press and input_buffer.editable:
+		if input_buffer.editable:
+			if not _input_focused_at_press:
+				_place_caret_for_click_insert()
 			_insert_tile_reference(cell)
+			input_buffer.grab_focus.call_deferred()
 	if _input_focused_at_press:
 		input_buffer.grab_focus.call_deferred()
 	grid_panel.accept_event()
+
+
+## The box was not focused when the tile was clicked: write after the text already there, or,
+## after a keyboard pick, in place of the coordinate that pick wrote.
+func _place_caret_for_click_insert() -> void:
+	if _kb_pick and _kb_len > 0:
+		var text := input_buffer.text
+		input_buffer.text = text.substr(0, _kb_start) + text.substr(_kb_start + _kb_len)
+		_kb_len = 0
+		_set_caret_flat(_kb_start)
+		return
+	_set_caret_flat(input_buffer.text.length())
 
 
 func _insert_tile_reference(cell: Vector2i) -> void:

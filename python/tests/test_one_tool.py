@@ -15,19 +15,19 @@ ROOMS = (
 )
 
 TYPING_WINDOW = (
-    "The next tick gives the player 30 seconds to type, or 60 seconds when any player is in immediate danger. "
-    "The player is in immediate danger whenever a hostile creature is alive and close enough to harm them, "
+    "The next tick gives the players 30 seconds to type, or 60 seconds when any player is in immediate danger. "
+    "A player is in immediate danger whenever a hostile creature is alive and close enough to harm them, "
     "or harm to them is marked or under way, even if they are not standing where the harm is shown and even "
     "if they are protected from it for now. Write that many seconds under ### Reaction Window."
 )
 
 EXIT_TYPING_WINDOW = (
-    "The next tick gives the player 60 seconds to type. Write that many seconds under ### Reaction Window."
+    "The next tick gives the players 60 seconds to type. Write that many seconds under ### Reaction Window."
 )
 
 MEDUSA_TYPING_WINDOW = (
     TYPING_WINDOW
-    + " Only on the player's very first arrival here, write 120 seconds. "
+    + " Only on the players' very first arrival here, write 120 seconds. "
     "Returning after leaving is never a first arrival, so use the normal window."
 )
 
@@ -75,6 +75,18 @@ def test_typing_window_and_bold_sentence_match_in_every_room():
         assert "sends the player into the Medusa room" not in rules["TypingWindow"]
         assert BOLD in rules["TextStyle"]
         assert "do not use **." not in rules["TextStyle"]
+
+
+def test_loss_and_summon_rules_are_per_player_in_every_room():
+    for name in ROOMS:
+        rules = _behaviors(name)
+        assert rules["LossCondition"] == ("When every player's body is at 0 health, set HasEnded true, HasLost true. "
+                                          "A player at 0 health is down and can't act until revived.")
+        assert rules["SummonRule"].startswith("Each player may have one summoned object at a time, always tagged "
+                                              "'(summoned by <player>)' wherever it is, carried or not; summoning a new one "
+                                              "makes that player's previous one vanish wherever it is.")
+        raw = (LEVELS / f"{name}.json").read_text(encoding="utf-8")
+        assert "SummonedItem" not in raw and "Summoned item" not in raw
 
 
 def test_medusa_gaze_and_danger_marks():

@@ -781,6 +781,26 @@ async def test_host_leaving_passes_the_role_and_the_session_stays_shared():
 
 
 @pytest.mark.asyncio
+async def test_commands_sent_while_a_tick_plays_wait_for_the_next_deadline_not_for_a_merge_timer():
+    async with _client() as client:
+        sid, host = await _started(client)
+        guest, _ = await _joined(client, sid)
+        _give_body(sid, "Bo")
+        entry = main_module._sessions[sid]
+        key = main_module._clock_key(sid)[0]
+        v = _version(sid)
+        deadline = main_module._mp_deadlines.get(key)
+        entry["mp_playing"] = True  # a tick is loading
+        await _cmd(client, sid, host, "look")
+        state = await _cmd(client, sid, guest, "look")  # everybody has a command, but the tick is still playing
+        assert state["queued"] and _version(sid) == v
+        assert main_module._mp_deadlines.get(key) == deadline  # no new fixed timer was armed
+        entry["mp_playing"] = False
+        await _cmd(client, sid, guest, "look again")  # a command after loading finds everyone ready
+        assert _version(sid) == v + 1
+
+
+@pytest.mark.asyncio
 async def test_join_hands_over_the_single_player_deadline():
     import time
     async with _client() as client:
