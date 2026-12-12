@@ -187,8 +187,8 @@ func _on_session_resumed() -> void:
 func _on_reconnecting(active: bool) -> void:
 	if active:
 		status_label.text = "Reconnecting to the server..."
-	elif _backend.has_method("is_turn_busy") and _backend.is_turn_busy():
-		status_label.text = "Processing your turn..."
+	else:
+		_render_status_line()
 
 
 func _setup_intro_screen() -> void:
@@ -242,8 +242,8 @@ func _check_level_sanity(grid: Array, objects: Dictionary) -> void:
 	var looks_bad := false
 	if grid.is_empty():
 		looks_bad = true
-	elif objects.is_empty() or not objects.has("PlayerBody"):
-		# PlayerBody is the main playable object; its absence usually means a broken edit
+	elif objects.is_empty() or not MP.has_player_body(objects):
+		# A player's body (ControlledBy) is the main playable object; its absence usually means a broken edit
 		looks_bad = true
 
 	if looks_bad and status_label:
@@ -593,9 +593,10 @@ func _submit_command() -> void:
 		return
 	var cmd = input_buffer.text.strip_edges()
 	if cmd.is_empty():
-		if not _chain_pending_text.is_empty():
+		if not _chain_pending_text.is_empty() and not _multiplayer:
 			_continue_chain_now()  # empty Enter: play the next tick now
 			return
+		# Multiplayer: the server plays the ticks, so empty Enter sends the box's suggestion ("wait" too).
 		# Empty Enter sends what the box suggests (not the opening instruction).
 		cmd = MP.empty_enter_command(input_buffer.placeholder_text, FIRST_TICK_PLACEHOLDER)
 		if cmd.is_empty():
@@ -690,11 +691,10 @@ func _on_error(message: String) -> void:
 
 func _on_thinking_changed(is_thinking: bool) -> void:
 	if is_thinking:
-		_narration_streamed = false
-		_start_status_pulse("Processing your turn...")
-		status_label.text = "Processing your turn..."
+		_narration_streamed = false  # (a) "The world is moving..." on the one status line
 	else:
 		_stop_status_pulse()
+	_render_status_line()
 
 
 func _start_status_pulse(message: String) -> void:
@@ -1151,8 +1151,18 @@ func _chain_wait(token: int, pending: String, deadline_ms: int) -> void:
 
 ## Live-clock countdown, fully above the prompt box. 18px keeps the sentence on two lines.
 func _show_live_countdown(text: String) -> void:
+	_status_wanted = text
+	_render_status_line()
+
+
+## The one status line above the prompt: "The world is moving..." while this client's tick is in
+## flight, otherwise the countdown (or the waiting line) last asked for.
+var _status_wanted := ""
+func _render_status_line() -> void:
 	if live_countdown_label == null:
 		return
+	var busy: bool = _backend != null and _backend.has_method("is_turn_busy") and _backend.is_turn_busy()
+	var text := MP.WORLD_MOVING_TEXT if busy and not _current_state.is_empty() else _status_wanted
 	_place_live_countdown()
 	live_countdown_label.text = text
 	live_countdown_label.visible = not text.is_empty()
@@ -1620,7 +1630,7 @@ func _handle_pick_key(event: InputEventKey) -> bool:
 	var delta := Hotkeys.arrow_delta(k)
 	if delta != Vector2i.ZERO and plain:
 		var current := _hotkey_target
-		var target := Hotkeys.next_target(current, Hotkeys.find_player(_current_state.get("grid", [])), delta, _grid_dims())
+		var target := Hotkeys.next_target(current, Hotkeys.find_player(_current_state.get("grid", []), _my_body_key()), delta, _grid_dims())
 		if target.x >= 0:
 			_write_kb_coordinate(target)
 		return true
@@ -1690,7 +1700,7 @@ func _handle_hotkey(event: InputEventKey) -> bool:
 			current = Vector2i(-1, -1)
 		if current.x < 0:
 			current = Hotkeys.parse_coordinate(bar)
-		var target := Hotkeys.next_target(current, Hotkeys.find_player(_current_state.get("grid", [])), delta, _grid_dims())
+		var target := Hotkeys.next_target(current, Hotkeys.find_player(_current_state.get("grid", []), _my_body_key()), delta, _grid_dims())
 		if target.x < 0:
 			return false
 		input_buffer.text = Hotkeys.coordinate_text(target)
@@ -1944,7 +1954,24 @@ func _on_join_confirmed() -> void:
 	_backend.join_session(sid, _mp_my_name)
 
 
+var _mp_chain_running := false
+
+
+## This player's body: the server tracks it by ControlledBy; older levels use PlayerBody.
+func _my_body_key() -> String:
+	var you = _current_state.get("you", null)
+	if you is Dictionary and str(you.get("body", "")) != "":
+		return str(you.get("body"))
+	var objects = _current_state.get("objects", {})
+	if objects is Dictionary and _mp_my_name != "":
+		var found := MP.body_for(objects, _mp_my_name)
+		if found != "":
+			return found
+	return "PlayerBody"
+
+
 func _mp_reset_local() -> void:
+	_mp_chain_running = false
 	_mp_deadline_ms = 0
 	_mp_joining = false
 	_multiplayer = false
@@ -2005,7 +2032,9 @@ func _mp_countdown_tick() -> void:
 			_mp_countdown_shown = false
 		return
 	var remaining := MP.remaining_to_deadline(_mp_deadline_ms, _mp_clock_offset, _wall_ms())
-	var text := MP.countdown_text(remaining, _mp_joining)
+	# Deadline reached, or none armed while the chain runs: the server is playing the tick.
+	var moving := remaining == 0 or (remaining < 0 and _mp_chain_running)
+	var text := MP.status_text(remaining, moving, MP.waiting_names(_mp_last, _mp_my_name), _mp_joining)
 	_show_live_countdown(text)
 	_mp_countdown_shown = text != ""
 
@@ -2046,7 +2075,15 @@ func _mp_observe(state: Dictionary) -> Array[String]:
 	if you is Dictionary and str(you.get("name", "")) != "":
 		_mp_my_name = str(you.get("name"))
 	var notes: Array[String] = MP.notices(_mp_last, state, _mp_my_name, _mp_seen_edit_version)
+	var was_multiplayer := _multiplayer
 	_multiplayer = MP.is_multiplayer(state)
+	if _multiplayer and not was_multiplayer:
+		# The server clock takes over: drop the single-player chain countdown, so empty Enter and
+		# the status line follow the shared clock only.
+		_chain_token += 1
+		_chain_pending_text = ""
+		_chain_paused = false
+	_mp_chain_running = str(state.get("pending_actions", "")) != ""
 	_mp_sync_clock(state)
 	_mp_joining = MP.is_joining(state)
 	var edit = state.get("last_edit", null)

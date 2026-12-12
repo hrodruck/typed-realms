@@ -219,6 +219,8 @@ Return a **valid JSON object** (not markdown, not bullet points). Example format
 }}
 Each entry must have: z_index (higher = on top), in_grid (bool), state (current condition), and sprite_description (visual only — UPDATE if appearance changed!). State should be concise: what matters for play. Sprite description shows only the lasting visible look, never wounds, blood, injuries, death or corpses (a defeated creature looks knocked out); keep health, wounds and death in state. It shows only that object and what it holds or wears, never nearby objects or surroundings; a pose like 'crouched low' is fine. Description should NOT mention any game term like "hp". Use exact object name as key.
 Only include objects that changed or need to be updated. Remember to update inventory when needed.
+To remove an object entirely (it no longer exists), give it the value null, e.g. "Goblin_3": null; it then leaves every Grid cell too.
+An object is a player's body when its state says ControlledBy that player.
 
 ### Grid Delta
 [JSON object with ONLY the cells whose content changed this turn. Use string keys in "row,col" format (0-based, e.g. "3,5" for row 3, column 5). Value is the new cell string using object names (e.g. "Floor;PlayerBody" or "Wall;Goblin_3"). 

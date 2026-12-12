@@ -202,11 +202,13 @@ func create_and_start_session(starting_level: String = "") -> void:
 	_run_ended = false
 	DebugLog.clear()  # the debug log is per run
 	_resume_pending_id = ""  # the player chose a new run; ignore a resume still in flight
-	# A new adventure replaces the saved run.
-	var old_id := saved_session_id()
+	# A new adventure replaces the saved run. A guest in a shared session leaves it (the others
+	# get the normal leave note) and starts their own session.
+	var old_id := session_id if not session_id.is_empty() else saved_session_id()
 	if not old_id.is_empty():
 		_close_on_server(old_id)
 		save_session_id("")
+	session_id = ""
 	member_id = ""
 	_pending_starting_level = starting_level.strip_edges()
 	save_session_realm(_pending_starting_level)

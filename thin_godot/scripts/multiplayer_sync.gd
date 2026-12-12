@@ -65,10 +65,7 @@ static func notices(previous: Dictionary, current: Dictionary, my_name: String, 
 		var by := str(edit.get("by", ""))
 		if int(edit.get("edit_version", 0)) > seen_edit_version and by != "" and by != my_name:
 			out.append("Scene edited by %s: %s" % [by, str(edit.get("summary", ""))])
-	var waiting := waiting_text(current, my_name)
-	if waiting != "":
-		out.append(waiting)
-	return out
+	return out  # "Waiting for …" lives in the one status line (status_text)
 
 
 ## Milliseconds from when the server made this state to its next tick; -1 when none is armed.
@@ -120,6 +117,68 @@ static func countdown_text(remaining: int, joining: bool) -> String:
 	if joining:
 		parts.append("Joining... you'll appear on the next tick")
 	return " — ".join(parts)
+
+
+const WORLD_MOVING_TEXT := "The world is moving..."
+
+
+## The object whose state says ControlledBy <name> ("" when none). Pure, for tests.
+static func body_for(objects: Dictionary, name: String) -> String:
+	var want := name.strip_edges().to_lower()
+	if want == "":
+		return ""
+	for key in objects:
+		var obj = objects[key]
+		if not (obj is Dictionary):
+			continue
+		var state := str(obj.get("state", ""))
+		var at := state.findn("ControlledBy")
+		if at < 0:
+			continue
+		var rest := state.substr(at + "ControlledBy".length()).strip_edges()
+		if not rest.begins_with(":"):
+			continue
+		var who := rest.substr(1).split(";")[0].split(",")[0].split("(")[0].strip_edges().trim_suffix(".")
+		if who.to_lower() == want:
+			return str(key)
+	return ""
+
+
+## Whether any object is a player's body (ControlledBy, or PlayerBody in older levels).
+static func has_player_body(objects: Dictionary) -> bool:
+	if objects.has("PlayerBody"):
+		return true
+	for key in objects:
+		var obj = objects[key]
+		if obj is Dictionary and str(obj.get("state", "")).findn("ControlledBy") >= 0:
+			return true
+	return false
+
+
+## The names this player waits for: they sent a move, the others have not (empty otherwise).
+static func waiting_names(state: Dictionary, my_name: String) -> PackedStringArray:
+	var others := PackedStringArray()
+	var pending = state.get("pending", [])
+	if not (pending is Array) or my_name == "" or not (pending as Array).has(my_name):
+		return others
+	for m in state.get("members", []):
+		var n := str(m.get("name", ""))
+		if n != my_name and not (pending as Array).has(n):
+			others.append(n)
+	return others
+
+
+## The one status line, exactly one state at a time: the world is moving (a tick in flight), the
+## countdown asking for this player's move, or waiting on the others with the countdown.
+static func status_text(remaining: int, moving: bool, waiting: PackedStringArray, joining: bool) -> String:
+	if moving:
+		return WORLD_MOVING_TEXT
+	if remaining < 0:
+		return "Joining... you'll appear on the next tick" if joining else ""
+	var secs := maxi(ceili(remaining / 1000.0), 1)
+	if not waiting.is_empty():
+		return "Waiting for %s to move. The world moves in %ds." % [" and ".join(waiting), secs]
+	return countdown_text(remaining, joining)
 
 
 ## "Waiting for <names>…" while this player's command waits for the others ("" otherwise).
