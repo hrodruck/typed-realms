@@ -89,6 +89,15 @@ func _initialize() -> void:
 	_check(MP.waiting_names(st, "Ana") == PackedStringArray(["Bo"]) and MP.waiting_names(st, "Bo").is_empty(), "who is waited for")
 	_check(MP.notices(st, st, "Ana", 0).is_empty(), "waiting is not a separate notice")
 
+	_check(MP.status_text(-1, false, none, false, true) == "The world is still. Send your move.", "at rest: no countdown")
+	_check(MP.status_text(-1, true, none, false, true) == "The world is moving...", "a tick in flight wins over rest")
+	var HC := load("res://scripts/http_client.gd")
+	_check(HC.socket_url("https://prompt-warrior-dev.onrender.com", "abc") == "wss://prompt-warrior-dev.onrender.com/sessions/abc/ws", "socket url from the backend url")
+	_check(HC.socket_url("http://127.0.0.1:8000/", "abc") == "ws://127.0.0.1:8000/sessions/abc/ws", "local socket url")
+	var GRd := load("res://scripts/grid_renderer.gd")
+	_check(GRd.fallback_color("Hero", {"state": "x; ControlledBy: Ana"}) == GRd.fallback_color("PlayerBody"), "player colour from ControlledBy")
+	_check(GRd.fallback_color("PlayerBody", {"state": "rat"}) != GRd.fallback_color("PlayerBody"), "the name alone is not a player")
+
 	# Bodies are found by ControlledBy
 	var objs := {"PlayerBody": {"state": "warrior; ControlledBy: Ana"}, "Bo": {"state": "warrior; ControlledBy: Bo"}, "Rat": {"state": "rat"}}
 	_check(MP.body_for(objs, "ana") == "PlayerBody" and MP.body_for(objs, "Bo") == "Bo" and MP.body_for(objs, "Cy") == "", "body by ControlledBy")

@@ -9,6 +9,7 @@ This is the heart of Phase 2. It manages:
 """
 
 import copy
+import time
 from typing import Any, Dict, List, Optional
 
 from ..levels import LevelRepository
@@ -20,6 +21,20 @@ from ..prompts import build_turn_prompt_v2
 from ..prompts.prompt_builder import build_arrival_prompt
 from .tick_chain import recompute_enabled
 
+
+
+ROOM_GAP_NOTE_SEC = 30.0
+
+
+def room_gap_note(seconds: float) -> str:
+    """The catch-up note for a room no player was in (it did not tick meanwhile)."""
+    if seconds < 90:
+        span = f"about {int(round(seconds))} seconds"
+    elif seconds < 5400:
+        span = f"about {int(round(seconds / 60))} minutes"
+    else:
+        span = f"about {seconds / 3600:.1f} hours"
+    return f"No player was in this room for {span}. Let that much world time pass here first, where it matters."
 
 class GameSession:
     """Represents one active game run/session."""
@@ -237,6 +252,7 @@ class GameSession:
         if not self.current_level_name:
             return
         self._saved_room_states[self.current_level_name] = {
+            "left_at": time.time(),  # the room is frozen while no player is in it
             "objects": copy.deepcopy(self.current_objects),
             "grid": copy.deepcopy(self.current_grid),
             "behaviors": copy.deepcopy(self.current_behaviors),
@@ -282,6 +298,10 @@ class GameSession:
         else:
             self._set_prompt_program(self._resolve_level_template(level_name))
         self.current_level_name = level_name
+        gap = time.time() - float(saved.get("left_at") or time.time())
+        if gap >= ROOM_GAP_NOTE_SEC:
+            # Catch-up: the first tick back in the room lets the time that passed take effect.
+            self.prompt_notes.append(room_gap_note(gap))
         print(f"GameSession: Restored previous state for returning to '{level_name}'")
         return True
 
@@ -432,13 +452,24 @@ class GameSession:
             prompt = build_turn_prompt_pac(level_data, player_input, chain=chain)
         else:
             prompt = build_turn_prompt_v2(level_data, player_input, chain=chain)
-        if self.multiplayer_section:
-            prompt += "\n\n" + self.multiplayer_section + "\n"
-        for note in self.prompt_notes:
-            prompt += "\n\n" + note + "\n"
-        if self.designer_note:
-            prompt += "\n\n" + self.designer_note + "\n"
-        return prompt
+        return self._order_for_cache(prompt)
+
+    def _order_for_cache(self, prompt: str) -> str:
+        """Stable parts first, for the provider's prefix cache: the multiplayer rules and the designer
+        note go before Data (they change rarely); the notes go after the grid, just before the
+        Command; RandomData stays last."""
+        stable = "".join("\n" + part + "\n" for part in (self.multiplayer_section, self.designer_note) if part)
+        notes = "".join(note + "\n" for note in self.prompt_notes if note)
+        data_at = prompt.find("\nData:\n")
+        command_at = prompt.find("\n- Command: ")
+        if data_at < 0 or command_at < data_at:
+            # Unknown layout (e.g. another builder): append as before.
+            return prompt + "".join("\n\n" + p + "\n" for p in
+                                    [self.multiplayer_section, *self.prompt_notes, self.designer_note] if p)
+        head, data, tail = prompt[:data_at], prompt[data_at:command_at], prompt[command_at:]
+        if notes:
+            data += "\n- Notes:\n" + notes.rstrip("\n")
+        return head + ("\n" + stable if stable else "") + data + tail
 
     def _set_prompt_program(self, level_data: Optional[Dict[str, Any]]) -> None:
         """Store Glossary and RuleContracts. Missing keys clear them."""

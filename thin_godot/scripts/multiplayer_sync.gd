@@ -120,6 +120,7 @@ static func countdown_text(remaining: int, joining: bool) -> String:
 
 
 const WORLD_MOVING_TEXT := "The world is moving..."
+const WORLD_STILL_TEXT := "The world is still. Send your move."
 
 
 ## The object whose state says ControlledBy <name> ("" when none). Pure, for tests.
@@ -170,11 +171,13 @@ static func waiting_names(state: Dictionary, my_name: String) -> PackedStringArr
 
 ## The one status line, exactly one state at a time: the world is moving (a tick in flight), the
 ## countdown asking for this player's move, or waiting on the others with the countdown.
-static func status_text(remaining: int, moving: bool, waiting: PackedStringArray, joining: bool) -> String:
+static func status_text(remaining: int, moving: bool, waiting: PackedStringArray, joining: bool, at_rest: bool = false) -> String:
 	if moving:
 		return WORLD_MOVING_TEXT
 	if remaining < 0:
-		return "Joining... you'll appear on the next tick" if joining else ""
+		if joining:
+			return "Joining... you'll appear on the next tick"
+		return WORLD_STILL_TEXT if at_rest else ""
 	var secs := maxi(ceili(remaining / 1000.0), 1)
 	if not waiting.is_empty():
 		return "Waiting for %s to move. The world moves in %ds." % [" and ".join(waiting), secs]

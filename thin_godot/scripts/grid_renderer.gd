@@ -249,11 +249,14 @@ static func fill_image(img: Image, size: int) -> Image:
 
 
 ## Placeholder color for an object whose sprite is not loaded yet. Shared with the editor's grid.
-static func fallback_color(name: String) -> Color:
+static func fallback_color(name: String, obj: Variant = null) -> Color:
 	var color := Color(0.4, 0.6, 0.9)
+	var is_player := obj is Dictionary and str(obj.get("state", "")).findn("ControlledBy") >= 0
+	if obj == null:
+		is_player = "PlayerBody" in name  # no object data (editor palette): older levels' name
 	if "Wall" in name:
 		color = Color(0.25, 0.25, 0.28)
-	elif "PlayerBody" in name:
+	elif is_player:
 		color = Color(1.0, 0.85, 0.2)
 	elif "Floor" in name:
 		color = Color(0.82, 0.78, 0.70)
@@ -291,7 +294,7 @@ func _draw_blank() -> void:
 
 
 func _draw_fallback_marker(img: Image, pos: Vector2i, name: String) -> void:
-	var color := fallback_color(name)
+	var color := fallback_color(name, _current_objects.get(name, {}))
 
 	var r := Rect2i(pos.x, pos.y, cell_size, cell_size)
 	for yy in range(r.position.y, r.position.y + r.size.y):

@@ -85,6 +85,7 @@ class ResponseParser:
                 sections["next_actions"] = self._clean_next_actions(body)
             elif lower.startswith("reaction window"):
                 sections["reaction_window_ms"] = self._clean_reaction_window(part)
+                sections["at_rest"], sections["next_event_ms"] = self._clean_rest(part)
             elif lower.startswith("reasoning") or lower.startswith("data interpretation"):
                 sections["raw_reasoning"] = part.split("\n", 1)[-1].strip() if "\n" in part else part
 
@@ -148,6 +149,16 @@ class ResponseParser:
     _REACTION_WINDOW_AS_MS_AT = 1000
 
     @staticmethod
+    def _clean_rest(part: str) -> tuple[bool, int | None]:
+        """("rest" | "rest N") in ### Reaction Window: the world is at rest, next event in N seconds."""
+        text = re.sub(r"^reaction window\b", "", part or "", count=1, flags=re.IGNORECASE).strip()
+        bare = text.strip("`").strip().strip('"').strip().lower()
+        if not bare.startswith("rest"):
+            return False, None
+        match = re.search(r"\d+", bare)
+        return True, (int(match.group()) * 1000 if match else None)
+
+    @staticmethod
     def _clean_reaction_window(part: str) -> int | None:
         """Milliseconds from ### Reaction Window, or None when the tick left it empty.
 
@@ -159,6 +170,8 @@ class ResponseParser:
         if not text:
             return None
         bare = text.strip("`").strip().strip('"').strip()
+        if bare.lower().startswith("rest"):
+            return None  # the world is at rest (see _clean_rest)
         if bare.lower().rstrip(".") in {"", "none", "empty", "nothing", "n/a", "-", "(empty)", "(none)", "default"}:
             return None
         match = re.search(r"\d+", bare)
