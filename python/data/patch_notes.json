@@ -5,6 +5,7 @@
 			"version": "0.5.4",
 			"date": "2026-12-07",
 			"items": [
+				"New prototype realm, Chant Prototype, listed last in the realm picker: no summoning; pick a class (the Daynight mage's domain includes thresholds) and cast by speaking a chant in the words of your class and naming the spell (the model counts the braids of words).",
 				"When every player already has a next action queued (like walking across an empty room), the typing window is now just 8 seconds.",
 				"Sprites are now generated with FLUX.2 klein 9B on Runware (faster, fewer refused images).",
 				"Debug screen in multiplayer: turns played by the other player or the timer now show up too, each call is labeled with its own turn, and the newest 60 turns are kept",
