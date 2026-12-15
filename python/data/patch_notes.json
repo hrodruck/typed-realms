@@ -5,7 +5,7 @@
 			"version": "0.5.4",
 			"date": "2026-12-07",
 			"items": [
-				"Chant Prototype: casting a spell is a ranged action. A spell rolls like any check plus half its chant's total, and a damaging spell's damage depends on how far the roll beats the difficulty.",
+				"Chant Prototype: casting a spell is a ranged action. A spell rolls like any check plus half its chant's total, and a damaging spell's damage depends on how far the roll beats the difficulty. That margin also sets how hard it is for other creatures to resist the spell's effects.",
 				"Chant Prototype: a chant also fizzles when it does not name things in the scene and tie them to the effect.",
 				"Chant Prototype: you start with a sword. Picking a class puts its two starter chants on hotkeys 1 and 2, and the story lists their names.",
 				"Combat: the middle damage bracket is now called Medium instead of Weapon.",
