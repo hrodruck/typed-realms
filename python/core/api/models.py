@@ -103,6 +103,8 @@ class RenderState(BaseModel):
     members: List[Dict[str, Any]] = Field(default_factory=list)
     pending: List[str] = Field(default_factory=list)
     you: Optional[Dict[str, Any]] = None
+    # This seat's nine hotkey slots (server-side, per session; see core.api.hotkeys).
+    hotkeys: List[str] = Field(default_factory=list)
     queued: bool = False
     waiting_for: List[str] = Field(default_factory=list)
     last_edit: Optional[Dict[str, Any]] = None
@@ -157,6 +159,9 @@ class LevelSnapshotResponse(BaseModel):
     EachVisit: Optional[Dict[str, Any]] = None
     # Art direction for sprites generated in this scene. Not part of the sprite cache key.
     SpriteStyle: Optional[str] = None
+    # Starter chants (class -> [{name, text}]) and a hotkey-slot override (see core.api.hotkeys).
+    StarterChants: Optional[Dict[str, Any]] = None
+    Hotkeys: Optional[List[str]] = None
     # Live edit: send base_id back with level/apply mode "live" (see core.api.live_edit).
     base_id: Optional[str] = None
     edit_version: Optional[int] = None
@@ -187,6 +192,9 @@ class LevelApplyRequest(BaseModel):
     EachVisit: Optional[Dict[str, Any]] = None
     # Art direction for sprites generated in this scene. Not part of the sprite cache key.
     SpriteStyle: Optional[str] = None
+    # Starter chants (class -> [{name, text}]) and a hotkey-slot override (see core.api.hotkeys).
+    StarterChants: Optional[Dict[str, Any]] = None
+    Hotkeys: Optional[List[str]] = None
     # "live": merge the edit into the running room (needs base_id from level-snapshot).
     # "replace": the old behavior, the edited level replaces the room.
     mode: Literal["replace", "live"] = "replace"

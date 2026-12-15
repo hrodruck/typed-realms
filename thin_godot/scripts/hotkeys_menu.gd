@@ -2,8 +2,10 @@ extends Control
 
 ## Small "Hotkeys" menu: edit the texts of number slots 1-9 (Save / Reset to defaults).
 ## The arrow keys are listed as fixed. Opened by the Hotkeys button on the play screen.
+## Save and Reset go to the server (the slots belong to this seat for this session).
 
-signal saved
+signal save_requested(values: Array)
+signal reset_requested
 
 var hotkeys  # Hotkeys logic/storage object (scripts/hotkeys.gd)
 var _fields: Array[LineEdit] = []
@@ -56,7 +58,7 @@ func _ready() -> void:
 	col.add_child(arrows)
 
 	var note := Label.new()
-	note.text = "Number keys 1-9 fill the prompt with the text below; press Enter to send it. They act while the prompt is empty, holds a target coordinate, or holds another slot's text. Empty slots are ignored."
+	note.text = "Number keys 1-9 fill the prompt with the text below; press Enter to send it. They act while the prompt is empty, holds a target coordinate, or holds another slot's text. Empty slots are ignored. They last for this game."
 	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	note.add_theme_font_size_override("font_size", 18)
 	col.add_child(note)
@@ -119,16 +121,14 @@ func _on_save() -> void:
 	var values: Array[String] = []
 	for f in _fields:
 		values.append(f.text.strip_edges())
-	hotkeys.slots = values
-	hotkeys.save_slots()
-	saved.emit()
+	hotkeys.slots = values  # at once, so the keys use the new texts before the server answers
+	save_requested.emit(values)
 	close_menu()
 
 
 func _on_reset() -> void:
 	if hotkeys == null:
 		return
-	hotkeys.reset_to_defaults()
-	hotkeys.save_slots()
+	hotkeys.reset_to_defaults()  # the server answers with the realm's defaults
 	_fill_fields()
-	saved.emit()
+	reset_requested.emit()

@@ -25,8 +25,6 @@ func _key(code: int, echo: bool = false) -> InputEventKey:
 
 func _initialize() -> void:
 	var hk = Hotkeys.new()
-	hk.desktop_path = "user://test_hotkeys.json"
-	hk.web_key = "pw_hotkeys_test"
 
 	_check(Hotkeys.coordinate_text(Vector2i(0, 9)) == "Row: 9, Column: 0", "coordinate matches tile click form")
 	_check(Hotkeys.parse_coordinate("Row: 3, Column: 5") == Vector2i(5, 3), "parse coordinate")
@@ -50,13 +48,14 @@ func _initialize() -> void:
 
 	_check(Hotkeys.find_player([["Moss", "Moss;PlayerBody"]]) == Vector2i(1, 0), "find player")
 
-	hk.slots[4] = "Wait"
-	hk.save_slots()
-	var again = Hotkeys.new()
-	again.desktop_path = hk.desktop_path
-	again.load_slots()
-	_check(again.slot_text(5) == "Wait", "slots persist")
-	DirAccess.remove_absolute(ProjectSettings.globalize_path(hk.desktop_path))
+	# The server's copy replaces the in-memory slots; anything but nine slots is ignored.
+	var served: Array = ["Stone Ward!", "Gale Push!", "a", "b", "c", "d", "", "", ""]
+	_check(hk.apply_server_slots(served) and hk.slot_text(1) == "Stone Ward!", "server slots applied")
+	_check(not hk.apply_server_slots([]) and hk.slot_text(2) == "Gale Push!", "a state without slots keeps them")
+	_check(not hk.apply_server_slots(null), "no slots field keeps them")
+	_check(not ("desktop_path" in hk) and not ("web_key" in hk), "no local hotkey storage")
+	hk.reset_to_defaults()
+	_check(hk.slot_text(1).is_empty() and hk.slot_text(3) == "Attack the nearest creature" and hk.slot_text(6) == "Look around", "new defaults")
 
 	# Play screen.
 	var main = load("res://scenes/main.tscn").instantiate()
@@ -80,12 +79,18 @@ func _initialize() -> void:
 	_check(main.input_buffer.text == "Row: 6, Column: 5", "Right moves target: " + main.input_buffer.text)
 	main._input(_key(KEY_RIGHT, true))
 	_check(main.input_buffer.text == "Row: 6, Column: 5", "echo ignored")
-	main._input(_key(KEY_2))
-	_check(main.input_buffer.text == "Dodge away from the nearest threat", "2 fills slot 2: " + main.input_buffer.text)
+	main._input(_key(KEY_4))
+	_check(main.input_buffer.text == "Dodge away from the nearest threat", "4 fills slot 4: " + main.input_buffer.text)
+	main._input(_key(KEY_3))
+	_check(main.input_buffer.text == "Attack the nearest creature", "3 swaps to slot 3: " + main.input_buffer.text)
 	main._input(_key(KEY_1))
-	_check(main.input_buffer.text == "Attack the nearest creature", "1 swaps to slot 1: " + main.input_buffer.text)
-	main._input(_key(KEY_5))
 	_check(main.input_buffer.text == "Attack the nearest creature", "empty slot ignored")
+	main._on_state_received({"grid": grid, "level_name": "hk", "objects": {}, "hotkeys": ["Soothe!", "", "", "", "", "", "", "", ""]})
+	_check(main.hotkeys.slot_text(1) == "Soothe!", "a state carries the seat's slots")
+	main.hotkeys.slots = Hotkeys.DEFAULT_SLOTS.duplicate()
+	main._current_state = {"grid": grid, "level_name": "hk", "objects": {}}
+	main._set_hotkey_target(Vector2i(5, 6))
+	main.input_buffer.text = "Attack the nearest creature"
 	main.input_buffer.text = "hello"
 	_check(not main._handle_hotkey(_key(KEY_3)), "digit on typed text is not a hotkey")
 	_check(not main._handle_hotkey(_key(KEY_LEFT)), "arrow on typed text is not a hotkey")

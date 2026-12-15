@@ -55,6 +55,8 @@ signal world_moving()
 signal narration_pushed(text: String)
 signal session_gone(message: String)
 signal member_name_saved(name: String)
+## The server's copy of this seat's nine hotkey slots, after save_hotkeys.
+signal hotkeys_saved(slots: Array)
 
 const LevelData := preload("res://scripts/level_data.gd")
 const DebugLog := preload("res://scripts/debug_log.gd")
@@ -1089,6 +1091,19 @@ func set_member_name(player_name: String) -> void:
 				if json is Dictionary and json.has("detail"):
 					detail = str(json["detail"])
 				error_occurred.emit(detail))
+
+
+## Saves this seat's hotkey slots on the server (or resets them to the realm's defaults).
+func save_hotkeys(slots: Array, reset: bool = false) -> void:
+	if session_id.is_empty():
+		return
+	_one_shot_request("/sessions/%s/hotkeys" % session_id, HTTPClient.METHOD_POST, {"slots": slots, "reset": reset}, TOOLS_TIMEOUT_SEC,
+		func(result: int, code: int, text: String) -> void:
+			var json = JSON.parse_string(text)
+			if result == HTTPRequest.RESULT_SUCCESS and code == 200 and json is Dictionary and json.get("hotkeys") is Array:
+				hotkeys_saved.emit(json["hotkeys"])
+			else:
+				error_occurred.emit("Could not save the hotkeys."))
 
 
 ## Playing together: reads /state on its own channel. Answers with poll_received, or
