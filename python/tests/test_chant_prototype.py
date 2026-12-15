@@ -50,3 +50,15 @@ def test_the_class_is_stored_in_the_body_state_and_starts_unset():
 def test_every_chant_room_starts_with_a_sword():
     for name in ROOMS:
         assert _load(name)["Objects"]["Inventory"]["state"] == '["sword"]'
+
+
+def test_chants_need_true_metaphors_and_the_effect_comes_from_the_chant():
+    first = _load(ROOMS[0])
+    for name in ROOMS:
+        level = _load(name)
+        assert "StarterChants" not in level
+        b = level["Behaviors"]
+        assert "A metaphor must fit the scene's real properties; a false one breaks its braid." in b["Fizzle"]
+        assert "it only labels the effect, which is only what the chant's metaphors imply." in b["Chant"]
+        assert "does what its name says" not in b["Chant"]
+        assert b["ClassPick"] == first["Behaviors"]["ClassPick"] and "memorized" not in b["ClassPick"]
