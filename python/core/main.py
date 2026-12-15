@@ -70,6 +70,7 @@ from .api.behaviors_validation import BehaviorsValidationError, validate_behavio
 from .api.level_validation import LevelStructureError, validate_level_structure
 from .api.level_sync import level_record, register_library_levels
 from .api import multiplayer as mp
+from .api import hotkeys as hk
 from .engine.session import ROOM_GAP_NOTE_SEC, is_room_gap_note, room_gap_note
 from .api.live_edit import compute_live_patch, designer_note as live_designer_note, remember_base as remember_live_base
 from .api.patch_notes import load_patch_notes
@@ -796,6 +797,7 @@ async def start_session(
     entry["live_edit_bases"] = {}
     _apply_run_result(entry, result)
     _mp_claim_bodies(entry)  # the level's body is ControlledBy the host
+    hk.reset_session(entry, mp.ensure_members(entry), orchestrator.session.current_level_template())
 
     # Bind reused sprites to the description that was actually drawn, then render.
     await _adopt_sprite_descriptions(orchestrator)
@@ -2168,6 +2170,24 @@ def _mp_claim_bodies(entry: Dict[str, Any]) -> None:
         m["body"] = candidate
 
 
+def _hotkeys_after_tick(entry: Dict[str, Any]) -> None:
+    """Starter chants: a seat whose body first shows 'Class: <name>' for one of the realm's
+    StarterChants classes gets those two chant texts in hotkey slots 1 and 2. The state stamped
+    after the tick (response and pushes) carries the new slots."""
+    session = entry["orchestrator"].session
+    objects = session.current_objects or {}
+    level = session.current_level_template()
+    if not isinstance(level, dict) or not level.get("StarterChants"):
+        return
+    for m in mp.ensure_members(entry):
+        body = m.get("body", "")
+        if body not in objects:
+            body = mp.find_body(objects, m.get("name", ""))
+        obj = objects.get(body) if body else None
+        if isinstance(obj, dict):
+            hk.apply_starter_chants(m, entry, obj.get("state", ""), level)
+
+
 def _after_tick_notes(entry: Dict[str, Any]) -> None:
     """After each tick: track bodies by ControlledBy, and re-issue every note whose change has not
     happened yet (capped). A body nobody controls any more gets a remove note (shared sessions)."""
@@ -2176,6 +2196,7 @@ def _after_tick_notes(entry: Dict[str, Any]) -> None:
     if mp.is_multiplayer(entry):
         _mp_adopt_renames(entry)
     _mp_claim_bodies(entry)
+    _hotkeys_after_tick(entry)
     keep = []
     for note in entry.get("open_notes") or []:
         if _note_done(note, objects):
@@ -2259,6 +2280,9 @@ def _stamp_versions(state: RenderState, entry: Dict[str, Any],
     deadline = _mp_deadlines.get(_clock_key(session_id)[0]) if session_id else None
     state.server_time_ms = int(time.time() * 1000)
     state.tick_deadline_ms = int(deadline * 1000) if (deadline and _mp_armed(session_id)) else 0
+    seat = member if member is not None else (members[0] if len(members) == 1 else None)
+    if seat is not None:
+        state.hotkeys = list(hk.slots_for(seat, entry))
     if member is not None:
         state.you = {"name": member.get("name", ""), "body": member.get("body", ""),
                      "host": bool(member.get("host")),
@@ -2502,6 +2526,11 @@ class JoinRequest(BaseModel):
 
 class NameRequest(BaseModel):
     name: str = Field(default="", max_length=60)
+
+
+class HotkeysRequest(BaseModel):
+    slots: List[str] = Field(default_factory=list, max_length=hk.SLOT_COUNT)
+    reset: bool = False  # back to the realm's defaults
 
 
 def _member_or_403(entry: Dict[str, Any], member_id: str | None) -> Dict[str, Any]:
@@ -3120,6 +3149,28 @@ async def join_session(
     _ws_push(session_id, skip=member["member_id"])
     return {"session_id": session_id, "member_id": member["member_id"], "name": member["name"],
             "body": member["body"], "state": state.model_dump()}
+
+
+@app.post("/sessions/{session_id}/hotkeys")
+async def set_hotkeys(
+    session_id: str,
+    body: HotkeysRequest,
+    x_game_token: str | None = None,
+    x_game_token_header: str | None = Header(default=None, alias="X-Game-Token"),
+    x_member_id: str | None = Header(default=None, alias="X-Member-Id"),
+) -> dict:
+    """Save the requesting seat's nine hotkey slots (or reset them). Kept for this session only."""
+    _require_game_token(x_game_token, x_game_token_header)
+    entry = _find_session(session_id)
+    if entry is None:
+        raise HTTPException(status_code=404, detail="Unknown session_id")
+    member = _member_or_403(entry, x_member_id)
+    if body.reset:
+        defaults = entry.get("hotkey_defaults")
+        member["hotkeys"] = hk.normalize(defaults) if isinstance(defaults, list) else list(hk.DEFAULT_SLOTS)
+    else:
+        member["hotkeys"] = hk.normalize(body.slots)
+    return {"hotkeys": list(member["hotkeys"])}
 
 
 @app.post("/sessions/{session_id}/name")

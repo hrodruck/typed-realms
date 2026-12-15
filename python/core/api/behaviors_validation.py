@@ -6,7 +6,7 @@ import json
 import re
 from typing import Dict, Mapping
 
-MAX_RULE_COUNT = 40
+MAX_RULE_COUNT = 50
 KEY_MAX_LEN = 64
 VALUE_MAX_LEN = 4000
 MAX_PAYLOAD_BYTES = 32 * 1024

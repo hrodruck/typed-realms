@@ -4,18 +4,19 @@ extends RefCounted
 ##   - Arrow keys move a target tile; the prompt bar shows only its coordinate, in the same
 ##     "Row: r, Column: c" form a tile click types (0-based, row 0 = top, col 0 = left).
 ##   - Number keys 1-9 fill the prompt bar with a saved slot text; Enter sends it as usual.
-## Slots live in the client (user:// on desktop, localStorage on the web) and persist.
+## Slots live on the server, per seat and per session; this is only an in-memory copy so key
+## presses stay instant. Edits go back to the server (http_client.save_hotkeys).
 
 const SLOT_COUNT := 9
+## Same defaults as the server (core/api/hotkeys.py), used until the server's copy arrives.
 const DEFAULT_SLOTS: Array[String] = [
+	"", "",
 	"Attack the nearest creature",
 	"Dodge away from the nearest threat",
 	"Hide in the nearest cover",
 	"Look around",
-	"", "", "", "", "",
+	"", "", "",
 ]
-const DESKTOP_PATH := "user://hotkeys.json"
-const WEB_KEY := "pw_hotkeys"
 
 const ARROW_DELTAS := {
 	KEY_UP: Vector2i(0, -1),
@@ -24,9 +25,6 @@ const ARROW_DELTAS := {
 	KEY_RIGHT: Vector2i(1, 0),
 }
 
-## Tests point storage elsewhere (a scratch file / a unique localStorage key).
-var desktop_path := DESKTOP_PATH
-var web_key := WEB_KEY
 var slots: Array[String] = DEFAULT_SLOTS.duplicate()
 
 
@@ -123,29 +121,10 @@ static func normalize(values: Variant) -> Array[String]:
 	return out
 
 
-func load_slots() -> void:
-	var raw := ""
-	if OS.has_feature("web"):
-		var result = JavaScriptBridge.eval("localStorage.getItem(%s)" % JSON.stringify(web_key))
-		raw = str(result) if result != null else ""
-	elif FileAccess.file_exists(desktop_path):
-		raw = FileAccess.get_file_as_string(desktop_path)
-	if raw.strip_edges().is_empty():
-		slots = DEFAULT_SLOTS.duplicate()
-		return
-	var parsed = JSON.parse_string(raw)
-	if parsed is Dictionary and (parsed as Dictionary).has("slots"):
-		slots = normalize((parsed as Dictionary)["slots"])
-	else:
-		slots = DEFAULT_SLOTS.duplicate()
-
-
-func save_slots() -> void:
-	var raw := JSON.stringify({"slots": slots})
-	if OS.has_feature("web"):
-		JavaScriptBridge.eval("localStorage.setItem(%s, %s)" % [JSON.stringify(web_key), JSON.stringify(raw)])
-		return
-	var file := FileAccess.open(desktop_path, FileAccess.WRITE)
-	if file:
-		file.store_string(raw)
-		file.close()
+## The server's copy for this seat (sent with every state and after an edit). False when the value
+## is not a nine-slot list (e.g. a state without a seat), so the current copy stays.
+func apply_server_slots(values: Variant) -> bool:
+	if not (values is Array) or (values as Array).size() != SLOT_COUNT:
+		return false
+	slots = normalize(values)
+	return true

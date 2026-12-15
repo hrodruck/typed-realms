@@ -54,7 +54,7 @@ var _command_history := CommandHistory.new()  # Up/Down in the command box: prom
 var _original_action_rules_text: String = ""  # level PlayerInstructions, shown in the help popup
 var help_button: Button
 var main_menu_button: Button
-# Hotkey prototype: arrows move a target tile, number keys fill the prompt with saved slots.
+# Hotkey prototype: arrows move a target tile, number keys fill the prompt with the seat's slots (server-side).
 var hotkeys_button: Button
 var hotkeys_menu: Control
 var hotkeys = Hotkeys.new()
@@ -1031,6 +1031,7 @@ func _hold_chain(action: String) -> void:
 
 
 func _on_state_received(state: Dictionary) -> void:
+	hotkeys.apply_server_slots(state.get("hotkeys"))
 	if debug_screen and debug_screen.has_method("refresh_if_open"):
 		debug_screen.refresh_if_open()
 	var was_multiplayer := _multiplayer
@@ -1501,7 +1502,8 @@ func _clear_hover() -> void:
 # --- Hotkey prototype -------------------------------------------------------------------
 
 func _setup_hotkeys() -> void:
-	hotkeys.load_slots()
+	if _backend and _backend.has_signal("hotkeys_saved"):
+		_backend.hotkeys_saved.connect(func(values: Array) -> void: hotkeys.apply_server_slots(values))
 	# Target highlight: a second outline on the grid, distinct from the clicked-tile selection.
 	if grid_panel:
 		_hotkey_target_overlay = Control.new()
@@ -1517,6 +1519,12 @@ func _setup_hotkeys() -> void:
 	if canvas:
 		hotkeys_menu = HotkeysMenu.new()
 		hotkeys_menu.setup(hotkeys)
+		hotkeys_menu.save_requested.connect(func(values: Array) -> void:
+			if _backend and _backend.has_method("save_hotkeys"):
+				_backend.save_hotkeys(values))
+		hotkeys_menu.reset_requested.connect(func() -> void:
+			if _backend and _backend.has_method("save_hotkeys"):
+				_backend.save_hotkeys([], true))
 		canvas.add_child(hotkeys_menu)
 
 
@@ -2103,6 +2111,7 @@ func _mp_poll_tick() -> void:
 func _on_mp_poll_received(state: Dictionary) -> void:
 	if _backend.session_id.is_empty():
 		return
+	hotkeys.apply_server_slots(state.get("hotkeys"))
 	if MP.is_multiplayer(state) and MP.should_apply(state, _current_state):
 		_on_state_received(state)
 	else:

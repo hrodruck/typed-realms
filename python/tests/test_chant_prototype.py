@@ -9,7 +9,7 @@ from core.levels.patch import validate_level_dict
 
 LEVELS_DIR = Path(__file__).resolve().parents[1] / "levels"
 ROOMS = ["chant_prototype", "chant_medusa", "chant_west", "chant_east", "chant_exit"]
-CHANT_RULES = ["ClassPick", "Chant", "Braids", "Noise", "Fizzle"]
+CHANT_RULES = ["ClassPick", "Chant", "Braids", "Noise", "Fizzle", "SpellPower", "RangedActions"]
 
 
 def _load(name):
@@ -45,3 +45,8 @@ def test_the_realm_is_one_dungeon_with_its_own_entrypoint():
 def test_the_class_is_stored_in_the_body_state_and_starts_unset():
     body = _load("chant_prototype")["Objects"]["PlayerBody"]["state"]
     assert "Class: none" in body and "ControlledBy: Player" in body
+
+
+def test_every_chant_room_starts_with_a_sword():
+    for name in ROOMS:
+        assert _load(name)["Objects"]["Inventory"]["state"] == '["sword"]'

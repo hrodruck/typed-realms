@@ -9,7 +9,7 @@
     "Inventory": {
       "z_index": 0,
       "in_grid": false,
-      "state": "[]",
+      "state": "[\"sword\"]",
       "sprite_description": ""
     },
     "Floor": {
@@ -81,6 +81,68 @@
     ["Wall", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Wall"],
     ["Wall", "Wall", "Wall", "Wall", "Wall", "Wall", "Wall", "Wall", "Wall", "Wall"]
   ],
+  "StarterChants": {
+    "Elementalist": [
+      {
+        "name": "Stone Ward",
+        "text": "Let my skin be hard as stone and my blood cool as a river; let the [threat] break on me like a wave on a rock, and fall away like water from a mountain. Stone Ward!"
+      },
+      {
+        "name": "Gale Push",
+        "text": "Let the [enemy] be thrown back as smoke before the wind; let a gust strike it like a spark leaping from the flame, and let the air carry it away. Gale Push!"
+      }
+    ],
+    "Daynight mage": [
+      {
+        "name": "Kindle Light",
+        "text": "Night has fallen on this [room], dark as a moonless sky; let morning come, and the sun stand over it like dawn. Kindle Light!"
+      },
+      {
+        "name": "Deep Slumber",
+        "text": "Let this [guard] grow heavy as dusk, his eyes sinking with the moon; let slumber take him, and may he dream until he sleeps through the night. Deep Slumber!"
+      }
+    ],
+    "Artificer": [
+      {
+        "name": "Unfasten",
+        "text": "This [lock] is a seam pulled tight; let the thread come loose, stitch by stitch; let the key turn, and the hinge swing. Unfasten!"
+      },
+      {
+        "name": "Patch Up",
+        "text": "Let this [wound] be made whole as torn cloth is; let the needle close it seam by seam, and let it hold like a nail in a beam, firm as a plank. Patch Up!"
+      }
+    ],
+    "Kin mage": [
+      {
+        "name": "Mothers' Mending",
+        "text": "Let the blood of my mothers run into this [wound]; as my grandmother's hands once closed my scraped knees, let my ancestors close it, and let my veins and my heart beat it whole. Mothers' Mending!"
+      },
+      {
+        "name": "Echo of the Past",
+        "text": "This [room] has seen many generations pass; let its walls remember, like an old woman telling memories of her youth; let the forgotten speak, as forefathers speak to their heirs. Echo of the Past!"
+      }
+    ],
+    "Beastspeaker": [
+      {
+        "name": "Soothe",
+        "text": "Let this [beast] grow still as a fawn in tall grass; let fear and hunger leave it, and let it follow me like a pup follows a scent. Soothe!"
+      },
+      {
+        "name": "Hunter's Senses",
+        "text": "Give me the nose of the hound and the eyes of the owl; let instinct lead me as hunger leads the wolf, and let me catch the scent of the [hidden door]. Hunter's Senses!"
+      }
+    ],
+    "Wordwright": [
+      {
+        "name": "Reveal Script",
+        "text": "Let this [wall] be a page with its ink gone pale; let the hidden letters rise as a carving rises from moss, and let what was engraved be clear, like an epitaph. Reveal Script!"
+      },
+      {
+        "name": "Hold Fast",
+        "text": "I know this [guardian]'s true name, as a mother knows her child's christening; let it be written still, like ink dried on a ledger, and let its title hold it fast. Hold Fast!"
+      }
+    ]
+  },
   "Behaviors": {
     "General": "When a specific rule and a general rule disagree, follow the specific rule. Keep the grid, the states, and ObjectKey consistent.",
     "CoreSystems": "A player's body is a RigidBody. The player gets one action per tick (OneAction). The Poltergeist is not a RigidBody.",
@@ -94,11 +156,12 @@
     "RigidBody": "A player's body is a RigidBody.",
     "Joined": "Rigid bodies can join on one tile, like a rider on a mount or a creature carried by another. Each stays its own object, both are listed in that cell, they move together, and each one's state names the other. While joined, the lower one is hidden: its z_index goes below the floor's, its state keeps its usual z_index, and the top one's sprite_description shows both together. When they separate, the lower one gets its usual z_index back, and each sprite_description again shows only its own object.",
     "RandomSystem": "Consume RandomData sequentially. Easy 5+, Moderate 10+, Hard 15+. On a failed check, narrate a slip this time, not an impossibility, and say the player may try again unless a rule spends that chance. Use \"can't\", \"impossible\", \"won't work\", and \"too heavy/sturdy\" only for ActionValidity rejects, which consume no roll.",
-    "ClassPick": "Each player has one class, written as 'Class: <name>' in their body's state ('Class: none' until picked). Classes and what powers them: Elementalist (the elements); Daynight mage (day, night, dreams, time, thresholds); Artificer (made things); Kin mage (blood, ancestors, memory); Beastspeaker (animals, instinct); Wordwright (names, writing, inscriptions). While a player has no class, Player View offers them these six, and their first command picks one: set it in their body's state; that is their action this tick. A player without a class cannot cast.",
-    "Chant": "A player casts only by speaking a chant and then the spell's name, like '<chant>! <Spell Name>!'; casting is one Interact action and costs nothing. The chant relates the situation to the intended effect as a metaphor, in words of the caster's class domain; the class is the source of power, so the chant never names it. The chant must name things actually present in the scene. The spell's name is not counted: it labels the intended effect, and the chant must support it. A valid spell does what its name says, bigger when its total is higher, as you judge. After a successful cast, Player View names the categories of the braids, like 'Drawing upon the mystic arts of <category> and <category>, you manage to...'. Work out the braids word by word before deciding.",
+    "ClassPick": "Each player has one class, written as 'Class: <name>' in their body's state ('Class: none' until picked). Classes and what powers them: Elementalist (the elements); Daynight mage (day, night, dreams, time, thresholds); Artificer (made things); Kin mage (blood, ancestors, memory); Beastspeaker (animals, instinct); Wordwright (names, writing, inscriptions). While a player has no class, Player View offers them these six, and their first command picks one: set it in their body's state; that is their action this tick. A player without a class cannot cast. After the pick, Player View lists only that player's memorized spells, as hotkey number and name, like '1: Stone Ward, 2: Gale Push', never the chant text. Memorized spells: Elementalist 1: Stone Ward, 2: Gale Push; Daynight mage 1: Kindle Light, 2: Deep Slumber; Artificer 1: Unfasten, 2: Patch Up; Kin mage 1: Mothers' Mending, 2: Echo of the Past; Beastspeaker 1: Soothe, 2: Hunter's Senses; Wordwright 1: Reveal Script, 2: Hold Fast.",
+    "Chant": "A player casts only by speaking a chant and then the spell's name, like '<chant>! <Spell Name>!'; casting is one action and costs nothing. The chant relates the situation to the intended effect as a metaphor, in words of the caster's class domain; the class is the source of power, so the chant never names it. The chant must name things actually present in the scene. The spell's name is not counted: it labels the intended effect, and the chant must support it. A valid spell does what its name says. After a successful cast, Player View names the categories of the braids, like 'Drawing upon the mystic arts of <category> and <category>, you manage to...'. Work out the braids word by word before deciding.",
     "Braids": "Only words of the caster's class domain count; words outside it do not count at all. A braid is a group of related domain words, each braid on a different concept of the domain. A valid spell has at least 2 braids, each with at least 3 words, all braids the same size, and braid size times braid count dividing 60 (total 6, 10, 12, 15, 20, 30 or 60). The total is the number of words in all braids; a higher total gives a stronger cast. Each word belongs to at most one braid, placed wherever it helps the caster most. Only exact duplicates collapse ('sleep' and 'sleeping' are two words). A word counts in the sense the chant uses it, and the domain is not stretched to loosely related ideas. Categories are open: judge fit from the class's concept, with no closed list. Spread: no clause may hold more than two words of the same braid. A clause is a stretch with its own verb, or a like/as comparison; a verbless list belongs to the clause it hangs from, so commas do not split it.",
     "Noise": "Two related domain words that are not in a braid are noise: a pair weakens the spell and bends its effect toward the pair's concept, so the failure is readable. A single word does not matter.",
-    "Fizzle": "A spell fizzles when the total does not divide 60 or the shape breaks a rule: fewer than 2 braids, a braid under 3 words, unequal braids, or a clause with more than two words of one braid. A fizzle has no effect, and Player View says in story terms how the chant fell flat.",
+    "Fizzle": "A spell fizzles when the total does not divide 60 or the shape breaks a rule: fewer than 2 braids, a braid under 3 words, unequal braids, or a clause with more than two words of one braid, or when the chant does not name things present in the scene and relate them to the effect. A fizzle has no effect, and Player View says in story terms how the chant fell flat.",
+    "SpellPower": "A spell rolls like any check, adding half its total to the roll. A damaging spell's bracket is set by how much the roll beats the difficulty: by 0–4 Light, 5–9 Medium, 10–14 Heavy, 15 or more Devastating.",
     "PlayerView": "End every Player View with two lines: \"Health: <player> <cur>/<max>, <creature> <cur>/<max>, …\" for the player's body (<player> is \"You\" when one person plays, else that player's name) and every living creature with health that is not hidden or invisible, read from state; then \"Your inventory now has: <items>\" listing Inventory.state (\"Your inventory now has: nothing\" if empty). Only a Tip line may follow them.",
     "Serum": "A carried stone-to-flesh serum is one dose. On anyone petrifying or fully petrified, it ends the petrification and restores full health. On StoneStatue, Maren returns: living, grateful, sharp, a non-hostile ally — not meek. If a ghost was possessing that statue, evict it (it may take a petrified Medusa instead). Remove the serum from Inventory. The ghost is never Maren.",
     "Exit": "WestExit leads back to 'chant_medusa' and is not blocked. On any transition, persist every player's body and inventory; if a stone-to-flesh serum is carried, also persist the Serum behavior; persist any allied creatures traveling with the player (including an allied poltergeist or a possessed statue).",
@@ -109,9 +172,9 @@
     "SplitObjects": "Objects are shared: changing Floor changes every Floor cell. When an action changes one tile only, create a new object for it in Optional Object Updates, such as Floor_cracked_4_5, and swap that cell's name in Grid Delta.",
     "HiddenStaysHidden": "A hidden object, creature, or item stays hidden until the player discovers it through an action, such as searching, opening, or moving its cover, or until a rule reveals it. While it is hidden, keep its z_index at 1-9, below Floor, so it does not show on the screen, and Player View must not describe it. On discovery, raise its z_index to the normal range, 100-500, and remove hidden from its state in Optional Object Updates on that same turn.",
     "Inventory": "Inventory.state is a JSON list of strings. Add or remove an item by parsing that list and writing it back. Do not duplicate an item. Only an item listed in Inventory.state can be used, thrown, or given; an item the player does not carry cannot be used. Picking something up moves it from the grid into the inventory: remove it from its grid cell in Grid Delta and add it to Inventory.state on the same turn. Dropping or giving an item removes it from Inventory.state.",
-    "RangedActions": "Exception to the adjacency rule: an action that naturally reaches far (throwing a carried item, firing a projectile, a defined ability with range) may target beyond Chebyshev distance 1. It needs a carried throwable, a ranged weapon or a ranged ability, plus a reasonably clear line of effect, and costs one Interact. Resolve conservatively: more distance means less accuracy, a weaker effect or a higher miss chance. ActionValidity still governs powerful, magical or undefined effects. All other interactions stay adjacent (Chebyshev 1 or less).",
+    "RangedActions": "Exception to the adjacency rule: an action that naturally reaches far (throwing a carried item, firing a projectile, a defined ability with range) may target beyond Chebyshev distance 1. A magical casting is a ranged action. It needs a carried throwable, a ranged weapon or a ranged ability, plus a reasonably clear line of effect, and costs one Interact. Resolve conservatively: more distance means less accuracy, a weaker effect or a higher miss chance. ActionValidity still governs powerful, magical or undefined effects. All other interactions stay adjacent (Chebyshev 1 or less).",
     "OtherCharacters": "Other characters act for themselves. Every creature, every monster, and every mob must make decisions proactively on every tick. A narrator-controlled character reacts according to its own state, goals, and personality, and does not simply obey the player. A companion or pet may willingly follow or help the player when its state and goals make that plausible, for example when it is friendly, tamed, or allied. Each talking character keeps a 'Remembers:' note in its state: the last 3 exchanges, one line each, plus anything the player promised or revealed; drop older lines.",
-    "Combat": "Every hit deals damage from one bracket, chosen by the source's force, not by how well it was described:\n- Light, 1: unarmed blows, kicks, small thrown objects (pebble, cup).\n- Weapon, 2-3: one-handed weapons and natural weapons (sword, dagger, club, bite, claw).\n- Heavy, 3-5: two-handed weapons, large beasts, falls, crushing objects.\n- Devastating, 5-8: explosions, collapses, fire or acid floods.\nThe bracket is the most one action can deal to one target. An action described as several strikes, a flurry, or repeated blows is still one attack, with one roll and one bracket's damage in total.\nA level rule that gives an exact damage overrides the bracket. An attack hits on a d20 roll of 8 or more, 12 or more if the target's state says armored or agile. A sleeping, distracted or surprised target is hit automatically. Player View always says plainly whether each attack hit or missed, never rolls or numbers needed. Most creatures have 5-10 health, a boss up to 20. Write health and traits in state, e.g. \"health 8/8; armored\". At 0 health a creature is defeated. A badly hurt creature may flee or surrender first.",
+    "Combat": "Every hit deals damage from one bracket, chosen by the source's force, not by how well it was described:\n- Light, 1: unarmed blows, kicks, small thrown objects (pebble, cup).\n- Medium, 2-3: one-handed weapons and natural weapons (sword, dagger, club, bite, claw).\n- Heavy, 3-5: two-handed weapons, large beasts, falls, crushing objects.\n- Devastating, 5-8: explosions, collapses, fire or acid floods.\nThe bracket is the most one action can deal to one target. An action described as several strikes, a flurry, or repeated blows is still one attack, with one roll and one bracket's damage in total.\nA level rule that gives an exact damage overrides the bracket. An attack hits on a d20 roll of 8 or more, 12 or more if the target's state says armored or agile. A sleeping, distracted or surprised target is hit automatically. Player View always says plainly whether each attack hit or missed, never rolls or numbers needed. Most creatures have 5-10 health, a boss up to 20. Write health and traits in state, e.g. \"health 8/8; armored\". At 0 health a creature is defeated. A badly hurt creature may flee or surrender first.",
     "AreaEffects": "Some effects strike an area instead of one target: explosions, collapses, spreading fire, gas, floods. Judge the area from the source and the room: a burst of gunpowder covers a few tiles, a collapsing ceiling its span, gas fills what it can reach. Everything in the area, the attacker included, is hit with no attack roll. Those at the edge or in cover take the low end of the bracket or nothing. Each target takes at most one bracket's damage per action.",
     "Removal": "When something is destroyed, replace it with a remnant rather than deleting it entirely.",
     "LossCondition": "When every player's body is at 0 health, set HasEnded true, HasLost true. A player at 0 health is down and can't act until revived.",
