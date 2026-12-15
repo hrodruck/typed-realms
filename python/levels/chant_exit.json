@@ -99,68 +99,6 @@
     ["Wall", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Wall"],
     ["Wall", "Wall", "Wall", "Wall", "SouthExit", "Wall", "Wall", "Wall", "Wall", "Wall"]
   ],
-  "StarterChants": {
-    "Elementalist": [
-      {
-        "name": "Stone Ward",
-        "text": "Let my skin be hard as stone and my blood cool as a river; let the [threat] break on me like a wave on a rock, and fall away like water from a mountain. Stone Ward!"
-      },
-      {
-        "name": "Gale Push",
-        "text": "Let the [enemy] be thrown back as smoke before the wind; let a gust strike it like a spark leaping from the flame, and let the air carry it away. Gale Push!"
-      }
-    ],
-    "Daynight mage": [
-      {
-        "name": "Kindle Light",
-        "text": "Night has fallen on this [room], dark as a moonless sky; let morning come, and the sun stand over it like dawn. Kindle Light!"
-      },
-      {
-        "name": "Deep Slumber",
-        "text": "Let this [guard] grow heavy as dusk, his eyes sinking with the moon; let slumber take him, and may he dream until he sleeps through the night. Deep Slumber!"
-      }
-    ],
-    "Artificer": [
-      {
-        "name": "Unfasten",
-        "text": "This [lock] is a seam pulled tight; let the thread come loose, stitch by stitch; let the key turn, and the hinge swing. Unfasten!"
-      },
-      {
-        "name": "Patch Up",
-        "text": "Let this [wound] be made whole as torn cloth is; let the needle close it seam by seam, and let it hold like a nail in a beam, firm as a plank. Patch Up!"
-      }
-    ],
-    "Kin mage": [
-      {
-        "name": "Mothers' Mending",
-        "text": "Let the blood of my mothers run into this [wound]; as my grandmother's hands once closed my scraped knees, let my ancestors close it, and let my veins and my heart beat it whole. Mothers' Mending!"
-      },
-      {
-        "name": "Echo of the Past",
-        "text": "This [room] has seen many generations pass; let its walls remember, like an old woman telling memories of her youth; let the forgotten speak, as forefathers speak to their heirs. Echo of the Past!"
-      }
-    ],
-    "Beastspeaker": [
-      {
-        "name": "Soothe",
-        "text": "Let this [beast] grow still as a fawn in tall grass; let fear and hunger leave it, and let it follow me like a pup follows a scent. Soothe!"
-      },
-      {
-        "name": "Hunter's Senses",
-        "text": "Give me the nose of the hound and the eyes of the owl; let instinct lead me as hunger leads the wolf, and let me catch the scent of the [hidden door]. Hunter's Senses!"
-      }
-    ],
-    "Wordwright": [
-      {
-        "name": "Reveal Script",
-        "text": "Let this [wall] be a page with its ink gone pale; let the hidden letters rise as a carving rises from moss, and let what was engraved be clear, like an epitaph. Reveal Script!"
-      },
-      {
-        "name": "Hold Fast",
-        "text": "I know this [guardian]'s true name, as a mother knows her child's christening; let it be written still, like ink dried on a ledger, and let its title hold it fast. Hold Fast!"
-      }
-    ]
-  },
   "Behaviors": {
     "General": "When a specific rule and a general rule disagree, follow the specific rule.",
     "CoreSystems": "A player's body and the three guards are RigidBodies and cannot share tiles. The player gets one action per tick (OneAction).",
@@ -170,11 +108,11 @@
     "TypingWindow": "The next tick gives the players 60 seconds to type. When no player is in immediate danger and Next Actions lists an action for every player, the next tick gives the players 8 seconds to type instead. Write that many seconds under ### Reaction Window.",
     "ActionValidity": "Allow plausible actions. Creative mundane solutions are valid; magic works only through the chant rules. Apply checks for risky attempts. This room's intended path is roleplay with the watch; other means exist and are less effective. A rejected action uses no roll. If every action in the command is rejected, nothing happens this tick: no creature or mob acts, nothing changes, no Tip line, and Player View only says why it can't be done, followed by the usual Health and inventory lines. This overrides rules that make others act every tick.",
     "Movement": "Manhattan, max 3 tiles. Cannot pass through RigidBodies.",
-    "ClassPick": "Each player has one class, written as 'Class: <name>' in their body's state ('Class: none' until picked). Classes and what powers them: Elementalist (the elements); Daynight mage (day, night, dreams, time, thresholds); Artificer (made things); Kin mage (blood, ancestors, memory); Beastspeaker (animals, instinct); Wordwright (names, writing, inscriptions). While a player has no class, Player View offers them these six, and their first command picks one: set it in their body's state; that is their action this tick. A player without a class cannot cast. Right after the pick, Player View lists only that player's memorized spells, as hotkey number and name, like '1: Stone Ward, 2: Gale Push', never the chant text. Memorized spells: Elementalist 1: Stone Ward, 2: Gale Push; Daynight mage 1: Kindle Light, 2: Deep Slumber; Artificer 1: Unfasten, 2: Patch Up; Kin mage 1: Mothers' Mending, 2: Echo of the Past; Beastspeaker 1: Soothe, 2: Hunter's Senses; Wordwright 1: Reveal Script, 2: Hold Fast.",
-    "Chant": "A player casts only by speaking a chant and then the spell's name, like '<chant>! <Spell Name>!'; casting is one action and costs nothing. The chant relates the situation to the intended effect as a metaphor, in words of the caster's class domain; the class is the source of power, so the chant never names it. The chant must name things actually present in the scene. The spell's name is not counted: it labels the intended effect, and the chant must support it. A valid spell does what its name says. After a successful cast, Player View names the categories of the braids, like 'Drawing upon the mystic arts of <category> and <category>, you manage to...'. Work out the braids word by word before deciding.",
+    "ClassPick": "Each player has one class, written as 'Class: <name>' in their body's state ('Class: none' until picked). Classes and what powers them: Elementalist (the elements); Daynight mage (day, night, dreams, time, thresholds); Artificer (made things); Kin mage (blood, ancestors, memory); Beastspeaker (animals, instinct); Wordwright (names, writing, inscriptions). While a player has no class, Player View offers them these six, and their first command picks one: set it in their body's state; that is their action this tick. A player without a class cannot cast.",
+    "Chant": "A player casts only by speaking a chant and then the spell's name, like '<chant>! <Spell Name>!'; casting is one action and costs nothing. The chant relates the situation to the intended effect as a metaphor, in words of the caster's class domain; the class is the source of power, so the chant never names it. The chant must name things actually present in the scene. The spell's name is not counted; it only labels the effect, which is only what the chant's metaphors imply. After a successful cast, Player View names the categories of the braids, like 'Drawing upon the mystic arts of <category> and <category>, you manage to...'. Work out the braids word by word before deciding.",
     "Braids": "Only words of the caster's class domain count; words outside it do not count at all. A braid is a group of related domain words, each braid on a different concept of the domain. A valid spell has at least 2 braids, each with at least 3 words, all braids the same size, and braid size times braid count dividing 60 (total 6, 10, 12, 15, 20, 30 or 60). The total is the number of words in all braids; a higher total gives a stronger cast. Each word belongs to at most one braid, placed wherever it helps the caster most. Only exact duplicates collapse ('sleep' and 'sleeping' are two words). A word counts in the sense the chant uses it, and the domain is not stretched to loosely related ideas. Categories are open: judge fit from the class's concept, with no closed list. Spread: no clause may hold more than two words of the same braid. A clause is a stretch with its own verb, or a like/as comparison; a verbless list belongs to the clause it hangs from, so commas do not split it.",
     "Noise": "Two related domain words that are not in a braid are noise: a pair weakens the spell and bends its effect toward the pair's concept, so the failure is readable. A single word does not matter.",
-    "Fizzle": "A spell fizzles when the total does not divide 60 or the shape breaks a rule: fewer than 2 braids, a braid under 3 words, unequal braids, or a clause with more than two words of one braid, or when the chant does not name things present in the scene and relate them to the effect. A fizzle has no effect, and Player View says in story terms how the chant fell flat.",
+    "Fizzle": "A spell fizzles when the total does not divide 60 or the shape breaks a rule: fewer than 2 braids, a braid under 3 words, unequal braids, or a clause with more than two words of one braid, or when the chant does not name things present in the scene and relate them to the effect. A metaphor must fit the scene's real properties; a false one breaks its braid. A fizzle has no effect, and Player View says in story terms how the chant fell flat.",
     "SpellPower": "A spell rolls like any check, adding half its total to the roll. A damaging spell's bracket is set by how much the roll beats the difficulty (for an attack, its hit number): by 0–4 Light, 5–9 Medium, 10–14 Heavy, 15 or more Devastating. An effect of the spell that another creature rolls against to resist uses the same bracket, which sets its counter-DC: Light 5–8, Medium 9–12, Heavy 13–16, Devastating 17–20.",
     "PlayerView": "End every Player View with two lines: \"Health: <player> <cur>/<max>, <creature> <cur>/<max>, …\" for the player's body (<player> is \"You\" when one person plays, else that player's name) and every living creature with health that is not hidden or invisible, read from state; then \"Your inventory now has: <items>\" listing Inventory.state (\"Your inventory now has: nothing\" if empty). Only a Tip line may follow them.",
     "Guard": "A small watch of three holds this gate: the Guard at the Winch, a DozingGuard, and a CardGuard. Their order is that nothing contained in this prison leaves. They believe only the Medusa is a real threat and underestimate the other prisoners: the player, a strange newcomer held in a cell; Maren, a contained alchemist; and a restless spirit. They will say this if asked. They are not immediately hostile. Roleplay is the intended path, with several ways in. A truthful account that the Medusa is dead or petrified and those leaving are not a danger is a Moderate check, easier with evidence, a witness, or a fitting object. A bluff that uses their complacency is also Moderate. If Maren is present, she can witness or be recognized as the alchemist they should have feared, which makes a check easier. A possessed statue walking up is something they did not plan for: comic, and it can help convince them or rattle them. Success: they operate the Winch, raise the grate, and stand aside. A fitting gift can help a social check and is not enough by itself to open the way. A failed check leaves them unconvinced this time; a clear lie hardens the one on duty. If anyone tries to climb to the exit, force the grate, or use the Winch without leave while any guard is able, they warn once, then the watch fights if they persist. Combat is worse: they aid each other. A guard who is intervening or hostile acts once every tick, after the player, also on a tick when the player only waits. Once all are down, the Winch is Hard to operate (Moderate with a fitting tool), and they will not help.",

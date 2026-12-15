@@ -5,9 +5,10 @@
 			"version": "0.5.4",
 			"date": "2026-12-07",
 			"items": [
+				"Chant Prototype: a chant's metaphors must be true to the scene, or the spell fizzles, and a spell does only what its chant's metaphors imply; the spell's name just labels it.",
 				"Chant Prototype: casting a spell is a ranged action. A spell rolls like any check plus half its chant's total, and a damaging spell's damage depends on how far the roll beats the difficulty. That margin also sets how hard it is for other creatures to resist the spell's effects.",
 				"Chant Prototype: a chant also fizzles when it does not name things in the scene and tie them to the effect.",
-				"Chant Prototype: you start with a sword. Picking a class puts its two starter chants on hotkeys 1 and 2, and the story lists their names.",
+				"Chant Prototype: you start with a sword.",
 				"Combat: the middle damage bracket is now called Medium instead of Weapon.",
 				"Hotkeys are now kept by the game server for your seat and last for that game; a new game starts from the defaults again. The defaults moved to 3 Attack, 4 Dodge, 5 Hide and 6 Look around, leaving 1 and 2 free.",
 				"Level editor: a room can now have up to 50 rules (was 40).",
