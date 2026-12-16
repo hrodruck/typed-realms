@@ -5,6 +5,7 @@
 			"version": "0.5.6",
 			"date": "2026-12-16",
 			"items": [
+				"Level editor: the Smart Assistant keeps its conversation when you close and reopen it; it starts fresh only when a new run starts or you switch to another realm.",
 				"Player View: the history arrows now sit inside the Player View panel, next to the text, so they are visible.",
 				"Danger markers: when harm is coming to tiles, those tiles are marked with a hollow red square that is only a guide for you, not part of the scene.",
 				"Magic: a word counts for a braid when it is related to your class domain, even indirectly; only words completely unrelated to it do not count.",
