@@ -487,6 +487,8 @@ func _on_level_editor_saved(data: Dictionary) -> void:
 	var initial_msg := str(data.get("InitialMessage", ""))
 	if narrative_panel and narrative_panel.has_method("update_narrative"):
 		narrative_panel.update_narrative(initial_msg)
+		if narrative_panel.has_method("record_player_view"):
+			narrative_panel.record_player_view(initial_msg)
 	elif narrative_panel:
 		narrative_panel.text = initial_msg
 	var g: Array = data.get("Grid", data.get("grid", []))
@@ -993,6 +995,8 @@ func _on_narration_streamed(text: String) -> void:
 	_narration_streamed = true
 	narrative_panel.modulate = Color(1, 1, 1)
 	narrative_panel.set_text_instant(text)
+	if narrative_panel.has_method("show_newest"):
+		narrative_panel.show_newest()
 
 
 func _show_narrative(text: String, safety_note: bool) -> void:
@@ -1003,6 +1007,8 @@ func _show_narrative(text: String, safety_note: bool) -> void:
 	if streamed and not safety_note:
 		narrative_panel.modulate = Color(1, 1, 1)
 		narrative_panel.set_text_instant(text)  # already read as it streamed: no retyping
+		if narrative_panel.has_method("record_player_view"):
+			narrative_panel.record_player_view(text)
 		return
 	if safety_note:
 		narrative_panel.modulate = Color(1.0, 0.72, 0.72)
@@ -1012,6 +1018,8 @@ func _show_narrative(text: String, safety_note: bool) -> void:
 		narrative_panel.update_narrative(text)
 	else:
 		narrative_panel.text = text
+	if narrative_panel.has_method("record_player_view"):
+		narrative_panel.record_player_view(text)
 
 
 func _apply_player_instructions(text: String) -> void:
