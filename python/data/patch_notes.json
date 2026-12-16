@@ -1,6 +1,18 @@
 {
-	"client_version": "0.5.5",
+	"client_version": "0.5.6",
 	"entries": [
+		{
+			"version": "0.5.6",
+			"date": "2026-12-16",
+			"items": [
+				"Player View: the history arrows now sit inside the Player View panel, next to the text, so they are visible.",
+				"Danger markers: when harm is coming to tiles, those tiles are marked with a hollow red square that is only a guide for you, not part of the scene.",
+				"Magic: a word counts for a braid when it is related to your class domain, even indirectly; only words completely unrelated to it do not count.",
+				"Magic: after every cast, Player View first repeats the chant, coloring each braid's words, each noise pair and isolated domain words in their own colors.",
+				"Magic: each class domain is now described in its own rule, listing what it covers.",
+				"Level editor: the Smart Assistant now understands new levels placed inside its change, warns you when levels it described did not come through, and starts a fresh conversation when you open it or load a level."
+			]
+		},
 		{
 			"version": "0.5.5",
 			"date": "2026-12-16",

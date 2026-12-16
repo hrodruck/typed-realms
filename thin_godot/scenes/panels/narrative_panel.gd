@@ -1,11 +1,12 @@
 extends TypewriterRichTextLabel
 class_name NarrativePanel
 
-## Player View history (client only, this session): small arrows on both sides of the panel page
-## back (left, older) and forward (right, newer). A new Player View jumps back to the newest.
+## Player View history (client only, this session): small arrows inside the panel, beside the text,
+## page back (left, older) and forward (right, newer). A new Player View jumps back to the newest.
 
 const HISTORY_MAX := 200
 const ARROW_SIZE := Vector2(20, 28)
+const ARROW_INSET := 2.0
 
 var _history: Array[String] = []
 var _history_index := -1  # -1: nothing recorded yet
@@ -15,6 +16,7 @@ var _newer_button: Button
 
 func _ready() -> void:
 	super()
+	_make_room_for_arrows()
 	_older_button = _make_arrow("‹", "Older Player View")
 	_newer_button = _make_arrow("›", "Newer Player View")
 	_older_button.pressed.connect(func() -> void: _show_history(_history_index - 1))
@@ -22,6 +24,16 @@ func _ready() -> void:
 	resized.connect(_place_arrows)
 	_place_arrows()
 	_update_arrows()
+
+
+## Narrow the text area so the arrows sit beside the text, not over it.
+func _make_room_for_arrows() -> void:
+	var base := get_theme_stylebox("normal")
+	var box: StyleBox = base.duplicate() if base != null else StyleBoxEmpty.new()
+	var room := ARROW_SIZE.x + ARROW_INSET + 2.0
+	box.content_margin_left = maxf(box.content_margin_left, 0.0) + room
+	box.content_margin_right = maxf(box.content_margin_right, 0.0) + room
+	add_theme_stylebox_override("normal", box)
 
 
 func _make_arrow(label: String, tip: String) -> Button:
@@ -36,6 +48,7 @@ func _make_arrow(label: String, tip: String) -> Button:
 	b.add_theme_color_override("font_color", Color(1, 0.84, 0.35, 0.9))
 	b.add_theme_color_override("font_disabled_color", Color(1, 1, 1, 0.18))
 	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	b.z_index = 1  # draw above the panel text
 	add_child(b)
 	return b
 
@@ -44,8 +57,8 @@ func _place_arrows() -> void:
 	if _older_button == null:
 		return
 	var y := (size.y - ARROW_SIZE.y) / 2.0
-	_older_button.position = Vector2(-ARROW_SIZE.x - 3.0, y)
-	_newer_button.position = Vector2(size.x + 3.0, y)
+	_older_button.position = Vector2(ARROW_INSET, y)
+	_newer_button.position = Vector2(size.x - ARROW_SIZE.x - ARROW_INSET, y)
 
 
 func update_narrative(text: String) -> void:

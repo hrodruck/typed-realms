@@ -273,6 +273,9 @@ func on_assistant_replied(data: Dictionary) -> void:
 	var reply: String = raw_reply if raw_reply is String else ""
 	_append("Assistant", reply if not reply.is_empty() else "(no reply)")
 	_remember("assistant", reply)
+	var warning := str(data.get("warning", "")).strip_edges() if data.get("warning") is String else ""
+	if not warning.is_empty():
+		_append_note(warning)
 	var level = data.get("level")
 	var has_current: bool = level is Dictionary and not (level as Dictionary).is_empty() and data.get("patch") is Dictionary
 	var others := other_level_changes(data, str(_sent_level.get("level_name", "")))

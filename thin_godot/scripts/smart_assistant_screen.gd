@@ -302,6 +302,8 @@ func open(reopen_level: String = "", level_data: Dictionary = {}) -> void:
 	_pending = Pending.NONE
 	move_to_front()
 	show()
+	if assistant_panel:
+		assistant_panel.reset()  # opening the assistant starts a new conversation
 	if not level_data.is_empty():
 		set_level(level_data.duplicate(true))
 		return
@@ -604,6 +606,8 @@ func _on_level_validate_approved() -> void:
 	if action == Pending.LOAD:
 		_live_base = _next_live_base  # empty for a library, template or uploaded copy
 		_next_live_base = {}
+		if assistant_panel:
+			assistant_panel.reset()  # loading a level starts a new conversation
 		set_level(data)
 	else:
 		_trigger_download(data)
