@@ -30,6 +30,9 @@ const BACKEND_SIGNALS := {
 enum Pending { NONE, SNAPSHOT, LOAD, DOWNLOAD, APPLY }
 
 var backend
+var _assistant_realm := ""  # realm the assistant chat belongs to
+var _assistant_session := ""  # run (session id) the assistant chat belongs to
+var _assistant_session_seen := false
 var _level: Dictionary = {}  # the working level (normalized; level_name included)
 ## Set when the working level came from the room being played (Load Current): {"base_id",
 ## "edit_version", "level_name"}. Applying it then merges into the room instead of replacing it.
@@ -302,8 +305,7 @@ func open(reopen_level: String = "", level_data: Dictionary = {}) -> void:
 	_pending = Pending.NONE
 	move_to_front()
 	show()
-	if assistant_panel:
-		assistant_panel.reset()  # opening the assistant starts a new conversation
+	_check_assistant_run()
 	if not level_data.is_empty():
 		set_level(level_data.duplicate(true))
 		return
@@ -346,6 +348,68 @@ func current_level() -> Dictionary:
 	return data
 
 
+## A new run (new session, or joining one) clears the debug turns history; the assistant chat follows it.
+func _check_assistant_run() -> void:
+	if backend == null or not ("session_id" in backend):
+		return
+	var sid := str(backend.session_id)
+	if _assistant_session_seen and sid != _assistant_session and assistant_panel:
+		assistant_panel.reset()
+		_assistant_realm = ""
+	_assistant_session = sid
+	_assistant_session_seen = true
+
+
+## The realm of `name`: the sorted Entrypoint levels whose behavior-text links reach it (the level
+## itself when it is an Entrypoint), from the library plus the working level. Unlinked levels are
+## their own realm.
+func realm_key(name: String, working: Dictionary) -> String:
+	var levels := {}
+	for n in LevelLibrary.list_level_names():
+		levels[str(n)] = LevelLibrary.get_level(str(n))
+	levels[name] = working
+	if bool(working.get("Entrypoint", false)):
+		return name
+	var links := {}
+	for src in levels.keys():
+		var text := ""
+		var beh = (levels[src] as Dictionary).get("Behaviors", {})
+		if beh is Dictionary:
+			for v in (beh as Dictionary).values():
+				if v is String:
+					text += v + "\n"
+		var outs: Array = []
+		for other in levels.keys():
+			if other != src and _mentions_name(text, str(other)):
+				outs.append(other)
+		links[src] = outs
+	var entries: Array = []
+	for e in levels.keys():
+		if not bool((levels[e] as Dictionary).get("Entrypoint", false)):
+			continue
+		var seen := {e: true}
+		var queue: Array = [e]
+		while not queue.is_empty():
+			for nxt in links.get(queue.pop_front(), []):
+				if not seen.has(nxt):
+					seen[nxt] = true
+					queue.append(nxt)
+		if seen.has(name):
+			entries.append(str(e))
+	if entries.is_empty():
+		return name
+	entries.sort()
+	return ",".join(entries)
+
+
+static func _mentions_name(text: String, other: String) -> bool:
+	if other.is_empty() or not text.contains(other):
+		return false
+	var re := RegEx.new()
+	re.compile("(^|[^A-Za-z0-9_])" + other + "($|[^A-Za-z0-9_])")
+	return re.search(text) != null
+
+
 ## Makes `data` the working level and refreshes everything that shows it.
 func set_level(data: Dictionary) -> void:
 	var previous := str(_level.get("level_name", ""))
@@ -354,8 +418,12 @@ func set_level(data: Dictionary) -> void:
 	level_name_edit.text = lvl_name
 	entrypoint_check.set_pressed_no_signal(bool(_level.get("Entrypoint", false)))
 	_on_level_name_changed(lvl_name)
-	if lvl_name != previous and assistant_panel:
-		assistant_panel.reset()
+	# The assistant chat lasts like the debug turns history: for one run (checked in open()) and one realm.
+	if assistant_panel and not lvl_name.is_empty():
+		var realm := realm_key(lvl_name, _level)
+		if lvl_name != previous and not _assistant_realm.is_empty() and realm != _assistant_realm:
+			assistant_panel.reset()
+		_assistant_realm = realm
 	_refresh_summary()
 	_refresh_library_list(lvl_name)
 	_refresh_start_options()
@@ -606,8 +674,6 @@ func _on_level_validate_approved() -> void:
 	if action == Pending.LOAD:
 		_live_base = _next_live_base  # empty for a library, template or uploaded copy
 		_next_live_base = {}
-		if assistant_panel:
-			assistant_panel.reset()  # loading a level starts a new conversation
 		set_level(data)
 	else:
 		_trigger_download(data)
