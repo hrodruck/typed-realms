@@ -5,6 +5,8 @@
 			"version": "0.5.6",
 			"date": "2026-12-16",
 			"items": [
+				"Danger markers now appear for any coming harm, melee included, as soon as the threat appears.",
+				"Magic: in the echoed chant, each group of domain words gets its own color.",
 				"Magic: when a word fits more than one braid, its braid is picked with the random data, and the braid category names in Player View now take each braid's own color.",
 				"Level editor: the Smart Assistant keeps its conversation when you close and reopen it; it starts fresh only when a new run starts or you switch to another realm.",
 				"Player View: the history arrows now sit inside the Player View panel, next to the text, so they are visible.",
