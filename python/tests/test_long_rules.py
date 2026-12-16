@@ -48,7 +48,7 @@ def test_validate_behaviors_dict_opt_outs_are_narrow():
     with pytest.raises(BehaviorsValidationError, match="exceeds maximum length"):
         validate_behaviors_dict({"B": LONG}, unchanged_from={"A": LONG})
     with pytest.raises(BehaviorsValidationError, match="Too many rules"):
-        validate_behaviors_dict({f"R{i}": "ok" for i in range(41)}, allow_long_rules=True)
+        validate_behaviors_dict({f"R{i}": "ok" for i in range(51)}, allow_long_rules=True)
 
 
 async def test_assistant_patch_on_a_level_with_long_rules_passes_but_caps_new_text():
