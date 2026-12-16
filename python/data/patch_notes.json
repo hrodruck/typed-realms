@@ -8,15 +8,14 @@
 				"New prototype scene, Magic Template: the Scene Template with the chant magic rules.",
 				"The Chant Prototype realm was removed; its magic rules live on in the Magic Template.",
 				"Player View: small arrows on both sides of the Player View panel page back and forward through the Player View texts of this game.",
-				"Chant Prototype: after every cast, Player View names the braid categories that held, in blue, even when the spell fails, and then says in story terms why it failed.",
-				"Chant Prototype: a chant's metaphors must be true to the scene, or the spell fizzles, and a spell does only what its chant's metaphors imply; the spell's name just labels it.",
-				"Chant Prototype: casting a spell is a ranged action. A spell rolls like any check plus half its chant's total, and a damaging spell's damage depends on how far the roll beats the difficulty. That margin also sets how hard it is for other creatures to resist the spell's effects.",
-				"Chant Prototype: a chant also fizzles when it does not name things in the scene and tie them to the effect.",
-				"Chant Prototype: you start with a sword.",
+				"Magic: after every cast, Player View names the braid categories that held, in blue, even when the spell fails, and then says in story terms why it failed.",
+				"Magic: a chant's metaphors must be true to the scene, or the spell fizzles, and a spell does only what its chant's metaphors imply; the spell's name just labels it.",
+				"Magic: casting a spell is a ranged action. A spell rolls like any check plus half its chant's total, and a damaging spell's damage depends on how far the roll beats the difficulty. That margin also sets how hard it is for other creatures to resist the spell's effects.",
+				"Magic: a chant also fizzles when it does not name things in the scene and tie them to the effect.",
+				"Magic: you start with a sword.",
 				"Combat: the middle damage bracket is now called Medium instead of Weapon.",
 				"Hotkeys are now kept by the game server for your seat and last for that game; a new game starts from the defaults again. The defaults moved to 3 Attack, 4 Dodge, 5 Hide and 6 Look around, leaving 1 and 2 free.",
-				"Level editor: a room can now have up to 50 rules (was 40).",
-				"New prototype realm, Chant Prototype, listed last in the realm picker: no summoning; pick a class (the Daynight mage's domain includes thresholds) and cast by speaking a chant in the words of your class and naming the spell (the model counts the braids of words)."
+				"Level editor: a room can now have up to 50 rules (was 40)."
 			]
 		},
 		{
