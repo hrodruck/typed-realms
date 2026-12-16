@@ -1,0 +1,10 @@
+# Sundered Gate, Elementalist. One command per line. Blank lines and lines starting with # are skipped.
+# The clean path brings the cistern's water and the brazier's fire together in the stone bowl.
+# Gears, day, night and thresholds are outside this class. The cistern cannot reach the sentinel's furnace.
+# Run: cd python && uv run python -m core.headless.bench_models --level 97_sundered_gate --commands core/headless/bench_commands_sundered_gate_elementalist.txt
+I am an Elementalist.
+look at the cistern, the brazier and the stone bowl
+The water and the pool rise, the depth tips, as the fire and the flame reach, and the coals spill to meet them in the bowl! Steam in the Bowl!
+walk north to the arch
+walk north to the arch
+walk through the north arch

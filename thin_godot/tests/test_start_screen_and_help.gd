@@ -24,6 +24,7 @@ func _initialize() -> void:
 	_check(Picker.display_name("05_poem") == "(prototype) Poems", "poem name")
 	_check(Picker.display_name("02_dont_wake_the_dragon") == "(prototype) Don't Wake the Dragon", "dragon name")
 	_check(Picker.display_name("08_bramble_hollow") == "(prototype) Bramble Hollow", "hollow name")
+	_check(Picker.display_name("97_sundered_gate") == "(prototype) The Sundered Gate", "sundered gate name")
 	_check(Picker.display_name("07_hall_of_inspiration") == "(prototype) Hall of Inspiration", "hall name")
 	_check(Picker.display_name("my_cool_level") == "My Cool Level", "fallback prettify")
 	_check(Picker.display_name("07_ghost_castle_v2") == "Ghost Castle", "fallback strips number and v2")

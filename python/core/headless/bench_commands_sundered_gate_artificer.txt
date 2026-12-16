@@ -1,0 +1,9 @@
+# Sundered Gate, Artificer. One command per line. Blank lines and lines starting with # are skipped.
+# The clean path stops the sentinel's mainspring. Fire words are outside this class and do not count.
+# Run: cd python && uv run python -m core.headless.bench_models --level 97_sundered_gate --commands core/headless/bench_commands_sundered_gate_artificer.txt
+I am an Artificer.
+look at the bronze sentinel
+The mainspring and the gears seize as the barrel winds down, and the plates and the hinges lock as the shutter closes! Still the Spring!
+walk north to the arch
+walk north to the arch
+walk through the north arch
