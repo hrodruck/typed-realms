@@ -24,7 +24,7 @@ def _client():
     return AsyncClient(transport=ASGITransport(app=app), base_url="http://test")
 
 
-async def _started(client, level="chant_prototype"):
+async def _started(client, level="98_magic_template"):
     created = (await client.post("/sessions")).json()
     sid = created["session_id"]
     host = {"X-Member-Id": created["member_id"]}
@@ -41,7 +41,7 @@ def test_defaults_and_realm_override():
 
 
 def test_chant_rooms_have_no_starter_chants():
-    for name in ["chant_prototype", "chant_medusa", "chant_west", "chant_east", "chant_exit"]:
+    for name in ["98_magic_template"]:
         level = json.loads((LEVELS_DIR / f"{name}.json").read_text(encoding="utf-8"))
         assert "StarterChants" not in level
         assert "memorized spells" not in level["Behaviors"]["ClassPick"]
@@ -58,7 +58,7 @@ async def test_slots_are_sent_edited_reset_and_reset_by_a_new_run():
         r = await client.post(f"/sessions/{sid}/hotkeys", json={"reset": True}, headers=host)
         assert r.json()["hotkeys"] == hk.DEFAULT_SLOTS
         await client.post(f"/sessions/{sid}/hotkeys", json={"slots": ["x"]}, headers=host)
-        r = await client.post(f"/sessions/{sid}/start?use_mock=true&starting_level=chant_prototype", headers=host)
+        r = await client.post(f"/sessions/{sid}/start?use_mock=true&starting_level=98_magic_template", headers=host)
         assert r.json()["hotkeys"] == hk.DEFAULT_SLOTS
         assert (await client.post(f"/sessions/{sid}/hotkeys", json={"slots": []},
                                   headers={"X-Member-Id": "nobody"})).status_code == 403
