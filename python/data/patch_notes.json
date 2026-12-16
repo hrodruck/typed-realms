@@ -1,10 +1,11 @@
 {
-	"client_version": "0.5.4",
+	"client_version": "0.5.5",
 	"entries": [
 		{
-			"version": "0.5.4",
-			"date": "2026-12-07",
+			"version": "0.5.5",
+			"date": "2026-12-16",
 			"items": [
+				"New prototype scene, Magic Template: the Scene Template with the chant magic rules.",
 				"Player View: small arrows on both sides of the Player View panel page back and forward through the Player View texts of this game.",
 				"Chant Prototype: after every cast, Player View names the braid categories that held, in blue, even when the spell fails, and then says in story terms why it failed.",
 				"Chant Prototype: a chant's metaphors must be true to the scene, or the spell fizzles, and a spell does only what its chant's metaphors imply; the spell's name just labels it.",
@@ -14,7 +15,13 @@
 				"Combat: the middle damage bracket is now called Medium instead of Weapon.",
 				"Hotkeys are now kept by the game server for your seat and last for that game; a new game starts from the defaults again. The defaults moved to 3 Attack, 4 Dodge, 5 Hide and 6 Look around, leaving 1 and 2 free.",
 				"Level editor: a room can now have up to 50 rules (was 40).",
-				"New prototype realm, Chant Prototype, listed last in the realm picker: no summoning; pick a class (the Daynight mage's domain includes thresholds) and cast by speaking a chant in the words of your class and naming the spell (the model counts the braids of words).",
+				"New prototype realm, Chant Prototype, listed last in the realm picker: no summoning; pick a class (the Daynight mage's domain includes thresholds) and cast by speaking a chant in the words of your class and naming the spell (the model counts the braids of words)."
+			]
+		},
+		{
+			"version": "0.5.4",
+			"date": "2026-12-07",
+			"items": [
 				"When every player already has a next action queued (like walking across an empty room), the typing window is now just 8 seconds.",
 				"Sprites are now generated with FLUX.2 klein 9B on Runware (faster, fewer refused images).",
 				"Debug screen in multiplayer: turns played by the other player or the timer now show up too, each call is labeled with its own turn, and the newest 60 turns are kept",
