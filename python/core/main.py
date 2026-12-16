@@ -3321,6 +3321,7 @@ async def level_assistant(
         changes=[c.to_dict() for c in outcome.changes],
         dungeon=outcome.dungeon,
         dungeon_max_levels=DUNGEON_MAX_LEVELS,
+        warning=outcome.warning,
     )
 
 

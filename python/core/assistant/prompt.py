@@ -55,7 +55,7 @@ PATCH_GUIDE = f"""PATCH FORMAT
 Add an object with set_object before placing it with set_cell. To move something, clear it from its old cell and add it to the new one. Keep the other names in a cell you change (usually "Floor"). At most {MAX_PATCH_OPS_PER_REPLY} ops."""
 
 DUNGEON_GUIDE = f"""DUNGEON EDITS
-The dungeon is every level linked to the current one by exits. "patch" edits the current level. To edit other dungeon levels or create levels, add "levels": [{{"level": "exact_name", "ops": [...]}}, {{"level": "new_name", "new": true, "ops": [...]}}].
+The dungeon is every level linked to the current one by exits. "patch" edits the current level. To edit other dungeon levels or create levels, add "levels": [{{"level": "exact_name", "ops": [...]}}, {{"level": "new_name", "new": true, "ops": [...]}}] Put "levels" beside "patch", at the top level of the reply, not inside "patch".
 - A new level starts as a copy of the level template ("copy_of": "name" copies a dungeon level instead). Give it a unique name and link it: some dungeon level's exit rule must name it.
 - At most {DUNGEON_MAX_LEVELS} levels per dungeon. Never set Entrypoint; the designer does.
 - To see levels in full first, reply {{"reply": "", "read": ["name"]}} (at most {MAX_READ_LEVELS}).
