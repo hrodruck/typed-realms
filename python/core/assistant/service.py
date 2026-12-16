@@ -114,6 +114,8 @@ class ModelAnswer:
     batch: list[dict[str, Any]]
     read: list[str]
     format_error: str
+    # Names in a "levels" list of the reply (top level or nested in "patch").
+    levels_named: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -133,6 +135,8 @@ class AssistantOutcome:
     raw_replies: list[str] = field(default_factory=list)
     format_error: str = ""
     cost_usd: float = 0.0
+    # Shown to the designer when the reply named other or new levels but none came through.
+    warning: str = ""
     # Every level the reply changes or creates, the current level first when it is one of them.
     changes: list[LevelChange] = field(default_factory=list)
     dungeon: list[str] = field(default_factory=list)
@@ -195,10 +199,18 @@ def parse_model_answer(text: str) -> ModelAnswer:
     patch = data.get("patch")
     if patch is None and isinstance(data.get("ops"), list):
         patch = data["ops"]
+    # Some replies nest "levels" inside "patch"; accept it there too.
+    nested_levels = patch.get("levels") if isinstance(patch, dict) else None
     patch = _as_ops_patch(patch)
     if patch:
         batch.append({"level": "", "ops": patch["ops"], "new": False, "copy_of": ""})
     levels = data.get("levels")
+    if not isinstance(levels, list) and isinstance(nested_levels, list):
+        levels = nested_levels
+    levels_named = [
+        str(item.get("level") or item.get("name") or "").strip()
+        for item in (levels if isinstance(levels, list) else []) if isinstance(item, dict)
+    ]
     if isinstance(levels, list):
         for item in levels:
             if not isinstance(item, dict):
@@ -216,7 +228,7 @@ def parse_model_answer(text: str) -> ModelAnswer:
     read = [str(n).strip() for n in read if str(n).strip()] if isinstance(read, list) else []
     if not reply.strip():
         reply = "Here is a change for this level." if batch else ("" if read else "Sorry, I could not put together an answer.")
-    return ModelAnswer(_clip_reply(reply), batch, read, "")
+    return ModelAnswer(_clip_reply(reply), batch, read, "", levels_named)
 
 
 def parse_model_reply(text: str) -> tuple[str, dict[str, Any] | None, str]:
@@ -273,7 +285,11 @@ async def _check_batch(
         if name:
             seen.add(name.lower())
         ops = item["ops"]
-        if any(isinstance(op, dict) and op.get("op") == "set_field" and op.get("field") == "Entrypoint" for op in ops):
+        if any(
+            isinstance(op, dict) and op.get("op") == "set_field" and op.get("field") == "Entrypoint"
+            and op.get("value") is not False
+            for op in ops
+        ):
             raise LevelPatchError(f"{label}: never set Entrypoint; the designer decides the entry level.")
         if item["new"] and not is_current:
             if not _LEVEL_NAME.match(name):
@@ -514,6 +530,13 @@ async def run_assistant(
     summary = "; ".join(
         (c.summary if c.level_name == level_name else f"{c.level_name}: {c.summary}") for c in changes
     )
+    warning = ""
+    named_others = [n for n in answer.levels_named if n and n != level_name]
+    if named_others and not any(c.level_name and c.level_name != level_name for c in changes):
+        warning = (
+            "The reply included changes to other or new levels (" + ", ".join(dict.fromkeys(named_others))
+            + "), but none of them came through. Only the change to this level is shown; ask again if you need the others."
+        )
 
     return AssistantOutcome(
         reply=reply,
@@ -529,6 +552,7 @@ async def run_assistant(
         raw_replies=raw_replies,
         format_error=format_error,
         cost_usd=cost,
+        warning=warning,
         changes=changes,
         dungeon=sorted(set(dungeon) | {c.level_name for c in changes if c.new}),
     )

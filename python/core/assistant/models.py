@@ -47,3 +47,4 @@ class AssistantResponse(BaseModel):
     )
     dungeon: List[str] = Field(default_factory=list, description="Levels of the edited level's dungeon after the change.")
     dungeon_max_levels: int = 0
+    warning: str = Field(default="", description="The reply named other or new levels but none came through.")
