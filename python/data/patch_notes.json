@@ -3,8 +3,11 @@
 	"entries": [
 		{
 			"version": "0.5.6",
-			"date": "2026-12-16",
+			"date": "2026-12-17",
 			"items": [
+				"Magic: everything a chant says about the scene itself must be literally true, never figurative or idiomatic; the metaphor is only the link from the scene to the effect, and one non-literal claim about the scene breaks the spell.",
+				"Magic: casters can now open a spell by invoking or naming their braid themes in any phrasing (such as 'I call forth X and Y' or 'X and Y, help me'), and Player View uses those themes as the braid categories.",
+				"Danger markers now appear only when harm is imminent, that is, when a creature or effect is about to strike on the next tick.",
 				"Magic: Elementalist domain now also covers metal, crystal, magma, lightning and thunder, and poison and acid.",
 				"Magic: casters can now declare their braid themes in the chant (such as 'I weave Structure and Material: ...') to lock judging to those themes, and Player View now clearly states when a spell took effect even if the target resisted or dodged.",
 				"Magic: any domain word outside a braid now counts as noise, false metaphors break the entire spell, and the echoed chant repeats word for word with the spell's name in bold.",
