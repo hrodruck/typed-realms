@@ -43,7 +43,7 @@ def test_chants_need_true_metaphors_and_the_effect_comes_from_the_chant():
     level = _load(MAGIC)
     assert "StarterChants" not in level
     b = level["Behaviors"]
-    assert "A metaphor must fit a real property the thing in the scene actually shares, not a figure of speech or idiom; a false one breaks the entire spell." in b["Fizzle"]
+    assert "Everything the chant says about the scene itself must be literally true, never figurative, emotional, or idiomatic; only the link from the scene to the effect is metaphorical. Even one non-literal claim about the scene breaks the entire spell." in b["Fizzle"]
     assert "it only labels the effect, which is only what the chant's metaphors imply." in b["Chant"]
     assert "does what its name says" not in b["Chant"]
     assert "memorized" not in b["ClassPick"]
