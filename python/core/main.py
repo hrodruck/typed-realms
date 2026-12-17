@@ -24,7 +24,7 @@ from typing import Any, Dict, List, Literal, Tuple
 
 from pydantic import BaseModel, Field
 
-from fastapi import FastAPI, HTTPException, Header, Request, WebSocket, WebSocketDisconnect
+from fastapi import Body, FastAPI, HTTPException, Header, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 
@@ -49,6 +49,7 @@ from core.headless import paths as _path_config
 
 from .api import (
     RenderState,
+    SessionCreateRequest,
     SessionCreateResponse,
     CommandRequest,
     build_render_state,
@@ -75,6 +76,13 @@ from .engine.session import ROOM_GAP_NOTE_SEC, is_room_gap_note, room_gap_note
 from .api.live_edit import compute_live_patch, designer_note as live_designer_note, remember_base as remember_live_base
 from .api.patch_notes import load_patch_notes
 from core.engine.player_debug import drain as _drain_debug
+from .logging.trajectory import (
+    PLAYTEST_TAG_KEYS,
+    anonymous_member_label,
+    is_telemetry_enabled,
+    log_lifecycle_event,
+    log_turn_trajectory,
+)
 from .api.session_store import SessionStore, restore_into as _session_store_restore
 from .api.models import PlayFromStartRequest, PlayFromStartResponse
 from core.levels.dungeon import (
@@ -722,6 +730,7 @@ async def root() -> dict:
 
 @app.post("/sessions", response_model=SessionCreateResponse)
 async def create_session(
+    body: SessionCreateRequest | None = Body(default=None),
     x_game_token: str | None = None,
     x_game_token_header: str | None = Header(default=None, alias="X-Game-Token"),
 ) -> SessionCreateResponse:
@@ -734,6 +743,10 @@ async def create_session(
 
     sid = new_session_id()
     entry = _get_or_create_session(sid)  # eagerly create so /start works immediately
+    entry["playtest_tags"] = {
+        k: (getattr(body, k, None) if body is not None else None)
+        for k in PLAYTEST_TAG_KEYS
+    }
     host = mp.ensure_members(entry)[0]
     await _persist_session(sid)
     return SessionCreateResponse(session_id=sid, member_id=host["member_id"])
@@ -838,11 +851,15 @@ async def start_session(
         state.pending_actions = LIVE_CLOCK_WAIT
         state.chain_tick = 0
         state.reaction_window_ms = window
-        entry["sp_deadline"] = time.time() + window / 1000.0
+        now_ts = time.time()
+        entry["window_opened_at"] = now_ts
+        entry["sp_deadline"] = now_ts + window / 1000.0
         if mp.is_multiplayer(entry):
             _mp_arm(session_id, window / 1000.0)
         else:
             _live_clock_arm(session_id, window / 1000.0 + OPENING_SLACK_SEC)
+    if not entry.get("window_opened_at"):
+        entry["window_opened_at"] = time.time()
     _ws_push(session_id, skip=member["member_id"])
     return _stamp_versions(state, entry, member)
 
@@ -869,6 +886,9 @@ async def close_session(
             _mp_leave(session_id, entry, member)
             return {"closed": False}
     if entry is not None:
+        log_lifecycle_event(
+            session_id, event="leave", turn=int(entry.get("turn", 0)), entry=entry, member="Player"
+        )
         _mp_reset(session_id, entry)
     closed = _sessions.pop(session_id, None) is not None
     _cancel_speculation(session_id)
@@ -896,11 +916,12 @@ async def send_command(
     if GAME_CLIENT_TOKEN and provided != GAME_CLIENT_TOKEN:
         raise HTTPException(status_code=401, detail="Invalid client token")
 
+    arrived_at = time.time()
     first = _find_session(session_id)
     if first is None:
         raise HTTPException(status_code=404, detail="Unknown session_id. Create one first.")
     if mp.is_multiplayer(first):
-        return await _mp_command(session_id, first, body, use_mock, x_member_id)
+        return await _mp_command(session_id, first, body, use_mock, x_member_id, arrived_at=arrived_at)
 
     async with _turn_lock(session_id):
         entry = _find_session(session_id)
@@ -911,7 +932,7 @@ async def send_command(
             cached = entry.get("last_request_state")
             if cached:
                 return RenderState(**cached)
-        state = _stamp_versions(await _play_command(session_id, entry, body, use_mock), entry)
+        state = _stamp_versions(await _play_command(session_id, entry, body, use_mock, arrived_at=arrived_at), entry)
         if body.request_id:
             entry["last_request_id"] = body.request_id
             entry["last_request_state"] = state.model_dump()
@@ -919,7 +940,8 @@ async def send_command(
 
 
 async def _play_command(
-    session_id: str, entry: Dict[str, Any], body: CommandRequest, use_mock: bool
+    session_id: str, entry: Dict[str, Any], body: CommandRequest, use_mock: bool,
+    arrived_at: float | None = None,
 ) -> RenderState:
     """A command from the client. It takes the chain back from the server's background play:
     ticks the server played meanwhile come back in missed_ticks (a continue_chain with such
@@ -939,7 +961,7 @@ async def _play_command(
         state.debug = _missed_debug(missed) + list(state.debug or [])
         _arm_chain_watch(session_id, state, use_mock)  # still pending: the client may leave again
         return state
-    state = await _play_tick(session_id, entry, body, use_mock)
+    state = await _play_tick(session_id, entry, body, use_mock, arrived_at=arrived_at)
     state.debug = _missed_debug(missed) + list(state.debug or [])  # the debug panel keeps every tick
     return state
 
@@ -981,7 +1003,8 @@ def _chain_trigger(session_id: str, entry: Dict[str, Any], pending: str, fired_b
 async def _play_tick(
     session_id: str, entry: Dict[str, Any], body: CommandRequest, use_mock: bool,
     log_kind: str = "tick", speculate: bool = True, trigger: str | None = None,
-    skip_member: str | None = None,
+    skip_member: str | None = None, arrived_at: float | None = None,
+    telemetry_commands: list[dict[str, Any]] | None = None,
 ) -> RenderState:
     if trigger is None:
         if log_kind == "recompute":
@@ -993,7 +1016,10 @@ async def _play_tick(
     tags_token = ledger.set_ledger_tags(_cost_tags(session_id, entry, trigger))
     buf = ledger.start_ledger_buffer()
     try:
-        return await _play_tick_inner(session_id, entry, body, use_mock, log_kind, speculate, skip_member)
+        return await _play_tick_inner(
+            session_id, entry, body, use_mock, log_kind, speculate, skip_member,
+            trigger=trigger, arrived_at=arrived_at, telemetry_commands=telemetry_commands,
+        )
     finally:
         entry["last_tick_mono"] = time.monotonic()
         ledger.flush_ledger_buffer(buf, arrival_room=str(entry["orchestrator"].session.current_level_name or ""))
@@ -1003,6 +1029,8 @@ async def _play_tick(
 async def _play_tick_inner(
     session_id: str, entry: Dict[str, Any], body: CommandRequest, use_mock: bool,
     log_kind: str = "tick", speculate: bool = True, skip_member: str | None = None,
+    trigger: str = "command", arrived_at: float | None = None,
+    telemetry_commands: list[dict[str, Any]] | None = None,
 ) -> RenderState:
     orchestrator: TurnOrchestrator = entry["orchestrator"]
     if log_kind not in ("background", "multiplayer"):
@@ -1011,6 +1039,8 @@ async def _play_tick_inner(
     if entry.get("run_ended"):
         await _adopt_sprite_descriptions(orchestrator)
         return _ended_render_state(entry, session_id, orchestrator)
+    prev_window_ms = int(entry.get("last_reaction_window_ms", 0) or 0) or None
+    prev_opened_at = entry.get("window_opened_at")
 
     # Important: the thin client only sends normal game commands here.
     # Meta commands (snapshot, load, status, etc.) are intentionally unavailable.
@@ -1132,10 +1162,51 @@ async def _play_tick_inner(
                 window_ms = arrival_window
             state.reaction_window_ms = next_reaction_window_ms(window_ms)
             entry["last_reaction_window_ms"] = state.reaction_window_ms
-            entry["sp_deadline"] = time.time() + state.reaction_window_ms / 1000.0
+            next_opened_at = time.time()
+            entry["window_opened_at"] = next_opened_at
+            entry["sp_deadline"] = next_opened_at + state.reaction_window_ms / 1000.0
             # No speculation after a level transition: the arrival just changed the room.
             if speculate and not use_mock and tick_speculation_enabled() and not result.get("new_level"):
                 _start_speculation(session_id, orchestrator, next_actions)
+    if not chain:
+        entry["window_opened_at"] = time.time()
+    if is_telemetry_enabled():
+        tel = result.get("_telemetry") or {}
+        timed_out = (trigger == "timer")
+        if telemetry_commands is not None:
+            tel_commands = telemetry_commands
+            r_vals = [c["reaction_ms"] for c in tel_commands if c.get("reaction_ms") is not None]
+            reaction_ms = None if (timed_out or not r_vals) else max(r_vals)
+        elif timed_out or body.continue_chain:
+            tel_commands = []
+            reaction_ms = None
+        else:
+            if arrived_at is not None and prev_opened_at is not None:
+                reaction_ms = max(0, round((arrived_at - float(prev_opened_at)) * 1000))
+            else:
+                reaction_ms = None
+            tel_commands = [{"member": "Player", "text": body.command, "reaction_ms": reaction_ms}]
+        win_ms = prev_window_ms if prev_window_ms is not None else (state.reaction_window_ms or None)
+        log_turn_trajectory(
+            session_id,
+            entry=entry,
+            turn=entry["turn"],
+            level=str(orchestrator.session.current_level_name or ""),
+            trigger=trigger,
+            window_ms=win_ms,
+            reaction_ms=reaction_ms,
+            timed_out=timed_out,
+            commands=tel_commands,
+            state_before_sha=tel.get("state_before_sha"),
+            state_after_sha=tel.get("state_after_sha"),
+            reasoning=tel.get("reasoning", ""),
+            player_view=narrative,
+            object_updates=tel.get("object_updates") or {},
+            grid_delta=tel.get("grid_delta") or {},
+            has_ended=flags["has_ended"],
+            has_won=flags["has_won"],
+            has_lost=flags["has_lost"],
+        )
     hold = _chain_hold.get(session_id)
     if hold == "stop":  # stopped while this tick was in flight: the tick stands, the rest is dropped
         entry["chain_pending"] = ""
@@ -1352,6 +1423,7 @@ async def _background_tick(session_id: str, watch: _ChainWatch, delay: float) ->
             if not _client_recent(session_id, BACKGROUND_PRESENCE_SEC):
                 return  # the tab is closed: keep the chain for when the player comes back
             watch.playing = True
+            log_lifecycle_event(session_id, event="tab_hidden", turn=int(entry.get("turn", 0)), entry=entry)
             body = CommandRequest(command="(chain)", continue_chain=True)
             state = await _play_tick(session_id, entry, body, False, log_kind="background")
             _chain_missed.setdefault(session_id, []).append(state)
@@ -2608,10 +2680,15 @@ def _mp_prune(session_id: str, entry: Dict[str, Any]) -> List[str]:
 
 
 def _mp_leave(session_id: str, entry: Dict[str, Any], member: Dict[str, Any]) -> str:
+    member_label = anonymous_member_label(entry, member.get("member_id"))
     left = mp.remove_member(entry, member["member_id"])
     if left is None:
         return ""
+    log_lifecycle_event(
+        session_id, event="leave", turn=int(entry.get("turn", 0)), entry=entry, member=member_label
+    )
     (entry.get("mp_pending") or {}).pop(left["member_id"], None)
+    (entry.get("mp_pending_ts") or {}).pop(left["member_id"], None)
     _mp_inbox.get(session_id, {}).pop(left["member_id"], None)
     (_client_seen.get(session_id) or {}).pop(left["member_id"], None)
     if left.get("host"):
@@ -2871,6 +2948,15 @@ async def session_socket(websocket: WebSocket, session_id: str) -> None:
             sockets.discard(websocket)
         await _ws_close(websocket)
         if member_id and not sockets:
+            disc_entry = _find_session(session_id)
+            if disc_entry is not None:
+                log_lifecycle_event(
+                    session_id,
+                    event="disconnect",
+                    turn=int(disc_entry.get("turn", 0)),
+                    entry=disc_entry,
+                    member=anonymous_member_label(disc_entry, member_id) if mp.is_multiplayer(disc_entry) else None,
+                )
             _schedule_ws_leave(session_id, member_id)
 
 
@@ -2932,6 +3018,22 @@ async def _mp_tick(session_id: str, requester: str | None, use_mock: bool, seq: 
         members = _room_members(entry, room)  # one tick per room: only the players in it
         elsewhere = {m["member_id"] for m in mp.ensure_members(entry) if m not in members}
         pending = {k: v for k, v in (entry.get("mp_pending") or {}).items() if k not in elsewhere}
+        pending_ts = {k: v for k, v in (entry.get("mp_pending_ts") or {}).items() if k not in elsewhere}
+        window_opened_at = entry.get("window_opened_at")
+        pre_merge_commands: list[dict[str, Any]] = []
+        for m in members:
+            mid = m["member_id"]
+            if mid in pending:
+                ts_arr = pending_ts.get(mid)
+                if ts_arr is not None and window_opened_at is not None:
+                    r_ms: int | None = max(0, round((float(ts_arr) - float(window_opened_at)) * 1000))
+                else:
+                    r_ms = None
+                pre_merge_commands.append({
+                    "member": anonymous_member_label(entry, mid) or "Player",
+                    "text": pending[mid],
+                    "reaction_ms": r_ms,
+                })
         chain = entry.get("chain_pending", "") or ""
         steps = _mp_steps_for_tick(entry, members, pending)
         if not pending and not chain:
@@ -2952,6 +3054,7 @@ async def _mp_tick(session_id: str, requester: str | None, use_mock: bool, seq: 
             body = CommandRequest.model_construct(command="(chain)", continue_chain=True, request_id=None,
                                                   background_chain=False)
         entry["mp_pending"] = {k: v for k, v in (entry.get("mp_pending") or {}).items() if k in elsewhere}
+        entry["mp_pending_ts"] = {k: v for k, v in (entry.get("mp_pending_ts") or {}).items() if k in elsewhere}
         entry["mp_seq"] = int(entry.get("mp_seq", 0)) + 1
         entry["mp_last_action"] = text
         entry["mp_playing"] = True  # commands sent from here on go to the next tick
@@ -2961,7 +3064,7 @@ async def _mp_tick(session_id: str, requester: str | None, use_mock: bool, seq: 
             _ws_broadcast(session_id, {"type": "moving"})
             state = await _play_tick(session_id, entry, body, use_mock, log_kind="multiplayer", speculate=False,
                                      trigger=_mp_trigger(session_id, entry, pending, chain, requester, bool(steps)),
-                                     skip_member=requester)
+                                     skip_member=requester, telemetry_commands=pre_merge_commands)
             new_room = _clock_key(session_id)[1]
             for m in members:
                 m["room"] = new_room  # they travel together
@@ -3004,13 +3107,15 @@ async def _mp_member_state(session_id: str, entry: Dict[str, Any], member: Dict[
 
 
 async def _mp_command(session_id: str, entry: Dict[str, Any], body: CommandRequest, use_mock: bool,
-                      member_id: str | None) -> RenderState:
+                      member_id: str | None, arrived_at: float | None = None) -> RenderState:
     member = _member_or_403(entry, member_id)
-    entry["last_activity"] = time.time()
+    now_ts = arrived_at if arrived_at is not None else time.time()
+    entry["last_activity"] = now_ts
     if body.continue_chain or entry.get("run_ended"):
         return await _mp_member_state(session_id, entry, member)  # only the server advances ticks
     _mp_prune(session_id, entry)
     entry.setdefault("mp_pending", {})[member["member_id"]] = body.command.strip()[:500]
+    entry.setdefault("mp_pending_ts", {})[member["member_id"]] = now_ts
     entry["mp_use_mock"] = use_mock
     members = mp.ensure_members(entry)
     connected = _mp_expected(session_id, entry, member["member_id"])
@@ -3051,6 +3156,7 @@ async def presence(
     session_id: str,
     x_game_token: str | None = None,
     x_game_token_header: str | None = Header(default=None, alias="X-Game-Token"),
+    x_member_id: str | None = Header(default=None, alias="X-Member-Id"),
 ) -> dict:
     """Heartbeat from an open tab (the middleware records it). Does not refresh the idle TTL."""
     provided = x_game_token or x_game_token_header
@@ -3058,6 +3164,14 @@ async def presence(
         raise HTTPException(status_code=401, detail="Invalid client token")
     if session_id not in _sessions:
         raise HTTPException(status_code=404, detail="Unknown session_id")
+    pres_entry = _sessions[session_id]
+    log_lifecycle_event(
+        session_id,
+        event="presence",
+        turn=int(pres_entry.get("turn", 0)),
+        entry=pres_entry,
+        member=anonymous_member_label(pres_entry, x_member_id) if mp.is_multiplayer(pres_entry) else None,
+    )
     return {"ok": True}
 
 

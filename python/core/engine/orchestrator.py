@@ -482,10 +482,30 @@ class TurnOrchestrator:
         # Capture a clean snapshot of this completed turn (post-state) for human "previous turn" snapshots
         self._capture_completed_turn_snapshot(command=player_input)
         errors = ["parse_failed"] if parsed["parse_failed"] else []
-        self._disk_log_turn(
+        state_after_sha = self._disk_log_turn(
             player_input, call, result, parsed=parsed, errors=errors,
             before_objects=before_objects, before_grid=before_grid,
         )
+        try:
+            from ..logging.trajectory import is_telemetry_enabled
+            if is_telemetry_enabled():
+                from ..logging.llm_interactions import store_state_snapshot
+                state_before_sha = store_state_snapshot(self.session_id or "", before_grid, before_objects)
+                if not state_after_sha:
+                    state_after_sha = store_state_snapshot(
+                        self.session_id or "",
+                        self.session.current_grid or [],
+                        self.session.current_objects or {},
+                    )
+                result["_telemetry"] = {
+                    "reasoning": sections.get("raw_reasoning") or "",
+                    "object_updates": parsed["object_updates"],
+                    "grid_delta": parsed["grid_delta"],
+                    "state_before_sha": state_before_sha,
+                    "state_after_sha": state_after_sha,
+                }
+        except Exception:
+            pass
         return result
 
     def _safety_result(self, prompt: str, t0: float) -> Dict[str, Any]:
@@ -880,8 +900,9 @@ class TurnOrchestrator:
                 escalation_reason=tick_info.get("escalation_reason") or "",
                 state_sha256=state_sha,
             )
+            return state_sha
         except Exception:
-            return
+            return None
 
     def _log_llm_interaction(
         self,

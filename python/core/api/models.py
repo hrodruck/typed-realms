@@ -30,6 +30,15 @@ class CommandRequest(BaseModel):
     )
 
 
+class SessionCreateRequest(BaseModel):
+    """Optional anonymous playtest tags attached to a new session."""
+    source: Optional[str] = None
+    participant: Optional[str] = None
+    cohort: Optional[str] = None
+    consent: Optional[bool] = None
+    brief: Optional[str] = None
+
+
 class SessionCreateResponse(BaseModel):
     """Response when creating a new game session."""
     session_id: str
