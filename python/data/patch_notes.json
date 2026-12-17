@@ -5,6 +5,7 @@
 			"version": "0.5.6",
 			"date": "2026-12-16",
 			"items": [
+				"Magic: chant metaphors must now fit a real property the thing in the scene actually shares, not a figure of speech or idiom; a false metaphor still breaks the entire spell.",
 				"Magic: casters can now open a spell by invoking or naming their braid themes in any phrasing (such as 'I call forth X and Y' or 'X and Y, help me'), and Player View uses those themes as the braid categories.",
 				"Danger markers now appear only when harm is imminent, that is, when a creature or effect is about to strike on the next tick.",
 				"Magic: Elementalist domain now also covers metal, crystal, magma, lightning and thunder, and poison and acid.",
