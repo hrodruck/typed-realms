@@ -5,6 +5,7 @@
 			"version": "0.5.6",
 			"date": "2026-12-16",
 			"items": [
+				"Magic: Elementalist domain now also covers metal, crystal, magma, lightning and thunder, and poison and acid.",
 				"Magic: casters can now declare their braid themes in the chant (such as 'I weave Structure and Material: ...') to lock judging to those themes, and Player View now clearly states when a spell took effect even if the target resisted or dodged.",
 				"Magic: any domain word outside a braid now counts as noise, false metaphors break the entire spell, and the echoed chant repeats word for word with the spell's name in bold.",
 				"Magic: when a word fits more than one braid, it goes to the braid that helps the spell most, and each braid now spreads across at least two sentences instead of counting clauses.",
