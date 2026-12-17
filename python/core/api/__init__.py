@@ -14,6 +14,7 @@ Design constraints for Phase 3:
 
 from .models import (
     RenderState,
+    SessionCreateRequest,
     SessionCreateResponse,
     CommandRequest,
     ErrorResponse,
@@ -34,6 +35,7 @@ from .render_adapter import build_render_state, new_session_id
 
 __all__ = [
     "RenderState",
+    "SessionCreateRequest",
     "SessionCreateResponse",
     "CommandRequest",
     "ErrorResponse",
