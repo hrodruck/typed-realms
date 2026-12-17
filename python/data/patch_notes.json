@@ -5,7 +5,8 @@
 			"version": "0.5.6",
 			"date": "2026-12-16",
 			"items": [
-				"Magic: when words can be grouped into braids in more than one valid way, the judge picks the grouping that gives the strongest valid spell, and each braid now spreads across at least two sentences instead of counting clauses.",
+				"Magic: any domain word outside a braid now counts as noise, false metaphors break the entire spell, and the echoed chant repeats word for word with the spell's name in bold.",
+				"Magic: when a word fits more than one braid, it goes to the braid that helps the spell most, and each braid now spreads across at least two sentences instead of counting clauses.",
 				"Danger markers now appear for any coming harm, melee included, as soon as the threat appears.",
 				"Magic: in the echoed chant, each group of domain words gets its own color.",
 				"Magic: the braid category names in Player View now take each braid's own color.",
