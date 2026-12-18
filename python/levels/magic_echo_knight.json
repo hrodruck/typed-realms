@@ -1,0 +1,256 @@
+{
+  "Entrypoint": false,
+  "LiveClock": true,
+  "MaxTicks": 30,
+  "SpriteStyle": "base palette #2B2B2E, #4A4A4F, #6E6A63, #8C7B63, #5A4632, #3E4A3A, #C9B98A, #B23A2E for stone, wood, metal and cloth; living things and magic keep their natural colors, slightly muted to sit with the palette; flat tones, even lighting",
+  "InitialMessage": "You step into a quiet stone hall. An empty suit of armor stands at the far end, sword in hand, and turns its visor toward you. Two cracked stone pillars hold up the ceiling. An iron door stands in the south wall.",
+  "PlayerInstructions": "Be creative! A move goes up to 3 tiles in one of the 4 directions.\nYou can interact with anything in adjacent squares.",
+  "Objects": {
+    "PlayerBody": {
+      "z_index": 500,
+      "in_grid": true,
+      "state": "Healthy warrior (health 20/20); armored; Class: none; ControlledBy: Player",
+      "sprite_description": "armored adventurer with flowing red cape. Their armor is dark."
+    },
+    "Wall": {
+      "z_index": 200,
+      "in_grid": true,
+      "fill_cell": true,
+      "state": "stone wall",
+      "sprite_description": "Solid stone wall blocking the way."
+    },
+    "Floor": {
+      "z_index": 10,
+      "in_grid": true,
+      "state": "stone floor",
+      "sprite_description": "gray stone dungeon floor",
+      "fill_cell": true
+    },
+    "EchoKnight": {
+      "z_index": 400,
+      "in_grid": true,
+      "state": "health 12/12; armored; hostile empty suit of armor holding a sword; echoes the player's previous action one tick later, aimed back at them",
+      "sprite_description": "empty suit of plate armor with a closed visor and a longsword"
+    },
+    "CrackedPillar": {
+      "z_index": 220,
+      "in_grid": true,
+      "state": "cracked stone pillar holding up part of the ceiling; a heavy blow could bring stone down",
+      "sprite_description": "cracked stone pillar"
+    },
+    "EchoMemory": {
+      "z_index": 0,
+      "in_grid": false,
+      "state": "no action echoed yet",
+      "sprite_description": ""
+    },
+    "SouthDoor": {
+      "z_index": 210,
+      "in_grid": true,
+      "state": "closed iron door in the south wall; unlocked; leads back to the Hall of Three Lamps",
+      "sprite_description": "iron door"
+    },
+    "LampRecord": {
+      "z_index": 0,
+      "in_grid": false,
+      "state": "West lamp unlit; Center lamp unlit; East lamp unlit",
+      "sprite_description": ""
+    },
+    "Inventory": {
+      "z_index": 0,
+      "in_grid": false,
+      "state": "[\"sword\"]",
+      "sprite_description": ""
+    }
+  },
+  "Grid": [
+    [
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor;EchoKnight",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "Floor",
+      "Floor;CrackedPillar",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor;CrackedPillar",
+      "Floor",
+      "Floor",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall",
+      "SouthDoor",
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall"
+    ]
+  ],
+  "StarterChants": {
+    "Elementalist": [
+      {
+        "name": "Gust Slam",
+        "text": "I weave Earth and Air. The stone beneath me stands firm as I draw breath from the air. Drive my foe back with a gale as heavy as rock and earth! Gust Slam!"
+      }
+    ],
+    "Artificer": [
+      {
+        "name": "Keen Edge",
+        "text": "I weave Materials and Made Things. My armor is metal, and these walls are stone. Let my blade grow sharp enough to bite through my foe! Keen Edge!"
+      }
+    ],
+    "Daynight mage": [
+      {
+        "name": "Drowsy Hour",
+        "text": "I weave Time and Dreams. I stand awake here while the seconds wait for no one. Pull the hours heavy over my foe so sleep and dreams weigh down their steps! Drowsy Hour!"
+      }
+    ]
+  },
+  "Behaviors": {
+    "ActionValidity": "Allow any player-described action that is physically or logically plausible given the visible properties of objects and the environment. Do not reject an action simply because it would create new effects. Magic works only through the chant rules. Do not allow inventing other magical powers, creating items from nothing, or clear exploits. Creative grounded uses of objects or the environment are allowed and should feel consequential. Apply difficulty checks (5-20) when appropriate. Prefer interesting partial outcomes. A rejected action uses no roll. If every action in the command is rejected, nothing happens this tick: no creature or mob acts, nothing changes, no Tip line, and Player View only says why it can't be done, followed by the usual Health and inventory lines. This overrides rules that make others act every tick.",
+    "CoreSystems": "A player's body is a RigidBody. The player gets one action per tick (OneAction).",
+    "OneAction": "Each tick the player gets one action, such as moving up to 3 Manhattan tiles, a chant, a look or using an object. A queued Move names its destination tile, and each tick covers up to 3 tiles toward it.",
+    "NoWaiting": "This realm does not wait for the player. A command that says the player made no new command this tick means they hesitated: they stand still, and the world goes on.",
+    "SeveralPlayers": "There may be several players. Every rule about the player applies to each player.",
+    "Movement": "Use Manhattan paths only. A movement action covers at most 3 tiles. In Grid Delta, write the moving body only on the cell where it stops. Restore the floor on the cell it left. Never list a player's body on two coordinates. Movement cannot pass through a RigidBody. To reach a goal, plan the whole route around what blocks the way. When the route takes more than one tick, the rest of the route goes under Next Actions, and a route already in the Command is followed, not planned again.",
+    "RigidBody": "A rigid body cannot share a tile with another rigid body, and movement cannot pass through one, unless one is atop the other. A player's body, living creatures, walls, and other solid objects are rigid bodies.",
+    "Joined": "Rigid bodies can join on one tile, like a rider on a mount or a creature carried by another. Each stays its own object, both are listed in that cell, they move together, and each one's state names the other. While joined, the lower one is hidden: its z_index goes below the floor's, its state keeps its usual z_index, and the top one's sprite_description shows both together. When they separate, the lower one gets its usual z_index back, and each sprite_description again shows only its own object.",
+    "SplitObjects": "Objects are shared definitions: every grid cell that lists an object name uses that same object, so changing the object changes every cell that lists it. When an action changes only one tile of a shared object, such as breaking a single Floor tile, do not change the shared object. In Optional Object Updates, create a new object for that tile, named after the original plus a short change and its row and column, such as Floor_hole_3_4, with its own z_index, in_grid, state, and sprite_description. Then, in Grid Delta, swap the name in that cell only. Change the shared object only when the change really applies to every tile that uses it.",
+    "HiddenStaysHidden": "A hidden object, creature, or item stays hidden until the player discovers it through an action, such as searching, opening, or moving its cover, or until a rule reveals it. While it is hidden, keep its z_index at 1-9, below Floor, so it does not show on the screen, and Player View must not describe it. On discovery, raise its z_index to the normal range, 100-500, and remove hidden from its state in Optional Object Updates on that same tick.",
+    "Inventory": "Inventory.state is a JSON list of strings. Add or remove an item by parsing that list and writing it back. Do not duplicate an item. Only an item listed in Inventory.state can be used, thrown, or given; an item the player does not carry cannot be used. Picking something up moves it from the grid into the inventory: remove it from its grid cell in Grid Delta and add it to Inventory.state on the same tick. Dropping or giving an item removes it from Inventory.state.",
+    "OtherCharacters": "Other characters act for themselves. Every creature, every monster, and every mob must make decisions proactively on every tick. A narrator-controlled character reacts according to its own state, goals, and personality, and does not simply obey the player. A companion or pet may willingly follow or help the player when its state and goals make that plausible, for example when it is friendly, tamed, or allied. Each talking character keeps a 'Remembers:' note in its state: the last 3 exchanges, one line each, plus anything the player promised or revealed; drop older lines.",
+    "Combat": "Every hit deals damage from one bracket, chosen by the source's force, not by how well it was described:\n- Light, 1: unarmed blows, kicks, small thrown objects (pebble, cup).\n- Medium, 2-3: one-handed weapons and natural weapons (sword, dagger, club, bite, claw).\n- Heavy, 3-5: two-handed weapons, large beasts, falls, crushing objects.\n- Devastating, 5-8: explosions, collapses, fire or acid floods.\nThe bracket is the most one action can deal to one target. An action described as several strikes, a flurry, or repeated blows is still one attack, with one roll and one bracket's damage in total.\nA level rule that gives an exact damage overrides the bracket. An attack hits on a d20 roll of 8 or more, 12 or more if the target's state says armored or agile. A sleeping, distracted or surprised target is hit automatically. Player View always says plainly whether each attack hit or missed, never rolls or numbers needed. Most creatures have 5-10 health, a boss up to 20. Write health and traits in state, e.g. \"health 8/8; armored\". At 0 health a creature is defeated. A badly hurt creature may flee or surrender first.",
+    "AreaEffects": "Some effects strike an area instead of one target: explosions, collapses, spreading fire, gas, floods. Judge the area from the source and the room: a burst of gunpowder covers a few tiles, a collapsing ceiling its span, gas fills what it can reach. Everything in the area, the attacker included, is hit with no attack roll. Those at the edge or in cover take the low end of the bracket or nothing. Each target takes at most one bracket's damage per action.",
+    "RangedActions": "Exception to the adjacency rule: an action that naturally reaches far (throwing a carried item, firing a projectile, a defined ability with range) may target beyond Chebyshev distance 1. A magical casting is a ranged action. It needs a carried throwable, a ranged weapon or a ranged ability, plus a reasonably clear line of effect, and costs one action. Resolve conservatively: more distance means less accuracy, a weaker effect or a higher miss chance. ActionValidity still governs powerful, magical or undefined effects. All other interactions stay adjacent (Chebyshev 1 or less).",
+    "General": "When a specific rule and a general rule disagree, follow the specific rule. Keep the grid, the states, and ObjectKey consistent.",
+    "Removal": "When a creature or an object is killed or destroyed, do not take it off the grid entirely. Replace it with a remnant, such as a corpse, ruins, or another remnant of that kind. Update the States object so that it shows what happened. Also update the state of every destroyed or killed entity, and mark it broken, or dead, or with another mark of that kind.",
+    "RandomSystem": "Use the RandomData numbers from 1 to 20 sequentially when a result is uncertain. A check has a target from easy (5 or less) to hard (15 or more); it succeeds when the roll is at or above the target. On a failed check, narrate a slip this time, not an impossibility, and say the player may try again unless a rule spends that chance. Use \"can't\", \"impossible\", \"won't work\", and \"too heavy/sturdy\" only for ActionValidity rejects, which consume no roll.",
+    "Sprites": "Sprite descriptions stay mild: never blood, gore, wounds, corpses, or body parts; show the dead or hurt as fallen, still, or cracked stone. Rust, stone, and fantasy danger are fine. Never mention wounds, blood or injuries in sprite descriptions.",
+    "PlayerView": "End every Player View with two lines: \"Health: <player> <cur>/<max>, <creature> <cur>/<max>, …\" for the player's body (<player> is \"You\" when one person plays, else that player's name) and every living creature with health that is not hidden or invisible, read from state; then \"Your inventory now has: <items>\" listing Inventory.state (\"Your inventory now has: nothing\" if empty). Only a Tip line may follow them.",
+    "TypingWindow": "The next tick gives the players 30 seconds to type, or 60 seconds when any player is in immediate danger. A player is in immediate danger whenever a hostile creature is alive and close enough to harm them, or harm to them is marked or under way, even if they are not standing where the harm is shown and even if they are protected from it for now. When no player is in immediate danger and Next Actions lists an action for every player, the next tick gives the players 8 seconds to type instead. Write that many seconds under ### Reaction Window.",
+    "LossCondition": "When the player's body reaches 0 health, set HasEnded true, HasLost true.",
+    "Routing": "When deciding whether to escalate to a better model, resolve the action yourself if the outcome is clear, for example walking or examining an object. Escalate when a hostile creature could react, for an attack, a check or a gaze, or when there is high uncertainty or too much to decide.",
+    "TextStyle": "You may highlight key words in Player View. Use only these forms, and close them the same way: [color=orange]ram[/color], [b]door[/b], [i]whisper[/i]. Color names: red, orange, yellow, green, cyan, blue, purple, pink, gray. Never write [orange] or HTML like </b> or </orange>. Use sparingly; give each color one meaning.",
+    "DangerMarkers": "Only when harm is imminent (a creature or effect is about to strike or hit on the next tick, at any range including melee), mark each tile it threatens with a danger marker: a thin hollow red square outline with an empty transparent center, drawn on the grid; place the marker in the same tick the threat appears, before the harm lands. Danger markers are only a UI overlay for the players, not part of the world: nothing can touch, block or be blocked by them, and Player View never describes them as things in the scene. As the threatened tiles change, move the markers already there onto the new tiles instead of removing and adding them; add a marker only for a threatened tile that has none, and remove the markers once the harm lands or is no longer coming. A danger marker is an object named DangerMarker; if it is not among the objects, add it, and list it in each threatened tile's grid cell. For a melee threat, the threatened tiles are the tiles next to the threat.",
+    "Interaction": "An interaction generally affects adjacent tiles (Chebyshev distance of 1 or less).",
+    "StatePersistence": "Read current numeric stats only from object state strings. Never reset existing entities to template values.",
+    "PlayerHealth": "Read current and maximum health from the player's body state; never raise current health above its maximum.",
+    "Narration": "In Player View, describe only what is noteworthy; a routine action such as walking is barely more than \"You move.\" When the player looks, examines, searches, or asks, describe fully.",
+    "ClassPick": "Each player has one class, written as 'Class: <name>' in their body's state ('Class: none' until picked). Classes and what powers them: Elementalist (the elements); Daynight mage (day, night, dreams, time, thresholds); Artificer (made things). While a player has no class, Player View offers them these three, and their first command picks one: set it in their body's state; that is their action this tick. A player without a class cannot cast.",
+    "ElementalistDomain": "Elementalist domain: fire and heat (flame, ember, smoke, ash, magma, burning); water and cold (rain, ice, snow, tide, mist, frost); earth, stone and metal (rock, soil, sand, mountain, mud, crystal, ore, iron, steel); air and weather (wind, gale, cloud, storm, breath, sky); lightning and thunder (spark, bolt, arc, static, shock); poison and acid (venom, toxin, corrosion, fume, rot, bile). A word counts if it evokes one of these, even indirectly.",
+    "DaynightDomain": "Daynight mage domain: day and night and what marks them (light, dark, sun, moon, stars, dawn, dusk, shadow); time and its passing (hours, seasons, age, waiting, beginnings and endings); dreams and the drowsing mind (sleep, waking, visions, forgetting); thresholds of every kind (doors, edges, crossings, between-states). A word counts if it evokes one of these, even indirectly.",
+    "ArtificerDomain": "Artificer domain: materials and their qualities (wood, metal, stone, glass, hard, sharp, brittle); making and its labor (forge, carve, build, mend, tools); made things (blades, walls, gears, vessels, machines); structure and mechanism (joints, hinges, frames, locks, springs). A word counts if it evokes one of these, even indirectly.",
+    "KinDomain": "Kin mage domain: blood and the body's life (heart, vein, breath, birth, flesh); ancestors and lineage (forebears, graves, bones, inheritance, oaths); memory and remembrance (recall, echoes, keepsakes, mourning, old tales); bonds and belonging (family, hearth, home, loyalty). A word counts if it evokes one of these, even indirectly.",
+    "BeastspeakerDomain": "Beastspeaker domain: animals and their bodies (fur, fang, claw, wing, scale, hoof); instinct and the hunt (hunger, fear, stalking, fleeing, territory); the pack and the wild (herds, nests, dens, calls, wilderness); senses and signs (scent, tracks, hearing, howl). A word counts if it evokes one of these, even indirectly.",
+    "WordwrightDomain": "Wordwright domain: names and naming (titles, true names, calling, labels); writing and its tools (ink, quill, page, letter, script); inscriptions and marks (runes, carvings, seals, signs, engravings); speech and meaning (words, vows, riddles, stories, silence). A word counts if it evokes one of these, even indirectly.",
+    "Chant": "A player casts only by speaking a chant and then the spell's name, like '<chant>! <Spell Name>!'; casting is one action and costs nothing. The chant builds a metaphor from literal things and properties actually present in the scene to the intended effect, in words of the caster's class domain; the class is the source of power, so naming it does not count. Describe the scene itself literally; the metaphor lives in the link from the scene to the effect. The spell's name is not counted; it only labels the effect, which is only what the chant's metaphors imply. A caster may open the spell by invoking or naming their braid themes in any phrasing that calls on or addresses them (such as 'I weave X and Y', 'I call forth X and Y', or 'X and Y, help me'); that opening declaration sentence is excluded from the braid check, and Player View uses them as the braid categories. After every cast, Player View names the categories of the braids that held, each in its braid's color, like 'Drawing upon the mystic arts of [color=<color>]<category>[/color] and [color=<color>]<category>[/color]...', even when the spell fails; when it fails for any reason, Player View then says why in story terms, without breaking the fiction. When the spell succeeds, Player View clearly states that the spell took effect before describing whether the target resisted, dodged, or was affected. Work out the braids word by word, check for synonym lists or padding, and for each thing named in the scene check whether every quality or action attributed to it is literally true right now before deciding.",
+    "ChantEcho": "After every cast, Player View first repeats the full chant word for word, with each group of domain words in its own color: each braid, and any noise words grouped by the domain concept they evoke, like '[color=<color>]<word>[/color]'; words outside the domain stay uncolored. Echo the spell's name in bold without color, like '[b]<Spell Name>[/b]'.",
+    "Braids": "Any word related to the caster's class domain counts, even indirectly; only words completely unrelated to it do not count. A braid is a group of related domain words, each braid on a different concept of the domain. A valid spell has at least 2 braids, each with at least 3 words, all braids the same size, and braid size times braid count dividing 60 (total 6, 10, 12, 15, 20, 30 or 60). The total is the number of words in all braids; a higher total gives a stronger cast. Each word belongs to at most one braid. When a word fits more than one braid, put it in the braid that helps the spell most. Words sharing a root ('rock' and 'rocks', 'sleep' and 'sleeping') count as one word. A word counts in the sense the chant uses it. Categories are open: judge fit from the class's concept, with no closed list. If the caster declares braid themes, form braids only around those declared themes (each must fit the class domain), and treat any domain word that fits none of them as noise; if no themes are declared, judge categories openly as above. Spread: each braid must have words in at least two different sentences, not counting the spell's name or any opening theme declaration. A sentence ends at a period, exclamation mark or question mark.",
+    "Noise": "Any domain word that is not in a braid is noise: it weakens the spell and bends its effect toward its concept, so the interference is readable.",
+    "Fizzle": "A spell fizzles when the total does not divide 60 or the shape breaks a rule: fewer than 2 braids, a braid under 3 words, unequal braids, or a braid that does not span at least two sentences, or when the chant does not name things present in the scene and relate them to the effect. Every property, quality, or action the chant attributes to something in the scene must be literally true of it right now, not just that the object exists; never use figurative, emotional, or idiomatic descriptions of the scene. Only the step from those real facts to the new effect is metaphorical. Even one untrue description of the scene breaks the entire spell. A chant also fizzles if it pads braids by listing synonyms, repeated word forms, or near-equivalent words instead of giving each domain word a distinct role in the incantation. A fizzle has no effect, and Player View says in story terms how the chant fell flat.",
+    "SpellPower": "A spell rolls like any check, adding half its total to the roll. A damaging spell's bracket is set by how much the roll beats the difficulty (for an attack, its hit number): by 0–4 Light, 5–9 Medium, 10–14 Heavy, 15 or more Devastating. An effect of the spell that another creature rolls against to resist uses the same bracket, which sets its counter-DC: Light 5–8, Medium 9–12, Heavy 13–16, Devastating 17–20. For non-damage effects, the bracket caps the magnitude of whatever effect the chant asks for (from a brief, mild effect at Light to a strong, lasting one at Devastating).",
+    "ReturnDoor": "SouthDoor leads back to 98_magic_template and opens for a player next to it who opens or steps through it; that is the transition. On any transition, include every player's body and inventory and LampRecord in PersistencyKeys.",
+    "EchoKnight": "EchoKnight repeats the player's previous action one tick later, aimed back at them: a strike is struck back, a chant is chanted back with the same effect, a move is mirrored. EchoMemory records the player's last action for this. It does not echo waiting. Its own attacks use its sword (Medium).",
+    "CrackedPillar": "A heavy blow or a strong spell hitting CrackedPillar brings ceiling stone down on the tiles next to it (Heavy damage to whoever stands there).",
+    "EchoClear": "The room is cleared when EchoKnight is defeated, stilled, or otherwise unable to act; then its helm drops. Then set LampRecord's Center lamp to lit."
+  }
+}
