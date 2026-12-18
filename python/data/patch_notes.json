@@ -7,7 +7,7 @@
 			"items": [
 				"Magic: the opening sentence where a caster declares braid themes is now left out of the braid check, including the rule that each braid spans at least two sentences.",
 				"The level assistant no longer answers \"Sorry, I could not put together an answer.\" when the model's proposed change came back with a small JSON formatting mistake; it now retries reading that answer.",
-				"Magic: everything a chant says about the scene itself must be literally true, never figurative or idiomatic; the metaphor is only the link from the scene to the effect, and one non-literal claim about the scene breaks the spell.",
+				"Magic: every property, quality, or action a chant attributes to something in the scene must be literally true of it right now, not just that it exists; only the step from those real facts to the new effect is metaphorical, and one untrue description of the scene breaks the spell.",
 				"Magic: casters can now open a spell by invoking or naming their braid themes in any phrasing (such as 'I call forth X and Y' or 'X and Y, help me'), and Player View uses those themes as the braid categories.",
 				"Danger markers now appear only when harm is imminent, that is, when a creature or effect is about to strike on the next tick.",
 				"Magic: Elementalist domain now also covers metal, crystal, magma, lightning and thunder, and poison and acid.",
