@@ -161,6 +161,26 @@
       "Wall"
     ]
   ],
+  "StarterChants": {
+    "Elementalist": [
+      {
+        "name": "Gust Slam",
+        "text": "I weave Earth and Air. The stone beneath me stands firm as I draw breath from the air. Drive my foe back with a gale as heavy as rock and earth! Gust Slam!"
+      }
+    ],
+    "Artificer": [
+      {
+        "name": "Keen Edge",
+        "text": "I weave Materials and Made Things. My armor is metal, and these walls are stone. Let my blade grow sharp enough to bite through my foe! Keen Edge!"
+      }
+    ],
+    "Daynight mage": [
+      {
+        "name": "Drowsy Hour",
+        "text": "I weave Time and Dreams. I stand awake here while the seconds wait for no one. Pull the hours heavy over my foe so sleep and dreams weigh down their steps! Drowsy Hour!"
+      }
+    ]
+  },
   "Behaviors": {
     "ActionValidity": "Allow any player-described action that is physically or logically plausible given the visible properties of objects and the environment. Do not reject an action simply because it would create new effects. Magic works only through the chant rules. Do not allow inventing other magical powers, creating items from nothing, or clear exploits. Creative grounded uses of objects or the environment are allowed and should feel consequential. Apply difficulty checks (5-20) when appropriate. Prefer interesting partial outcomes. A rejected action uses no roll. If every action in the command is rejected, nothing happens this tick: no creature or mob acts, nothing changes, no Tip line, and Player View only says why it can't be done, followed by the usual Health and inventory lines. This overrides rules that make others act every tick.",
     "CoreSystems": "A player's body is a RigidBody. The player gets one action per tick (OneAction).",
@@ -191,7 +211,7 @@
     "StatePersistence": "Read current numeric stats only from object state strings. Never reset existing entities to template values.",
     "PlayerHealth": "Read current and maximum health from the player's body state; never raise current health above its maximum.",
     "Narration": "In Player View, describe only what is noteworthy; a routine action such as walking is barely more than \"You move.\" When the player looks, examines, searches, or asks, describe fully.",
-    "ClassPick": "Each player has one class, written as 'Class: <name>' in their body's state ('Class: none' until picked). Classes and what powers them: Elementalist (the elements); Daynight mage (day, night, dreams, time, thresholds); Artificer (made things); Kin mage (blood, ancestors, memory); Beastspeaker (animals, instinct); Wordwright (names, writing, inscriptions). While a player has no class, Player View offers them these six, and their first command picks one: set it in their body's state; that is their action this tick. A player without a class cannot cast.",
+    "ClassPick": "Each player has one class, written as 'Class: <name>' in their body's state ('Class: none' until picked). Classes and what powers them: Elementalist (the elements); Daynight mage (day, night, dreams, time, thresholds); Artificer (made things). While a player has no class, Player View offers them these three, and their first command picks one: set it in their body's state; that is their action this tick. A player without a class cannot cast.",
     "ElementalistDomain": "Elementalist domain: fire and heat (flame, ember, smoke, ash, magma, burning); water and cold (rain, ice, snow, tide, mist, frost); earth, stone and metal (rock, soil, sand, mountain, mud, crystal, ore, iron, steel); air and weather (wind, gale, cloud, storm, breath, sky); lightning and thunder (spark, bolt, arc, static, shock); poison and acid (venom, toxin, corrosion, fume, rot, bile). A word counts if it evokes one of these, even indirectly.",
     "DaynightDomain": "Daynight mage domain: day and night and what marks them (light, dark, sun, moon, stars, dawn, dusk, shadow); time and its passing (hours, seasons, age, waiting, beginnings and endings); dreams and the drowsing mind (sleep, waking, visions, forgetting); thresholds of every kind (doors, edges, crossings, between-states). A word counts if it evokes one of these, even indirectly.",
     "ArtificerDomain": "Artificer domain: materials and their qualities (wood, metal, stone, glass, hard, sharp, brittle); making and its labor (forge, carve, build, mend, tools); made things (blades, walls, gears, vessels, machines); structure and mechanism (joints, hinges, frames, locks, springs). A word counts if it evokes one of these, even indirectly.",
@@ -203,6 +223,6 @@
     "Braids": "Any word related to the caster's class domain counts, even indirectly; only words completely unrelated to it do not count. A braid is a group of related domain words, each braid on a different concept of the domain. A valid spell has at least 2 braids, each with at least 3 words, all braids the same size, and braid size times braid count dividing 60 (total 6, 10, 12, 15, 20, 30 or 60). The total is the number of words in all braids; a higher total gives a stronger cast. Each word belongs to at most one braid. When a word fits more than one braid, put it in the braid that helps the spell most. Words sharing a root ('rock' and 'rocks', 'sleep' and 'sleeping') count as one word. A word counts in the sense the chant uses it. Categories are open: judge fit from the class's concept, with no closed list. If the caster declares braid themes, form braids only around those declared themes (each must fit the class domain), and treat any domain word that fits none of them as noise; if no themes are declared, judge categories openly as above. Spread: each braid must have words in at least two different sentences, not counting the spell's name or any opening theme declaration. A sentence ends at a period, exclamation mark or question mark.",
     "Noise": "Any domain word that is not in a braid is noise: it weakens the spell and bends its effect toward its concept, so the interference is readable.",
     "Fizzle": "A spell fizzles when the total does not divide 60 or the shape breaks a rule: fewer than 2 braids, a braid under 3 words, unequal braids, or a braid that does not span at least two sentences, or when the chant does not name things present in the scene and relate them to the effect. Every property, quality, or action the chant attributes to something in the scene must be literally true of it right now, not just that the object exists; never use figurative, emotional, or idiomatic descriptions of the scene. Only the step from those real facts to the new effect is metaphorical. Even one untrue description of the scene breaks the entire spell. A chant also fizzles if it pads braids by listing synonyms, repeated word forms, or near-equivalent words instead of giving each domain word a distinct role in the incantation. A fizzle has no effect, and Player View says in story terms how the chant fell flat.",
-    "SpellPower": "A spell rolls like any check, adding half its total to the roll. A damaging spell's bracket is set by how much the roll beats the difficulty (for an attack, its hit number): by 0–4 Light, 5–9 Medium, 10–14 Heavy, 15 or more Devastating. An effect of the spell that another creature rolls against to resist uses the same bracket, which sets its counter-DC: Light 5–8, Medium 9–12, Heavy 13–16, Devastating 17–20."
+    "SpellPower": "A spell rolls like any check, adding half its total to the roll. A damaging spell's bracket is set by how much the roll beats the difficulty (for an attack, its hit number): by 0–4 Light, 5–9 Medium, 10–14 Heavy, 15 or more Devastating. An effect of the spell that another creature rolls against to resist uses the same bracket, which sets its counter-DC: Light 5–8, Medium 9–12, Heavy 13–16, Devastating 17–20. For non-damage effects, the bracket caps the magnitude of whatever effect the chant asks for (from a brief, mild effect at Light to a strong, lasting one at Devastating)."
   }
 }

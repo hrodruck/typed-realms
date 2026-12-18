@@ -5,6 +5,8 @@
 			"version": "0.5.6",
 			"date": "2026-12-17",
 			"items": [
+				"Magic: picking Elementalist, Artificer, or Daynight Mage now adds that class's starter chant to your hotkeys.",
+				"Magic: non-damage spell effects now scale their magnitude by the spell's power bracket.",
 				"Magic: chants that pad braids with synonym lists or repeated word forms now fizzle.",
 				"Magic: the opening sentence where a caster declares braid themes is now left out of the braid check, including the rule that each braid spans at least two sentences.",
 				"The level assistant no longer answers \"Sorry, I could not put together an answer.\" when the model's proposed change came back with a small JSON formatting mistake; it now retries reading that answer.",
