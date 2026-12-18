@@ -150,6 +150,9 @@ def assistant_model() -> str:
     return os.getenv("LEVEL_ASSISTANT_MODEL", "").strip() or DEFAULT_MODEL
 
 
+# Top-level keys of an assistant answer; a decoded dict with none of them is an inner object.
+_ASSISTANT_KEYS = frozenset({"reply", "patch", "levels", "read", "ops"})
+
 _REPLY_FIELD = re.compile(r'"reply"\s*:\s*"((?:[^"\\]|\\.)*)"', re.S)
 
 
@@ -193,6 +196,13 @@ def parse_model_answer(text: str) -> ModelAnswer:
         return ModelAnswer(_clip_reply(reply), [], [], str(e) or "invalid JSON")
     if not isinstance(data, dict):
         return ModelAnswer(_clip_reply(_salvage_reply(raw)), [], [], "not a JSON object")
+    if not _ASSISTANT_KEYS.intersection(data):
+        # The outer object failed to decode (e.g. a stray extra '}') and the extractor fell back
+        # to an inner object such as a single patch op. Treat it as malformed so the format
+        # repair round runs instead of silently dropping the reply and the patch.
+        return ModelAnswer(
+            _clip_reply(_salvage_reply(raw)), [], [], "outer JSON object is malformed or is not an assistant answer"
+        )
     reply = data.get("reply")
     reply = reply if isinstance(reply, str) else ""
     batch: list[dict[str, Any]] = []
