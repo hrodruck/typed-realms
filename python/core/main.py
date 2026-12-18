@@ -2242,6 +2242,24 @@ def _mp_claim_bodies(entry: Dict[str, Any]) -> None:
         m["body"] = candidate
 
 
+def _hotkeys_after_tick(entry: Dict[str, Any]) -> None:
+    """Starter chants: a seat whose body first shows 'Class: <name>' for one of the realm's
+    StarterChants classes gets that class's chant text in its first empty hotkey slot. The state
+    stamped after the tick (response and pushes) carries the new slots."""
+    session = entry["orchestrator"].session
+    objects = session.current_objects or {}
+    level = session.current_level_template()
+    if not isinstance(level, dict) or not level.get("StarterChants"):
+        return
+    for m in mp.ensure_members(entry):
+        body = m.get("body", "")
+        if body not in objects:
+            body = mp.find_body(objects, m.get("name", ""))
+        obj = objects.get(body) if body else None
+        if isinstance(obj, dict):
+            hk.apply_starter_chants(m, entry, obj.get("state", ""), level)
+
+
 def _after_tick_notes(entry: Dict[str, Any]) -> None:
     """After each tick: track bodies by ControlledBy, and re-issue every note whose change has not
     happened yet (capped). A body nobody controls any more gets a remove note (shared sessions)."""
@@ -2250,6 +2268,7 @@ def _after_tick_notes(entry: Dict[str, Any]) -> None:
     if mp.is_multiplayer(entry):
         _mp_adopt_renames(entry)
     _mp_claim_bodies(entry)
+    _hotkeys_after_tick(entry)
     keep = []
     for note in entry.get("open_notes") or []:
         if _note_done(note, objects):

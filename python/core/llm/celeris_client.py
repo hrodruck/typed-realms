@@ -74,7 +74,7 @@ _MODEL_PATH_SEGMENTS = {"celeris-1.1-decision": "celeris-1-decision"}
 _DEFAULT_TIMEOUT = 120.0
 _CONNECT_TIMEOUT = 10.0
 # The API defaults to 2048, which can truncate a full game-turn response.
-_DEFAULT_MAX_TOKENS = 8192
+_DEFAULT_MAX_TOKENS = 16384
 # Magnus accepts reasoning_effort low | medium | xhigh while thinking is on (API default low).
 # celeris-1 has a single reasoning mode, so reasoning_effort is never sent for it
 # (https://docs.celeris.ai/making-requests#reasoning).
@@ -146,7 +146,7 @@ class CelerisClient(BaseLLMClient):
         CELERIS_API_KEY
         CELERIS_MODEL (default celeris-1-magnus)
         CELERIS_TIMEOUT (seconds to wait for the completion body; default 120)
-        CELERIS_MAX_TOKENS (completion budget; default 8192)
+        CELERIS_MAX_TOKENS (completion budget; default 16384)
         CELERIS_REASONING_EFFORT (Magnus only: low | medium | xhigh; default low)
         CELERIS_THINKING (Magnus only: on | off; default on. off sends
             chat_template_kwargs.enable_thinking=false for the fastest replies)

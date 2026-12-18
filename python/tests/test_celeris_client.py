@@ -94,7 +94,7 @@ async def test_celeris_client_sends_model_and_bearer(monkeypatch):
 
     await client.generate("test prompt")
     assert captured["body"]["model"] == "celeris-1-magnus"
-    assert captured["body"]["max_tokens"] == 8192
+    assert captured["body"]["max_tokens"] == 16384
     assert captured["body"]["reasoning_effort"] == "low"
     assert "chat_template_kwargs" not in captured["body"]
     assert captured["body"]["messages"] == [{"role": "user", "content": "test prompt"}]

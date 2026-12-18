@@ -1,11 +1,15 @@
 """Server-side hotkey slots: nine per seat (member), kept for the session only.
 
 The client holds an in-memory copy so key presses stay instant; edits come back here. A realm may
-override the default slots with a top-level "Hotkeys" list.
+override the default slots with a top-level "Hotkeys" list, and a realm with "StarterChants"
+(class -> [{name, text}, ...]) puts that class's starter chant texts into the first empty slots
+the first time a player's body state shows 'Class: <name>' for one of its classes (read like
+ControlledBy; the model writes the class).
 """
 
 from __future__ import annotations
 
+import re
 from typing import Any, Dict, List, Optional
 
 SLOT_COUNT = 9
@@ -21,6 +25,9 @@ DEFAULT_SLOTS: List[str] = [
     "",
     "",
 ]
+CLASS_RE = re.compile(r"\bClass\s*:\s*([^;,()\n]+)", re.IGNORECASE)
+# Spellings the model may write for a class, mapped to the StarterChants key.
+CLASS_ALIASES = {"daynight": "daynight mage", "day night mage": "daynight mage"}
 
 
 def normalize(values: Any) -> List[str]:
@@ -49,7 +56,59 @@ def slots_for(member: Dict[str, Any], entry: Dict[str, Any]) -> List[str]:
 
 
 def reset_session(entry: Dict[str, Any], members: List[Dict[str, Any]], level: Optional[Dict[str, Any]]) -> None:
-    """A new run: every seat goes back to the realm's defaults."""
+    """A new run: every seat goes back to the realm's defaults and may get a starter chant again."""
     entry["hotkey_defaults"] = realm_slots(level)
     for m in members:
         m["hotkeys"] = list(entry["hotkey_defaults"])
+        m.pop("hotkey_class", None)
+
+
+def class_of(state: Any) -> str:
+    """The class named in a state's "Class: <name>" ("" when none)."""
+    m = CLASS_RE.search(str(state or ""))
+    return m.group(1).strip().rstrip(".") if m else ""
+
+
+def _class_key(name: str) -> str:
+    key = " ".join(str(name or "").strip().lower().split())
+    return CLASS_ALIASES.get(key, key)
+
+
+def starter_chants(level: Optional[Dict[str, Any]], name: str) -> List[str]:
+    """The realm's starter chant texts for this class (case-insensitive), or []."""
+    table = (level or {}).get("StarterChants") if isinstance(level, dict) else None
+    if not isinstance(table, dict) or not name:
+        return []
+    want = _class_key(name)
+    if want in ("", "none"):
+        return []
+    for key, chants in table.items():
+        if _class_key(key) == want and isinstance(chants, list):
+            texts = [str(c.get("text", "")).strip()[:SLOT_MAX_LEN] for c in chants if isinstance(c, dict)]
+            return [t for t in texts if t]
+    return []
+
+
+def apply_starter_chants(member: Dict[str, Any], entry: Dict[str, Any], body_state: Any,
+                         level: Optional[Dict[str, Any]]) -> bool:
+    """Once per seat and run: when the body first shows a class the realm has starter chants for,
+    write their texts into the first empty slots (a chant already in a slot is not added twice).
+    True when the slots changed."""
+    if member.get("hotkey_class"):
+        return False
+    name = class_of(body_state)
+    chants = starter_chants(level, name)
+    if not chants:
+        return False
+    slots = slots_for(member, entry)
+    changed = False
+    for text in chants:
+        if text in slots:
+            continue
+        for i, cur in enumerate(slots):
+            if not cur.strip():
+                slots[i] = text
+                changed = True
+                break
+    member["hotkey_class"] = name
+    return changed
