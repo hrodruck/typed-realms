@@ -34,7 +34,7 @@ def level_record(body: LevelApplyRequest, behaviors: dict) -> dict[str, Any]:
         "RuleContracts": body.RuleContracts or {},
     }
     # Clock keys, SpriteStyle and the hotkey key only when the realm sets them, or an editor save would drop them.
-    for key in ("LiveClock", "MaxTicks", "Recompute", "EachVisit", "SpriteStyle", "Hotkeys"):
+    for key in ("LiveClock", "MaxTicks", "Recompute", "EachVisit", "SpriteStyle", "StarterChants", "Hotkeys"):
         value = getattr(body, key, None)
         if value is not None:
             record[key] = value
