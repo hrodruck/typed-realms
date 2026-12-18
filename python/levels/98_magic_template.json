@@ -3,7 +3,7 @@
   "LiveClock": true,
   "MaxTicks": 30,
   "SpriteStyle": "base palette #2B2B2E, #4A4A4F, #6E6A63, #8C7B63, #5A4632, #3E4A3A, #C9B98A, #B23A2E for stone, wood, metal and cloth; living things and magic keep their natural colors, slightly muted to sit with the palette; flat tones, even lighting",
-  "InitialMessage": "You are the black knight with a red cape. You've been successfully teleported to the dungeon! Find a way out with the treasure. You start with a sword in your inventory. Good luck!!\n",
+  "InitialMessage": "You are the black knight with a red cape. You stand in the Hall of Three Lamps, an empty stone hall. Three iron doors line the north wall, and above each hangs an unlit iron lamp. Choose your power, face the three challenges beyond the doors, and return here when all three lamps burn. You start with a sword in your inventory.",
   "PlayerInstructions": "Be creative! A move goes up to 3 tiles in one of the 4 directions.\nYou can interact with anything in adjacent squares.",
   "Objects": {
     "PlayerBody": {
@@ -26,11 +26,47 @@
       "state": "impenetrable",
       "sprite_description": "Solid stone wall blocking the way."
     },
-    "TalkingDoor": {
+    "WestDoor": {
       "z_index": 210,
       "in_grid": true,
-      "state": "A grumpy talking door, locked. It chats with anyone who comes close. It opens only if the player tells it a joke that makes it laugh; a bad joke makes it groan and stay shut. Once it opens it stays open and wishes the player luck.",
-      "sprite_description": "old wooden door with a friendly carved face and iron hinges"
+      "state": "open iron door in the north wall; unlocked",
+      "sprite_description": "iron door with a gear emblem"
+    },
+    "WestLamp": {
+      "z_index": 230,
+      "in_grid": true,
+      "state": "iron lamp above the left north door; unlit",
+      "sprite_description": "unlit iron wall lamp"
+    },
+    "CenterDoor": {
+      "z_index": 210,
+      "in_grid": true,
+      "state": "open iron door in the north wall; unlocked",
+      "sprite_description": "iron door with a knight emblem"
+    },
+    "CenterLamp": {
+      "z_index": 230,
+      "in_grid": true,
+      "state": "iron lamp above the center north door; unlit",
+      "sprite_description": "unlit iron wall lamp"
+    },
+    "EastDoor": {
+      "z_index": 210,
+      "in_grid": true,
+      "state": "open iron door in the north wall; unlocked",
+      "sprite_description": "iron door with a hound emblem"
+    },
+    "EastLamp": {
+      "z_index": 230,
+      "in_grid": true,
+      "state": "iron lamp above the right north door; unlit",
+      "sprite_description": "unlit iron wall lamp"
+    },
+    "LampRecord": {
+      "z_index": 0,
+      "in_grid": false,
+      "state": "West lamp unlit; Center lamp unlit; East lamp unlit",
+      "sprite_description": ""
     },
     "Inventory": {
       "z_index": 0,
@@ -43,11 +79,11 @@
     [
       "Wall",
       "Wall",
+      "WestDoor;WestLamp",
       "Wall",
+      "CenterDoor;CenterLamp",
       "Wall",
-      "Wall",
-      "Wall",
-      "Wall",
+      "EastDoor;EastLamp",
       "Wall",
       "Wall",
       "Wall"
@@ -211,6 +247,9 @@
     "StatePersistence": "Read current numeric stats only from object state strings. Never reset existing entities to template values.",
     "PlayerHealth": "Read current and maximum health from the player's body state; never raise current health above its maximum.",
     "Narration": "In Player View, describe only what is noteworthy; a routine action such as walking is barely more than \"You move.\" When the player looks, examines, searches, or asks, describe fully.",
+    "HallDoors": "WestDoor leads to magic_drowning_gears, CenterDoor to magic_echo_knight, EastDoor to magic_lightless_gallery. The doors stand open. A player who steps onto a door tile goes through it in that same action; that is the transition. On any transition, include every player's body and inventory and LampRecord in PersistencyKeys.",
+    "HallLamps": "LampRecord says which hall lamps are lit. WestLamp, CenterLamp and EastLamp each show lit or unlit as LampRecord says; update them whenever they differ, including on arrival. Arrival tiles: a player coming from the left, center or right door arrives on the floor tile directly south of that door, never on the door tile itself.",
+    "HallWin": "When LampRecord says all three lamps are lit and a player is in this room, set HasEnded true and HasWon true. Player View: the three lights meet, and the way home opens.",
     "ClassPick": "Each player has one class, written as 'Class: <name>' in their body's state ('Class: none' until picked). Classes and what powers them: Elementalist (the elements); Daynight mage (day, night, dreams, time, thresholds); Artificer (made things). While a player has no class, Player View offers them these three, and their first command picks one: set it in their body's state; that is their action this tick. A player without a class cannot cast.",
     "ElementalistDomain": "Elementalist domain: fire and heat (flame, ember, smoke, ash, magma, burning); water and cold (rain, ice, snow, tide, mist, frost); earth, stone and metal (rock, soil, sand, mountain, mud, crystal, ore, iron, steel); air and weather (wind, gale, cloud, storm, breath, sky); lightning and thunder (spark, bolt, arc, static, shock); poison and acid (venom, toxin, corrosion, fume, rot, bile). A word counts if it evokes one of these, even indirectly.",
     "DaynightDomain": "Daynight mage domain: day and night and what marks them (light, dark, sun, moon, stars, dawn, dusk, shadow); time and its passing (hours, seasons, age, waiting, beginnings and endings); dreams and the drowsing mind (sleep, waking, visions, forgetting); thresholds of every kind (doors, edges, crossings, between-states). A word counts if it evokes one of these, even indirectly.",
@@ -219,7 +258,7 @@
     "BeastspeakerDomain": "Beastspeaker domain: animals and their bodies (fur, fang, claw, wing, scale, hoof); instinct and the hunt (hunger, fear, stalking, fleeing, territory); the pack and the wild (herds, nests, dens, calls, wilderness); senses and signs (scent, tracks, hearing, howl). A word counts if it evokes one of these, even indirectly.",
     "WordwrightDomain": "Wordwright domain: names and naming (titles, true names, calling, labels); writing and its tools (ink, quill, page, letter, script); inscriptions and marks (runes, carvings, seals, signs, engravings); speech and meaning (words, vows, riddles, stories, silence). A word counts if it evokes one of these, even indirectly.",
     "Chant": "A player casts only by speaking a chant and then the spell's name, like '<chant>! <Spell Name>!'; casting is one action and costs nothing. The chant builds a metaphor from literal things and properties actually present in the scene to the intended effect, in words of the caster's class domain; the class is the source of power, so naming it does not count. Describe the scene itself literally; the metaphor lives in the link from the scene to the effect. The spell's name is not counted; it only labels the effect, which is only what the chant's metaphors imply. A caster may open the spell by invoking or naming their braid themes in any phrasing that calls on or addresses them (such as 'I weave X and Y', 'I call forth X and Y', or 'X and Y, help me'); that opening declaration sentence is excluded from the braid check, and Player View uses them as the braid categories. After every cast, Player View names the categories of the braids that held, each in its braid's color, like 'Drawing upon the mystic arts of [color=<color>]<category>[/color] and [color=<color>]<category>[/color]...', even when the spell fails; when it fails for any reason, Player View then says why in story terms, without breaking the fiction. When the spell succeeds, Player View clearly states that the spell took effect before describing whether the target resisted, dodged, or was affected. Work out the braids word by word, check for synonym lists or padding, and for each thing named in the scene check whether every quality or action attributed to it is literally true right now before deciding.",
-    "ChantEcho": "After every cast, Player View first repeats the full chant word for word, with each group of domain words in its own color: each braid, and any noise words grouped by the domain concept they evoke, like '[color=<color>]<word>[/color]'; words outside the domain stay uncolored. Echo the spell's name in bold without color, like '[b]<Spell Name>[/b]'.",
+    "ChantEcho": "After every cast, Player View first repeats the full chant word for word, with each group of domain words in its own color: each braid, and any noise words grouped by the domain concept they evoke, like '[color=<color>]<word>[/color]'; words outside the domain stay uncolored. Echo the spell's name in bold without color, like '[b]<Spell Name>[/b]'. After the chant echo, Player View always narrates the outcome in at least one sentence: whether the spell took effect or fizzled, what happened, and how the world reacted.",
     "Braids": "Any word related to the caster's class domain counts, even indirectly; only words completely unrelated to it do not count. A braid is a group of related domain words, each braid on a different concept of the domain. A valid spell has at least 2 braids, each with at least 3 words, all braids the same size, and braid size times braid count dividing 60 (total 6, 10, 12, 15, 20, 30 or 60). The total is the number of words in all braids; a higher total gives a stronger cast. Each word belongs to at most one braid. When a word fits more than one braid, put it in the braid that helps the spell most. Words sharing a root ('rock' and 'rocks', 'sleep' and 'sleeping') count as one word. A word counts in the sense the chant uses it. Categories are open: judge fit from the class's concept, with no closed list. If the caster declares braid themes, form braids only around those declared themes (each must fit the class domain), and treat any domain word that fits none of them as noise; if no themes are declared, judge categories openly as above. Spread: each braid must have words in at least two different sentences, not counting the spell's name or any opening theme declaration. A sentence ends at a period, exclamation mark or question mark.",
     "Noise": "Any domain word that is not in a braid is noise: it weakens the spell and bends its effect toward its concept, so the interference is readable.",
     "Fizzle": "A spell fizzles when the total does not divide 60 or the shape breaks a rule: fewer than 2 braids, a braid under 3 words, unequal braids, or a braid that does not span at least two sentences, or when the chant does not name things present in the scene and relate them to the effect. Every property, quality, or action the chant attributes to something in the scene must be literally true of it right now, not just that the object exists; never use figurative, emotional, or idiomatic descriptions of the scene. Only the step from those real facts to the new effect is metaphorical. Even one untrue description of the scene breaks the entire spell. A chant also fizzles if it pads braids by listing synonyms, repeated word forms, or near-equivalent words instead of giving each domain word a distinct role in the incantation. A fizzle has no effect, and Player View says in story terms how the chant fell flat.",
