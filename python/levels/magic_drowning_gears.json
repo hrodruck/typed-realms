@@ -35,7 +35,7 @@
     "Floodgate": {
       "z_index": 220,
       "in_grid": true,
-      "state": "jammed clockwork floodgate in the north wall, closed",
+      "state": "jammed clockwork floodgate in the north wall, closed, behind an iron grate",
       "sprite_description": "iron floodgate with gears"
     },
     "DrainLever": {
@@ -47,7 +47,7 @@
     "BrassCrab": {
       "z_index": 400,
       "in_grid": true,
-      "state": "health 8/8; armored; hostile brass clockwork crab; guards the lever; grabs anyone who comes close",
+      "state": "health 8/8; armored; hostile brass clockwork crab; patrolling the middle of the room; attacks anyone within 3 tiles or who casts a loud spell",
       "sprite_description": "brass clockwork crab with big claws"
     },
     "GearPile": {
@@ -59,13 +59,13 @@
     "RisingWater": {
       "z_index": 0,
       "in_grid": false,
-      "state": "water covers the rows from row 8 down to row 8; rising",
+      "state": "tick 0; ankle-deep water over the whole floor; flooded rows from the south: none",
       "sprite_description": ""
     },
     "SouthDoor": {
       "z_index": 210,
       "in_grid": true,
-      "state": "closed iron door in the south wall; unlocked; leads back to the Hall of Three Lamps",
+      "state": "open iron door in the south wall; unlocked; leads back to the Hall of Three Lamps",
       "sprite_description": "iron door"
     },
     "LampRecord": {
@@ -111,7 +111,7 @@
       "Floor",
       "Floor",
       "Floor",
-      "Floor;BrassCrab",
+      "Floor",
       "Floor",
       "Floor",
       "Floor",
@@ -147,7 +147,7 @@
       "BrokenSluice",
       "Floor",
       "Floor",
-      "Floor",
+      "Floor;BrassCrab",
       "Floor",
       "Floor",
       "Floor",
@@ -261,14 +261,14 @@
     "BeastspeakerDomain": "Beastspeaker domain: animals and their bodies (fur, fang, claw, wing, scale, hoof); instinct and the hunt (hunger, fear, stalking, fleeing, territory); the pack and the wild (herds, nests, dens, calls, wilderness); senses and signs (scent, tracks, hearing, howl). A word counts if it evokes one of these, even indirectly.",
     "WordwrightDomain": "Wordwright domain: names and naming (titles, true names, calling, labels); writing and its tools (ink, quill, page, letter, script); inscriptions and marks (runes, carvings, seals, signs, engravings); speech and meaning (words, vows, riddles, stories, silence). A word counts if it evokes one of these, even indirectly.",
     "Chant": "A player casts only by speaking a chant and then the spell's name, like '<chant>! <Spell Name>!'; casting is one action and costs nothing. The chant builds a metaphor from literal things and properties actually present in the scene to the intended effect, in words of the caster's class domain; the class is the source of power, so naming it does not count. Describe the scene itself literally; the metaphor lives in the link from the scene to the effect. The spell's name is not counted; it only labels the effect, which is only what the chant's metaphors imply. A caster may open the spell by invoking or naming their braid themes in any phrasing that calls on or addresses them (such as 'I weave X and Y', 'I call forth X and Y', or 'X and Y, help me'); that opening declaration sentence is excluded from the braid check, and Player View uses them as the braid categories. After every cast, Player View names the categories of the braids that held, each in its braid's color, like 'Drawing upon the mystic arts of [color=<color>]<category>[/color] and [color=<color>]<category>[/color]...', even when the spell fails; when it fails for any reason, Player View then says why in story terms, without breaking the fiction. When the spell succeeds, Player View clearly states that the spell took effect before describing whether the target resisted, dodged, or was affected. Work out the braids word by word, check for synonym lists or padding, and for each thing named in the scene check whether every quality or action attributed to it is literally true right now before deciding.",
-    "ChantEcho": "After every cast, Player View first repeats the full chant word for word, with each group of domain words in its own color: each braid, and any noise words grouped by the domain concept they evoke, like '[color=<color>]<word>[/color]'; words outside the domain stay uncolored. Echo the spell's name in bold without color, like '[b]<Spell Name>[/b]'.",
+    "ChantEcho": "After every cast, Player View first repeats the full chant word for word, with each group of domain words in its own color: each braid, and any noise words grouped by the domain concept they evoke, like '[color=<color>]<word>[/color]'; words outside the domain stay uncolored. Echo the spell's name in bold without color, like '[b]<Spell Name>[/b]'. After the chant echo, Player View always narrates the outcome in at least one sentence: whether the spell took effect or fizzled, what happened, and how the world reacted.",
     "Braids": "Any word related to the caster's class domain counts, even indirectly; only words completely unrelated to it do not count. A braid is a group of related domain words, each braid on a different concept of the domain. A valid spell has at least 2 braids, each with at least 3 words, all braids the same size, and braid size times braid count dividing 60 (total 6, 10, 12, 15, 20, 30 or 60). The total is the number of words in all braids; a higher total gives a stronger cast. Each word belongs to at most one braid. When a word fits more than one braid, put it in the braid that helps the spell most. Words sharing a root ('rock' and 'rocks', 'sleep' and 'sleeping') count as one word. A word counts in the sense the chant uses it. Categories are open: judge fit from the class's concept, with no closed list. If the caster declares braid themes, form braids only around those declared themes (each must fit the class domain), and treat any domain word that fits none of them as noise; if no themes are declared, judge categories openly as above. Spread: each braid must have words in at least two different sentences, not counting the spell's name or any opening theme declaration. A sentence ends at a period, exclamation mark or question mark.",
     "Noise": "Any domain word that is not in a braid is noise: it weakens the spell and bends its effect toward its concept, so the interference is readable.",
     "Fizzle": "A spell fizzles when the total does not divide 60 or the shape breaks a rule: fewer than 2 braids, a braid under 3 words, unequal braids, or a braid that does not span at least two sentences, or when the chant does not name things present in the scene and relate them to the effect. Every property, quality, or action the chant attributes to something in the scene must be literally true of it right now, not just that the object exists; never use figurative, emotional, or idiomatic descriptions of the scene. Only the step from those real facts to the new effect is metaphorical. Even one untrue description of the scene breaks the entire spell. A chant also fizzles if it pads braids by listing synonyms, repeated word forms, or near-equivalent words instead of giving each domain word a distinct role in the incantation. A fizzle has no effect, and Player View says in story terms how the chant fell flat.",
     "SpellPower": "A spell rolls like any check, adding half its total to the roll. A damaging spell's bracket is set by how much the roll beats the difficulty (for an attack, its hit number): by 0–4 Light, 5–9 Medium, 10–14 Heavy, 15 or more Devastating. An effect of the spell that another creature rolls against to resist uses the same bracket, which sets its counter-DC: Light 5–8, Medium 9–12, Heavy 13–16, Devastating 17–20. For non-damage effects, the bracket caps the magnitude of whatever effect the chant asks for (from a brief, mild effect at Light to a strong, lasting one at Devastating).",
-    "ReturnDoor": "SouthDoor leads back to 98_magic_template and opens for a player next to it who opens or steps through it; that is the transition. On any transition, include every player's body and inventory and LampRecord in PersistencyKeys.",
-    "RisingWater": "RisingWater counts the flooded rows, from the south upward. Every 3rd tick the water rises one row (TickCount or the tick number decides). A row at or above the water line is flooded: moving through it covers at most 1 tile per move, and a creature standing in it takes Light damage each tick once the water is above its waist. Mark threatened flooded tiles as the danger rules say.",
-    "Floodgate": "When DrainLever is pulled, or Floodgate is opened, jammed free or broken, Floodgate opens and the water drains away: RisingWater becomes 'drained'. The room is cleared when the water is drained. Then set LampRecord's West lamp to lit.",
-    "BrassCrab": "BrassCrab guards DrainLever. It grabs a creature that comes next to it or the lever with a claw (Medium, and the grabbed creature cannot move away until it breaks free with a check). It does not leave the lever."
+    "ReturnDoor": "SouthDoor stands open and leads back to 98_magic_template. A player who steps onto its tile goes through it in that same action; that is the transition. Arrival tile: a player entering this room arrives on the floor tile directly north of SouthDoor. On any transition, include every player's body and inventory and LampRecord in PersistencyKeys.",
+    "RisingWater": "At the start the whole floor is ankle-deep. RisingWater counts ticks in this room; from tick 1 the water rises, and every 2 ticks one more row, starting from the south, becomes flooded. A flooded row slows movement through it to at most 1 tile per move, and a creature standing in it takes Light damage each tick once the water is above its waist. Update RisingWater every tick. Mark threatened flooded tiles as the danger rules say.",
+    "Floodgate": "The jammed gears of Floodgate and DrainLever sit behind an iron grate in the northwest corner. From the south door there is no clear line of effect to them, so a ranged action or spell must be cast from close by. When DrainLever is pulled, or Floodgate is opened, jammed free or broken, Floodgate opens and the water drains away: RisingWater becomes 'drained'. The room is cleared when the water is drained. Then set LampRecord's West lamp to lit.",
+    "BrassCrab": "BrassCrab patrols the middle of the room between SouthDoor and the lever. Each tick it moves toward and attacks anyone within 3 tiles of it, or anyone who just cast a loud spell (Medium claw; a grabbed creature cannot move away until it breaks free with a check)."
   }
 }

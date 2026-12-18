@@ -5,6 +5,8 @@
 			"version": "0.5.6",
 			"date": "2026-12-17",
 			"items": [
+				"Magic: the Hall of Three Lamps replaces the opening magic room, with three challenge rooms (the Drowning Gears, the Echo Knight, the Lightless Gallery) whose cleared lamps light the hall and open the way home.",
+				"Magic: after a chant is echoed, Player View now narrates the spell's outcome in at least one sentence.",
 				"Magic: picking Elementalist, Artificer, or Daynight Mage now adds that class's starter chant to your hotkeys.",
 				"Magic: non-damage spell effects now scale their magnitude by the spell's power bracket.",
 				"Magic: chants that pad braids with synonym lists or repeated word forms now fizzle.",
