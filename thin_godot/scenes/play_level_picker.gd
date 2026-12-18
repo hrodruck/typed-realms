@@ -40,7 +40,7 @@ const DISPLAY_NAMES := {
 	"07_hall_of_inspiration": "(prototype) Hall of Inspiration",
 	"08_bramble_hollow": "(prototype) Bramble Hollow",
 	"99_level_template": "Scene Template",
-	"98_magic_template": "(prototype) Magic Template",
+	"98_magic_template": "(prototype) Hall of Three Lamps",
 }
 
 ## Order of the published entrypoints in the picker; any other entrypoint follows, alphabetically.
