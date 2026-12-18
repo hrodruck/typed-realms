@@ -1,0 +1,10 @@
+# Sundered Gate, Daynight mage. One command per line. Blank lines and lines starting with # are skipped.
+# The clean path opens the lintel as the moment between the carved day and the carved night.
+# Gears, water and fire are outside this class. Calling the lintel a lock is a false metaphor.
+# Run: cd python && uv run python -m core.headless.bench_models --level 97_sundered_gate --commands core/headless/bench_commands_sundered_gate_daynight.txt
+I am a Daynight mage.
+look at the arch and the hourglass
+The sun and the daylight cross, the day holds its edge, as the moon and the night cross, and the stars hold their edge, and there the arch stands open! Open the Threshold!
+walk north to the arch
+walk north to the arch
+walk through the north arch
