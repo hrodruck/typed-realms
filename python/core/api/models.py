@@ -270,6 +270,7 @@ class LevelValidateResponse(BaseModel):
     """Behaviors passed structural and content checks."""
 
     approved: bool = True
+    warnings: List[str] = Field(default_factory=list)
 
 
 class ErrorResponse(BaseModel):

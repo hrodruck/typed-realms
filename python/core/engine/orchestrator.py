@@ -21,6 +21,7 @@ from .player_debug import debug_call, player_debug_enabled
 from ..parser import ResponseParser
 from ..prompt_as_code import build_arrival_prompt as build_arrival_prompt_pac
 from ..prompt_as_code import enabled as prompt_as_code_enabled
+from ..behavior_dag import enabled as behavior_dag_enabled
 from ..prompts.prompt_builder import ARRIVAL_RETRY_NOTE, ROUTER_INSTRUCTION, build_arrival_prompt
 from ..llm import BaseLLMClient
 from ..llm.mercury_client import SafetyGuardrailError
@@ -302,6 +303,10 @@ class TurnOrchestrator:
         apply_turn() applies it. Kept apart so a chain tick can be computed ahead of time
         (speculatively) and applied only if the player lets the chain go on.
         """
+        dag_plan = None
+        if behavior_dag_enabled() and not prompt_as_code_enabled():
+            dag_plan = await self._prepare_behavior_dag(player_input, chain=chain, log_kind=log_kind)
+            self.session._behavior_dag_plan = dag_plan
         prompt = self.session.build_turn_prompt(player_input, chain=chain)
         self._last_prompt_sent = prompt
         self._logged_turn_for_apply = None
@@ -324,12 +329,14 @@ class TurnOrchestrator:
                     prompt, None, command=player_input, error=str(e), kind=log_kind,
                     started_at=started_at, latency_ms=round((time.perf_counter() - t0) * 1000, 2),
                 )
+                self._log_behavior_dag_turn(dag_plan, prompt, t0, log_kind, tick_info=None)
                 return {"safety": self._safety_result(prompt, t0)}
             except Exception as e:
                 self._log_llm_interaction(
                     router_prompt, None, command=player_input, error=str(e), kind=log_kind,
                     started_at=started_at, latency_ms=round((time.perf_counter() - t0) * 1000, 2),
                 )
+                self._log_behavior_dag_turn(dag_plan, prompt, t0, log_kind, tick_info=None)
                 raise
             escalated = tick.route == "escalated"
             tick_latency_ms = round(tick.router_ms + tick.solver_ms, 2)
@@ -383,13 +390,17 @@ class TurnOrchestrator:
                     prompt, None, command=player_input, error=str(e), kind=log_kind,
                     started_at=started_at, latency_ms=round((time.perf_counter() - t0) * 1000, 2),
                 )
+                self._log_behavior_dag_turn(dag_plan, prompt, t0, log_kind, tick_info=None)
                 return {"safety": self._safety_result(prompt, t0)}
             except Exception as e:
                 self._log_llm_interaction(
                     prompt, None, command=player_input, error=str(e), kind=log_kind,
                     started_at=started_at, latency_ms=round((time.perf_counter() - t0) * 1000, 2),
                 )
+                self._log_behavior_dag_turn(dag_plan, prompt, t0, log_kind, tick_info=None)
                 raise
+        self._log_behavior_dag_turn(dag_plan, prompt, t0, log_kind, tick_info=tick_info)
+        self.session._behavior_dag_plan = None
         return {
             "prompt": prompt,
             "chain": chain,
@@ -398,6 +409,48 @@ class TurnOrchestrator:
             "tick_info": tick_info,
             "first_narration_ms": narration.first_ms(t0),
         }
+
+    async def _prepare_behavior_dag(self, player_input: str, *, chain: bool, log_kind: str):
+        from ..behavior_dag.runtime import prepare_turn
+
+        trigger = "chain" if chain else (log_kind or "turn")
+        try:
+            return await prepare_turn(
+                self.session.current_behaviors,
+                command=player_input,
+                objects=self.session.current_objects,
+                states=self.session.current_states,
+                arrival=False,
+                client=getattr(self.session, "_behavior_dag_selector_client", None),
+                level_name=self.session.current_level_name or "",
+                trigger=trigger,
+            )
+        except Exception:
+            from ..behavior_dag.runtime import all_rules_plan
+            return all_rules_plan(self.session.current_behaviors, "selector_error")
+
+    def _log_behavior_dag_turn(self, plan, prompt: str, t0: float, log_kind: str, tick_info) -> None:
+        if plan is None:
+            return
+        from ..behavior_dag.runtime import log_turn_metrics
+
+        usage = getattr(self.llm_client, "last_usage", None) if self.llm_client is not None else None
+        client = self.llm_client
+        if tick_info:
+            usage = tick_info.get("solver_usage") or tick_info.get("router_usage") or usage
+        try:
+            log_turn_metrics(
+                plan,
+                prompt,
+                latency_ms=(time.perf_counter() - t0) * 1000,
+                usage=usage,
+                client=client,
+                level_name=self.session.current_level_name or "",
+                trigger=log_kind or "turn",
+                content_hash=plan.sha256,
+            )
+        except Exception:
+            pass
 
     async def apply_turn(self, player_input: str, call: Dict[str, Any], use_mock: bool = False,
                          on_narration: Optional[Callable[[str], Any]] = None) -> Dict[str, Any]:

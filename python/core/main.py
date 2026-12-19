@@ -1942,7 +1942,19 @@ async def validate_level_behaviors(
             content=BehaviorsRejectedResponse(detail=detail).model_dump(),
         )
 
-    return LevelValidateResponse(approved=True)
+    warnings: list[str] = []
+    try:
+        from core.behavior_dag import enabled as behavior_dag_enabled
+        from core.behavior_dag.compile import lookup_compiled
+        from core.behavior_dag.linter import lint_warnings_for_validate
+
+        if behavior_dag_enabled():
+            session = entry["orchestrator"].session
+            compiled = lookup_compiled(normalized)
+            warnings = lint_warnings_for_validate(compiled, normalized, session.current_objects)
+    except Exception:
+        warnings = []
+    return LevelValidateResponse(approved=True, warnings=warnings)
 
 
 def _validate_level_apply_structural(body: LevelApplyRequest, *, require_name: bool = False) -> None:

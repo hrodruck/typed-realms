@@ -168,6 +168,8 @@ On this turn the Grid is returned whole, not as a delta: leave ### Grid Delta as
 def build_turn_prompt_v2(
     level_data: dict, player_input: str, chain: bool = False, reasoning: Optional[bool] = None,
     reaction_window: Optional[bool] = None,
+    prefix_behaviors: Optional[dict] = None,
+    suffix_behaviors: Optional[dict] = None,
 ) -> str:
     """
     V2 VERSION: For levels using Objects + Grid format.
@@ -199,6 +201,8 @@ def build_turn_prompt_v2(
     chain_intro = (CHAIN_TICK_INSTRUCTION if chain else "") + ("" if reasoning else NO_REASONING_RULE)
     chain_next = (NEXT_ACTIONS_SECTION if chain else "") + (REACTION_WINDOW_SECTION if reaction_window else "")
     reasoning_block = REASONING_SECTIONS if reasoning else ""
+    rules_blob = prefix_behaviors if prefix_behaviors is not None else level_data.get("behaviors", "{}")
+    suffix_block = f"- Conditional Rules: {suffix_behaviors}\n" if suffix_behaviors else ""
 
     prompt = f"""You are a fast, strict roguelike state updater. Respond **ONLY** inside <response> ... </response> using the exact headers below.
 
@@ -273,12 +277,12 @@ When NewLevel is non-empty (player is leaving the current room this turn):
 </response>
 
 Data:
-- Rules: {level_data.get("behaviors", "{}")}
+- Rules: {rules_blob}
 - Object Names: {object_names}
 - Objects: {json.dumps(_objects_for_prompt(level_data.get("objects", {})))}
 - Grid (pretty-printed with indentation for easy reading):
 {pretty_grid}
-- Command: {player_input}
+{suffix_block}- Command: {player_input}
 - RandomData: {json.dumps(random_data)}
 """
 
