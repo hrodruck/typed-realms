@@ -31,6 +31,22 @@ def test_celeris_client_defaults(monkeypatch):
     assert client._client.timeout.connect == 10.0
 
 
+def test_celeris_explicit_timeout_wins(monkeypatch):
+    monkeypatch.delenv("CELERIS_TIMEOUT", raising=False)
+    client = CelerisClient(api_key="test-key", api_url="https://example.invalid", timeout=300.0)
+    assert client.timeout == 300.0
+    assert client._client.timeout is not None
+    assert client._client.timeout.read == 300.0
+
+
+def test_celeris_magnus_clamps_max_tokens(monkeypatch):
+    monkeypatch.setenv("CELERIS_MAX_TOKENS", "20000")
+    client = CelerisClient(api_key="test-key", api_url="https://example.invalid")
+    assert client.max_tokens == 16384
+    body = client._body("celeris-1-magnus", [{"role": "user", "content": "p"}], max_tokens=32000)
+    assert body["max_tokens"] == 16384
+
+
 def test_celeris_timeout_env_overrides_default(monkeypatch):
     monkeypatch.setenv("CELERIS_TIMEOUT", "45")
     client = CelerisClient(api_key="test-key", api_url="https://example.invalid")

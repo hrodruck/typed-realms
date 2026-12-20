@@ -444,6 +444,7 @@ async def test_celeris_stream_reports_text_usage_and_cache(monkeypatch):
     views: list[str] = []
     result = await client.generate_stream("p", on_text=lambda t: views.append(ResponseParser.streaming_player_view(t)))
     assert seen_body["stream"] is True and seen_body["chat_template_kwargs"] == {"enable_thinking": False}
+    assert seen_body["max_tokens"] == 16384
     assert result.text.endswith("</response>") and not result.stopped
     assert result.usage.cached_tokens == 800 and result.usage.input_tokens == 900
     assert "You" in views and views[-1] == "You step in."
