@@ -27,4 +27,17 @@ The client creates a session on startup. Type commands in the bottom input and p
 - `python/` — FastAPI game engine, LLM clients, sprite generation, levels, and tests
 - `docs/` — render-state contract and level-assistant notes
 
+## Offline Behavior DAG compiler
+
+Authoring-only CLI. It compiles and refactors a level's free-text `Behaviors` and does not change the runtime engine. From `python/`:
+
+```bash
+uv run python -m core.dag_compiler levels/98_magic_template.json
+uv run python -m core.dag_compiler levels/98_magic_template.json --lint-only
+uv run python -m core.dag_compiler levels/98_magic_template.json --cycles 3 --report-dir reports/magic
+uv run python -m core.dag_compiler levels/98_magic_template.json -o out/magic_dag.json
+```
+
+See `python/core/dag_compiler/README.md` for the full flag list.
+
 This project is licensed under the MIT License. Third-party font licenses are listed in `THIRD_PARTY.md`.
