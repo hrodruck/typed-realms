@@ -29,8 +29,8 @@ from typing import Any, Callable, Optional
 
 from ..llm.base import BaseLLMClient
 
-# Per role (TICK_ROUTER_* / TICK_SOLVER_* / TICK_ARRIVAL_*): PROVIDER celeris | openrouter, MODEL,
-# THINKING on | off (celeris Magnus only), REASONING_EFFORT, PROVIDERS (openrouter pinning).
+# Per role (TICK_ROUTER_* / TICK_SOLVER_* / TICK_ARRIVAL_*): PROVIDER celeris | openrouter | cerebras,
+# MODEL, THINKING on | off (celeris Magnus only), REASONING_EFFORT, PROVIDERS (openrouter pinning).
 ROLE_DEFAULTS: dict[str, dict[str, str]] = {
     "ROUTER": {"PROVIDER": "celeris", "MODEL": "celeris-1-magnus", "THINKING": "off",
                "REASONING_EFFORT": "low", "PROVIDERS": ""},
@@ -360,13 +360,21 @@ def _build_role_client(role: str) -> BaseLLMClient:
         pinned = _providers(_role_setting(role, "PROVIDERS"))
         return OpenRouterClient(default_model=model, reasoning_effort=effort,
                                 provider_order=pinned, allow_fallbacks=False if pinned else None)
+    if provider == "cerebras":
+        from ..llm.cerebras_client import CerebrasClient
+
+        # Role MODEL/REASONING_EFFORT defaults are Celeris-oriented; unset tick vars
+        # fall through to CEREBRAS_MODEL / CEREBRAS_REASONING_EFFORT.
+        tick_model = os.getenv(f"TICK_{role}_MODEL", "").strip() or None
+        tick_effort = os.getenv(f"TICK_{role}_REASONING_EFFORT", "").strip() or None
+        return CerebrasClient(default_model=tick_model, reasoning_effort=tick_effort)
     raise ValueError(f"Unsupported TICK_{role}_PROVIDER: {provider}")
 
 
 def create_tick_router() -> TickRouter:
     """Build the router/solver pair from TICK_ROUTER_* / TICK_SOLVER_* env (defaults: Celeris
     Magnus, router thinking off, solver thinking on at effort low). Needs CELERIS_API_KEY
-    (or OPEN_ROUTER_API_KEY for an openrouter role); raises ValueError when it is missing."""
+    (or OPEN_ROUTER_API_KEY / CEREBRAS_API_KEY for those roles); raises ValueError when it is missing."""
     return TickRouter(_build_role_client("ROUTER"), _build_role_client("SOLVER"))
 
 
