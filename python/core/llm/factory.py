@@ -10,6 +10,7 @@ import os
 from .anthropic_client import AnthropicClient
 from .base import BaseLLMClient
 from .celeris_client import CelerisClient
+from .cerebras_client import CerebrasClient
 from .mercury_client import MercuryClient
 from .openrouter_client import OpenRouterClient
 from .xai_client import XAIClient
@@ -24,6 +25,7 @@ _PROVIDERS: dict[str, tuple[type[BaseLLMClient], str]] = {
     "mercury": (MercuryClient, "MERCURY_API_KEY"),
     "openrouter": (OpenRouterClient, "OPEN_ROUTER_API_KEY"),
     "celeris": (CelerisClient, "CELERIS_API_KEY"),
+    "cerebras": (CerebrasClient, "CEREBRAS_API_KEY"),
 }
 
 

@@ -3,6 +3,7 @@
 from .base import BaseLLMClient
 from .anthropic_client import AnthropicClient
 from .celeris_client import CelerisClient
+from .cerebras_client import CerebrasClient
 from .mercury_client import MercuryClient
 from .openrouter_client import OpenRouterClient
 from .xai_client import XAIClient
@@ -18,6 +19,7 @@ __all__ = [
     "BaseLLMClient",
     "AnthropicClient",
     "CelerisClient",
+    "CerebrasClient",
     "MercuryClient",
     "OpenRouterClient",
     "XAIClient",

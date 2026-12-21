@@ -8,7 +8,7 @@ Typed Realms is an engine for LLM-driven persistent text-and-grid worlds, author
 
 You need [uv](https://docs.astral.sh/uv/) (Python 3.11+) and [Godot 4.5+](https://godotengine.org/).
 
-1. Copy `python/.env.example` to `python/.env` and fill in the keys for the provider you want. `LLM_PROVIDER` defaults to `anthropic` (`ANTHROPIC_API_KEY`). Other options are `xai`, `mercury`, `openrouter`, and `celeris`. Sprite generation uses `IMG_API_KEY` (Grok Imagine) or `FAL_API_KEY`.
+1. Copy `python/.env.example` to `python/.env` and fill in the keys for the provider you want. `LLM_PROVIDER` defaults to `anthropic` (`ANTHROPIC_API_KEY`). Other options are `xai`, `mercury`, `openrouter`, `celeris`, and `cerebras`. Sprite generation uses `IMG_API_KEY` (Grok Imagine) or `FAL_API_KEY`.
 2. Install dependencies and start the server:
 
    ```powershell
