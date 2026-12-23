@@ -116,7 +116,7 @@ class GameSession:
         }
         if "Entrypoint" in data:
             template["Entrypoint"] = bool(data.get("Entrypoint"))
-        for key in ("Glossary", "RuleContracts", "LiveClock", "MaxTicks", "Recompute", "EachVisit", "SpriteStyle", "Hotkeys"):
+        for key in ("Glossary", "RuleContracts", "LiveClock", "MaxTicks", "Recompute", "EachVisit", "SpriteStyle", "StarterChants", "Hotkeys"):
             if key in data:
                 template[key] = copy.deepcopy(data[key])
         return template
@@ -195,7 +195,7 @@ class GameSession:
             "RuleContracts": copy.deepcopy(self._prompt_contracts),
         }
         template = self.current_level_template() or {}
-        for key in ("LiveClock", "MaxTicks", "Recompute", "EachVisit", "SpriteStyle", "Hotkeys"):  # per-realm keys
+        for key in ("LiveClock", "MaxTicks", "Recompute", "EachVisit", "SpriteStyle", "StarterChants", "Hotkeys"):  # per-realm keys
             if key in template:
                 snapshot[key] = template[key]
         return snapshot

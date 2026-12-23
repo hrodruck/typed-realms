@@ -1,6 +1,40 @@
 {
-	"client_version": "0.5.5",
+	"client_version": "0.5.6",
 	"entries": [
+		{
+			"version": "0.5.6",
+			"date": "2026-12-23",
+			"items": [
+				"Fixed a rare blank-turn glitch when the narrator splits its reply.",
+				"The command box now invites any action, and One Tool's opening cell gives a clearer look at the iron door with a summoning reminder whenever your inventory is empty.",
+				"One Tool: you can leave through an open exit from its tile or a neighboring tile, including diagonally; the alchemist's serum is in the cold wash basin; the poltergeist now talks to you.",
+				"Live-clock realms: the countdown now says whether Enter continues a queued move or waits.",
+				"Magic: the Hall of Three Lamps now appears in the level picker as \"(prototype) Hall of Three Lamps\" (it was \"(prototype) Magic Template\").",
+				"Magic: the opening magic room is now the Hall of Three Lamps, with three open doors leading to three challenge rooms: the Drowning Gears, the Echo Knight, and the Lightless Gallery. Clearing a room lights the lamp above its door in the hall, and when all three lamps are lit the way home opens.",
+				"Magic: picking Elementalist, Artificer, or Daynight Mage now adds that class's starter chant to your hotkeys.",
+				"Magic: non-damage spell effects now scale their magnitude by the spell's power bracket.",
+				"Magic: chants that pad braids with synonym lists or repeated word forms now fizzle.",
+				"Magic: the opening sentence where a caster declares braid themes is now left out of the braid check, including the rule that each braid spans at least two sentences.",
+				"The level assistant no longer answers \"Sorry, I could not put together an answer.\" when the model's proposed change came back with a small JSON formatting mistake; it now retries reading that answer.",
+				"Magic: every property, quality, or action a chant attributes to something in the scene must be literally true of it right now, not just that it exists; only the step from those real facts to the new effect is metaphorical, and one untrue description of the scene breaks the spell.",
+				"Magic: casters can now open a spell by invoking or naming their braid themes in any phrasing (such as 'I call forth X and Y' or 'X and Y, help me'), and Player View uses those themes as the braid categories.",
+				"Danger markers now appear only when harm is imminent, that is, when a creature or effect is about to strike on the next tick.",
+				"Magic: Elementalist domain now also covers metal, crystal, magma, lightning and thunder, and poison and acid.",
+				"Magic: casters can now declare their braid themes in the chant (such as 'I weave Structure and Material: ...') to lock judging to those themes, and Player View now clearly states when a spell took effect even if the target resisted or dodged.",
+				"Magic: any domain word outside a braid now counts as noise, false metaphors break the entire spell, and the echoed chant repeats word for word with the spell's name in bold.",
+				"Magic: when a word fits more than one braid, it goes to the braid that helps the spell most, and each braid now spreads across at least two sentences instead of counting clauses.",
+				"Danger markers now appear for any coming harm, melee included, as soon as the threat appears.",
+				"Magic: in the echoed chant, each group of domain words gets its own color.",
+				"Magic: the braid category names in Player View now take each braid's own color.",
+				"Level editor: the Smart Assistant keeps its conversation when you close and reopen it; it starts fresh only when a new run starts or you switch to another realm.",
+				"Player View: the history arrows now sit inside the Player View panel, next to the text, so they are visible.",
+				"Danger markers: when harm is coming to tiles, those tiles are marked with a hollow red square that is only a guide for you, not part of the scene.",
+				"Magic: a word counts for a braid when it is related to your class domain, even indirectly; only words completely unrelated to it do not count.",
+				"Magic: after every cast, Player View first repeats the chant, coloring each braid's words, each noise pair and isolated domain words in their own colors.",
+				"Magic: each class domain is now described in its own rule, listing what it covers.",
+				"Level editor: the Smart Assistant now understands new levels placed inside its change, warns you when levels it described did not come through, and starts a fresh conversation when you open it or load a level."
+			]
+		},
 		{
 			"version": "0.5.5",
 			"date": "2026-12-16",

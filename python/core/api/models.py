@@ -30,6 +30,15 @@ class CommandRequest(BaseModel):
     )
 
 
+class SessionCreateRequest(BaseModel):
+    """Optional anonymous playtest tags attached to a new session."""
+    source: Optional[str] = None
+    participant: Optional[str] = None
+    cohort: Optional[str] = None
+    consent: Optional[bool] = None
+    brief: Optional[str] = None
+
+
 class SessionCreateResponse(BaseModel):
     """Response when creating a new game session."""
     session_id: str
@@ -160,6 +169,7 @@ class LevelSnapshotResponse(BaseModel):
     # Art direction for sprites generated in this scene. Not part of the sprite cache key.
     SpriteStyle: Optional[str] = None
     # Hotkey-slot override (see core.api.hotkeys).
+    StarterChants: Optional[Dict[str, Any]] = None
     Hotkeys: Optional[List[str]] = None
     # Live edit: send base_id back with level/apply mode "live" (see core.api.live_edit).
     base_id: Optional[str] = None
@@ -192,6 +202,7 @@ class LevelApplyRequest(BaseModel):
     # Art direction for sprites generated in this scene. Not part of the sprite cache key.
     SpriteStyle: Optional[str] = None
     # Hotkey-slot override (see core.api.hotkeys).
+    StarterChants: Optional[Dict[str, Any]] = None
     Hotkeys: Optional[List[str]] = None
     # "live": merge the edit into the running room (needs base_id from level-snapshot).
     # "replace": the old behavior, the edited level replaces the room.

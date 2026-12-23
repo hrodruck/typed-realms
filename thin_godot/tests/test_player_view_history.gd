@@ -23,10 +23,12 @@ func _initialize() -> void:
 	var newer: Button = np._newer_button
 	_check(older != null and newer != null, "arrows exist")
 	_check(older.disabled and newer.disabled, "both arrows disabled with no history")
-	_check(older.position.x + older.size.x <= 0.0, "older arrow sits left of the panel")
-	_check(newer.position.x >= np.size.x, "newer arrow sits right of the panel")
-	# Left arrow stays clear of the grid (grid right edge is 26 px left of the panel).
-	_check(np.position.x + older.position.x >= main.grid_panel.position.x + main.grid_panel.size.x, "older arrow does not overlap the grid")
+	_check(older.position.x >= 0.0 and older.position.x + older.size.x <= np.size.x, "older arrow sits inside the panel")
+	_check(newer.position.x >= 0.0 and newer.position.x + newer.size.x <= np.size.x, "newer arrow sits inside the panel")
+	_check(older.z_index > 0 and newer.z_index > 0, "arrows draw above the text")
+	var box: StyleBox = np.get_theme_stylebox("normal")
+	_check(box.content_margin_left >= older.position.x + older.size.x, "text starts right of the older arrow")
+	_check(np.size.x - box.content_margin_right <= newer.position.x, "text ends left of the newer arrow")
 
 	main._show_narrative("First view.", false)
 	_check(older.disabled and newer.disabled, "one view: both disabled")

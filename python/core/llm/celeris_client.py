@@ -74,7 +74,9 @@ _MODEL_PATH_SEGMENTS = {"celeris-1.1-decision": "celeris-1-decision"}
 _DEFAULT_TIMEOUT = 120.0
 _CONNECT_TIMEOUT = 10.0
 # The API defaults to 2048, which can truncate a full game-turn response.
-_DEFAULT_MAX_TOKENS = 8192
+# celeris-1-magnus rejects max_tokens above 16384 with HTTP 400.
+_DEFAULT_MAX_TOKENS = 16384
+_MAGNUS_MAX_TOKENS = 16384
 # Magnus accepts reasoning_effort low | medium | xhigh while thinking is on (API default low).
 # celeris-1 has a single reasoning mode, so reasoning_effort is never sent for it
 # (https://docs.celeris.ai/making-requests#reasoning).
@@ -146,7 +148,7 @@ class CelerisClient(BaseLLMClient):
         CELERIS_API_KEY
         CELERIS_MODEL (default celeris-1-magnus)
         CELERIS_TIMEOUT (seconds to wait for the completion body; default 120)
-        CELERIS_MAX_TOKENS (completion budget; default 8192)
+        CELERIS_MAX_TOKENS (completion budget; default 16384)
         CELERIS_REASONING_EFFORT (Magnus only: low | medium | xhigh; default low)
         CELERIS_THINKING (Magnus only: on | off; default on. off sends
             chat_template_kwargs.enable_thinking=false for the fastest replies)
@@ -173,6 +175,8 @@ class CelerisClient(BaseLLMClient):
             self.max_tokens = _DEFAULT_MAX_TOKENS
         if self.max_tokens <= 0:
             self.max_tokens = _DEFAULT_MAX_TOKENS
+        if _is_magnus(self.default_model) and self.max_tokens > _MAGNUS_MAX_TOKENS:
+            self.max_tokens = _MAGNUS_MAX_TOKENS
 
         self.reasoning_effort = _read_reasoning_effort()
         self.thinking = _read_thinking()
@@ -297,10 +301,13 @@ class CelerisClient(BaseLLMClient):
         max_tokens: Optional[int] = None,
         reasoning_effort: Optional[str] = None,
     ) -> dict[str, Any]:
+        cap = self.max_tokens
+        if _is_magnus(model):
+            cap = min(cap, _MAGNUS_MAX_TOKENS)
         body: dict[str, Any] = {
             "model": model,
             "messages": chat,
-            "max_tokens": min(max_tokens, self.max_tokens) if max_tokens else self.max_tokens,
+            "max_tokens": min(max_tokens, cap) if max_tokens else cap,
         }
         if _is_magnus(model):
             if reasoning_effort:
@@ -319,8 +326,15 @@ class CelerisClient(BaseLLMClient):
         on_text: Optional[TextCallback] = None,
         should_stop: Optional[Any] = None,
         on_stop: Optional[Any] = None,
+        max_tokens: Optional[int] = None,
+        reasoning_effort: Optional[str] = None,
     ) -> LLMResult:
-        """Streamed generate_with_usage for game turns (see core.llm.streaming)."""
+        """Streamed generate_with_usage for game turns (see core.llm.streaming).
+
+        Optional ``max_tokens`` and ``reasoning_effort`` match generate_with_usage.
+        SSE streaming keeps long xhigh compile/fix calls from hitting the proxy
+        read timeout that non-streaming requests can reach.
+        """
         model = model or self.default_model
         headers = {"Authorization": f"Bearer {self.api_key}", "Content-Type": "application/json"}
         url = f"{self.api_url.rstrip('/')}/chat/completions"
@@ -328,7 +342,15 @@ class CelerisClient(BaseLLMClient):
         _evt("llm_generate", model=model, prompt_len=len(prompt), timeout_s=self.timeout, stream=True)
         self.last_usage = None
         result = await stream_chat_completion(
-            self._client, url, headers, self._body(model, [{"role": "user", "content": prompt}]),
+            self._client,
+            url,
+            headers,
+            self._body(
+                model,
+                [{"role": "user", "content": prompt}],
+                max_tokens,
+                reasoning_effort,
+            ),
             model=model, prompt=prompt, on_text=on_text, should_stop=should_stop, on_stop=on_stop,
             max_retries=self.max_retries, retry_base=self.retry_base,
         )

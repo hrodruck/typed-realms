@@ -41,9 +41,9 @@ def test_the_class_is_stored_in_the_body_state_and_starts_unset():
 
 def test_chants_need_true_metaphors_and_the_effect_comes_from_the_chant():
     level = _load(MAGIC)
-    assert "StarterChants" not in level
+    assert sorted(level["StarterChants"]) == ["Artificer", "Daynight mage", "Elementalist"]
     b = level["Behaviors"]
-    assert "A metaphor must fit the scene's real properties; a false one breaks its braid." in b["Fizzle"]
+    assert "Every property, quality, or action the chant attributes to something in the scene must be literally true of it right now, not just that the object exists; never use figurative, emotional, or idiomatic descriptions of the scene. Only the step from those real facts to the new effect is metaphorical. Even one untrue description of the scene breaks the entire spell." in b["Fizzle"]
     assert "it only labels the effect, which is only what the chant's metaphors imply." in b["Chant"]
     assert "does what its name says" not in b["Chant"]
     assert "memorized" not in b["ClassPick"]

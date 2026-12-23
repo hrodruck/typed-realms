@@ -114,6 +114,8 @@ class ModelAnswer:
     batch: list[dict[str, Any]]
     read: list[str]
     format_error: str
+    # Names in a "levels" list of the reply (top level or nested in "patch").
+    levels_named: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -133,6 +135,8 @@ class AssistantOutcome:
     raw_replies: list[str] = field(default_factory=list)
     format_error: str = ""
     cost_usd: float = 0.0
+    # Shown to the designer when the reply named other or new levels but none came through.
+    warning: str = ""
     # Every level the reply changes or creates, the current level first when it is one of them.
     changes: list[LevelChange] = field(default_factory=list)
     dungeon: list[str] = field(default_factory=list)
@@ -145,6 +149,9 @@ def assistant_effort() -> str:
 def assistant_model() -> str:
     return os.getenv("LEVEL_ASSISTANT_MODEL", "").strip() or DEFAULT_MODEL
 
+
+# Top-level keys of an assistant answer; a decoded dict with none of them is an inner object.
+_ASSISTANT_KEYS = frozenset({"reply", "patch", "levels", "read", "ops"})
 
 _REPLY_FIELD = re.compile(r'"reply"\s*:\s*"((?:[^"\\]|\\.)*)"', re.S)
 
@@ -189,16 +196,31 @@ def parse_model_answer(text: str) -> ModelAnswer:
         return ModelAnswer(_clip_reply(reply), [], [], str(e) or "invalid JSON")
     if not isinstance(data, dict):
         return ModelAnswer(_clip_reply(_salvage_reply(raw)), [], [], "not a JSON object")
+    if not _ASSISTANT_KEYS.intersection(data):
+        # The outer object failed to decode (e.g. a stray extra '}') and the extractor fell back
+        # to an inner object such as a single patch op. Treat it as malformed so the format
+        # repair round runs instead of silently dropping the reply and the patch.
+        return ModelAnswer(
+            _clip_reply(_salvage_reply(raw)), [], [], "outer JSON object is malformed or is not an assistant answer"
+        )
     reply = data.get("reply")
     reply = reply if isinstance(reply, str) else ""
     batch: list[dict[str, Any]] = []
     patch = data.get("patch")
     if patch is None and isinstance(data.get("ops"), list):
         patch = data["ops"]
+    # Some replies nest "levels" inside "patch"; accept it there too.
+    nested_levels = patch.get("levels") if isinstance(patch, dict) else None
     patch = _as_ops_patch(patch)
     if patch:
         batch.append({"level": "", "ops": patch["ops"], "new": False, "copy_of": ""})
     levels = data.get("levels")
+    if not isinstance(levels, list) and isinstance(nested_levels, list):
+        levels = nested_levels
+    levels_named = [
+        str(item.get("level") or item.get("name") or "").strip()
+        for item in (levels if isinstance(levels, list) else []) if isinstance(item, dict)
+    ]
     if isinstance(levels, list):
         for item in levels:
             if not isinstance(item, dict):
@@ -216,7 +238,7 @@ def parse_model_answer(text: str) -> ModelAnswer:
     read = [str(n).strip() for n in read if str(n).strip()] if isinstance(read, list) else []
     if not reply.strip():
         reply = "Here is a change for this level." if batch else ("" if read else "Sorry, I could not put together an answer.")
-    return ModelAnswer(_clip_reply(reply), batch, read, "")
+    return ModelAnswer(_clip_reply(reply), batch, read, "", levels_named)
 
 
 def parse_model_reply(text: str) -> tuple[str, dict[str, Any] | None, str]:
@@ -273,7 +295,11 @@ async def _check_batch(
         if name:
             seen.add(name.lower())
         ops = item["ops"]
-        if any(isinstance(op, dict) and op.get("op") == "set_field" and op.get("field") == "Entrypoint" for op in ops):
+        if any(
+            isinstance(op, dict) and op.get("op") == "set_field" and op.get("field") == "Entrypoint"
+            and op.get("value") is not False
+            for op in ops
+        ):
             raise LevelPatchError(f"{label}: never set Entrypoint; the designer decides the entry level.")
         if item["new"] and not is_current:
             if not _LEVEL_NAME.match(name):
@@ -514,6 +540,13 @@ async def run_assistant(
     summary = "; ".join(
         (c.summary if c.level_name == level_name else f"{c.level_name}: {c.summary}") for c in changes
     )
+    warning = ""
+    named_others = [n for n in answer.levels_named if n and n != level_name]
+    if named_others and not any(c.level_name and c.level_name != level_name for c in changes):
+        warning = (
+            "The reply included changes to other or new levels (" + ", ".join(dict.fromkeys(named_others))
+            + "), but none of them came through. Only the change to this level is shown; ask again if you need the others."
+        )
 
     return AssistantOutcome(
         reply=reply,
@@ -529,6 +562,7 @@ async def run_assistant(
         raw_replies=raw_replies,
         format_error=format_error,
         cost_usd=cost,
+        warning=warning,
         changes=changes,
         dungeon=sorted(set(dungeon) | {c.level_name for c in changes if c.new}),
     )

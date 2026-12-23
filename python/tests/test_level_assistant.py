@@ -435,3 +435,33 @@ async def test_endpoint_503_when_model_fails(api):
         sid = await _session(c)
         r = await c.post(f"/sessions/{sid}/assistant", json={"message": "Ideas", "level": copy.deepcopy(_level())})
     assert r.status_code == 503
+
+# Shape seen on dev (Dec 17, 2026): the outer answer ends '"}}]}}' (one extra '}' closing
+# set_behavior before ']'), so the extractor decoded the inner set_object op instead.
+BROKEN_EXTRA_BRACE = (
+    '{"reply":"This patch adds a hostile GiantRat (6 HP, 1 tile per tick) at tile (3,3) that chases and bites the player. Accept to add it.",'
+    '"patch":{"ops":[{"op":"set_object","name":"GiantRat","value":{"z_index":150,"in_grid":true,"state":"health 6/6; hostile","sprite_description":"a large brown rat"}},'
+    '{"op":"set_cell","x":3,"y":3,"value":"Floor;GiantRat"},'
+    '{"op":"set_behavior","key":"GiantRat","value":"The GiantRat is hostile and chases the player."}}]}}'
+)
+
+
+def test_extra_closing_brace_is_a_format_error_not_an_inner_op():
+    from core.assistant.service import parse_model_answer
+
+    with pytest.raises(json.JSONDecodeError):
+        json.loads(BROKEN_EXTRA_BRACE)
+    answer = parse_model_answer(BROKEN_EXTRA_BRACE)
+    assert answer.format_error, "a malformed outer object must be reported as a format error"
+    assert answer.batch == []
+    assert answer.reply.startswith("This patch adds a hostile GiantRat")
+
+
+async def test_extra_closing_brace_triggers_format_repair(quota, moderation):
+    fixed = {"reply": "GiantRat added.", "patch": LANTERN_PATCH}
+    client = FakeClient(BROKEN_EXTRA_BRACE, fixed)
+    out = await _run(client, quota)
+    assert len(client.calls) == 2
+    assert "not one valid JSON object" in client.calls[1]["messages"][-1]["content"]
+    assert out.patch == LANTERN_PATCH and out.calls == 2
+    assert "could not put together an answer" not in out.reply
