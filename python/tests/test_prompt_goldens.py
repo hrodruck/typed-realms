@@ -46,6 +46,10 @@ def test_turn_prompt_v2_deterministic():
     assert "### Optional Object Updates" in prompt
     assert "### Grid Delta" in prompt
     assert "### Ending Status" in prompt
+    assert (
+        "A player can take an open or unlocked exit from the exit tile itself or from any "
+        "Chebyshev-adjacent tile (distance <= 1, including diagonals)."
+    ) in prompt
     assert "move north" in prompt
     assert "RandomData" in prompt
     # The patched random value must appear

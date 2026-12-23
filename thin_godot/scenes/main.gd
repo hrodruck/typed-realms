@@ -1156,9 +1156,10 @@ func _chain_wait(token: int, pending: String, deadline_ms: int) -> void:
 				_show_live_countdown("")
 				_continue_chain_now()
 				return
-			text = ChainTiming.live_countdown_text(0) if _live_clock else ChainTiming.countdown_text(0, pending)
+			var queued := ChainTiming.live_move_queued(pending)
+			text = ChainTiming.live_countdown_text(0, queued) if _live_clock else ChainTiming.countdown_text(0, pending)
 		elif _live_clock:
-			text = ChainTiming.live_countdown_text(deadline_ms - now)
+			text = ChainTiming.live_countdown_text(deadline_ms - now, ChainTiming.live_move_queued(pending))
 		else:
 			text = ChainTiming.countdown_text(deadline_ms - now, pending)
 		if text != shown:
@@ -1211,7 +1212,6 @@ func _place_live_countdown() -> void:
 
 const FIRST_TICK_PLACEHOLDER := "Type your action when ready... (press Enter to send)"
 const LATER_TICK_PLACEHOLDER := "I wait"
-const LIVE_WAIT_PENDING := "wait (no new command from the player this tick; they hold still)"
 
 
 ## Opening tick keeps the instruction. Later ticks show the queued next action, or "I wait".
@@ -1220,7 +1220,7 @@ func _prompt_placeholder_for(state: Dictionary) -> String:
 	var chain_tick := int(state.get("chain_tick", 0))
 	var turn := int(state.get("turn_number", 0))
 	var live := bool(state.get("live_clock", false))
-	var queued := pending != "" and pending != LIVE_WAIT_PENDING
+	var queued := ChainTiming.live_move_queued(pending)
 	if turn <= 1 and chain_tick <= 0 and not queued:
 		_past_first_tick = false
 	elif queued or chain_tick > 0 or (live and turn > 1):
