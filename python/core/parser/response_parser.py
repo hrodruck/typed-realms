@@ -29,20 +29,43 @@ class ResponseParser:
     SECTION_ENDING_STATUS = "Ending Status"
     SECTION_NEXT_ACTIONS = "Next Actions"  # tick-chain mode only
 
+    def _merged_response_content(self, response_text: str) -> str:
+        """Inner simulator text from every <response> block, in order.
+
+        Zero or one block keeps the historical slice (from the first <response>, or
+        the start of the text, up to the first </response> or the end). Extra blocks
+        are concatenated so a reply split across tags still yields every section.
+        An unclosed trailing <response> is kept through the end of the text.
+        """
+        text = response_text or ""
+        begin = self.RESPONSE_BEGIN
+        end = self.RESPONSE_END
+        if begin not in text:
+            end_idx = text.find(end)
+            return text if end_idx == -1 else text[:end_idx]
+
+        chunks: list[str] = []
+        pos = 0
+        while True:
+            begin_idx = text.find(begin, pos)
+            if begin_idx == -1:
+                break
+            end_idx = text.find(end, begin_idx + len(begin))
+            if end_idx == -1:
+                chunks.append(text[begin_idx:])
+                break
+            chunks.append(text[begin_idx:end_idx])
+            pos = end_idx + len(end)
+        if len(chunks) == 1:
+            return chunks[0]
+        return "\n".join(chunks)
+
     def parse_response_sections(self, response_text: str) -> dict[str, Any]:
         """
         Split the response into named sections.
         Only handles v2 sections.
         """
-        begin_idx = response_text.find(self.RESPONSE_BEGIN)
-        end_idx = response_text.find(self.RESPONSE_END)
-
-        if begin_idx == -1:
-            begin_idx = 0
-        if end_idx == -1:
-            end_idx = len(response_text)
-
-        content = response_text[begin_idx : end_idx]
+        content = self._merged_response_content(response_text)
 
         sections: dict[str, Any] = {
             "player_view": "",
@@ -87,6 +110,11 @@ class ResponseParser:
                 sections["reaction_window_ms"] = self._clean_reaction_window(part)
             elif lower.startswith("reasoning") or lower.startswith("data interpretation"):
                 sections["raw_reasoning"] = part.split("\n", 1)[-1].strip() if "\n" in part else part
+
+        # A turn with no usable Player View is unreadable: callers must retry or fall back
+        # instead of applying an empty no-op tick.
+        if not (sections.get("player_view") or "").strip():
+            sections["parse_failed"] = True
 
         return sections
 
@@ -173,13 +201,8 @@ class ResponseParser:
         """Return inner simulator text between <response> and </response> tags (tags omitted)."""
         if not response_text:
             return ""
-        begin_idx = response_text.find(self.RESPONSE_BEGIN)
-        end_idx = response_text.find(self.RESPONSE_END)
-        if begin_idx == -1 and end_idx == -1:
-            return response_text.strip()
-        start = begin_idx + len(self.RESPONSE_BEGIN) if begin_idx != -1 else 0
-        stop = end_idx if end_idx != -1 else len(response_text)
-        return response_text[start:stop].strip()
+        merged = self._merged_response_content(response_text)
+        return merged.replace(self.RESPONSE_BEGIN, "").replace(self.RESPONSE_END, "").strip()
 
     def extract_player_view(self, response_text: str) -> str:
         """Extract just the human-visible 'Player View' narrative from a raw Mercury response.

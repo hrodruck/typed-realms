@@ -1124,6 +1124,20 @@ async def _play_tick_inner(
         state.debug = _drain_debug(orchestrator.debug_calls)
         return state
 
+    if result.get("parse_failed"):
+        session_data = orchestrator.session.get_render_data()
+        state = build_render_state(
+            session_id=session_id,
+            turn_number=entry["turn"],
+            session_data=session_data,
+            narrative=result.get("player_view", "") or "",
+            has_ended=False,
+            has_won=False,
+            has_lost=False,
+        )
+        state.debug = _drain_debug(orchestrator.debug_calls)
+        return state
+
     entry["turn"] += 1
     entry["world_version"] = int(entry.get("world_version", 0)) + 1
     entry["recompute_blocked"] = False  # this tick's backup comes after any edit
