@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 
 from core.engine import TurnOrchestrator
-from core.engine.orchestrator import LEVEL_INTRO_RULE, SAFETY_PLAYER_VIEW
+from core.engine.orchestrator import LEVEL_INTRO_RULE, PARSE_FAILED_PLAYER_VIEW, SAFETY_PLAYER_VIEW
 from core.llm.mercury_client import SafetyGuardrailError, is_content_filter_response
 
 
@@ -263,3 +263,116 @@ async def test_arrival_prompt_carries_pending_notes_and_consumes_them(orchestrat
     await orchestrator._arrive({"persistency_keys": [], "message_to_new_level": ""}, False, "")
     assert note in seen[0] and "Bo joins." in seen[0]
     assert orchestrator.session.prompt_notes == ["Cy joins."]
+
+
+_UNREADABLE_REPLY = """
+<response>
+### Reasoning
+The model forgot the Player View.
+### Grid Delta
+{"0,0": "Wall"}
+### Ending Status
+{"HasEnded": true, "HasWon": true, "HasLost": false}
+</response>
+"""
+
+_READABLE_REPLY = """
+<response>
+### Player View
+You wait and watch the room.
+
+### Grid Delta
+{}
+
+### Ending Status
+{"HasEnded": false, "HasWon": false, "HasLost": false, "NewLevel": ""}
+</response>
+"""
+
+
+class _ScriptedLLM:
+    def __init__(self, replies: list[str]):
+        self.replies = list(replies)
+        self.calls = 0
+
+    async def generate(self, prompt: str, model=None) -> str:
+        self.calls += 1
+        return self.replies.pop(0)
+
+
+@pytest.mark.asyncio
+async def test_missing_player_view_retries_once_then_applies(session, level_repo):
+    """A reply with no ### Player View is retried once; a readable retry is applied."""
+    client = _ScriptedLLM([_UNREADABLE_REPLY, _READABLE_REPLY])
+    orchestrator = TurnOrchestrator(session, llm_client=client)
+    await orchestrator.start_run(use_mock=True)
+    grid_before = [list(row) for row in orchestrator.session.current_grid]
+
+    result = await orchestrator.process_command("look around", use_mock=False)
+
+    assert client.calls == 2
+    assert result.get("parse_failed") is not True
+    assert "You wait and watch the room." in result["player_view"]
+    assert orchestrator.session.current_grid == grid_before
+    assert result.get("has_won") is not True
+
+
+@pytest.mark.asyncio
+async def test_empty_player_view_falls_back_without_noop_tick(session, level_repo):
+    """Two unreadable replies must not apply an empty tick or a hidden win."""
+    empty_view = """
+<response>
+### Player View
+
+### Grid Delta
+{"0,0": "Wall"}
+### Ending Status
+{"HasEnded": true, "HasWon": true, "HasLost": false}
+</response>
+"""
+    client = _ScriptedLLM([empty_view, _UNREADABLE_REPLY])
+    orchestrator = TurnOrchestrator(session, llm_client=client)
+    await orchestrator.start_run(use_mock=True)
+    grid_before = [list(row) for row in orchestrator.session.current_grid]
+    objects_before = dict(orchestrator.session.current_objects)
+
+    result = await orchestrator.process_command("look around", use_mock=False)
+
+    assert client.calls == 2
+    assert result["parse_failed"] is True
+    assert result["player_view"] == PARSE_FAILED_PLAYER_VIEW
+    assert result.get("has_won") is not True
+    assert orchestrator.session.current_grid == grid_before
+    assert orchestrator.session.current_objects == objects_before
+
+
+@pytest.mark.asyncio
+async def test_split_response_blocks_apply_the_full_turn(session, level_repo):
+    """A two-block reply is merged and applied, including HasWon from the second block."""
+    split = """
+<response>
+### Reasoning
+The player escaped.
+</response>
+<response>
+### Player View
+You leave the dungeon.
+
+### Grid Delta
+{}
+
+### Ending Status
+{"HasEnded": true, "HasWon": true, "HasLost": false, "NewLevel": ""}
+</response>
+"""
+    client = _ScriptedLLM([split])
+    orchestrator = TurnOrchestrator(session, llm_client=client)
+    await orchestrator.start_run(use_mock=True)
+
+    result = await orchestrator.process_command("go", use_mock=False)
+
+    assert client.calls == 1
+    assert result.get("parse_failed") is not True
+    assert "You leave the dungeon." in result["player_view"]
+    assert result["has_won"] is True
+    assert result["has_ended"] is True

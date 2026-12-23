@@ -32,6 +32,10 @@ SAFETY_PLAYER_VIEW = (
     "Please rephrase it and try again."
 )
 
+PARSE_FAILED_PLAYER_VIEW = (
+    "The narrator's reply could not be read. Please try that command again."
+)
+
 # Godot's narrative panel is a RichTextLabel with a whitelist of [b]/[i]/[u]/[color]
 # only, so [hr] would show as literal text. U+2500 is in the UI font's Symbols 2 fallback.
 LEVEL_INTRO_RULE = "─" * 28
@@ -206,6 +210,27 @@ class TurnOrchestrator:
                     started_at=started_at, latency_ms=round(latency_ms, 2),
                 )
                 raise
+            if self.parser.parse_response_sections(response_text).get("parse_failed"):
+                try:
+                    retry_started = datetime.now(timezone.utc).isoformat(timespec="milliseconds")
+                    retry_t0 = time.perf_counter()
+                    response_text = await self.llm_client.generate(initial_prompt)
+                    retry_ms = (time.perf_counter() - retry_t0) * 1000
+                    latency_ms = (time.perf_counter() - t0) * 1000
+                    self._log_llm_interaction(
+                        initial_prompt, response_text, command="(start)", kind="start",
+                        started_at=retry_started, latency_ms=round(retry_ms, 2),
+                        usage=getattr(self.llm_client, "last_usage", None),
+                        provider=getattr(self.llm_client, "provider", None),
+                    )
+                    self._llm_turn += 1
+                except Exception as e:
+                    latency_ms = (time.perf_counter() - t0) * 1000
+                    self._log_llm_interaction(
+                        initial_prompt, None, command="(start)", error=str(e), kind="start",
+                        started_at=started_at, latency_ms=round(latency_ms, 2),
+                    )
+                    raise
 
         self._last_response_text = response_text
 
@@ -213,6 +238,19 @@ class TurnOrchestrator:
         processed = self.parser.process_response_data(
             self.session._build_level_data_for_prompt(), sections
         )
+        if sections.get("parse_failed"):
+            initial_msg = self.session.get_and_clear_initial_message()
+            result = {
+                "player_view": PARSE_FAILED_PLAYER_VIEW + ("\n\n" + initial_msg if initial_msg else ""),
+                "level_name": self.session.current_level_name,
+                "prompt_sent": initial_prompt,
+                "simulator_response": response_text,
+                "has_ended": False,
+                "game_llm_latency_ms": round(latency_ms, 2),
+                "parse_failed": True,
+            }
+            self._capture_completed_turn_snapshot(command="(start)")
+            return result
 
         # Apply initial state
         self.session.current_objects = processed.get("current_objects", self.session.current_objects)
@@ -311,11 +349,67 @@ class TurnOrchestrator:
         self._last_prompt_sent = prompt
         self._logged_turn_for_apply = None
         self._remember_program()
-        tick_info: Dict[str, Any] = {}
         narration = _NarrationRelay(on_narration)
 
-        started_at = datetime.now(timezone.utc).isoformat(timespec="milliseconds")
         t0 = time.perf_counter()
+        try:
+            generated = await self._generate_turn_reply(
+                player_input, prompt, use_mock=use_mock, chain=chain, tick_router=tick_router,
+                narration=narration, on_narration=on_narration, log_kind=log_kind, t0=t0,
+            )
+        except Exception:
+            self._log_behavior_dag_turn(dag_plan, prompt, t0, log_kind, tick_info=None)
+            self.session._behavior_dag_plan = None
+            raise
+        if generated.get("safety"):
+            self._log_behavior_dag_turn(dag_plan, prompt, t0, log_kind, tick_info=None)
+            self.session._behavior_dag_plan = None
+            return generated
+        response_text = generated["response_text"]
+        tick_info = generated["tick_info"]
+        if self.parser.parse_response_sections(response_text).get("parse_failed"):
+            try:
+                retry = await self._generate_turn_reply(
+                    player_input, prompt, use_mock=use_mock, chain=chain, tick_router=tick_router,
+                    narration=narration, on_narration=on_narration, log_kind=log_kind, t0=t0,
+                )
+            except Exception:
+                self._log_behavior_dag_turn(dag_plan, prompt, t0, log_kind, tick_info=None)
+                self.session._behavior_dag_plan = None
+                raise
+            if retry.get("safety"):
+                self._log_behavior_dag_turn(dag_plan, prompt, t0, log_kind, tick_info=None)
+                self.session._behavior_dag_plan = None
+                return retry
+            response_text = retry["response_text"]
+            tick_info = retry["tick_info"]
+        self._log_behavior_dag_turn(dag_plan, prompt, t0, log_kind, tick_info=tick_info)
+        self.session._behavior_dag_plan = None
+        return {
+            "prompt": prompt,
+            "chain": chain,
+            "response_text": response_text,
+            "latency_ms": (time.perf_counter() - t0) * 1000,
+            "tick_info": tick_info,
+            "first_narration_ms": narration.first_ms(t0),
+        }
+
+    async def _generate_turn_reply(
+        self,
+        player_input: str,
+        prompt: str,
+        *,
+        use_mock: bool,
+        chain: bool,
+        tick_router: Optional[Any],
+        narration: "_NarrationRelay",
+        on_narration: Optional[Callable[[str], Any]],
+        log_kind: str,
+        t0: float,
+    ) -> Dict[str, Any]:
+        """One simulator call for compute_turn (mock, router, or main model)."""
+        started_at = datetime.now(timezone.utc).isoformat(timespec="milliseconds")
+        tick_info: Dict[str, Any] = {}
         if use_mock or (self.llm_client is None and tick_router is None):
             response_text = self._get_mock_turn_response(player_input)
             await narration.feed(response_text)
@@ -329,14 +423,12 @@ class TurnOrchestrator:
                     prompt, None, command=player_input, error=str(e), kind=log_kind,
                     started_at=started_at, latency_ms=round((time.perf_counter() - t0) * 1000, 2),
                 )
-                self._log_behavior_dag_turn(dag_plan, prompt, t0, log_kind, tick_info=None)
                 return {"safety": self._safety_result(prompt, t0)}
             except Exception as e:
                 self._log_llm_interaction(
                     router_prompt, None, command=player_input, error=str(e), kind=log_kind,
                     started_at=started_at, latency_ms=round((time.perf_counter() - t0) * 1000, 2),
                 )
-                self._log_behavior_dag_turn(dag_plan, prompt, t0, log_kind, tick_info=None)
                 raise
             escalated = tick.route == "escalated"
             tick_latency_ms = round(tick.router_ms + tick.solver_ms, 2)
@@ -390,25 +482,14 @@ class TurnOrchestrator:
                     prompt, None, command=player_input, error=str(e), kind=log_kind,
                     started_at=started_at, latency_ms=round((time.perf_counter() - t0) * 1000, 2),
                 )
-                self._log_behavior_dag_turn(dag_plan, prompt, t0, log_kind, tick_info=None)
                 return {"safety": self._safety_result(prompt, t0)}
             except Exception as e:
                 self._log_llm_interaction(
                     prompt, None, command=player_input, error=str(e), kind=log_kind,
                     started_at=started_at, latency_ms=round((time.perf_counter() - t0) * 1000, 2),
                 )
-                self._log_behavior_dag_turn(dag_plan, prompt, t0, log_kind, tick_info=None)
                 raise
-        self._log_behavior_dag_turn(dag_plan, prompt, t0, log_kind, tick_info=tick_info)
-        self.session._behavior_dag_plan = None
-        return {
-            "prompt": prompt,
-            "chain": chain,
-            "response_text": response_text,
-            "latency_ms": (time.perf_counter() - t0) * 1000,
-            "tick_info": tick_info,
-            "first_narration_ms": narration.first_ms(t0),
-        }
+        return {"response_text": response_text, "tick_info": tick_info}
 
     async def _prepare_behavior_dag(self, player_input: str, *, chain: bool, log_kind: str):
         from ..behavior_dag.runtime import prepare_turn
@@ -484,6 +565,29 @@ class TurnOrchestrator:
             "next_actions": sections.get("next_actions") or "",
             "parse_failed": bool(sections.get("parse_failed")),
         }
+        if parsed["parse_failed"]:
+            # compute_turn already retried once. Do not apply an empty no-op tick.
+            result = {
+                "player_view": PARSE_FAILED_PLAYER_VIEW,
+                "has_ended": False,
+                "has_won": False,
+                "has_lost": False,
+                "new_level": "",
+                "prompt_sent": prompt,
+                "simulator_response": response_text,
+                "game_llm_latency_ms": round(latency_ms, 2),
+                "parse_failed": True,
+            }
+            if call.get("first_narration_ms") is not None:
+                result["first_narration_ms"] = call["first_narration_ms"]
+            if chain:
+                result["next_actions"] = ""
+                result.update(tick_info)
+            self._disk_log_turn(
+                player_input, call, result, parsed=parsed, errors=["parse_failed"],
+                before_objects=before_objects, before_grid=before_grid,
+            )
+            return result
         processed = self.parser.process_response_data(
             self.session._build_level_data_for_prompt(), sections
         )
@@ -852,6 +956,9 @@ class TurnOrchestrator:
                 problem = "it could not be read (no ### Player View section)"
                 continue
             sections = self.parser.parse_response_sections(text)
+            if sections.get("parse_failed") or not (sections.get("player_view") or "").strip():
+                problem = "it could not be read (no ### Player View section)"
+                continue
             level_data = copy.deepcopy(s._build_level_data_for_prompt())
             arrived = self.parser.process_response_data(level_data, sections)
             if full_grid:

@@ -81,7 +81,9 @@ from .logging.trajectory import (
     anonymous_member_label,
     is_telemetry_enabled,
     log_lifecycle_event,
+    log_session_meta,
     log_turn_trajectory,
+    warm_provenance_cache,
 )
 from .api.session_store import SessionStore, restore_into as _session_store_restore
 from .api.models import PlayFromStartRequest, PlayFromStartResponse
@@ -214,6 +216,11 @@ async def lifespan(app: FastAPI):
         start_sprite_cache_jobs_in_background(SPRITE_CACHE_DIR)
     except Exception as exc:
         print(f'[SpriteManager] sprite cache jobs not started: {exc!r}')
+    try:
+        if is_telemetry_enabled():
+            warm_provenance_cache()
+    except Exception as exc:
+        print(f'[PlaytestTelemetry] provenance cache not warmed: {exc!r}')
     try:
         # The MCP endpoint's session manager needs its task group for the app's lifetime.
         # A manager runs only once, so each app start gets a fresh one (tests start the app often).
@@ -860,6 +867,7 @@ async def start_session(
             _live_clock_arm(session_id, window / 1000.0 + OPENING_SLACK_SEC)
     if not entry.get("window_opened_at"):
         entry["window_opened_at"] = time.time()
+    log_session_meta(session_id, entry=entry)
     _ws_push(session_id, skip=member["member_id"])
     return _stamp_versions(state, entry, member)
 
@@ -1116,6 +1124,20 @@ async def _play_tick_inner(
         state.debug = _drain_debug(orchestrator.debug_calls)
         return state
 
+    if result.get("parse_failed"):
+        session_data = orchestrator.session.get_render_data()
+        state = build_render_state(
+            session_id=session_id,
+            turn_number=entry["turn"],
+            session_data=session_data,
+            narrative=result.get("player_view", "") or "",
+            has_ended=False,
+            has_won=False,
+            has_lost=False,
+        )
+        state.debug = _drain_debug(orchestrator.debug_calls)
+        return state
+
     entry["turn"] += 1
     entry["world_version"] = int(entry.get("world_version", 0)) + 1
     entry["recompute_blocked"] = False  # this tick's backup comes after any edit
@@ -1187,6 +1209,7 @@ async def _play_tick_inner(
                 reaction_ms = None
             tel_commands = [{"member": "Player", "text": body.command, "reaction_ms": reaction_ms}]
         win_ms = prev_window_ms if prev_window_ms is not None else (state.reaction_window_ms or None)
+        queued_input = command if (body.continue_chain or trigger == "queued step") else None
         log_turn_trajectory(
             session_id,
             entry=entry,
@@ -1197,6 +1220,7 @@ async def _play_tick_inner(
             reaction_ms=reaction_ms,
             timed_out=timed_out,
             commands=tel_commands,
+            queued_input=queued_input,
             state_before_sha=tel.get("state_before_sha"),
             state_after_sha=tel.get("state_after_sha"),
             reasoning=tel.get("reasoning", ""),

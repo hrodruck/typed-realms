@@ -98,7 +98,7 @@ CHAIN_TICK_INSTRUCTION = (
     "This turn is one tick, and a tick is exactly one action. Resolve only the FIRST atomic action "
     "in the Command (one Move or one Interact, as the Rules define them), whatever the Rules say "
     "about several actions per turn; never add a tip about unused actions. When that action needs the player somewhere else first, such as next to an object, the first action is a Move toward it, and the original action goes under ### Next Actions. Every other creature "
-    "or mob takes at most one action during the tick. Under ### Next Actions put everything the Command still asks for after this tick, every remaining step in order, not just the next step. Repeat a step only while that player's last command asked for it and its goal is unmet, like forcing a door until it breaks; otherwise never list again a step this tick already did or tried. Leave it empty only when the Command is fully done. Leaving the room does not end them.\n\n"
+    "or mob takes at most one action during the tick. Under ### Next Actions, list only the remaining steps the player's Command explicitly asked for, in short plain player-facing words. Never invent new steps or workarounds, and never include rules, checks, or hidden details. Leave ### Next Actions empty when the Command is done, or when this tick hits a new obstacle, warning, threat, failure, or damage (unless the player explicitly asked to keep retrying). Leaving the room does not end them.\n\n"
 )
 
 NEXT_ACTIONS_SECTION = """### Next Actions
@@ -275,6 +275,8 @@ When NewLevel is non-empty (player is leaving the current room this turn):
 - In Optional Object Updates, include the player's object key (with z_index, state, sprite_description). Use the player's actual object key from this level's data — do not assume it is "PlayerBody".
 - The deltas represent the state of *this* room as the player leaves it. This saved state will be used if/when the player returns to this room.
 </response>
+
+A player can take an open or unlocked exit from the exit tile itself or from any Chebyshev-adjacent tile (distance <= 1, including diagonals).
 
 Data:
 - Rules: {rules_blob}

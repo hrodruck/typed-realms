@@ -8,7 +8,7 @@ Typed Realms is an engine for LLM-driven persistent text-and-grid worlds, author
 
 You need [uv](https://docs.astral.sh/uv/) (Python 3.11+) and [Godot 4.5+](https://godotengine.org/).
 
-1. Copy `python/.env.example` to `python/.env` and fill in the keys for the provider you want. `LLM_PROVIDER` defaults to `anthropic` (`ANTHROPIC_API_KEY`). Other options are `xai`, `mercury`, `openrouter`, and `celeris`. Sprite generation uses `IMG_API_KEY` (Grok Imagine) or `FAL_API_KEY`.
+1. Copy `python/.env.example` to `python/.env` and fill in the keys for the provider you want. `LLM_PROVIDER` defaults to `anthropic` (`ANTHROPIC_API_KEY`). Other options are `xai`, `mercury`, `openrouter`, `celeris`, and `cerebras`. Sprite generation uses `IMG_API_KEY` (Grok Imagine) or `FAL_API_KEY`.
 2. Install dependencies and start the server:
 
    ```powershell
@@ -26,5 +26,18 @@ The client creates a session on startup. Type commands in the bottom input and p
 - `thin_godot/` — Godot 4 client (rendering and input only)
 - `python/` — FastAPI game engine, LLM clients, sprite generation, levels, and tests
 - `docs/` — render-state contract and level-assistant notes
+
+## Offline Behavior DAG compiler
+
+Authoring-only CLI. It compiles and refactors a level's free-text `Behaviors` and does not change the runtime engine. From `python/`:
+
+```bash
+uv run python -m core.dag_compiler levels/98_magic_template.json
+uv run python -m core.dag_compiler levels/98_magic_template.json --lint-only
+uv run python -m core.dag_compiler levels/98_magic_template.json --cycles 3 --report-dir reports/magic
+uv run python -m core.dag_compiler levels/98_magic_template.json -o out/magic_dag.json
+```
+
+See `python/core/dag_compiler/README.md` for the full flag list.
 
 This project is licensed under the MIT License. Third-party font licenses are listed in `THIRD_PARTY.md`.
