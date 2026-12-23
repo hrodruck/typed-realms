@@ -49,7 +49,7 @@ offset_left = -118.0
 offset_top = 157.0
 offset_right = 296.0
 offset_bottom = 307.0
-placeholder_text = "Type your action when ready... (press Enter to send)"
+placeholder_text = "Type any action (e.g., look around, open door, talk, hide...)"
 wrap_mode = 1
 
 [node name="RecomputeButton" type="Button" parent="InputBuffer"]
