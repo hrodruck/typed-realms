@@ -64,7 +64,7 @@ func _initialize() -> void:
 
 	# Placeholder: the opening tick keeps the instruction; later ticks show the queue or "I wait".
 	var opening := {"turn_number": 1, "live_clock": true, "chain_tick": 0, "pending_actions": ""}
-	_check(main._prompt_placeholder_for(opening) == "Type your action when ready... (press Enter to send)", "first tick keeps the instruction")
+	_check(main._prompt_placeholder_for(opening) == "Type any action (e.g., look around, open door, talk, hide...)", "first tick keeps the instruction")
 	var queued := {"turn_number": 2, "live_clock": true, "chain_tick": 1, "pending_actions": "then force the door"}
 	_check(main._prompt_placeholder_for(queued) == "then force the door", "queued next action is the placeholder")
 	var waiting := {"turn_number": 3, "live_clock": true, "chain_tick": 2, "pending_actions": "wait (no new command from the player this tick; they hold still)"}
