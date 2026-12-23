@@ -18,6 +18,9 @@ def test_parse_basic_object_updates(parser: ResponseParser):
 ### Reasoning
 The player moved north.
 
+### Player View
+You move north.
+
 ### Optional Object Updates
 {
   "PlayerBody": {
@@ -223,7 +226,7 @@ def test_malformed_and_missing_sections(parser: ResponseParser):
     """Parser should be robust to garbage input (important for real LLM output)."""
     garbage = "This is not a valid response at all <response> random stuff"
     sections = parser.parse_response_sections(garbage)
-    assert sections["parse_failed"] is False  # current design doesn't set this flag on bad input
+    assert sections["parse_failed"] is True  # missing ### Player View is a real parse failure
     assert sections["object_updates"] == {}
     assert sections["grid_delta"] == {}
     assert sections["ending_status"] == {}
@@ -319,3 +322,82 @@ You drink.
     assert sections["grid_delta"]["4,4"] == "Floor;WaterSlime"
     assert sections["ending_status"]["HasEnded"] is False
     assert sections["player_view"] == "You drink."
+
+
+def test_split_two_response_blocks_are_merged(parser: ResponseParser):
+    """A narrator that closes </response> after Reasoning must not drop the later block."""
+    response = """
+<response>
+### Reasoning
+The player found the exit and the run is won.
+</response>
+<response>
+### Player View
+You step into the light. The dungeon is behind you.
+
+### Grid Delta
+{
+  "1,1": "Floor"
+}
+
+### Ending Status
+{
+  "HasEnded": true,
+  "HasWon": true,
+  "HasLost": false,
+  "NewLevel": "",
+  "PersistencyKeys": [],
+  "MessageToNewLevel": ""
+}
+</response>
+"""
+    sections = parser.parse_response_sections(response)
+    assert sections["parse_failed"] is False
+    assert "found the exit" in sections["raw_reasoning"]
+    assert "You step into the light" in sections["player_view"]
+    assert sections["grid_delta"]["1,1"] == "Floor"
+    assert sections["ending_status"]["HasWon"] is True
+    processed = parser.process_response_data(
+        {"grid": [["Floor"] * 10 for _ in range(10)]}, sections
+    )
+    assert processed["has_won"] is True
+    assert processed["player_view"]
+
+
+def test_unclosed_trailing_response_block_is_kept(parser: ResponseParser):
+    response = (
+        "<response>\n### Reasoning\nSplit reply.\n</response>\n"
+        "<response>\n### Player View\nThe door opens.\n\n### Grid Delta\n{}\n"
+    )
+    sections = parser.parse_response_sections(response)
+    assert sections["parse_failed"] is False
+    assert sections["player_view"] == "The door opens."
+    assert "Split reply" in sections["raw_reasoning"]
+
+
+def test_missing_or_empty_player_view_is_parse_failed(parser: ResponseParser):
+    missing = """
+<response>
+### Reasoning
+Nothing visible.
+### Grid Delta
+{}
+### Ending Status
+{"HasEnded": false, "HasWon": false}
+</response>
+"""
+    empty = """
+<response>
+### Player View
+
+### Grid Delta
+{}
+### Ending Status
+{"HasEnded": false}
+</response>
+"""
+    whitespace = "<response>\n### Player View\n   \n\n### Grid Delta\n{}\n</response>"
+    for raw in (missing, empty, whitespace):
+        sections = parser.parse_response_sections(raw)
+        assert sections["parse_failed"] is True
+        assert not (sections.get("player_view") or "").strip()
