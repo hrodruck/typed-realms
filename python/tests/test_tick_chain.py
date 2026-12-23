@@ -100,12 +100,12 @@ def test_chain_prompt_only_differs_in_chain_mode():
         "the first action is a Move toward it, and the original action goes under ### Next Actions."
     ) in chained
     assert (
-        "Under ### Next Actions put everything the Command still asks for after this tick, "
-        "every remaining step in order, not just the next step. Repeat a step only while that "
-        "player's last command asked for it and its goal is unmet, like forcing a door until it "
-        "breaks; otherwise never list again a step this tick already did or tried. Leave it empty "
-        "only when the "
-        "Command is fully done. Leaving the room does not end them."
+        "Under ### Next Actions, list only the remaining steps the player's Command explicitly "
+        "asked for, in short plain player-facing words. Never invent new steps or workarounds, "
+        "and never include rules, checks, or hidden details. Leave ### Next Actions empty when "
+        "the Command is done, or when this tick hits a new obstacle, warning, threat, failure, "
+        "or damage (unless the player explicitly asked to keep retrying). Leaving the room does "
+        "not end them."
     ) in chained
     assert "the rest no longer makes sense" not in chained
     assert "How many seconds the player has to type before the next tick." in chained
