@@ -5,6 +5,7 @@
 			"version": "0.5.6",
 			"date": "2026-12-17",
 			"items": [
+				"Live-clock realms: the countdown now says whether Enter continues a queued move or waits.",
 				"Magic: the Hall of Three Lamps now appears in the level picker as \"(prototype) Hall of Three Lamps\" (it was \"(prototype) Magic Template\").",
 				"Magic: the opening magic room is now the Hall of Three Lamps, with three open doors leading to three challenge rooms: the Drowning Gears, the Echo Knight, and the Lightless Gallery. Clearing a room lights the lamp above its door in the hall, and when all three lamps are lit the way home opens.",
 				"Magic: picking Elementalist, Artificer, or Daynight Mage now adds that class's starter chant to your hotkeys.",
