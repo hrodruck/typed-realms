@@ -62,6 +62,7 @@ const LevelData := preload("res://scripts/level_data.gd")
 const DebugLog := preload("res://scripts/debug_log.gd")
 const PatchNotes := preload("res://scripts/patch_notes.gd")
 const PlaytestTags := preload("res://scripts/playtest_tags.gd")
+const LockLevel := preload("res://scripts/lock_level.gd")
 const ASSISTANT_TIMEOUT_SEC := 120.0
 ## No request may wait forever: a game turn (narrator) gets 5 minutes, editor tools a minute.
 const GAME_TIMEOUT_SEC := 300.0
@@ -117,6 +118,9 @@ var member_id: String = ""
 ## Playtest tags from the page query, cached for the lifetime of the tab so a later
 ## New Game / Part 2 still attaches them to POST /sessions. Empty when none were given.
 var playtest_tags: Dictionary = {}
+## Optional ?lock_level= from the page query, cached before join-link handling strips it.
+## Empty when absent: the realm picker stays the normal start screen.
+var lock_level: String = ""
 var _poll_http: HTTPRequest
 var _poll_busy := false
 static var _session_file: String = SESSION_FILE
@@ -170,7 +174,7 @@ static func is_dev_path(path: String) -> bool:
 
 func _ready() -> void:
 	# Read the query before the main scene's join-link handler can strip it.
-	_cache_playtest_tags_from_page()
+	_cache_page_query()
 	var godot_env := OS.get_environment("GODOT_ENV")
 	if godot_env == "development":
 		backend_url = "http://127.0.0.1:8765"
@@ -236,14 +240,17 @@ func create_and_start_session(starting_level: String = "") -> void:
 	_enqueue_game_request("create", HTTPClient.METHOD_POST, "/sessions", session_create_body())
 
 
-## Web: snapshot playtest query tags once. Join-link handling later replaces the URL
-## with the bare path, so a later read would miss them.
-func _cache_playtest_tags_from_page() -> void:
+## Web: snapshot playtest query tags and lock_level once. Join-link handling later
+## replaces the URL with the bare path, so a later read would miss them.
+func _cache_page_query() -> void:
 	playtest_tags = {}
+	lock_level = ""
 	if not OS.has_feature("web"):
 		return
 	var search = JavaScriptBridge.eval("window.location.search", true)
-	playtest_tags = PlaytestTags.parse_query("" if search == null else str(search))
+	var query := "" if search == null else str(search)
+	playtest_tags = PlaytestTags.parse_query(query)
+	lock_level = LockLevel.from_search(query)
 
 
 ## JSON body for POST /sessions: cached playtest tags, or {} when none are present.

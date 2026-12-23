@@ -8,6 +8,7 @@ const ChainTiming := preload("res://scripts/chain_timing.gd")
 const Hotkeys := preload("res://scripts/hotkeys.gd")
 const HotkeysMenu := preload("res://scripts/hotkeys_menu.gd")
 const MP := preload("res://scripts/multiplayer_sync.gd")
+const LockLevel := preload("res://scripts/lock_level.gd")
 
 @onready var grid_panel: GridPanel = $GridPanel
 @onready var narrative_panel: NarrativePanel = $NarrativePanel
@@ -89,6 +90,8 @@ var _live_clock := false
 var _queued_command := ""  # submitted while a chain tick was playing: sent right after it
 var _last_sent_command := ""  # restored to the box when the server rejects it
 var _narration_streamed := false  # this turn's narration was already shown as it streamed in
+# Optional ?lock_level= from the page: skip the picker and stay on that realm.
+var _lock_level := ""
 
 func _ready() -> void:
 	# Center like the legacy client
@@ -96,6 +99,7 @@ func _ready() -> void:
 	position = viewport_center
 
 	_backend = BackendClient  # Autoload singleton (see project.godot)
+	_lock_level = str(_backend.lock_level) if _backend else ""
 
 	_game_ui_nodes = [
 		grid_panel,
@@ -135,9 +139,10 @@ func _ready() -> void:
 	_setup_tile_selection()
 
 	_hide_game_ui()
-	status_label.text = "Press Play to start."
-	if play_level_picker and play_level_picker.has_method("open_picker"):
-		play_level_picker.open_picker()
+	if not LockLevel.should_autostart(_lock_level, _page_join_id()):
+		status_label.text = "Press Play to start."
+		if play_level_picker and play_level_picker.has_method("open_picker"):
+			play_level_picker.open_picker()
 	_setup_resume()
 	_setup_multiplayer()
 	_setup_tab_visibility()
@@ -147,6 +152,8 @@ func _ready() -> void:
 	if hover_instruction:
 		hover_instruction.visible = true
 	_place_live_countdown()
+	if LockLevel.should_autostart(_lock_level, _page_join_id()):
+		_start_locked_level()
 
 
 ## Saved runs: the main screen offers "Continue run" when the server still has one; quiet
@@ -228,6 +235,40 @@ func _start_session_at(level_name: String) -> void:
 		_backend.create_and_start_session(level_name)
 
 
+func _page_search() -> String:
+	if not OS.has_feature("web"):
+		return ""
+	var search = JavaScriptBridge.eval("window.location.search", true)
+	return "" if search == null else str(search)
+
+
+func _page_join_id() -> String:
+	return MP.join_id_from_search(_page_search())
+
+
+func _start_locked_level() -> void:
+	_editor_return_level = ""
+	_current_state = {}
+	_clear_tile_selection()
+	if play_level_picker:
+		play_level_picker.hide()
+	if intro_screen:
+		intro_screen.hide()
+	_start_session_at(_lock_level)
+
+
+## Death, victory, restart, or Main menu: locked visits stay on that realm.
+func _leave_run_to_start() -> void:
+	_hide_game_ui()
+	if LockLevel.is_locked(_lock_level):
+		_start_locked_level()
+		return
+	status_label.text = "Press Play to start."
+	if play_level_picker and play_level_picker.has_method("open_picker"):
+		play_level_picker.open_picker()
+	_check_saved_run()
+
+
 func _is_run_ended() -> bool:
 	var ended: bool = _current_state.get("has_ended", false)
 	var won: bool = _current_state.get("has_won", false)
@@ -263,6 +304,11 @@ func _on_main_menu_pressed() -> void:
 	_editor_return_level = ""
 	_current_state = {}
 	_clear_tile_selection()
+	if LockLevel.is_locked(_lock_level):
+		if _backend.has_method("leave_session"):
+			_backend.leave_session()
+		_leave_run_to_start()
+		return
 	_hide_game_ui()
 	status_label.text = "Press Play to start."
 	if play_level_picker and play_level_picker.has_method("open_picker"):
@@ -277,11 +323,7 @@ func _on_restart_requested() -> void:
 	_clear_tile_selection()
 	if _backend.has_method("leave_session"):
 		_backend.leave_session()  # back to the main screen: the run is over
-	_hide_game_ui()
-	status_label.text = "Press Play to start."
-	if play_level_picker and play_level_picker.has_method("open_picker"):
-		play_level_picker.open_picker()
-	_check_saved_run()
+	_leave_run_to_start()
 
 
 func _setup_cheat_mode() -> void:
@@ -577,7 +619,7 @@ func _show_game_ui() -> void:
 	if help_button:
 		help_button.visible = true
 	if main_menu_button:
-		main_menu_button.visible = true
+		main_menu_button.visible = not LockLevel.is_locked(_lock_level)
 	if hotkeys_button:
 		hotkeys_button.visible = true
 	_update_recompute_button()
@@ -681,7 +723,7 @@ func _on_error(message: String) -> void:
 	push_error(message)
 	if play_level_picker and play_level_picker.visible and play_level_picker.has_method("set_status"):
 		play_level_picker.set_status(message)
-	elif play_level_picker and play_level_picker.has_method("open_picker"):
+	elif not LockLevel.is_locked(_lock_level) and play_level_picker and play_level_picker.has_method("open_picker"):
 		_hide_game_ui()
 		play_level_picker.open_picker()
 		if play_level_picker.has_method("set_status"):
@@ -1982,8 +2024,7 @@ func _on_member_name_saved(saved: String) -> void:
 func _check_join_link() -> void:
 	if not OS.has_feature("web"):
 		return
-	var search = JavaScriptBridge.eval("window.location.search", true)
-	var sid := MP.join_id_from_search(str(search) if search != null else "")
+	var sid := MP.join_id_from_search(_page_search())
 	if sid.is_empty():
 		return
 	JavaScriptBridge.eval("history.replaceState(null, '', window.location.pathname)", true)
