@@ -14,9 +14,21 @@ from core.main import app
 LEVELS_DIR = Path(__file__).resolve().parents[1] / "levels"
 LEVEL = "97_sundered_gate"
 HEADLESS = Path(__file__).resolve().parents[1] / "core" / "headless"
-CHANT_RULES = ["ClassPick", "Chant", "Braids", "Noise", "Fizzle", "SpellPower", "RangedActions"]
+CHANT_RULES = [
+    "ClassPick",
+    "ElementalistDomain",
+    "DaynightDomain",
+    "ArtificerDomain",
+    "Chant",
+    "ChantEcho",
+    "Braids",
+    "Noise",
+    "Fizzle",
+    "SpellPower",
+    "RangedActions",
+    "DangerMarkers",
+]
 TAUGHT = ("Elementalist", "Daynight mage", "Artificer")
-NOT_TAUGHT = ("Kin mage", "Beastspeaker", "Wordwright")
 
 
 def _load(name):
@@ -41,21 +53,19 @@ def test_sundered_gate_loads_and_keeps_the_chant_rules():
     for rule in CHANT_RULES:
         assert rule in level["Behaviors"]
     for rule, text in template["Behaviors"].items():
-        if rule != "ClassPick":
-            assert level["Behaviors"][rule] == text
+        assert level["Behaviors"][rule] == text
     assert level["Entrypoint"] is True and level["LiveClock"] is True and level["MaxTicks"] == 30
     assert {e["name"]: e for e in repo.list_catalog()}[LEVEL]["entrypoint"] is True
     assert level["Objects"]["PlayerBody"]["state"] == template["Objects"]["PlayerBody"]["state"]
     assert level["Objects"]["Inventory"]["state"] == '["sword"]'
+    assert sorted(level["StarterChants"]) == sorted(TAUGHT)
 
 
 def test_only_the_three_classes_can_be_picked():
     pick = _load(LEVEL)["Behaviors"]["ClassPick"]
-    assert "only three" in pick
     for name in TAUGHT:
         assert name in pick
-    for name in NOT_TAUGHT:
-        assert name in pick and "cannot be picked" in pick
+    assert "Kin mage" not in pick and "Beastspeaker" not in pick and "Wordwright" not in pick
     assert "A player without a class cannot cast." in pick
 
 
@@ -68,12 +78,11 @@ def test_each_seal_tests_one_class_and_names_its_limit():
         rules["ElementSeal"],
         rules["WinCondition"],
     )
-    assert "not made things" in mechanism and "mechanism seal loose" in mechanism
+    assert "mainspring is wound" in mechanism and "mechanism seal loose" in mechanism
     assert "pause between its beats" in mechanism and "does not loose the seal" in mechanism
-    assert "not day, night, dreams, time or thresholds" in threshold
-    assert "Smoke or darkness is not a threshold" in threshold
-    assert "calling it a threshold is false" in threshold
-    assert "not elements" in element and "element seal loose" in element
+    assert "The room is not dusk" in threshold
+    assert "carved day and that carved night" in threshold
+    assert "element seal loose" in element and "cold dry stone bowl" in element
     assert "cannot reach the Sentinel's furnace" in element
     assert "Hands cannot move the Sluice" in element
     assert "any one loose seal opens it" in win
