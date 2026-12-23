@@ -1210,7 +1210,7 @@ func _place_live_countdown() -> void:
 	live_countdown_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 
-const FIRST_TICK_PLACEHOLDER := "Type your action when ready... (press Enter to send)"
+const FIRST_TICK_PLACEHOLDER := "Type any action (e.g., look around, open door, talk, hide...)"
 const LATER_TICK_PLACEHOLDER := "I wait"
 
 

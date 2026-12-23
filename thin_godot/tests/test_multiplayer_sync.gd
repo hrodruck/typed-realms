@@ -77,7 +77,7 @@ func _initialize() -> void:
 	_check(MP.countdown_text(-1) == "", "nothing to show")
 
 	# Empty Enter sends the box's suggestion, never the opening instruction
-	var first := "Type your action when ready... (press Enter to send)"
+	var first := "Type any action (e.g., look around, open door, talk, hide...)"
 	_check(MP.empty_enter_command("open the chest", first) == "open the chest", "empty Enter sends the suggestion")
 	_check(MP.empty_enter_command("I wait", first) == "I wait", "empty Enter sends I wait")
 	_check(MP.empty_enter_command(first, first) == "wait", "empty Enter before the first tick (no suggestion yet) sends wait")

@@ -3,7 +3,7 @@
   "LiveClock": true,
   "MaxTicks": 30,
   "SpriteStyle": "base palette #2B2B2E, #4A4A4F, #6E6A63, #8C7B63, #5A4632, #3E4A3A, #C9B98A, #B23A2E for stone, wood, metal and cloth; living things and magic keep their natural colors, slightly muted to sit with the palette; flat tones, even lighting",
-  "InitialMessage": "You stand in a bare stone cell. A heavy iron door, locked, blocks the way north. A slate is fixed to the wall. A calm voice in your mind says: \"You may call forth one ordinary object at a time. When you call another, the first vanishes.\" The door looks sturdy.",
+  "InitialMessage": "You stand in a bare stone cell, holding a summoned tallow candle. A heavy iron door blocks the way north, its rusted latch bolted shut with a narrow gap along the frame. A slate is fixed to the wall. A calm voice in your mind says: \"You can summon one ordinary object at a time—like a rope or a lantern. When you summon another, the first vanishes.\"",
   "PlayerInstructions": "This realm does not wait for you. After your first command the world acts every few seconds, whether you type or not. A rat on the floor scurries whether you type or not.\nYou can move up to 3 tiles or do one thing per tick. Click a tile to put its coordinates in your command, like \"move to 3,5\".\n[b]Special power:[/b] summon one ordinary, non-magical object, such as a rope, crowbar or lantern. Type e.g. \"summon a rope\". A new summon makes the previous one vanish.",
   "Objects": {
     "PlayerBody": {
@@ -15,7 +15,7 @@
     "Inventory": {
       "z_index": 0,
       "in_grid": false,
-      "state": "[]",
+      "state": "[\"tallow candle (summoned by Player 1)\"]",
       "sprite_description": ""
     },
     "Floor": {
@@ -35,7 +35,7 @@
     "IronDoor": {
       "z_index": 250,
       "in_grid": true,
-      "state": "heavy iron door, locked; looks forceable with the right tool",
+      "state": "heavy iron door, bolted shut with a rusted latch and a narrow gap along the frame; looks forceable with the right tool",
       "sprite_description": "heavy iron door with a simple bar mechanism"
     },
     "JailerSlate": {
@@ -84,7 +84,8 @@
     "LossCondition": "When every player's body is at 0 health, set HasEnded true, HasLost true. A player at 0 health is down and can't act until revived.",
     "PlayerView": "End every Player View with two lines: \"Health: <player> <cur>/<max>, <creature> <cur>/<max>, …\" for the player's body (<player> is \"You\" when one person plays, else that player's name) and every living creature with health that is not hidden or invisible, read from state; then \"Your inventory now has: <items>\" listing Inventory.state (\"Your inventory now has: nothing\" if empty). Only a Tip line may follow them.",
     "SummonRule": "Each player may have one summoned object at a time, always tagged '(summoned by <player>)' wherever it is, carried or not; summoning a new one makes that player's previous one vanish wherever it is. A summoned object is a common, non-magical, everyday item (examples: mirror, rope, crowbar, bucket, lantern, shovel, blanket, hammer, ladder, knife, torch, plank, etc.), mundane weapons and simple arms included, and it starts in that player's inventory. Summoning costs one Interact action. The object works by real-world physics and common sense; it can be used, dropped, or thrown. Reject clearly magical, legendary, or modern high-tech items. Specific items, such as the key to a particular lock, cannot be summoned; a generic version appears instead, such as a plain key that fits no particular lock. A summoned object that is destroyed or lost is gone. A player whose summoned object is in another room cannot summon a new one until they return to that room.",
-    "IronDoor": "The IronDoor can be forced open with an appropriate tool (crowbar, hammer, pry bar, etc.) via an Interact action with a Moderate or Hard check, or by brute force over multiple actions. Once opened, change its state and allow passage north to the next level 'one_tool_medusa'. Include every player's body and inventory in PersistencyKeys. In MessageToNewLevel note each player's summoned object.",
+    "IronDoor": "The IronDoor can be opened with a sensible summoned tool (crowbar, pry bar, lockpick, hammer, hacksaw, file, etc.) via an Interact action on an Easy (5+) or Moderate (10+) check depending on fit. Opening it bare-handed by sheer brute force requires a roll of 18 or more. Once opened, change its state and allow passage north to the next level 'one_tool_medusa'. Include every player's body and inventory in PersistencyKeys. In MessageToNewLevel note each player's summoned object.",
+    "DoorNudge": "If a player summons a key or tries a generic key on the IronDoor, narrate that the plain key does not match this lock and give a brief diegetic observation that a lock you don't own yields to an ordinary tool, not a guessed key—without naming a specific tool. If a player tries to open, push, or force the IronDoor bare-handed and fails, narrate that the rusted latch won't give to bare hands alone and note the narrow gap along the frame, hinting that something sturdier or sharper in hand would help—without naming a specific tool.",
     "NoOtherExits": "There are no other exits until the door is opened.",
     "Observation": "This is the player's holding cell. When the JailerSlate is read, quote in Player View only: 'Subject appeared from elsewhere. Calls forth ordinary objects, one at a time. Hold until it is decided what is to be done with him.' Do not dump this in the Initial Message or unprompted.",
     "Sprites": "Sprite descriptions stay mild: never blood, gore, wounds, corpses, or body parts; show the dead or hurt as fallen, still, or cracked stone. Rust, stone, and fantasy danger are fine. Never mention wounds, blood or injuries in sprite descriptions.",
