@@ -5,6 +5,7 @@
 			"version": "0.5.6",
 			"date": "2026-12-25",
 			"items": [
+				"New realm, Oakhaven Square: a starter town with four connected outdoor districts: the square, the market lane, the tavern green, and the north gate.",
 				"A scene file can now pick its own simulator model (provider, model, reasoning effort) and a separate arrival model; anything left out still uses the server defaults.",
 				"Cleaned up chess realm tile sprite descriptions and style so wall and board squares render as flat textures.",
 				"Chess: added a classic wooden tournament art style and refreshed all board and piece sprites.",
