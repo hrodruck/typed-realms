@@ -162,6 +162,8 @@ class CelerisClient(BaseLLMClient):
         api_key: Optional[str] = None,
         default_model: Optional[str] = None,
         timeout: Optional[float] = None,
+        reasoning_effort: Optional[str] = None,
+        thinking: Optional[bool] = None,
     ):
         self.api_key = api_key or os.getenv("CELERIS_API_KEY")
         self.default_model = default_model or os.getenv("CELERIS_MODEL") or _DEFAULT_MODEL
@@ -178,8 +180,14 @@ class CelerisClient(BaseLLMClient):
         if _is_magnus(self.default_model) and self.max_tokens > _MAGNUS_MAX_TOKENS:
             self.max_tokens = _MAGNUS_MAX_TOKENS
 
-        self.reasoning_effort = _read_reasoning_effort()
-        self.thinking = _read_thinking()
+        if reasoning_effort is not None:
+            raw_effort = reasoning_effort.strip().lower()
+            self.reasoning_effort = (
+                raw_effort if raw_effort in _MAGNUS_EFFORTS else _DEFAULT_REASONING_EFFORT
+            )
+        else:
+            self.reasoning_effort = _read_reasoning_effort()
+        self.thinking = _read_thinking() if thinking is None else bool(thinking)
 
         self.max_retries: int = int(os.getenv("CELERIS_MAX_RETRIES", "2"))
         self.retry_base: float = float(os.getenv("CELERIS_RETRY_BASE", "0.8"))
