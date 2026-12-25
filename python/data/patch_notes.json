@@ -5,6 +5,7 @@
 			"version": "0.5.6",
 			"date": "2026-12-25",
 			"items": [
+				"The Scenes tab and the Smart Assistant can now set a scene's simulator and arrival models, with Cerebras inkling-2-small at low or medium effort as the main choices, or leave the server default.",
 				"A scene file can now pick its own simulator model (provider, model, reasoning effort) and a separate arrival model; anything left out still uses the server defaults.",
 				"Cleaned up chess realm tile sprite descriptions and style so wall and board squares render as flat textures.",
 				"Chess: added a classic wooden tournament art style and refreshed all board and piece sprites.",

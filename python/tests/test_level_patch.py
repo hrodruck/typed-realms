@@ -141,6 +141,42 @@ def test_set_field_rejects_other_fields_and_types():
         apply_level_patch(_level(), {"ops": [{"op": "set_field", "field": "Entrypoint", "value": "yes"}]})
 
 
+def test_set_field_llm_and_tick_arrival_round_trip_and_clear():
+    level = _level()
+    patched = apply_level_patch(level, {"ops": [
+        {"op": "set_field", "field": "LLM", "value": {
+            "Provider": "Cerebras", "Model": "inkling-2-small", "ReasoningEffort": "low",
+        }},
+        {"op": "set_field", "field": "TickArrival", "value": {
+            "provider": "cerebras", "model": "inkling-2-small",
+            "reasoning_effort": "medium", "thinking": "on",
+        }},
+    ]})
+    assert patched["LLM"] == {
+        "provider": "cerebras", "model": "inkling-2-small", "reasoning_effort": "low",
+    }
+    assert patched["TickArrival"] == {
+        "provider": "cerebras", "model": "inkling-2-small",
+        "reasoning_effort": "medium", "thinking": "on",
+    }
+    cleared = apply_level_patch(patched, {"ops": [
+        {"op": "set_field", "field": "LLM", "value": None},
+        {"op": "set_field", "field": "TickArrival", "value": {}},
+    ]})
+    assert "LLM" not in cleared and "TickArrival" not in cleared
+
+
+def test_set_field_llm_rejects_unsupported_provider():
+    with pytest.raises(LevelPatchError, match="not supported"):
+        apply_level_patch(_level(), {"ops": [
+            {"op": "set_field", "field": "LLM", "value": {"provider": "openai"}},
+        ]})
+    with pytest.raises(LevelPatchError, match="not supported"):
+        apply_level_patch(_level(), {"ops": [
+            {"op": "set_field", "field": "TickArrival", "value": {"provider": "anthropic"}},
+        ]})
+
+
 def test_input_is_not_mutated():
     level = _level()
     before = copy.deepcopy(level)

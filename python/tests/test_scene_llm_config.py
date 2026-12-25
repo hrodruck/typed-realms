@@ -17,10 +17,13 @@ from core.llm.factory import SUPPORTED_LLM_PROVIDERS, create_llm_client
 from core.llm.scene_config import (
     TICK_ARRIVAL_PROVIDERS,
     SceneLLMConfigError,
+    canonical_scene_block,
     parse_scene_llm,
     parse_scene_tick_arrival,
     runtime_scene_llm,
     runtime_scene_tick_arrival,
+    serialize_scene_llm,
+    serialize_scene_tick_arrival,
 )
 
 TEMPLATE = Path("levels") / "99_level_template.json"
@@ -97,6 +100,24 @@ def test_unsupported_providers_raise():
         parse_scene_llm({"LLM": {"provider": "openai"}})
     with pytest.raises(SceneLLMConfigError, match="not supported"):
         parse_scene_tick_arrival({"TickArrival": {"provider": "anthropic"}})
+
+
+def test_canonical_scene_block_omits_empty_and_normalizes():
+    assert canonical_scene_block("LLM", None) is None
+    assert canonical_scene_block("LLM", {}) is None
+    assert canonical_scene_block("TickArrival", "") is None
+    llm = parse_scene_llm(
+        {"LLM": {"provider": "cerebras", "model": "inkling-2-small", "reasoning_effort": "medium"}}
+    )
+    assert serialize_scene_llm(llm) == {
+        "provider": "cerebras",
+        "model": "inkling-2-small",
+        "reasoning_effort": "medium",
+    }
+    arrival = parse_scene_tick_arrival({"TickArrival": {"thinking": True}})
+    assert serialize_scene_tick_arrival(arrival) == {"thinking": "on"}
+    with pytest.raises(SceneLLMConfigError, match="must be an object"):
+        canonical_scene_block("LLM", "cerebras")
 
 
 def test_malformed_blocks_raise_and_runtime_falls_back():

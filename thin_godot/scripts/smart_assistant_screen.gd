@@ -465,6 +465,8 @@ static func level_summary(level: Dictionary) -> String:
 	for key in behaviors.keys():
 		rule_names.append(str(key))
 	lines.append("Behaviors (%d): %s" % [behaviors.size(), _join_limited(rule_names, 30)])
+	lines.append("Simulator: " + LevelData.scene_model_summary(level, "LLM"))
+	lines.append("Arrival: " + LevelData.scene_model_summary(level, "TickArrival"))
 	return "\n".join(lines)
 
 

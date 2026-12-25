@@ -191,3 +191,57 @@ def validate_scene_llm_blocks(level: Mapping[str, Any]) -> None:
     """Raise SceneLLMConfigError when a present LLM or TickArrival block is invalid."""
     parse_scene_llm(level)
     parse_scene_tick_arrival(level)
+
+
+def serialize_scene_llm(cfg: Optional[SceneLLMConfig]) -> Optional[dict[str, Any]]:
+    """Canonical LLM block with only the fields that are set, or None when empty."""
+    if cfg is None or cfg.is_empty():
+        return None
+    out: dict[str, Any] = {}
+    if cfg.provider:
+        out["provider"] = cfg.provider
+    if cfg.model:
+        out["model"] = cfg.model
+    if cfg.reasoning_effort:
+        out["reasoning_effort"] = cfg.reasoning_effort
+    return out or None
+
+
+def serialize_scene_tick_arrival(
+    cfg: Optional[SceneTickArrivalConfig],
+) -> Optional[dict[str, Any]]:
+    """Canonical TickArrival block with only the fields that are set, or None when empty."""
+    if cfg is None or cfg.is_empty():
+        return None
+    out: dict[str, Any] = {}
+    if cfg.provider:
+        out["provider"] = cfg.provider
+    if cfg.model:
+        out["model"] = cfg.model
+    if cfg.reasoning_effort:
+        out["reasoning_effort"] = cfg.reasoning_effort
+    if cfg.thinking is not None:
+        out["thinking"] = "on" if cfg.thinking else "off"
+    return out or None
+
+
+def canonical_scene_block(key: str, value: Any) -> Optional[dict[str, Any]]:
+    """Validate a patch or editor value and return the stored block.
+
+    ``None``, an empty string, or an empty object clears the override so the
+    scene falls back to the server default. Raises SceneLLMConfigError when the
+    value is malformed or names an unsupported provider.
+    """
+    if value is None:
+        return None
+    if isinstance(value, str) and not value.strip():
+        return None
+    if not isinstance(value, Mapping):
+        raise SceneLLMConfigError(
+            f"{key} must be an object, or null to use the server default."
+        )
+    if key == LLM_KEY:
+        return serialize_scene_llm(parse_scene_llm({LLM_KEY: value}))
+    if key == TICK_ARRIVAL_KEY:
+        return serialize_scene_tick_arrival(parse_scene_tick_arrival({TICK_ARRIVAL_KEY: value}))
+    raise SceneLLMConfigError(f"{key} is not a scene model block.")
