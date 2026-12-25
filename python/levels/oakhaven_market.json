@@ -1,0 +1,247 @@
+{
+  "Entrypoint": false,
+  "MaxTicks": 30,
+  "SpriteStyle": "warm sunlit medieval daylight palette of honey gold #E8C872, warm ochre #C4A46A, weathered timber #8B5A2B, pale limestone #D9D0C1, muted sage #7D8B6A, and dusty terracotta #B56A4A; living things keep natural colors slightly warmed to sit with the palette; soft shadows, even daylight",
+  "LLM": {
+    "provider": "cerebras",
+    "model": "inkling-2-small",
+    "reasoning_effort": "low"
+  },
+  "InitialMessage": "Forge and Market Lane opens west of the square. An open-air Blacksmith Forge rings with hammer blows, and an Apothecary Stall hangs with drying herbs. Supply crates sit along the lane. The road east leads back to Oakhaven Square.",
+  "PlayerInstructions": "Explore Oakhaven on foot. You get up to 2 actions each turn: a Move of up to 3 tiles, or one Interact with something beside you. Click a tile to put its coordinates in your command, like \"move to 3,5\". Walk onto a road exit to visit the next district. Talk with townsfolk, read the notices, and trade with gold.",
+  "Objects": {
+    "PlayerBody": {
+      "z_index": 500,
+      "in_grid": true,
+      "state": "Healthy traveler (health 20/20); RigidBody; ControlledBy: Player",
+      "sprite_description": "young traveler in a plain brown cloak with a worn dagger at the belt"
+    },
+    "Inventory": {
+      "z_index": 0,
+      "in_grid": false,
+      "state": "[]",
+      "sprite_description": ""
+    },
+    "Cobble": {
+      "z_index": 10,
+      "in_grid": true,
+      "fill_cell": true,
+      "state": "worn town cobblestones",
+      "sprite_description": "warm gray cobblestones, flat even tones, evenly lit"
+    },
+    "Road": {
+      "z_index": 10,
+      "in_grid": true,
+      "fill_cell": true,
+      "state": "packed dirt and worn cobble road",
+      "sprite_description": "packed dirt and worn cobble road, flat even tones, evenly lit"
+    },
+    "Grass": {
+      "z_index": 10,
+      "in_grid": true,
+      "fill_cell": true,
+      "state": "short town grass",
+      "sprite_description": "short green town grass, flat even tones, evenly lit"
+    },
+    "House": {
+      "z_index": 200,
+      "in_grid": true,
+      "fill_cell": true,
+      "state": "timber and plaster house wall; solid; RigidBody",
+      "sprite_description": "timber and plaster house wall, flat even tones, evenly lit"
+    },
+    "EastExit": {
+      "z_index": 20,
+      "in_grid": true,
+      "fill_cell": true,
+      "state": "road exit east to 10_oakhaven_square, Oakhaven Square",
+      "sprite_description": "packed dirt road running east, flat even tones, evenly lit"
+    },
+    "Forge": {
+      "z_index": 150,
+      "in_grid": true,
+      "state": "open-air Blacksmith Forge with anvil and banked coals; solid; RigidBody",
+      "sprite_description": "open-air stone forge with an anvil and bellows"
+    },
+    "Blacksmith": {
+      "z_index": 400,
+      "in_grid": true,
+      "state": "Blacksmith Harl, health 12/12; RigidBody; blunt, proud of honest work; wares: iron dagger 8 gold, short sword 15 gold, repairs 3 gold; Remembers: nothing yet",
+      "sprite_description": "broad blacksmith in a leather apron holding tongs"
+    },
+    "ApothecaryStall": {
+      "z_index": 130,
+      "in_grid": true,
+      "state": "open Apothecary Stall with herb bundles and clay jars; solid; RigidBody",
+      "sprite_description": "wooden market stall hung with dried herbs and clay jars"
+    },
+    "Herbalist": {
+      "z_index": 400,
+      "in_grid": true,
+      "state": "Herbalist Sella, health 8/8; RigidBody; gentle, sharp-eyed, talks in plant names; wares: healing draught 6 gold, bitter herb bundle 2 gold, clean bandage 1 gold; Remembers: nothing yet",
+      "sprite_description": "herbalist in a green apron with a basket of leaves"
+    },
+    "SupplyCrate": {
+      "z_index": 100,
+      "in_grid": true,
+      "state": "stacked supply crates of nails, cloth, and grain; solid; RigidBody",
+      "sprite_description": "stacked wooden supply crates"
+    },
+    "AwningPost": {
+      "z_index": 180,
+      "in_grid": true,
+      "state": "timber awning post; solid; RigidBody",
+      "sprite_description": "timber market awning post"
+    }
+  },
+  "Grid": [
+    [
+      "House",
+      "House",
+      "House",
+      "House",
+      "House",
+      "House",
+      "House",
+      "House",
+      "House",
+      "House"
+    ],
+    [
+      "House",
+      "Grass",
+      "Grass;Forge",
+      "Grass;Blacksmith",
+      "Grass",
+      "Grass",
+      "Grass;SupplyCrate",
+      "Grass",
+      "Grass",
+      "House"
+    ],
+    [
+      "House",
+      "Grass",
+      "Grass",
+      "Road",
+      "Road",
+      "Road",
+      "Road",
+      "Grass",
+      "Grass;AwningPost",
+      "House"
+    ],
+    [
+      "House",
+      "Grass;SupplyCrate",
+      "Grass",
+      "Road",
+      "Grass",
+      "Grass",
+      "Road",
+      "Grass",
+      "Grass",
+      "House"
+    ],
+    [
+      "House",
+      "Road",
+      "Road",
+      "Road",
+      "Road",
+      "Road",
+      "Road",
+      "Road",
+      "Road;PlayerBody",
+      "EastExit"
+    ],
+    [
+      "House",
+      "Grass",
+      "Grass",
+      "Road",
+      "Grass",
+      "Grass",
+      "Road",
+      "Grass",
+      "Grass",
+      "House"
+    ],
+    [
+      "House",
+      "Grass",
+      "Grass;ApothecaryStall",
+      "Grass;Herbalist",
+      "Grass",
+      "Grass",
+      "Grass;SupplyCrate",
+      "Grass",
+      "Grass",
+      "House"
+    ],
+    [
+      "House",
+      "Grass",
+      "Grass",
+      "Road",
+      "Road",
+      "Road",
+      "Road",
+      "Grass",
+      "Grass",
+      "House"
+    ],
+    [
+      "House",
+      "Grass",
+      "Grass",
+      "Grass",
+      "Grass",
+      "Grass",
+      "Grass",
+      "Grass",
+      "Grass",
+      "House"
+    ],
+    [
+      "House",
+      "House",
+      "House",
+      "House",
+      "House",
+      "House",
+      "House",
+      "House",
+      "House",
+      "House"
+    ]
+  ],
+  "Behaviors": {
+    "ActionValidity": "Allow plausible actions in a fantasy dungeon given the visible properties of objects, entities and environment, even if they create new effects or change the grid; resolve them with the existing rules (RandomData, damage, state, Grid Delta, Optional Object Updates, Removal). Reject: physically impossible actions without the needed means (walking through walls, lifting a building, phasing through floors); actions contradicting an established rule; inventing undefined powers, creating items from nothing, or bypassing core mechanics without justification; exploits (infinite loops, duplication, breaking game state). Creative but grounded uses of the environment, carried items or objects (improvised tools, striking, pushing, prying), and novel interactions with substantial objects (damaging, moving, clogging, toppling) are allowed but hard and consequential: a 5-20 check, multiple actions or proper tools, and/or a side effect or partial result. Success must be earned; prefer an interesting partial outcome over total success or failure. On success, update grid and state; destroyed or altered objects follow Removal. When in doubt, disallow. A rejected action uses no roll. If every action in the command is rejected, nothing happens this turn: no creature or mob acts, nothing changes, no Tip line, and Player View only says why it can't be done, followed by the usual Health and inventory lines. This overrides rules that make others act every turn.",
+    "TwoActions": "The player gets up to 2 actions on a turn. Each action is either a Move of up to 3 Manhattan tiles or an Interact, never both. If the command states one goal and no other action, spend both actions on it as needed, such as two Moves toward a far door, even if it stays out of reach. Every mob and every creature acts on every turn, after the player.",
+    "Movement": "Use Manhattan paths only. A movement action covers at most 3 tiles. In Grid Delta, write the moving body only on the cell where it stops. Restore the floor on the cell it left. Never list a player's body on two coordinates. Movement cannot pass through a RigidBody. To reach a goal, plan the whole route around what blocks the way. When the route takes more than one move, the remaining steps name its cells, like 'Move to 1,8, then 1,4, then beside the Lantern', and a route already in the Command is followed, not planned again.",
+    "RigidBody": "A rigid body cannot share a tile with another rigid body, and movement cannot pass through one, unless one is atop the other. A player's body, living creatures, walls, and other solid objects are rigid bodies.",
+    "Joined": "Rigid bodies can join on one tile, like a rider on a mount or a creature carried by another. Each stays its own object, both are listed in that cell, they move together, and each one's state names the other. While joined, the lower one is hidden: its z_index goes below the floor's, its state keeps its usual z_index, and the top one's sprite_description shows both together. When they separate, the lower one gets its usual z_index back, and each sprite_description again shows only its own object.",
+    "SplitObjects": "Objects are shared definitions: every grid cell that lists an object name uses that same object, so changing the object changes every cell that lists it. When an action changes only one tile of a shared object, such as breaking a single Floor tile, do not change the shared object. In Optional Object Updates, create a new object for that tile, named after the original plus a short change and its row and column, such as Floor_hole_3_4, with its own z_index, in_grid, state, and sprite_description. Then, in Grid Delta, swap the name in that cell only. Change the shared object only when the change really applies to every tile that uses it.",
+    "HiddenStaysHidden": "A hidden object, creature, or item stays hidden until the player discovers it through an action, such as searching, opening, or moving its cover, or until a rule reveals it. While it is hidden, keep its z_index at 1-9, below Floor, so it does not show on the screen, and Player View must not describe it. On discovery, raise its z_index to the normal range, 100-500, and remove hidden from its state in Optional Object Updates on that same turn.",
+    "Inventory": "Inventory.state is a JSON list of strings. Add or remove an item by parsing that list and writing it back. Do not duplicate an item. Only an item listed in Inventory.state can be used, thrown, or given; an item the player does not carry cannot be used. Picking something up moves it from the grid into the inventory: remove it from its grid cell in Grid Delta and add it to Inventory.state on the same turn. Dropping or giving an item removes it from Inventory.state.",
+    "OtherCharacters": "Other characters act for themselves. Every creature, every monster, and every mob must make decisions proactively on every turn. A narrator-controlled character reacts according to its own state, goals, and personality, and does not simply obey the player. A companion or pet may willingly follow or help the player when its state and goals make that plausible, for example when it is friendly, tamed, or allied. Each talking character keeps a 'Remembers:' note in its state: the last 3 exchanges, one line each, plus anything the player promised or revealed; drop older lines.",
+    "Combat": "Every hit deals damage from one bracket, chosen by the source's force, not by how well it was described:\n- Light, 1: unarmed blows, kicks, small thrown objects (pebble, cup).\n- Medium, 2-3: one-handed weapons and natural weapons (sword, dagger, club, bite, claw).\n- Heavy, 3-5: two-handed weapons, large beasts, falls, crushing objects.\n- Devastating, 5-8: explosions, collapses, fire or acid floods.\nThe bracket is the most one action can deal to one target. An action described as several strikes, a flurry, or repeated blows is still one attack, with one roll and one bracket's damage in total.\nA level rule that gives an exact damage overrides the bracket. An attack hits on a d20 roll of 8 or more, 12 or more if the target's state says armored or agile. A sleeping, distracted or surprised target is hit automatically. Player View always says plainly whether each attack hit or missed, never rolls or numbers needed. Most creatures have 5-10 health, a boss up to 20. Write health and traits in state, e.g. \"health 8/8; armored\". At 0 health a creature is defeated. A badly hurt creature may flee or surrender first.",
+    "AreaEffects": "Some effects strike an area instead of one target: explosions, collapses, spreading fire, gas, floods. Judge the area from the source and the room: a burst of gunpowder covers a few tiles, a collapsing ceiling its span, gas fills what it can reach. Everything in the area, the attacker included, is hit with no attack roll. Those at the edge or in cover take the low end of the bracket or nothing. Each target takes at most one bracket's damage per action.",
+    "RangedActions": "Exception to the adjacency rule: an action that naturally reaches far (throwing a carried item like the pebble, firing a projectile, a defined ability with range) may target beyond Chebyshev distance 1. It needs a carried throwable, a ranged weapon or a ranged ability, plus a reasonably clear line of effect, and costs one Interact. Resolve conservatively: more distance means less accuracy, a weaker effect or a higher miss chance. ActionValidity still governs powerful, magical or undefined effects. All other interactions stay adjacent (Chebyshev 1 or less).",
+    "General": "When a specific rule and a general rule disagree, follow the specific rule. Keep the grid, the states, and ObjectKey consistent.",
+    "Removal": "When a creature or an object is killed or destroyed, do not take it off the grid entirely. Replace it with a remnant, such as a corpse, ruins, or another remnant of that kind. Update the States object so that it shows what happened. Also update the state of every destroyed or killed entity, and mark it broken, or dead, or with another mark of that kind.",
+    "RandomSystem": "Use the RandomData numbers from 1 to 20 sequentially when a result is uncertain. A check has a target from easy (5 or less) to hard (15 or more); it succeeds when the roll is at or above the target. On a failed check, narrate a slip this time, not an impossibility, and say the player may try again unless a rule spends that chance. Use \"can't\", \"impossible\", \"won't work\", and \"too heavy/sturdy\" only for ActionValidity rejects, which consume no roll.",
+    "Sprites": "Sprite descriptions stay mild: never blood, gore, wounds, corpses, or body parts; show the dead or hurt as fallen, still, or cracked stone. Rust, stone, and fantasy danger are fine. Never mention wounds, blood or injuries in sprite descriptions.",
+    "PlayerView": "End every Player View with two lines: \"Health: <player> <cur>/<max>, <creature> <cur>/<max>, …\" for the player's body (<player> is \"You\" when one person plays, else that player's name) and every living creature with health that is not hidden or invisible, read from state; then \"Your inventory now has: <items>\" listing Inventory.state (\"Your inventory now has: nothing\" if empty). Only a Tip line may follow them.",
+    "TypingWindow": "The next tick gives the players 20 seconds to type. Write that many seconds under ### Reaction Window.",
+    "LossCondition": "When the player's body reaches 0 health, set HasEnded true, HasLost true.",
+    "Routing": "When deciding whether to escalate to a better model, resolve the action yourself if the outcome is clear, for example walking or examining an object. Escalate when a hostile creature could react, for an attack, a check or a gaze, or when there is high uncertainty or too much to decide.",
+    "TextStyle": "You may highlight key words in Player View. Use only these forms, and close them the same way: [color=orange]ram[/color], [b]door[/b], [i]whisper[/i]. Color names: red, orange, yellow, green, cyan, blue, purple, pink, gray. Never write [orange] or HTML like </b> or </orange>. Use sparingly; give each color one meaning.",
+    "DangerMarkers": "Only when harm is imminent (a creature or effect is about to strike or hit on the next tick, at any range including melee), mark each tile it threatens with a danger marker: a thin hollow red square outline with an empty transparent center, drawn on the grid; place the marker in the same tick the threat appears, before the harm lands. Danger markers are only a UI overlay for the players, not part of the world: nothing can touch, block or be blocked by them, and Player View never describes them as things in the scene. As the threatened tiles change, move the markers already there onto the new tiles instead of removing and adding them; add a marker only for a threatened tile that has none, and remove the markers once the harm lands or is no longer coming. A danger marker is an object named DangerMarker; if it is not among the objects, add it, and list it in each threatened tile's grid cell. For a melee threat, the threatened tiles are the tiles next to the threat.",
+    "TownRoads": "Walking onto a road exit tile transitions to the connected town district named in that exit's state. Include every player's body and inventory in PersistencyKeys, and note in MessageToNewLevel which road they arrived from so they spawn beside that entrance.",
+    "TownPeace": "Townsfolk and guards keep the peace in town. Hostile acts against residents make nearby guards intervene and bystanders flee or call for help.",
+    "Trading": "Merchants and craftspeople trade goods or services for gold according to their state and stock. Haggling uses a check (target 12) for a modest discount on success or a firmer refusal on failure.",
+    "TownExits": "EastExit leads back to '10_oakhaven_square'. Arrivals from the square spawn beside EastExit."
+  }
+}
