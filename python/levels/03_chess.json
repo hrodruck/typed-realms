@@ -484,7 +484,7 @@
       ]
     }
   },
-  "SpriteStyle": "classic tournament wooden chess set; base palette #F2E6D0 (warm ivory), #D8C3A5 (aged bone), #7A5230 (rich walnut), #4A3222 (dark rosewood), #231F20 (carved ebony), #5A5652 (slate stone), #C5A059 (muted brass); clear silhouette contrast between ivory white pieces and ebony black pieces; flat tones, even lighting",
+  "SpriteStyle": "base palette #F2E6D0 (warm ivory), #D8C3A5 (aged bone), #7A5230 (rich walnut), #4A3222 (dark rosewood), #231F20 (carved ebony), #5A5652 (slate stone), #C5A059 (muted brass); flat tones, even lighting",
   "InitialMessage": "Welcome to chess! You control both White and Black, alternating turns. White moves first. Issue moves in algebraic form ('e2 to e4', 'Nf3') or plain language ('move the black pawn forward').\n",
   "Objects": {
     "Wall": {
@@ -492,21 +492,21 @@
       "in_grid": true,
       "fill_cell": true,
       "state": "impenetrable border",
-      "sprite_description": "Solid stone wall surrounding the chess board."
+      "sprite_description": "Solid flat top-down slate stone wall tile."
     },
     "LightSquare": {
       "z_index": 10,
       "in_grid": true,
       "fill_cell": true,
       "state": "light chess square",
-      "sprite_description": "Light ivory chess board square."
+      "sprite_description": "Flat top-down smooth warm ivory wood floor tile."
     },
     "DarkSquare": {
       "z_index": 10,
       "in_grid": true,
       "fill_cell": true,
       "state": "dark chess square",
-      "sprite_description": "Dark walnut chess board square."
+      "sprite_description": "Flat top-down smooth dark walnut wood floor tile."
     },
     "PlayerBody": {
       "z_index": 0,
