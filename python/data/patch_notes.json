@@ -5,6 +5,7 @@
 			"version": "0.5.6",
 			"date": "2026-12-25",
 			"items": [
+				"Cleaned up chess realm tile sprite descriptions and style so wall and board squares render as flat textures.",
 				"Chess: added a classic wooden tournament art style and refreshed all board and piece sprites.",
 				"Fixed a rare blank-turn glitch when the narrator splits its reply.",
 				"The command box now invites any action, and One Tool's opening cell gives a clearer look at the iron door with a summoning reminder whenever your inventory is empty.",
