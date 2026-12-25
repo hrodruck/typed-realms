@@ -323,6 +323,12 @@ def validate_level_dict(
     validate_level_structure(
         body, require_name=require_name, unchanged_rules_from=unchanged_rules_from
     )
+    try:
+        from core.llm.scene_config import SceneLLMConfigError, validate_scene_llm_blocks
+
+        validate_scene_llm_blocks(level)
+    except SceneLLMConfigError as e:
+        raise LevelStructureError(str(e)) from e
     check_grid_references(level)
     try:
         return validate_behaviors_dict(

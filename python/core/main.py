@@ -162,7 +162,12 @@ async def _cleanup_inactive_sessions_once() -> int:
         try:
             orch: TurnOrchestrator = entry.get("orchestrator")
             llm = getattr(orch, "llm_client", None) if orch else None
-            if llm is not None and hasattr(llm, "close"):
+            if orch is not None and hasattr(orch, "close_llm_clients"):
+                try:
+                    await asyncio.wait_for(orch.close_llm_clients(), timeout=2.0)
+                except Exception:
+                    pass
+            elif llm is not None and hasattr(llm, "close"):
                 # Best-effort async close (don't block cleanup loop)
                 try:
                     await asyncio.wait_for(llm.close(), timeout=2.0)
@@ -898,7 +903,15 @@ async def close_session(
             session_id, event="leave", turn=int(entry.get("turn", 0)), entry=entry, member="Player"
         )
         _mp_reset(session_id, entry)
-    closed = _sessions.pop(session_id, None) is not None
+    closed_entry = _sessions.pop(session_id, None)
+    closed = closed_entry is not None
+    if closed_entry is not None:
+        orch = closed_entry.get("orchestrator")
+        if orch is not None and hasattr(orch, "close_llm_clients"):
+            try:
+                await asyncio.wait_for(orch.close_llm_clients(), timeout=2.0)
+            except Exception:
+                pass
     _cancel_speculation(session_id)
     _forget_background_chain(session_id)
     _narration_feeds.pop(session_id, None)

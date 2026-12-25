@@ -28,6 +28,17 @@ _PROVIDERS: dict[str, tuple[type[BaseLLMClient], str]] = {
     "cerebras": (CerebrasClient, "CEREBRAS_API_KEY"),
 }
 
+SUPPORTED_LLM_PROVIDERS = frozenset(_PROVIDERS)
+
+_CLIENT_PROVIDER = {
+    "AnthropicClient": "anthropic",
+    "XAIClient": "xai",
+    "MercuryClient": "mercury",
+    "OpenRouterClient": "openrouter",
+    "CelerisClient": "celeris",
+    "CerebrasClient": "cerebras",
+}
+
 
 def llm_provider(default: str = SERVER_DEFAULT_PROVIDER) -> str:
     """LLM_PROVIDER from the environment, lower-cased, or the given default."""
@@ -39,13 +50,42 @@ def llm_key_env_for_provider(provider: str) -> str:
     return _PROVIDERS.get(provider, _PROVIDERS["anthropic"])[1]
 
 
+def provider_of_client(client: BaseLLMClient | None) -> str | None:
+    """Provider name for an existing client, or None when it cannot be inferred."""
+    if client is None:
+        return None
+    named = getattr(client, "provider", None)
+    if isinstance(named, str) and named.strip():
+        return named.strip().lower()
+    return _CLIENT_PROVIDER.get(client.__class__.__name__)
+
+
 def create_llm_client(
     provider: str | None = None,
     default_provider: str = SERVER_DEFAULT_PROVIDER,
+    *,
+    model: str | None = None,
+    reasoning_effort: str | None = None,
 ) -> BaseLLMClient:
-    """Build the client for a provider (or LLM_PROVIDER). Raises ValueError when it cannot."""
+    """Build the client for a provider (or LLM_PROVIDER). Raises ValueError when it cannot.
+
+    ``model`` and ``reasoning_effort`` override the provider's env defaults when set.
+    Omitting both keeps the historical constructor call (env-only configuration).
+    """
     name = (provider or llm_provider(default_provider)).strip().lower()
     entry = _PROVIDERS.get(name)
     if entry is None:
         raise ValueError(f"Unsupported LLM_PROVIDER: {name}")
-    return entry[0]()
+    model_name = (model or "").strip() or None
+    effort = (reasoning_effort or "").strip() or None
+    if model_name is None and effort is None:
+        return entry[0]()
+    kwargs: dict[str, str] = {}
+    if model_name is not None:
+        kwargs["default_model"] = model_name
+    if effort is not None:
+        if name == "anthropic":
+            kwargs["effort"] = effort
+        else:
+            kwargs["reasoning_effort"] = effort
+    return entry[0](**kwargs)

@@ -20,7 +20,10 @@ from typing import Any, Dict, List, Optional, Tuple
 PLAYER_KEY_RE = re.compile(r"^PlayerBody\w*$")
 # Bases kept per session (one per Load Current); older ones are dropped.
 MAX_BASES = 6
-REALM_KEYS = ("LiveClock", "MaxTicks", "Recompute", "EachVisit", "SpriteStyle", "StarterChants", "Hotkeys")
+REALM_KEYS = (
+    "LiveClock", "MaxTicks", "Recompute", "EachVisit", "SpriteStyle",
+    "StarterChants", "Hotkeys", "LLM", "TickArrival",
+)
 PROGRAM_KEYS = ("Glossary", "RuleContracts")
 MAX_NOTE_CHARS = 1200
 MAX_LISTED_CELLS = 8

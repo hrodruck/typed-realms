@@ -22,8 +22,9 @@ from ..parser import ResponseParser
 from ..prompt_as_code import build_arrival_prompt as build_arrival_prompt_pac
 from ..prompt_as_code import enabled as prompt_as_code_enabled
 from ..prompts.prompt_builder import ARRIVAL_RETRY_NOTE, ROUTER_INSTRUCTION, build_arrival_prompt
-from ..llm import BaseLLMClient
+from ..llm import BaseLLMClient, create_llm_client, llm_provider, provider_of_client
 from ..llm.mercury_client import SafetyGuardrailError
+from ..llm.scene_config import runtime_scene_llm, runtime_scene_tick_arrival
 from ..logging import log_llm_interaction
 
 SAFETY_PLAYER_VIEW = (
@@ -155,6 +156,11 @@ class TurnOrchestrator:
         self.llm_client = llm_client
         # Model for the arrival call after a room transition (falls back to llm_client).
         self.arrival_client: Optional[Any] = None
+        # Per-scene override clients, keyed so HTTP pools are reused across turns.
+        self._scene_llm_cache: Dict[tuple, Any] = {}
+        self._scene_arrival_cache: Dict[tuple, Any] = {}
+        self._scene_llm_bound = False
+        self._pre_scene_llm_client: Optional[Any] = llm_client
         self.session_id: str = session_id or f"orchestrator-{id(self)}"
         self._last_response_text: str = ""
         self._last_prompt_sent: str = ""
@@ -173,6 +179,92 @@ class TurnOrchestrator:
         self._last_completed_turn_snapshot: Optional[Dict[str, Any]] = None
         self._penultimate_turn_snapshot: Optional[Dict[str, Any]] = None
 
+    def _bind_scene_llm(self) -> None:
+        """Point llm_client at this scene's LLM override, or restore the session default."""
+        cfg = runtime_scene_llm(self.session.current_level_template())
+        if cfg is None:
+            if self._scene_llm_bound:
+                self.llm_client = self._pre_scene_llm_client
+                self._scene_llm_bound = False
+            return
+        client = self._scene_llm_client(cfg)
+        if client is None:
+            if self._scene_llm_bound:
+                self.llm_client = self._pre_scene_llm_client
+                self._scene_llm_bound = False
+            return
+        if not self._scene_llm_bound:
+            self._pre_scene_llm_client = self.llm_client
+        self.llm_client = client
+        self._scene_llm_bound = True
+
+    def _scene_llm_client(self, cfg) -> Optional[Any]:
+        fallback = self._pre_scene_llm_client if self._scene_llm_bound else self.llm_client
+        provider = cfg.provider or provider_of_client(fallback) or llm_provider()
+        key = (provider, cfg.model or "", cfg.reasoning_effort or "")
+        cached = self._scene_llm_cache.get(key)
+        if cached is not None:
+            return cached
+        try:
+            client = create_llm_client(
+                provider=provider,
+                model=cfg.model,
+                reasoning_effort=cfg.reasoning_effort,
+            )
+        except Exception:
+            return None
+        self._scene_llm_cache[key] = client
+        return client
+
+    def _arrival_client_for_scene(self) -> Optional[Any]:
+        """Scene TickArrival override, else the session/env arrival client, else llm_client."""
+        cfg = runtime_scene_tick_arrival(self.session.current_level_template())
+        if cfg is not None:
+            key = (
+                cfg.provider or "",
+                cfg.model or "",
+                cfg.reasoning_effort or "",
+                cfg.thinking,
+            )
+            cached = self._scene_arrival_cache.get(key)
+            if cached is not None:
+                return cached
+            try:
+                from .tick_chain import create_arrival_client
+
+                client = create_arrival_client(cfg.as_overrides() or None)
+            except Exception:
+                client = None
+            if client is not None:
+                self._scene_arrival_cache[key] = client
+                return client
+        return self.arrival_client or self.llm_client
+
+    async def close_llm_clients(self) -> None:
+        """Close the session default client and every cached per-scene client."""
+        seen: set[int] = set()
+        clients = [
+            self.llm_client,
+            self._pre_scene_llm_client,
+            *self._scene_llm_cache.values(),
+            *self._scene_arrival_cache.values(),
+        ]
+        for client in clients:
+            if client is None or id(client) in seen:
+                continue
+            seen.add(id(client))
+            close = getattr(client, "close", None)
+            if close is None:
+                continue
+            try:
+                result = close()
+                if inspect.isawaitable(result):
+                    await result
+            except Exception:
+                pass
+        self._scene_llm_cache.clear()
+        self._scene_arrival_cache.clear()
+
     # ------------------------------------------------------------------
     # Public API
     # ------------------------------------------------------------------
@@ -182,6 +274,7 @@ class TurnOrchestrator:
         initial_prompt = self.session.start_run(starting_level=starting_level)
         self._last_prompt_sent = initial_prompt
         self._remember_program()
+        self._bind_scene_llm()
 
         if not use_mock and self.llm_client is not None and not prompt_as_code_enabled():
             return await self._start_with_arrival()
@@ -344,6 +437,7 @@ class TurnOrchestrator:
         self._last_prompt_sent = prompt
         self._logged_turn_for_apply = None
         self._remember_program()
+        self._bind_scene_llm()
         narration = _NarrationRelay(on_narration)
 
         t0 = time.perf_counter()
@@ -851,7 +945,8 @@ class TurnOrchestrator:
         for note in getattr(s, "prompt_notes", None) or []:
             base_prompt += "\n\n" + note + "\n"  # pending notes (catch-up, join, leave...) as on a tick
         self._last_prompt_sent = base_prompt
-        client = self.arrival_client or self.llm_client
+        self._bind_scene_llm()
+        client = self._arrival_client_for_scene()
         model = "mock" if use_mock else (_model_of(client) if client is not None else None)
         relay = _NarrationRelay(
             (lambda view: on_narration(join_arrival_view(departing_view, view))) if on_narration else None
