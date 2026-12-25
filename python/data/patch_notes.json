@@ -3,8 +3,9 @@
 	"entries": [
 		{
 			"version": "0.5.6",
-			"date": "2026-12-23",
+			"date": "2026-12-25",
 			"items": [
+				"Chess: added a classic wooden tournament art style and refreshed all board and piece sprites.",
 				"Fixed a rare blank-turn glitch when the narrator splits its reply.",
 				"The command box now invites any action, and One Tool's opening cell gives a clearer look at the iron door with a summoning reminder whenever your inventory is empty.",
 				"One Tool: you can leave through an open exit from its tile or a neighboring tile, including diagonally; the alchemist's serum is in the cold wash basin; the poltergeist now talks to you.",
