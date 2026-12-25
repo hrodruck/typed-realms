@@ -43,7 +43,13 @@ from core.api.models import LevelApplyRequest
 MAX_PATCH_OPS = 200
 SUMMARY_MAX_CHARS = 160
 
-PATCHABLE_FIELDS = ("InitialMessage", "PlayerInstructions", "Entrypoint")
+PATCHABLE_FIELDS = (
+    "InitialMessage",
+    "PlayerInstructions",
+    "Entrypoint",
+    "LLM",
+    "TickArrival",
+)
 
 DEFAULT_REJECTION_REASON = "Proposed behaviors were rejected by content safety review."
 
@@ -190,7 +196,21 @@ def _op_set_field(level: Dict[str, Any], op: Dict[str, Any], index: int) -> None
     if field == "Entrypoint":
         if not isinstance(value, bool):
             raise _fail(index, "set_field", "Entrypoint 'value' must be true or false.")
-    elif not isinstance(value, str):
+        level[field] = value
+        return
+    if field in ("LLM", "TickArrival"):
+        from core.llm.scene_config import SceneLLMConfigError, canonical_scene_block
+
+        try:
+            block = canonical_scene_block(field, value)
+        except SceneLLMConfigError as e:
+            raise _fail(index, "set_field", str(e)) from e
+        if block is None:
+            level.pop(field, None)
+        else:
+            level[field] = block
+        return
+    if not isinstance(value, str):
         raise _fail(index, "set_field", f"{field} 'value' must be a string.")
     level[field] = value
 

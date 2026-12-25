@@ -290,6 +290,10 @@ static func structural_validate(data: Dictionary) -> Dictionary:
 	if str(data.get("PlayerInstructions", "")).length() > 2048:
 		return {"ok": false, "error": "PlayerInstructions is too long (max 2048 characters)."}
 
+	var models := validate_scene_models(data)
+	if not models.get("ok", false):
+		return models
+
 	return {"ok": true}
 
 
@@ -440,6 +444,11 @@ static func merge_parts(base: Dictionary, edited: Dictionary, part: String) -> D
 	out["Entrypoint"] = bool(edited.get("Entrypoint", base.get("Entrypoint", false)))
 	if edited.has("level_name"):
 		out["level_name"] = edited["level_name"]
+	# Scene-tab model overrides follow the editor, including a clear back to the server default.
+	for key in ["LLM", "TickArrival"]:
+		out.erase(key)
+		if edited.has(key) and edited[key] is Dictionary and not (edited[key] as Dictionary).is_empty():
+			out[key] = _dup(edited[key])
 	# Keys the editor does not show stay on the saved version. A contract map is the
 	# exception on a behaviors save: it has to match the rules just saved, including a rename.
 	var saved_rules := _rule_name_set(out.get("Behaviors", {}))
@@ -465,3 +474,149 @@ static func part_label(part: String) -> String:
 		PART_BEHAVIORS:
 			return "behaviors only"
 	return "grid and behaviors"
+
+
+## Per-scene simulator and arrival-model overrides (python/core/llm/scene_config.py).
+const LLM_PROVIDERS := ["anthropic", "xai", "mercury", "openrouter", "celeris", "cerebras"]
+const TICK_ARRIVAL_PROVIDERS := ["celeris", "openrouter", "cerebras"]
+const CEREBRAS_MAIN_MODEL := "inkling-2-small"
+const SCENE_EFFORTS := ["none", "minimal", "instant", "low", "medium", "high", "xhigh", "max"]
+const PRESET_DEFAULT := "default"
+const PRESET_CEREBRAS_LOW := "cerebras_low"
+const PRESET_CEREBRAS_MEDIUM := "cerebras_medium"
+const PRESET_CUSTOM := "custom"
+
+
+static func _scene_field(block: Dictionary, names: Array) -> String:
+	for name in names:
+		if block.has(name):
+			return str(block[name]).strip_edges()
+	return ""
+
+
+static func _thinking_text(block: Dictionary) -> String:
+	var raw = null
+	for name in ["thinking", "Thinking", "enabled", "Enabled"]:
+		if block.has(name):
+			raw = block[name]
+			break
+	if raw == null:
+		return ""
+	if raw is bool:
+		return "on" if raw else "off"
+	if raw is int or raw is float:
+		if raw == 1:
+			return "on"
+		if raw == 0:
+			return "off"
+	var text := str(raw).strip_edges().to_lower()
+	if text in ["1", "on", "true", "yes"]:
+		return "on"
+	if text in ["0", "off", "false", "no"]:
+		return "off"
+	return text
+
+
+## Canonical LLM or TickArrival block from a level, or {} when omitted or empty.
+static func scene_model_block(data: Dictionary, key: String) -> Dictionary:
+	var raw = data.get(key, data.get(key.to_lower(), null))
+	if raw == null or not (raw is Dictionary):
+		return {}
+	var block: Dictionary = raw
+	var out := {}
+	var provider := _scene_field(block, ["provider", "Provider"]).to_lower()
+	var model := _scene_field(block, ["model", "Model"])
+	var effort := _scene_field(block, ["reasoning_effort", "ReasoningEffort"])
+	if not provider.is_empty():
+		out["provider"] = provider
+	if not model.is_empty():
+		out["model"] = model
+	if not effort.is_empty():
+		out["reasoning_effort"] = effort
+	if key == "TickArrival":
+		var thinking := _thinking_text(block)
+		if thinking == "on" or thinking == "off":
+			out["thinking"] = thinking
+	return out
+
+
+static func cerebras_preset_block(effort: String, thinking: String = "") -> Dictionary:
+	var out := {
+		"provider": "cerebras",
+		"model": CEREBRAS_MAIN_MODEL,
+		"reasoning_effort": effort,
+	}
+	if thinking == "on" or thinking == "off":
+		out["thinking"] = thinking
+	return out
+
+
+## Which Scenes-tab preset a stored block matches.
+static func scene_model_preset(block: Dictionary) -> String:
+	if block.is_empty():
+		return PRESET_DEFAULT
+	var provider := str(block.get("provider", "")).to_lower()
+	var model := str(block.get("model", ""))
+	var effort := str(block.get("reasoning_effort", "")).to_lower()
+	if provider == "cerebras" and (model.is_empty() or model == CEREBRAS_MAIN_MODEL):
+		if effort == "low":
+			return PRESET_CEREBRAS_LOW
+		if effort == "medium":
+			return PRESET_CEREBRAS_MEDIUM
+	return PRESET_CUSTOM
+
+
+static func compact_llm_block(provider: String, model: String, effort: String) -> Dictionary:
+	var out := {}
+	var p := provider.strip_edges().to_lower()
+	var m := model.strip_edges()
+	var e := effort.strip_edges()
+	if not p.is_empty():
+		out["provider"] = p
+	if not m.is_empty():
+		out["model"] = m
+	if not e.is_empty():
+		out["reasoning_effort"] = e
+	return out
+
+
+static func compact_tick_arrival_block(provider: String, model: String, effort: String, thinking: String) -> Dictionary:
+	var out := compact_llm_block(provider, model, effort)
+	var t := thinking.strip_edges().to_lower()
+	if t == "on" or t == "off":
+		out["thinking"] = t
+	return out
+
+
+static func validate_scene_models(data: Dictionary) -> Dictionary:
+	for key in ["LLM", "TickArrival"]:
+		if not data.has(key) or data[key] == null:
+			continue
+		if not (data[key] is Dictionary):
+			return {"ok": false, "error": "%s must be an object." % key}
+		var block := scene_model_block(data, key)
+		var allowed: Array = LLM_PROVIDERS if key == "LLM" else TICK_ARRIVAL_PROVIDERS
+		var provider := str(block.get("provider", ""))
+		if not provider.is_empty() and not allowed.has(provider):
+			return {"ok": false, "error": "%s.provider '%s' is not supported. Use one of: %s." % [key, provider, ", ".join(allowed)]}
+		if key == "TickArrival" and data[key] is Dictionary:
+			var raw_thinking := _thinking_text(data[key])
+			if not raw_thinking.is_empty() and raw_thinking != "on" and raw_thinking != "off":
+				return {"ok": false, "error": "TickArrival.thinking must be on or off."}
+	return {"ok": true}
+
+
+static func scene_model_summary(data: Dictionary, key: String) -> String:
+	var block := scene_model_block(data, key)
+	if block.is_empty():
+		return "server default"
+	var parts: Array[String] = []
+	if block.has("provider"):
+		parts.append(str(block["provider"]))
+	if block.has("model"):
+		parts.append(str(block["model"]))
+	if block.has("reasoning_effort"):
+		parts.append(str(block["reasoning_effort"]))
+	if block.has("thinking"):
+		parts.append("thinking " + str(block["thinking"]))
+	return ", ".join(parts)

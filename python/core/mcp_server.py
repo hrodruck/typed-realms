@@ -48,7 +48,7 @@ MCP NOTES
 - apply_patch(level, patch) applies the ops to a copy of your level, runs the editor's structural checks and the content-safety check, and returns the new level. Over MCP a patch may have up to {MAX_PATCH_OPS} ops.
 - validate_level(level) runs the same checks on a whole level.
 - Both count toward a shared daily quota. When it is used up they return the quota message; editing by hand still works.
-- Levels are JSON objects with level_name, Grid, Objects, Behaviors, InitialMessage, PlayerInstructions and Entrypoint.
+- Levels are JSON objects with level_name, Grid, Objects, Behaviors, InitialMessage, PlayerInstructions and Entrypoint. Optional LLM and TickArrival blocks pick this scene's simulator and arrival models; omit them to use the server default.
 - Dungeon rules: at most {DUNGEON_MAX_LEVELS} linked levels per dungeon and one entry level. Pass your other levels as `levels` ({{name: level}}) so they are counted. Patches cannot change Entrypoint; the designer sets it in the editor."""
 
 
