@@ -8,6 +8,7 @@ from pathlib import Path
 from core.api.behaviors_validation import validate_behaviors_dict
 from core.api.level_validation import validate_level_structure
 from core.api.models import LevelApplyRequest
+from core.engine.tick_chain import live_clock, realm_max_ticks
 from core.levels import LevelRepository
 from core.levels.dungeon import level_links, reachable_from
 from core.levels.patch import validate_level_dict
@@ -39,6 +40,15 @@ TRADING = (
     "firmer refusal on failure."
 )
 LLM = {"provider": "cerebras", "model": "inkling-2-small", "reasoning_effort": "low"}
+NO_WAITING = (
+    "This realm does not wait for the player. A command that says the player made no new "
+    "command this tick means they hesitated: they stand still, and the world goes on."
+)
+ONE_ACTION = (
+    "Each tick the player gets one action: a Move of up to 3 Manhattan tiles, or one Interact "
+    "such as talking, trading, a look or using an object. A queued Move names its destination "
+    "tile, and each tick covers up to 3 tiles toward it."
+)
 
 
 def _levels(repo: LevelRepository) -> dict:
@@ -52,7 +62,11 @@ def test_every_scene_validates_and_keeps_town_rules(level_repo: LevelRepository)
         validate_behaviors_dict(data["Behaviors"])
         validate_level_structure(LevelApplyRequest(level_name=name, **data), require_name=True)
         validate_level_dict({"level_name": name, **data}, require_name=True)
-        assert all(data["Behaviors"][k] == v for k, v in template.items()), name
+        assert data["LiveClock"] is True and live_clock(data), name
+        assert data["MaxTicks"] == 30 and realm_max_ticks(data) == 30, name
+        assert "TwoActions" not in data["Behaviors"], name
+        assert data["Behaviors"]["OneAction"] == ONE_ACTION, name
+        assert data["Behaviors"]["NoWaiting"] == NO_WAITING, name
         assert data["Behaviors"]["TownRoads"] == TOWN_ROADS
         assert data["Behaviors"]["TownPeace"] == TOWN_PEACE
         assert data["Behaviors"]["Trading"] == TRADING

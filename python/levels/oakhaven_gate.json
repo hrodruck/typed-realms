@@ -1,14 +1,15 @@
 {
   "Entrypoint": false,
+  "LiveClock": true,
   "MaxTicks": 30,
-  "SpriteStyle": "warm sunlit medieval daylight palette of honey gold #E8C872, warm ochre #C4A46A, weathered timber #8B5A2B, pale limestone #D9D0C1, muted sage #7D8B6A, and dusty terracotta #B56A4A; living things keep natural colors slightly warmed to sit with the palette; soft shadows, even daylight",
+  "SpriteStyle": "warm sunlit medieval daylight, natural varied town colors, flat even tones, evenly lit, soft shadows",
   "LLM": {
     "provider": "cerebras",
     "model": "inkling-2-small",
     "reasoning_effort": "low"
   },
   "InitialMessage": "The North Gate and Watchpost sit behind a timber palisade. Town Guard Bren stands near the shut Town Gate, with a Signpost and a training dummy by the watch. The road south leads back to Oakhaven Square.",
-  "PlayerInstructions": "Explore Oakhaven on foot. You get up to 2 actions each turn: a Move of up to 3 tiles, or one Interact with something beside you. Click a tile to put its coordinates in your command, like \"move to 3,5\". Walk onto a road exit to visit the next district. Talk with townsfolk, read the notices, and trade with gold.",
+  "PlayerInstructions": "This town does not wait for you. After your first command the world acts every few seconds, whether you type or not.\nExplore Oakhaven on foot. You can move up to 3 tiles or do one thing per tick: talk, trade, or Interact with something beside you. Click a tile to put its coordinates in your command, like \"move to 3,5\". Walk onto a road exit to visit the next district. Talk with townsfolk, read the notices, and trade with gold.",
   "Objects": {
     "PlayerBody": {
       "z_index": 500,
@@ -27,49 +28,49 @@
       "in_grid": true,
       "fill_cell": true,
       "state": "worn town cobblestones",
-      "sprite_description": "warm gray cobblestones, flat even tones, evenly lit"
+      "sprite_description": "top-down paved ground floor of irregular rounded weathered cobblestones"
     },
     "Road": {
       "z_index": 10,
       "in_grid": true,
       "fill_cell": true,
       "state": "packed dirt and worn cobble road",
-      "sprite_description": "packed dirt and worn cobble road, flat even tones, evenly lit"
+      "sprite_description": "packed dirt and worn cobble road"
     },
     "Grass": {
       "z_index": 10,
       "in_grid": true,
       "fill_cell": true,
       "state": "short town grass",
-      "sprite_description": "short green town grass, flat even tones, evenly lit"
+      "sprite_description": "short green town grass"
     },
     "House": {
       "z_index": 200,
       "in_grid": true,
       "fill_cell": true,
       "state": "timber and plaster house wall; solid; RigidBody",
-      "sprite_description": "timber and plaster house wall, flat even tones, evenly lit"
+      "sprite_description": "timber and plaster house wall"
     },
     "Palisade": {
       "z_index": 200,
       "in_grid": true,
       "fill_cell": true,
       "state": "timber palisade wall; solid; RigidBody",
-      "sprite_description": "timber palisade wall, flat even tones, evenly lit"
+      "sprite_description": "timber palisade wall"
     },
     "SouthExit": {
       "z_index": 20,
       "in_grid": true,
       "fill_cell": true,
       "state": "road exit south to 10_oakhaven_square, Oakhaven Square",
-      "sprite_description": "packed dirt road running south, flat even tones, evenly lit"
+      "sprite_description": "top-down packed dirt and worn cobble road floor"
     },
     "TownGate": {
       "z_index": 220,
       "in_grid": true,
       "fill_cell": true,
       "state": "Town Gate of heavy timber, shut toward the wilds; solid; RigidBody; the watch opens it only for patrols",
-      "sprite_description": "heavy timber town gate set in a palisade, flat even tones, evenly lit"
+      "sprite_description": "heavy timber town gate set in a palisade"
     },
     "TownGuard": {
       "z_index": 400,
@@ -225,15 +226,17 @@
     ]
   ],
   "Behaviors": {
-    "ActionValidity": "Allow plausible actions in a fantasy dungeon given the visible properties of objects, entities and environment, even if they create new effects or change the grid; resolve them with the existing rules (RandomData, damage, state, Grid Delta, Optional Object Updates, Removal). Reject: physically impossible actions without the needed means (walking through walls, lifting a building, phasing through floors); actions contradicting an established rule; inventing undefined powers, creating items from nothing, or bypassing core mechanics without justification; exploits (infinite loops, duplication, breaking game state). Creative but grounded uses of the environment, carried items or objects (improvised tools, striking, pushing, prying), and novel interactions with substantial objects (damaging, moving, clogging, toppling) are allowed but hard and consequential: a 5-20 check, multiple actions or proper tools, and/or a side effect or partial result. Success must be earned; prefer an interesting partial outcome over total success or failure. On success, update grid and state; destroyed or altered objects follow Removal. When in doubt, disallow. A rejected action uses no roll. If every action in the command is rejected, nothing happens this turn: no creature or mob acts, nothing changes, no Tip line, and Player View only says why it can't be done, followed by the usual Health and inventory lines. This overrides rules that make others act every turn.",
-    "TwoActions": "The player gets up to 2 actions on a turn. Each action is either a Move of up to 3 Manhattan tiles or an Interact, never both. If the command states one goal and no other action, spend both actions on it as needed, such as two Moves toward a far door, even if it stays out of reach. Every mob and every creature acts on every turn, after the player.",
-    "Movement": "Use Manhattan paths only. A movement action covers at most 3 tiles. In Grid Delta, write the moving body only on the cell where it stops. Restore the floor on the cell it left. Never list a player's body on two coordinates. Movement cannot pass through a RigidBody. To reach a goal, plan the whole route around what blocks the way. When the route takes more than one move, the remaining steps name its cells, like 'Move to 1,8, then 1,4, then beside the Lantern', and a route already in the Command is followed, not planned again.",
+    "ActionValidity": "Allow plausible actions in a fantasy dungeon given the visible properties of objects, entities and environment, even if they create new effects or change the grid; resolve them with the existing rules (RandomData, damage, state, Grid Delta, Optional Object Updates, Removal). Reject: physically impossible actions without the needed means (walking through walls, lifting a building, phasing through floors); actions contradicting an established rule; inventing undefined powers, creating items from nothing, or bypassing core mechanics without justification; exploits (infinite loops, duplication, breaking game state). Creative but grounded uses of the environment, carried items or objects (improvised tools, striking, pushing, prying), and novel interactions with substantial objects (damaging, moving, clogging, toppling) are allowed but hard and consequential: a 5-20 check, multiple actions or proper tools, and/or a side effect or partial result. Success must be earned; prefer an interesting partial outcome over total success or failure. On success, update grid and state; destroyed or altered objects follow Removal. When in doubt, disallow. A rejected action uses no roll. If every action in the command is rejected, nothing happens this tick: no creature or mob acts, nothing changes, no Tip line, and Player View only says why it can't be done, followed by the usual Health and inventory lines. This overrides rules that make others act every tick.",
+    "OneAction": "Each tick the player gets one action: a Move of up to 3 Manhattan tiles, or one Interact such as talking, trading, a look or using an object. A queued Move names its destination tile, and each tick covers up to 3 tiles toward it.",
+    "NoWaiting": "This realm does not wait for the player. A command that says the player made no new command this tick means they hesitated: they stand still, and the world goes on.",
+    "SeveralPlayers": "There may be several players. Every rule about the player applies to each player.",
+    "Movement": "Use Manhattan paths only. A movement action covers at most 3 tiles. In Grid Delta, write the moving body only on the cell where it stops. Restore the floor on the cell it left. Never list a player's body on two coordinates. Movement cannot pass through a RigidBody. To reach a goal, plan the whole route around what blocks the way. When the route takes more than one tick, the rest of the route goes under Next Actions, and a route already in the Command is followed, not planned again.",
     "RigidBody": "A rigid body cannot share a tile with another rigid body, and movement cannot pass through one, unless one is atop the other. A player's body, living creatures, walls, and other solid objects are rigid bodies.",
     "Joined": "Rigid bodies can join on one tile, like a rider on a mount or a creature carried by another. Each stays its own object, both are listed in that cell, they move together, and each one's state names the other. While joined, the lower one is hidden: its z_index goes below the floor's, its state keeps its usual z_index, and the top one's sprite_description shows both together. When they separate, the lower one gets its usual z_index back, and each sprite_description again shows only its own object.",
     "SplitObjects": "Objects are shared definitions: every grid cell that lists an object name uses that same object, so changing the object changes every cell that lists it. When an action changes only one tile of a shared object, such as breaking a single Floor tile, do not change the shared object. In Optional Object Updates, create a new object for that tile, named after the original plus a short change and its row and column, such as Floor_hole_3_4, with its own z_index, in_grid, state, and sprite_description. Then, in Grid Delta, swap the name in that cell only. Change the shared object only when the change really applies to every tile that uses it.",
-    "HiddenStaysHidden": "A hidden object, creature, or item stays hidden until the player discovers it through an action, such as searching, opening, or moving its cover, or until a rule reveals it. While it is hidden, keep its z_index at 1-9, below Floor, so it does not show on the screen, and Player View must not describe it. On discovery, raise its z_index to the normal range, 100-500, and remove hidden from its state in Optional Object Updates on that same turn.",
-    "Inventory": "Inventory.state is a JSON list of strings. Add or remove an item by parsing that list and writing it back. Do not duplicate an item. Only an item listed in Inventory.state can be used, thrown, or given; an item the player does not carry cannot be used. Picking something up moves it from the grid into the inventory: remove it from its grid cell in Grid Delta and add it to Inventory.state on the same turn. Dropping or giving an item removes it from Inventory.state.",
-    "OtherCharacters": "Other characters act for themselves. Every creature, every monster, and every mob must make decisions proactively on every turn. A narrator-controlled character reacts according to its own state, goals, and personality, and does not simply obey the player. A companion or pet may willingly follow or help the player when its state and goals make that plausible, for example when it is friendly, tamed, or allied. Each talking character keeps a 'Remembers:' note in its state: the last 3 exchanges, one line each, plus anything the player promised or revealed; drop older lines.",
+    "HiddenStaysHidden": "A hidden object, creature, or item stays hidden until the player discovers it through an action, such as searching, opening, or moving its cover, or until a rule reveals it. While it is hidden, keep its z_index at 1-9, below Floor, so it does not show on the screen, and Player View must not describe it. On discovery, raise its z_index to the normal range, 100-500, and remove hidden from its state in Optional Object Updates on that same tick.",
+    "Inventory": "Inventory.state is a JSON list of strings. Add or remove an item by parsing that list and writing it back. Do not duplicate an item. Only an item listed in Inventory.state can be used, thrown, or given; an item the player does not carry cannot be used. Picking something up moves it from the grid into the inventory: remove it from its grid cell in Grid Delta and add it to Inventory.state on the same tick. Dropping or giving an item removes it from Inventory.state.",
+    "OtherCharacters": "Other characters act for themselves. Every creature, every monster, and every mob must make decisions proactively on every tick. A narrator-controlled character reacts according to its own state, goals, and personality, and does not simply obey the player. A companion or pet may willingly follow or help the player when its state and goals make that plausible, for example when it is friendly, tamed, or allied. Each talking character keeps a 'Remembers:' note in its state: the last 3 exchanges, one line each, plus anything the player promised or revealed; drop older lines.",
     "Combat": "Every hit deals damage from one bracket, chosen by the source's force, not by how well it was described:\n- Light, 1: unarmed blows, kicks, small thrown objects (pebble, cup).\n- Medium, 2-3: one-handed weapons and natural weapons (sword, dagger, club, bite, claw).\n- Heavy, 3-5: two-handed weapons, large beasts, falls, crushing objects.\n- Devastating, 5-8: explosions, collapses, fire or acid floods.\nThe bracket is the most one action can deal to one target. An action described as several strikes, a flurry, or repeated blows is still one attack, with one roll and one bracket's damage in total.\nA level rule that gives an exact damage overrides the bracket. An attack hits on a d20 roll of 8 or more, 12 or more if the target's state says armored or agile. A sleeping, distracted or surprised target is hit automatically. Player View always says plainly whether each attack hit or missed, never rolls or numbers needed. Most creatures have 5-10 health, a boss up to 20. Write health and traits in state, e.g. \"health 8/8; armored\". At 0 health a creature is defeated. A badly hurt creature may flee or surrender first.",
     "AreaEffects": "Some effects strike an area instead of one target: explosions, collapses, spreading fire, gas, floods. Judge the area from the source and the room: a burst of gunpowder covers a few tiles, a collapsing ceiling its span, gas fills what it can reach. Everything in the area, the attacker included, is hit with no attack roll. Those at the edge or in cover take the low end of the bracket or nothing. Each target takes at most one bracket's damage per action.",
     "RangedActions": "Exception to the adjacency rule: an action that naturally reaches far (throwing a carried item like the pebble, firing a projectile, a defined ability with range) may target beyond Chebyshev distance 1. It needs a carried throwable, a ranged weapon or a ranged ability, plus a reasonably clear line of effect, and costs one Interact. Resolve conservatively: more distance means less accuracy, a weaker effect or a higher miss chance. ActionValidity still governs powerful, magical or undefined effects. All other interactions stay adjacent (Chebyshev 1 or less).",
