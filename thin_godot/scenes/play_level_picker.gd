@@ -39,6 +39,7 @@ const DISPLAY_NAMES := {
 	"05_poem": "(prototype) Poems",
 	"07_hall_of_inspiration": "(prototype) Hall of Inspiration",
 	"08_bramble_hollow": "(prototype) Bramble Hollow",
+	"10_oakhaven_square": "(prototype) Oakhaven Square",
 	"99_level_template": "Scene Template",
 	"98_magic_template": "(prototype) Hall of Three Lamps",
 }
@@ -47,7 +48,7 @@ const DISPLAY_NAMES := {
 const PICKER_ORDER := ["00_one_tool", "03_chess", "99_level_template"]
 
 ## Prototype realms always come last, in this order.
-const PROTOTYPE_ORDER := ["02_dont_wake_the_dragon", "05_poem", "07_hall_of_inspiration", "08_bramble_hollow", "98_magic_template"]
+const PROTOTYPE_ORDER := ["02_dont_wake_the_dragon", "05_poem", "07_hall_of_inspiration", "08_bramble_hollow", "98_magic_template", "10_oakhaven_square"]
 
 
 ## Sort group: 0 = PICKER_ORDER, 1 = any other entrypoint, 2 = PROTOTYPE_ORDER.

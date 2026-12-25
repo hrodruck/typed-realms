@@ -1,7 +1,7 @@
 {
   "Entrypoint": false,
   "MaxTicks": 30,
-  "SpriteStyle": "warm sunlit medieval daylight palette of honey gold #E8C872, warm ochre #C4A46A, weathered timber #8B5A2B, pale limestone #D9D0C1, muted sage #7D8B6A, and dusty terracotta #B56A4A; living things keep natural colors slightly warmed to sit with the palette; soft shadows, even daylight",
+  "SpriteStyle": "warm sunlit medieval daylight, natural varied town colors, flat even tones, evenly lit, soft shadows",
   "LLM": {
     "provider": "cerebras",
     "model": "inkling-2-small",
@@ -27,42 +27,42 @@
       "in_grid": true,
       "fill_cell": true,
       "state": "worn town cobblestones",
-      "sprite_description": "warm gray cobblestones, flat even tones, evenly lit"
+      "sprite_description": "top-down paved ground floor of irregular rounded weathered cobblestones"
     },
     "Road": {
       "z_index": 10,
       "in_grid": true,
       "fill_cell": true,
       "state": "packed dirt and worn cobble road",
-      "sprite_description": "packed dirt and worn cobble road, flat even tones, evenly lit"
+      "sprite_description": "packed dirt and worn cobble road"
     },
     "Grass": {
       "z_index": 10,
       "in_grid": true,
       "fill_cell": true,
       "state": "short town grass",
-      "sprite_description": "short green town grass, flat even tones, evenly lit"
+      "sprite_description": "short green town grass"
     },
     "House": {
       "z_index": 200,
       "in_grid": true,
       "fill_cell": true,
       "state": "timber and plaster house wall; solid; RigidBody",
-      "sprite_description": "timber and plaster house wall, flat even tones, evenly lit"
+      "sprite_description": "timber and plaster house wall"
     },
     "WestExit": {
       "z_index": 20,
       "in_grid": true,
       "fill_cell": true,
       "state": "road exit west to 10_oakhaven_square, Oakhaven Square",
-      "sprite_description": "packed dirt road running west, flat even tones, evenly lit"
+      "sprite_description": "top-down packed dirt and worn cobble road floor"
     },
     "Tavern": {
       "z_index": 200,
       "in_grid": true,
       "fill_cell": true,
       "state": "timber tavern exterior with a painted mug sign; solid; RigidBody",
-      "sprite_description": "timber tavern wall with a painted mug sign, flat even tones, evenly lit"
+      "sprite_description": "timber tavern wall with a painted mug sign"
     },
     "PorchTable": {
       "z_index": 95,
@@ -99,7 +99,7 @@
       "in_grid": true,
       "fill_cell": true,
       "state": "trimmed green hedge; solid; RigidBody",
-      "sprite_description": "trimmed green hedge, flat even tones, evenly lit"
+      "sprite_description": "trimmed green hedge"
     }
   },
   "Grid": [

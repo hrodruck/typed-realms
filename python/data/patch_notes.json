@@ -5,6 +5,7 @@
 			"version": "0.5.6",
 			"date": "2026-12-25",
 			"items": [
+				"Oakhaven Square is now marked as a prototype in the realm list, and the town scenes use a warmer daylight sprite style with refreshed tile descriptions.",
 				"The Scenes tab and the Smart Assistant can now set a scene's simulator and arrival models, with Cerebras inkling-2-small at low or medium effort as the main choices, or leave the server default.",
 				"New realm, Oakhaven Square: a starter town with four connected outdoor districts: the square, the market lane, the tavern green, and the north gate.",
 				"A scene file can now pick its own simulator model (provider, model, reasoning effort) and a separate arrival model; anything left out still uses the server defaults.",
