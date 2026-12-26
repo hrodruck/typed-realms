@@ -141,6 +141,7 @@ func open_picker() -> void:
 	_update_continue()
 	set_status("")
 	_refresh_options()
+	_restore_language_choice()
 	if _backend and _backend.has_method("fetch_levels_catalog"):
 		_backend.fetch_levels_catalog()
 	if _backend and _backend.has_method("fetch_patch_notes"):
@@ -223,6 +224,7 @@ func _build_start_view() -> void:
 	custom_language_edit = LineEdit.new()
 	custom_language_edit.name = "CustomLanguageEdit"
 	custom_language_edit.placeholder_text = "Custom language"
+	custom_language_edit.max_length = PlayerPrefs.MAX_LANGUAGE_LENGTH
 	custom_language_edit.visible = false
 	custom_language_edit.text_submitted.connect(func(_t: String) -> void: _save_language_choice())
 	custom_language_edit.focus_exited.connect(_save_language_choice)

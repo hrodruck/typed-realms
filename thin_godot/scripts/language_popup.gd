@@ -67,6 +67,7 @@ func _ready() -> void:
 	_custom = LineEdit.new()
 	_custom.name = "CustomLanguageEdit"
 	_custom.placeholder_text = "Custom language"
+	_custom.max_length = PlayerPrefs.MAX_LANGUAGE_LENGTH
 	_custom.visible = false
 	_custom.custom_minimum_size = Vector2(0, 36)
 	_custom.text_submitted.connect(func(_t: String) -> void: _apply())

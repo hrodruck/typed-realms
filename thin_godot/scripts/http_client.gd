@@ -127,6 +127,8 @@ var playtest_tags: Dictionary = {}
 var lock_level: String = ""
 ## Optional ?level= from a persistent-world share link, cached before join-link handling strips it.
 var share_level: String = ""
+## Optional ?lang= / ?language= from the page query, cached and saved before the start UI.
+var page_language: String = ""
 var _poll_http: HTTPRequest
 var _poll_busy := false
 static var _session_file: String = SESSION_FILE
@@ -246,12 +248,13 @@ func create_and_start_session(starting_level: String = "") -> void:
 	_enqueue_game_request("create", HTTPClient.METHOD_POST, "/sessions", session_create_body())
 
 
-## Web: snapshot playtest query tags and lock_level once. Join-link handling later
-## replaces the URL with the bare path, so a later read would miss them.
+## Web: snapshot playtest query tags, lock_level, share level, and language once.
+## Join-link handling later replaces the URL with the bare path, so a later read would miss them.
 func _cache_page_query() -> void:
 	playtest_tags = {}
 	lock_level = ""
 	share_level = ""
+	page_language = ""
 	if not OS.has_feature("web"):
 		return
 	var search = JavaScriptBridge.eval("window.location.search", true)
@@ -259,6 +262,7 @@ func _cache_page_query() -> void:
 	playtest_tags = PlaytestTags.parse_query(query)
 	lock_level = LockLevel.from_search(query)
 	share_level = MP.level_id_from_search(query)
+	page_language = PlayerPrefs.apply_language_from_search(query)
 
 
 ## JSON body for POST /sessions: cached playtest tags plus player identity and language.

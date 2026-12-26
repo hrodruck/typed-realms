@@ -3,6 +3,7 @@ extends RefCounted
 ## Playing together: pure helpers for join links, which polled state to apply, and the short
 ## notices players see. No nodes or network here, so tests can call them headless.
 
+const PlayerPrefs := preload("res://scripts/player_prefs.gd")
 const JOIN_PARAM := "join"
 const LEVEL_PARAM := "level"
 ## Published entry scenes for persistent shared worlds. Share links open these, not a join id.
@@ -41,6 +42,11 @@ static func is_valid_session_id(id: String) -> bool:
 static func join_link(page_url: String, session_id: String) -> String:
 	var base := page_url.split("#")[0].split("?")[0]
 	return "%s?%s=%s" % [base, JOIN_PARAM, session_id]
+
+
+## Starting language from ?lang= (or ?language=). Empty when neither is set.
+static func language_from_search(search: String) -> String:
+	return PlayerPrefs.language_from_search(search)
 
 
 ## Level id in a query such as "?level=10_oakhaven_square" ("" when missing or blank).
