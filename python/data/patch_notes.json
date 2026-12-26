@@ -5,7 +5,7 @@
 			"version": "0.5.6",
 			"date": "2026-12-26",
 			"items": [
-				"The Play together button is now Multiplayer settings. Persistent shared worlds such as Oakhaven share a realm link and resume code instead of a join link, and old join links to those worlds are refused.",
+				"The Play together button is now Multiplayer settings. Persistent shared worlds such as Oakhaven share a realm link instead of a join link, keep a personal resume code for your own devices, and old join links to those worlds are refused.",
 				"You can change language during a game with the Language button, including when a shared link opens a realm directly.",
 				"Innkeeper Pell now hints at a wandering tinker in the deep forest who has deeper rumors, and Tinker Vex mentions The Catacombs. Town Elder Mara brushes off vague dungeon talk, then warns anyone who names The Catacombs; confirming still leaves you in Oakhaven with a note that the current main storyline is cleared.",
 				"Oakhaven is now a shared persistent town: players can drop in and out of the same streets, keep a resume code, and the deep forest resets after it has been empty for a while.",
