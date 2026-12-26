@@ -57,6 +57,7 @@ TRADING = (
     "firmer refusal on failure."
 )
 LLM = {"provider": "cerebras", "model": "inkling-2-small", "reasoning_effort": "low"}
+LLM_FOREST = {"provider": "cerebras", "model": "inkling-2-small", "reasoning_effort": "medium"}
 NO_WAITING = (
     "This realm does not wait for the player. A command that says the player made no new "
     "command this tick means they hesitated: they stand still, and the world goes on."
@@ -162,13 +163,15 @@ def test_every_scene_validates_and_keeps_town_rules(level_repo: LevelRepository)
         assert data["Behaviors"]["NoWaiting"] == NO_WAITING, name
         assert data["Behaviors"]["General"] == template["General"]
         assert ISOLATION in data["Behaviors"]["OtherCharacters"], name
-        assert data["LLM"] == LLM
+        expected_llm = LLM_FOREST if name in FORESTS else LLM
+        expected_effort = "medium" if name in FORESTS else "low"
+        assert data["LLM"] == expected_llm
         parsed = parse_scene_llm(data)
         assert parsed is not None
         assert (parsed.provider, parsed.model, parsed.reasoning_effort) == (
             "cerebras",
             "inkling-2-small",
-            "low",
+            expected_effort,
         )
         assert len(data["Grid"]) == 10 and all(len(row) == 10 for row in data["Grid"])
         placed = {t.strip() for row in data["Grid"] for cell in row for t in cell.split(";") if t.strip()}

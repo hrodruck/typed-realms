@@ -6,7 +6,7 @@
   "LLM": {
     "provider": "cerebras",
     "model": "inkling-2-small",
-    "reasoning_effort": "low"
+    "reasoning_effort": "medium"
   },
   "InitialMessage": "A shaded brook hollow opens around you. Clear water runs over pebbles, with stepping stones and lush moss on the damp banks. Hermit Wren tends the near bank with a collecting basket. A stocky badger watches the richest moss patch. Trails leave the hollow in several directions.",
   "PlayerInstructions": "This realm does not wait for you. After your first command the world acts every few seconds, whether you type or not.\nExplore on foot. You can move up to 3 tiles or do one thing per tick: talk, trade, fight, or Interact with something beside you. Click a tile to put its coordinates in your command, like \"move to 3,5\". Walk onto a trail exit to leave this stretch of woods. The deep forest shifts: a trail may lead to another hollow or back toward town.",
