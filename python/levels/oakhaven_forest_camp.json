@@ -1,0 +1,259 @@
+{
+  "Entrypoint": false,
+  "LiveClock": true,
+  "MaxTicks": 30,
+  "SpriteStyle": "dappled woodland daylight, rich natural forest greens, warm earth and weathered stone, flat even tones, evenly lit, soft shadows",
+  "LLM": {
+    "provider": "cerebras",
+    "model": "inkling-2-small",
+    "reasoning_effort": "low"
+  },
+  "InitialMessage": "A warm campfire burns beside a tilted peddler cart. Tinker Vex talks quickly over the goods, and a sharp-eyed camp hound watches from the grass. Trails leave the roadside camp in several directions.",
+  "PlayerInstructions": "This realm does not wait for you. After your first command the world acts every few seconds, whether you type or not.\nExplore on foot. You can move up to 3 tiles or do one thing per tick: talk, trade, fight, or Interact with something beside you. Click a tile to put its coordinates in your command, like \"move to 3,5\". Walk onto a trail exit to leave this stretch of woods. The deep forest shifts: a trail may lead to another hollow or back toward town.",
+  "Objects": {
+    "Player_1": {
+      "z_index": 500,
+      "in_grid": true,
+      "state": "Healthy traveler (health 20/20); RigidBody; ControlledBy: Player",
+      "sprite_description": "young traveler in a plain brown cloak with a worn dagger at the belt"
+    },
+    "Inventory": {
+      "z_index": 0,
+      "in_grid": false,
+      "state": "[]",
+      "sprite_description": ""
+    },
+    "ForestGrass": {
+      "z_index": 10,
+      "in_grid": true,
+      "state": "forest floor of moss, needles, and short grass",
+      "sprite_description": "top-down forest floor of moss, needles, and short grass",
+      "fill_cell": true
+    },
+    "Trail": {
+      "z_index": 10,
+      "in_grid": true,
+      "state": "packed dirt forest trail",
+      "sprite_description": "top-down packed dirt forest trail",
+      "fill_cell": true
+    },
+    "Treeline": {
+      "z_index": 200,
+      "in_grid": true,
+      "state": "dense woodland tree wall; solid; RigidBody",
+      "sprite_description": "dense woodland tree wall of trunks and canopy",
+      "fill_cell": true
+    },
+    "ForestExit": {
+      "z_index": 20,
+      "in_grid": true,
+      "state": "forest trail exit; stepping here leaves this stretch of woods",
+      "sprite_description": "top-down packed dirt forest trail into the trees",
+      "fill_cell": true
+    },
+    "Bush": {
+      "z_index": 80,
+      "in_grid": true,
+      "state": "wild leafy bush; solid; RigidBody",
+      "sprite_description": "wild leafy green bush"
+    },
+    "Boulder": {
+      "z_index": 150,
+      "in_grid": true,
+      "state": "mossy boulder; solid; RigidBody",
+      "sprite_description": "mossy gray boulder"
+    },
+    "Tree": {
+      "z_index": 210,
+      "in_grid": true,
+      "state": "standing forest tree; solid; RigidBody",
+      "sprite_description": "standing forest tree with a thick trunk"
+    },
+    "Campfire": {
+      "z_index": 60,
+      "in_grid": true,
+      "state": "warm roadside campfire; not solid; useful light and heat",
+      "sprite_description": "small warm campfire with stacked sticks"
+    },
+    "PeddlerCart": {
+      "z_index": 140,
+      "in_grid": true,
+      "state": "tilted Peddler Cart of woodland goods; solid; RigidBody",
+      "sprite_description": "tilted wooden peddler cart hung with packs and tools"
+    },
+    "TinkerVex": {
+      "z_index": 400,
+      "in_grid": true,
+      "state": "Tinker Vex, health 8/8; RigidBody; fast-talking wandering peddler; trades lantern oil 3 gold, dried meat 2 gold, rope coil 4 gold, lucky bone charm 5 gold; swaps forest gossip; Remembers: nothing yet",
+      "sprite_description": "fast-talking peddler in a patched coat with many pockets"
+    },
+    "CampHound": {
+      "z_index": 400,
+      "in_grid": true,
+      "state": "sharp-eyed Camp Hound, health 6/6; RigidBody; loyal to Tinker Vex; friendly if Vex is treated fairly, wary or hostile if Vex is threatened or cheated; Remembers: nothing yet",
+      "sprite_description": "sharp-eyed brown camp hound sitting by a cart"
+    },
+    "Crate": {
+      "z_index": 90,
+      "in_grid": true,
+      "state": "peddler crate of odds and ends; solid; RigidBody",
+      "sprite_description": "wooden peddler crate"
+    },
+    "StumpSeat": {
+      "z_index": 85,
+      "in_grid": true,
+      "state": "cut stump seat; solid; RigidBody",
+      "sprite_description": "cut tree stump used as a seat"
+    }
+  },
+  "Grid": [
+    [
+      "Treeline",
+      "ForestExit",
+      "Treeline",
+      "ForestExit",
+      "ForestExit",
+      "Treeline",
+      "ForestExit",
+      "Treeline",
+      "ForestExit",
+      "Treeline"
+    ],
+    [
+      "ForestExit",
+      "ForestGrass",
+      "ForestGrass;Tree",
+      "Trail",
+      "ForestGrass",
+      "ForestGrass",
+      "Trail",
+      "ForestGrass;Bush",
+      "ForestGrass",
+      "ForestExit"
+    ],
+    [
+      "Treeline",
+      "ForestGrass",
+      "ForestGrass;PeddlerCart",
+      "Trail",
+      "ForestGrass;TinkerVex",
+      "ForestGrass;CampHound",
+      "Trail",
+      "ForestGrass;Crate",
+      "ForestGrass",
+      "Treeline"
+    ],
+    [
+      "Treeline",
+      "ForestGrass",
+      "ForestGrass",
+      "Trail",
+      "ForestGrass;Campfire",
+      "ForestGrass;StumpSeat",
+      "Trail",
+      "ForestGrass",
+      "ForestGrass;Tree",
+      "Treeline"
+    ],
+    [
+      "ForestExit",
+      "Trail",
+      "Trail",
+      "Trail",
+      "Trail;Player_1",
+      "Trail",
+      "Trail",
+      "Trail",
+      "Trail",
+      "ForestExit"
+    ],
+    [
+      "Treeline",
+      "ForestGrass;Bush",
+      "ForestGrass",
+      "Trail",
+      "ForestGrass",
+      "ForestGrass",
+      "Trail",
+      "ForestGrass;Boulder",
+      "ForestGrass",
+      "Treeline"
+    ],
+    [
+      "Treeline",
+      "ForestGrass",
+      "ForestGrass;Tree",
+      "Trail",
+      "ForestGrass",
+      "ForestGrass",
+      "Trail",
+      "ForestGrass",
+      "ForestGrass;Bush",
+      "Treeline"
+    ],
+    [
+      "Treeline",
+      "ForestGrass",
+      "ForestGrass",
+      "Trail",
+      "ForestGrass",
+      "ForestGrass",
+      "Trail",
+      "ForestGrass;Tree",
+      "ForestGrass",
+      "Treeline"
+    ],
+    [
+      "ForestExit",
+      "ForestGrass",
+      "ForestGrass",
+      "Trail",
+      "Trail",
+      "Trail",
+      "Trail",
+      "ForestGrass",
+      "ForestGrass",
+      "ForestExit"
+    ],
+    [
+      "Treeline",
+      "ForestExit",
+      "Treeline",
+      "ForestExit",
+      "ForestExit",
+      "Treeline",
+      "ForestExit",
+      "Treeline",
+      "ForestExit",
+      "Treeline"
+    ]
+  ],
+  "Behaviors": {
+    "ActionValidity": "Allow plausible actions in a fantasy dungeon given the visible properties of objects, entities and environment, even if they create new effects or change the grid; resolve them with the existing rules (RandomData, damage, state, Grid Delta, Optional Object Updates, Removal). Reject: physically impossible actions without the needed means (walking through walls, lifting a building, phasing through floors); actions contradicting an established rule; inventing undefined powers, creating items from nothing, or bypassing core mechanics without justification; exploits (infinite loops, duplication, breaking game state). Creative but grounded uses of the environment, carried items or objects (improvised tools, striking, pushing, prying), and novel interactions with substantial objects (damaging, moving, clogging, toppling) are allowed but hard and consequential: a 5-20 check, multiple actions or proper tools, and/or a side effect or partial result. Success must be earned; prefer an interesting partial outcome over total success or failure. On success, update grid and state; destroyed or altered objects follow Removal. When in doubt, disallow. A rejected action uses no roll. If every action in the command is rejected, nothing happens this tick: no creature or mob acts, nothing changes, no Tip line, and Player View only says why it can't be done, followed by the usual Health and inventory lines. This overrides rules that make others act every tick.",
+    "OneAction": "Each tick the player gets one action: a Move of up to 3 Manhattan tiles, or one Interact such as talking, trading, a look or using an object. A queued Move names its destination tile, and each tick covers up to 3 tiles toward it.",
+    "NoWaiting": "This realm does not wait for the player. A command that says the player made no new command this tick means they hesitated: they stand still, and the world goes on.",
+    "SeveralPlayers": "There may be several players. Every rule about the player applies to each player.",
+    "Movement": "Use Manhattan paths only. A movement action covers at most 3 tiles. In Grid Delta, write the moving body only on the cell where it stops. Restore the floor on the cell it left. Never list a player's body on two coordinates. Movement cannot pass through a RigidBody. To reach a goal, plan the whole route around what blocks the way. When the route takes more than one tick, the rest of the route goes under Next Actions, and a route already in the Command is followed, not planned again.",
+    "RigidBody": "A rigid body cannot share a tile with another rigid body, and movement cannot pass through one, unless one is atop the other. A player's body, living creatures, walls, and other solid objects are rigid bodies.",
+    "Joined": "Rigid bodies can join on one tile, like a rider on a mount or a creature carried by another. Each stays its own object, both are listed in that cell, they move together, and each one's state names the other. While joined, the lower one is hidden: its z_index goes below the floor's, its state keeps its usual z_index, and the top one's sprite_description shows both together. When they separate, the lower one gets its usual z_index back, and each sprite_description again shows only its own object.",
+    "SplitObjects": "Objects are shared definitions: every grid cell that lists an object name uses that same object, so changing the object changes every cell that lists it. When an action changes only one tile of a shared object, such as breaking a single Floor tile, do not change the shared object. In Optional Object Updates, create a new object for that tile, named after the original plus a short change and its row and column, such as Floor_hole_3_4, with its own z_index, in_grid, state, and sprite_description. Then, in Grid Delta, swap the name in that cell only. Change the shared object only when the change really applies to every tile that uses it.",
+    "HiddenStaysHidden": "A hidden object, creature, or item stays hidden until the player discovers it through an action, such as searching, opening, or moving its cover, or until a rule reveals it. While it is hidden, keep its z_index at 1-9, below Floor, so it does not show on the screen, and Player View must not describe it. On discovery, raise its z_index to the normal range, 100-500, and remove hidden from its state in Optional Object Updates on that same tick.",
+    "Inventory": "Inventory.state is a JSON list of strings. Add or remove an item by parsing that list and writing it back. Do not duplicate an item. Only an item listed in Inventory.state can be used, thrown, or given; an item the player does not carry cannot be used. Picking something up moves it from the grid into the inventory: remove it from its grid cell in Grid Delta and add it to Inventory.state on the same tick. Dropping or giving an item removes it from Inventory.state.",
+    "OtherCharacters": "Other characters act for themselves. Every creature, every monster, and every mob must make decisions proactively on every tick. A narrator-controlled character reacts according to its own state, goals, and personality, and does not simply obey the player. A companion or pet may willingly follow or help the player when its state and goals make that plausible, for example when it is friendly, tamed, or allied. Each talking character keeps a 'Remembers:' note in its state: the last 3 exchanges, one line each, plus anything the player promised or revealed; drop older lines. Each character only knows what is in its own state, what it witnesses directly, or what someone tells it — never secrets, rumors, or details from another character's state.",
+    "Combat": "Every hit deals damage from one bracket, chosen by the source's force, not by how well it was described:\n- Light, 1: unarmed blows, kicks, small thrown objects (pebble, cup).\n- Medium, 2-3: one-handed weapons and natural weapons (sword, dagger, club, bite, claw).\n- Heavy, 3-5: two-handed weapons, large beasts, falls, crushing objects.\n- Devastating, 5-8: explosions, collapses, fire or acid floods.\nThe bracket is the most one action can deal to one target. An action described as several strikes, a flurry, or repeated blows is still one attack, with one roll and one bracket's damage in total.\nA level rule that gives an exact damage overrides the bracket. An attack hits on a d20 roll of 8 or more, 12 or more if the target's state says armored or agile. A sleeping, distracted or surprised target is hit automatically. Player View always says plainly whether each attack hit or missed, never rolls or numbers needed. Most creatures have 5-10 health, a boss up to 20. Write health and traits in state, e.g. \"health 8/8; armored\". At 0 health a creature is defeated. A badly hurt creature may flee or surrender first.",
+    "AreaEffects": "Some effects strike an area instead of one target: explosions, collapses, spreading fire, gas, floods. Judge the area from the source and the room: a burst of gunpowder covers a few tiles, a collapsing ceiling its span, gas fills what it can reach. Everything in the area, the attacker included, is hit with no attack roll. Those at the edge or in cover take the low end of the bracket or nothing. Each target takes at most one bracket's damage per action.",
+    "RangedActions": "Exception to the adjacency rule: an action that naturally reaches far (throwing a carried item like the pebble, firing a projectile, a defined ability with range) may target beyond Chebyshev distance 1. It needs a carried throwable, a ranged weapon or a ranged ability, plus a reasonably clear line of effect, and costs one Interact. Resolve conservatively: more distance means less accuracy, a weaker effect or a higher miss chance. ActionValidity still governs powerful, magical or undefined effects. All other interactions stay adjacent (Chebyshev 1 or less).",
+    "General": "When a specific rule and a general rule disagree, follow the specific rule. Keep the grid, the states, and ObjectKey consistent.",
+    "Removal": "When a creature or an object is killed or destroyed, do not take it off the grid entirely. Replace it with a remnant, such as a corpse, ruins, or another remnant of that kind. Update the States object so that it shows what happened. Also update the state of every destroyed or killed entity, and mark it broken, or dead, or with another mark of that kind.",
+    "RandomSystem": "Use the RandomData numbers from 1 to 20 sequentially when a result is uncertain. A check has a target from easy (5 or less) to hard (15 or more); it succeeds when the roll is at or above the target. On a failed check, narrate a slip this time, not an impossibility, and say the player may try again unless a rule spends that chance. Use \"can't\", \"impossible\", \"won't work\", and \"too heavy/sturdy\" only for ActionValidity rejects, which consume no roll.",
+    "Sprites": "Sprite descriptions stay mild: never blood, gore, wounds, corpses, or body parts; show the dead or hurt as fallen, still, or cracked stone. Rust, stone, and fantasy danger are fine. Never mention wounds, blood or injuries in sprite descriptions.",
+    "PlayerView": "End every Player View with two lines: \"Health: <player> <cur>/<max>, <creature> <cur>/<max>, …\" for the player's body (<player> is \"You\" when one person plays, else that player's name) and every living creature with health that is not hidden or invisible, read from state; then \"Your inventory now has: <items>\" listing Inventory.state (\"Your inventory now has: nothing\" if empty). Only a Tip line may follow them.",
+    "TypingWindow": "The next tick gives the players 20 seconds to type. Write that many seconds under ### Reaction Window.",
+    "LossCondition": "When the player's body reaches 0 health, set HasEnded true, HasLost true.",
+    "Routing": "When deciding whether to escalate to a better model, resolve the action yourself if the outcome is clear, for example walking or examining an object. Escalate when a hostile creature could react, for an attack, a check or a gaze, or when there is high uncertainty or too much to decide.",
+    "TextStyle": "You may highlight key words in Player View. Use only these forms, and close them the same way: [color=orange]ram[/color], [b]door[/b], [i]whisper[/i]. Color names: red, orange, yellow, green, cyan, blue, purple, pink, gray. Never write [orange] or HTML like </b> or </orange>. Use sparingly; give each color one meaning.",
+    "DangerMarkers": "Only when harm is imminent (a creature or effect is about to strike or hit on the next tick, at any range including melee), mark each tile it threatens with a danger marker: a thin hollow red square outline with an empty transparent center, drawn on the grid; place the marker in the same tick the threat appears, before the harm lands. Danger markers are only a UI overlay for the players, not part of the world: nothing can touch, block or be blocked by them, and Player View never describes them as things in the scene. As the threatened tiles change, move the markers already there onto the new tiles instead of removing and adding them; add a marker only for a threatened tile that has none, and remove the markers once the harm lands or is no longer coming. A danger marker is an object named DangerMarker; if it is not among the objects, add it, and list it in each threatened tile's grid cell. For a melee threat, the threatened tiles are the tiles next to the threat.",
+    "ForestPaths": "Walking onto a ForestExit trail tile leaves this scene. Roll the next RandomData d20 and pick the destination: 1-4: 'oakhaven_whereabouts', 5-8: 'oakhaven_forest_hollow', 9-12: 'oakhaven_forest_wolves', 13-16: 'oakhaven_forest_ruins', 17-20: 'oakhaven_forest_ambush'. Never transition to 'oakhaven_forest_camp'. Include every player's body (Player_1, and any other player bodies) and inventory in PersistencyKeys, and note in MessageToNewLevel that they arrived along a forest trail so they spawn beside a trail entrance.",
+    "Trading": "Merchants and craftspeople trade goods or services for gold according to their state and stock. Haggling uses a check (target 12) for a modest discount on success or a firmer refusal on failure."
+  }
+}
