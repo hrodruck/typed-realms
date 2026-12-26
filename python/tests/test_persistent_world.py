@@ -1137,3 +1137,161 @@ async def test_persistent_rename_stays_pending_across_a_tick_that_did_not_rename
         }
         main_module._mp_adopt_renames(main_module._sessions[sid_a])
         assert member["body"] == "Mira" and member["inventory"] == "Mira_Inventory"
+
+
+def test_new_persistent_character_gets_entrypoint_starter_inventory():
+    repo = LevelRepository("levels")
+    store = get_world_store()
+    identity = pw.resolve_identity(player_token="kit-tok", display_name="Kit", world_id="oakhaven", store=store)
+    assert identity.get("inventory") is None
+    entry = {
+        "session": GameSession(repo),
+        "orchestrator": None,
+        "members": [{"member_id": "k", "name": "Kit", "body": "Player_1", "inventory": "Inventory", "host": True}],
+    }
+    pw.join_room(
+        player_session_id="kit",
+        player_entry=entry,
+        world_id="oakhaven",
+        room_id="10_oakhaven_square",
+        identity=identity,
+        repo=repo,
+        make_entry=_make_entry,
+        store=store,
+    )
+    inv = pw.room_entry_for("kit")["session"].current_objects["Inventory"]["state"]
+    assert "15 gold" in inv and "worn dagger" in inv
+    saved = store.get_player("kit-tok")
+    assert saved is not None
+    assert "15 gold" in str(saved.get("inventory"))
+
+
+def test_returning_empty_inventory_is_not_refilled():
+    repo = LevelRepository("levels")
+    store = get_world_store()
+    identity = pw.resolve_identity(player_token="broke-tok", display_name="Broke", world_id="oakhaven", store=store)
+    identity["inventory"] = []
+    identity["body_state"] = "Healthy traveler (health 20/20); RigidBody"
+    store.save_player(identity)
+    entry = {
+        "session": GameSession(repo),
+        "orchestrator": None,
+        "members": [{"member_id": "b", "name": "Broke", "body": "Player_1", "inventory": "Inventory", "host": True}],
+    }
+    pw.join_room(
+        player_session_id="broke",
+        player_entry=entry,
+        world_id="oakhaven",
+        room_id="10_oakhaven_square",
+        identity=store.get_player("broke-tok"),
+        repo=repo,
+        make_entry=_make_entry,
+        store=store,
+    )
+    inv = pw.room_entry_for("broke")["session"].current_objects["Inventory"]["state"]
+    assert inv == "[]"
+    saved = store.get_player("broke-tok")
+    assert saved["inventory"] == []
+
+
+@pytest.mark.asyncio
+async def test_persistent_transition_keeps_debug_and_runs_shared_arrival(monkeypatch):
+    monkeypatch.setenv("IMG_API_KEY", "test-key")
+    monkeypatch.delenv("PLAYER_DEBUG", raising=False)
+    import core.main as main_module
+    from core.api.persistent_world import body_tile
+
+    class _Scripted:
+        def __init__(self, replies, model):
+            self.replies = list(replies)
+            self.prompts = []
+            self.default_model = model
+
+        async def generate(self, prompt, model=None):
+            self.prompts.append(prompt)
+            return self.replies.pop(0)
+
+        async def close(self):
+            pass
+
+    leave = (
+        "<response>\n### Player View\nYou take the west road.\n\n"
+        "### Optional Object Updates\n{}\n\n### Grid Delta\n{}\n\n"
+        "### Ending Status\n"
+        '{"HasEnded": false, "HasWon": false, "HasLost": false, "NewLevel": "oakhaven_market", '
+        '"PersistencyKeys": ["Player_1", "Inventory"], '
+        '"MessageToNewLevel": "Player_1 left through WestExit."}\n'
+        "### Next Actions\n\n### Reaction Window\n20\n</response>"
+    )
+    stay = (
+        "<response>\n### Player View\nYou wait.\n\n"
+        "### Optional Object Updates\n{}\n\n### Grid Delta\n{}\n\n"
+        "### Ending Status\n"
+        '{"HasEnded": false, "HasWon": false, "HasLost": false, "NewLevel": "", '
+        '"PersistencyKeys": [], "MessageToNewLevel": ""}\n'
+        "### Next Actions\n\n### Reaction Window\n20\n</response>"
+    )
+
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        host = await client.post("/sessions", json={"player_token": "arr-host", "display_name": "Host"})
+        guest = await client.post("/sessions", json={"player_token": "arr-guest", "display_name": "Guest"})
+        sid_h = host.json()["session_id"]
+        sid_g = guest.json()["session_id"]
+        started_h = await client.post(
+            f"/sessions/{sid_h}/start?use_mock=true&starting_level=10_oakhaven_square",
+            json={"player_token": "arr-host", "display_name": "Host"},
+        )
+        started_g = await client.post(
+            f"/sessions/{sid_g}/start?use_mock=true&starting_level=10_oakhaven_square",
+            json={"player_token": "arr-guest", "display_name": "Guest"},
+        )
+        assert started_h.status_code == 200 and started_g.status_code == 200
+        # Guest walks to the market first and stays there.
+        guest_room = pw.room_entry_for(sid_g)
+        pw.move_player(
+            player_session_id=sid_g,
+            player_entry=main_module._sessions[sid_g],
+            dest_room="oakhaven_market",
+            repo=main_module._get_repo(),
+            make_entry=main_module._make_persistent_room_entry,
+        )
+        market = pw.room_entry_for(sid_g)
+        guest_body = main_module._sessions[sid_g]["members"][0]["body"]
+        guest_tile = body_tile(market["session"].current_grid, guest_body)
+        assert guest_tile is not None
+
+        class _ArriveOnGuest(_Scripted):
+            async def generate(self, prompt, model=None):
+                self.prompts.append(prompt)
+                host_body = main_module._sessions[sid_h]["members"][0]["body"]
+                y, x = guest_tile
+                return (
+                    "<response>\n### Player View\nYou step in from the square.\n\n"
+                    "### Optional Object Updates\n{}\n\n"
+                    f"### Grid Delta\n{{\"{y},{x}\": \"Road;{guest_body};{host_body}\"}}\n\n"
+                    "### Ending Status\n"
+                    '{"HasEnded": false, "HasWon": false, "HasLost": false, "NewLevel": "", '
+                    '"PersistencyKeys": [], "MessageToNewLevel": ""}\n'
+                    "### Reaction Window\n20\n</response>"
+                )
+
+        square = pw.room_entry_for(sid_h)
+        square["orchestrator"].llm_client = _Scripted([leave], "tick-model")
+        arrival = _ArriveOnGuest([], "arrival-model")
+        monkeypatch.setattr(main_module, "_get_arrival_client", lambda: arrival)
+        market["orchestrator"].llm_client = _Scripted([stay], "tick-model")
+
+        turned = await client.post(f"/sessions/{sid_h}/command", json={"command": "go west"})
+        assert turned.status_code == 200, turned.text
+        body = turned.json()
+        assert body["level_name"] == "oakhaven_market"
+        kinds = [c.get("kind") for c in body.get("debug") or []]
+        assert "arrival" in kinds
+        assert any(c.get("kind") == "arrival" and "WestExit" in str(c.get("prompt")) for c in body["debug"])
+        market = pw.room_entry_for(sid_h)
+        assert body_tile(market["session"].current_grid, guest_body) == guest_tile
+        host_tile = body_tile(market["session"].current_grid, main_module._sessions[sid_h]["members"][0]["body"])
+        assert host_tile is not None and host_tile != guest_tile
+        assert arrival.prompts and "WestExit" in arrival.prompts[0]
+        assert "Do not return a Full Grid." in arrival.prompts[0]

@@ -131,12 +131,14 @@ ARRIVAL_RETRY_NOTE = (
 
 def build_arrival_prompt(level_data: dict, carried_message: str, persistency_keys: list,
                          initial_message: str, revisit: bool,
-                         previous_level_id: Optional[str] = None) -> str:
+                         previous_level_id: Optional[str] = None,
+                         shared_room: bool = False) -> str:
     """Turn prompt for the destination room (saved state or template, carried data merged in)
     with the previous room's MessageToNewLevel and the room's opening text appended.
 
     previous_level_id is the level the player just left. When it is unknown, the ARRIVAL
     section does not say where they came from.
+    shared_room asks for a Grid Delta so other occupants already in the room stay put.
     """
     prompt = build_turn_prompt_v2(
         level_data, ARRIVAL_COMMAND, chain=False, reasoning=None, reaction_window=True,
@@ -150,6 +152,21 @@ def build_arrival_prompt(level_data: dict, carried_message: str, persistency_key
             f"The player came from '{origin}'. "
             f"Place the player at the exit that leads back to '{origin}'. "
         )
+    if shared_room:
+        grid_rule = (
+            "On this turn return ### Grid Delta for only the cells that change. Place only the arriving "
+            "player, and anything they brought that belongs on the Grid. Do not move, remove, rewrite, "
+            "or relocate any other player already in this room; leave those players on their current tiles. "
+            "Do not return a Full Grid."
+        )
+    else:
+        grid_rule = (
+            "On this turn the Grid is returned whole, not as a delta: leave ### Grid Delta as {} and, "
+            "inside the response after ### Ending Status, add a section \"### Full Grid\": a JSON array of "
+            "every row of the Grid, each row an array of cell strings, with the same number of rows and "
+            "columns as the Grid above. Every cell is a string of object names joined by \";\", written out "
+            "even when unchanged."
+        )
     return prompt + f"""
 ### CARRIED CONTEXT FROM PREVIOUS LEVEL:
 {carried_message or "(none)"}
@@ -161,7 +178,7 @@ Carried over (PersistencyKeys): {keys}. Their objects and rules are already in t
 ### ARRIVAL
 This turn is the player's arrival from another room ({visit}), not an action. {came_from}Use the carried context to place the player, and anything they brought that belongs on the Grid, where they enter; remove any other copy of them from the Grid. Exit names, directions and coordinates in the carried context and the player's state describe the room they left, not this one. Describe exits and objects from their current states, which take precedence over the opening text. The previous room's message is newer than this room's saved state; trust it. Apply whatever the Rules say happens on arrival. In Player View, describe the arrival in your own words, continuing from how the player left; the opening text is only a source of facts. Leave NewLevel empty. Do NOT show the carried context to the player.
 
-On this turn the Grid is returned whole, not as a delta: leave ### Grid Delta as {{}} and, inside the response after ### Ending Status, add a section "### Full Grid": a JSON array of every row of the Grid, each row an array of cell strings, with the same number of rows and columns as the Grid above. Every cell is a string of object names joined by ";", written out even when unchanged.
+{grid_rule}
 """
 
 
@@ -253,9 +270,13 @@ Return a JSON object:
   "MessageToNewLevel": string
 }}
 - `HasEnded` is true only if the whole game ended (not a level transition); `HasWon`/`HasLost` can only be true when `HasEnded` is true.
+- When `NewLevel` is empty, `PersistencyKeys` is `[]` and `MessageToNewLevel` is `""`.
 - When `NewLevel` is non-empty:
-  - `PersistencyKeys` (choose only from `Rules` keys and `Object Names` in Data; empty when `NewLevel` is empty): include the exact player object key (usually `"PlayerBody"`, use this level's actual key), `"Inventory"` if carrying items/keys/state, allied creatures, carried instances, and ongoing effects. Also **MUST** include the governing `Rules` behavior key for any item in `Inventory.state`, carried instance (e.g. `Goblin_3` -> `Goblins`), or ongoing mechanic — `"Inventory"` only carries item names, and the next level sees only behaviors listed here plus its own (when in doubt, include the behavior key).
-  - `MessageToNewLevel`: single string naming which `PersistencyKeys` entry is the player, briefly summarizing any carried mechanics/effects, and describing how the player left in *this* room's terms only (never where they enter the next room).
+  - Always fill `MessageToNewLevel`. Name which `PersistencyKeys` entry is the player (this level's actual body key).
+  - Always include that body key and that player's Inventory key, even if `Inventory.state` is empty.
+  - Also include allied creatures, carried instances, ongoing effects, and the governing Rules key for any carried item or mechanic.
+  - `PersistencyKeys` may only use `Rules` keys and `Object Names` in Data.
+  - Describe how the player left in this room's terms, including the exit used. Do not say where they stand in the next room.
   - Departure state: in `Grid Delta`, remove the player's object from its old cell and place it at or adjacent to the exit tile; include the player's actual object key (`z_index`, `state`, `sprite_description`) in `Optional Object Updates` so this room's saved state reflects the exit if the player returns.
 </response>
 

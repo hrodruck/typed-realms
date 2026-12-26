@@ -357,6 +357,63 @@ def strip_unoccupied_player_bodies(session: GameSession, keep_bodies: Optional[s
     return removed
 
 
+def entrypoint_inventory_state(repo: Any, world_id: str) -> str:
+    """Starter Inventory.state from this world's Entrypoint scene, else the fallback room."""
+    published = getattr(repo, "levels", None)
+    names = list(published) if isinstance(published, dict) else []
+    for name in names:
+        level = trusted_builtin_level(repo, name)
+        cfg = persistent_world_config(level)
+        if cfg and cfg.get("world") == world_id and isinstance(level, dict) and level.get("Entrypoint"):
+            inv = (level.get("Objects") or {}).get("Inventory")
+            if isinstance(inv, dict) and inv.get("state"):
+                return str(inv.get("state"))
+    fallback = trusted_builtin_level(repo, ENTRY_FALLBACK_ROOM) or {}
+    inv = (fallback.get("Objects") or {}).get("Inventory") if isinstance(fallback, dict) else {}
+    if isinstance(inv, dict) and inv.get("state"):
+        return str(inv.get("state"))
+    return "[]"
+
+
+def snapshot_other_players(session: GameSession, arriver_body: str) -> Dict[str, Any]:
+    """Bodies, inventories, and tiles of every player already in the room except the arriver."""
+    objects = session.current_objects or {}
+    snap: Dict[str, Any] = {"bodies": {}, "inventories": {}}
+    for body in player_body_keys(objects, on_grid_only=False):
+        if body == arriver_body:
+            continue
+        inv = inventory_key_for_body(body)
+        snap["bodies"][body] = {
+            "object": copy.deepcopy(objects.get(body)) if isinstance(objects.get(body), dict) else None,
+            "state": (session.current_states or {}).get(body),
+            "tile": body_tile(session.current_grid, body),
+        }
+        if inv in objects:
+            snap["inventories"][inv] = {
+                "object": copy.deepcopy(objects.get(inv)),
+                "state": (session.current_states or {}).get(inv),
+            }
+    return snap
+
+
+def restore_other_players(session: GameSession, snapshot: Dict[str, Any]) -> None:
+    """Put other occupants back exactly where they were before an arrival delta."""
+    for inv, info in (snapshot.get("inventories") or {}).items():
+        if info.get("object") is not None:
+            session.current_objects[inv] = copy.deepcopy(info["object"])
+        if info.get("state") is not None:
+            session.current_states[inv] = info["state"]
+    for body, info in (snapshot.get("bodies") or {}).items():
+        if info.get("object") is not None:
+            session.current_objects[body] = copy.deepcopy(info["object"])
+        if info.get("state") is not None:
+            session.current_states[body] = info["state"]
+        session.current_grid = remove_body_from_grid(session.current_grid, body)
+        tile = info.get("tile")
+        if tile is not None:
+            place_body(session, body, tile)
+
+
 def spawn_player_in_room(
     session: GameSession,
     *,
@@ -367,6 +424,7 @@ def spawn_player_in_room(
     sprite_description: str = "",
     inventory_state: Any = None,
     template: Optional[Dict[str, Any]] = None,
+    starter_inventory: Optional[str] = None,
 ) -> None:
     """Put this player's body and inventory into the live room on an open tile."""
     template = template or session.current_level_template() or {}
@@ -393,7 +451,7 @@ def spawn_player_in_room(
     elif isinstance(inventory_state, str) and inventory_state:
         inv_text = inventory_state
     else:
-        inv_text = str((start_inv or {}).get("state") or "[]")
+        inv_text = str(starter_inventory or (start_inv or {}).get("state") or "[]")
     session.current_objects[inventory] = {
         "z_index": 0,
         "in_grid": False,

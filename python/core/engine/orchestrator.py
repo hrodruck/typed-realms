@@ -986,21 +986,34 @@ class TurnOrchestrator:
     async def _arrive(self, processed: Dict[str, Any], revisit: bool, departing_view: str,
                       use_mock: bool = False,
                       on_narration: Optional[Callable[[str], Any]] = None,
-                      previous_level_id: Optional[str] = None) -> Dict[str, Any]:
+                      previous_level_id: Optional[str] = None,
+                      shared_room: bool = False,
+                      arriver_body: str = "") -> Dict[str, Any]:
         """The arrival call: the destination room (saved or template, carried data merged in),
         the MessageToNewLevel and PersistencyKeys, and the room's opening text go to the model,
         which answers as a normal turn (placing the player, applying arrival rules, adapting the
         opening text into the Player View). Re-asked once if the reply can't be read or leaves a
         carried in_grid object off the Grid; after that the room stays as loaded (player possibly
         unplaced, the next command fixes it) and the failure is reported for the debug log.
+
+        shared_room keeps other occupants in place: the model answers with a Grid Delta, then
+        this method restores every other player and falls back if the arriver is missing or
+        stacked on someone else.
         """
         from .tick_chain import _model_of
+        from ..api.persistent_world import (
+            body_tile,
+            place_body,
+            restore_other_players,
+            snapshot_other_players,
+        )
+        from ..domain.players import player_body_keys
 
         s = self.session
         level = s.current_level_name
         intro = s.get_level_initial_message(level)
         keys = [k for k in (processed.get("persistency_keys") or []) if isinstance(k, str)]
-        full_grid = not use_mock and not prompt_as_code_enabled()  # the PAC arrival prompt still asks for a delta
+        full_grid = (not use_mock and not prompt_as_code_enabled() and not shared_room)
         level_data = s._build_level_data_for_prompt()
         carried = processed.get("message_to_new_level", "")
         if prompt_as_code_enabled():
@@ -1008,7 +1021,17 @@ class TurnOrchestrator:
         else:
             base_prompt = build_arrival_prompt(
                 level_data, carried, keys, intro, revisit, previous_level_id=previous_level_id,
+                shared_room=shared_room,
             )
+        arriver = (arriver_body or "").strip()
+        others_before = snapshot_other_players(s, arriver) if shared_room else {}
+        arriver_before = None
+        if shared_room and arriver:
+            arriver_before = {
+                "object": copy.deepcopy(s.current_objects.get(arriver)) if isinstance((s.current_objects or {}).get(arriver), dict) else None,
+                "state": (s.current_states or {}).get(arriver),
+                "tile": body_tile(s.current_grid, arriver),
+            }
         if getattr(s, "multiplayer_section", ""):
             base_prompt += "\n\n" + s.multiplayer_section + "\n"
         for note in getattr(s, "prompt_notes", None) or []:
@@ -1076,12 +1099,37 @@ class TurnOrchestrator:
                     continue
                 arrived["current_grid"] = [[c.strip() for c in row] for row in sections["full_grid"]]
             missing = unplaced_objects(arrived["current_objects"], arrived["current_grid"], keys)
-            if missing:
+            if missing and not shared_room:
                 problem = f"it left {', '.join(missing)} off the Grid"
                 continue
             s.current_objects = arrived["current_objects"]
             s.current_grid = arrived["current_grid"]
             s.current_states = arrived["current_states"]
+            if shared_room:
+                from ..api.persistent_world import remove_body_from_grid
+
+                arriver_tile = body_tile(s.current_grid, arriver) if arriver else None
+                if arriver:
+                    s.current_grid = remove_body_from_grid(s.current_grid, arriver)
+                restore_other_players(s, others_before)
+                if arriver:
+                    if arriver not in (s.current_objects or {}) and arriver_before and arriver_before.get("object"):
+                        s.current_objects[arriver] = copy.deepcopy(arriver_before["object"])
+                        if arriver_before.get("state") is not None:
+                            s.current_states[arriver] = arriver_before["state"]
+                    occupied = False
+                    if arriver_tile is not None:
+                        others = set(player_body_keys(s.current_objects or {}, on_grid_only=True))
+                        others.discard(arriver)
+                        cell = ""
+                        if 0 <= arriver_tile[0] < len(s.current_grid) and 0 <= arriver_tile[1] < len(s.current_grid[arriver_tile[0]]):
+                            cell = str(s.current_grid[arriver_tile[0]][arriver_tile[1]] or "")
+                        names = [p.strip() for p in cell.split(";") if p.strip()]
+                        occupied = any(n in others for n in names)
+                    if arriver_tile is None or occupied:
+                        place_body(s, arriver)
+                    else:
+                        place_body(s, arriver, arriver_tile)
             return {
                 "player_view": join_arrival_view(departing_view, arrived["player_view"]),
                 "has_ended": bool(arrived.get("has_ended")),
