@@ -20,6 +20,7 @@ from core.api.persistent_world import (
     new_player_token,
     new_resume_code,
     player_record,
+    remove_body_from_grid,
     remove_player_from_room,
     resolve_resume_room,
     room_session_id,
@@ -466,6 +467,7 @@ def join_room(
     repo: Any,
     make_entry: Callable[[str], Dict[str, Any]],
     store: Optional[WorldStore] = None,
+    place_on_grid: bool = True,
 ) -> Dict[str, Any]:
     room = ensure_room(
         world_id=world_id, room_id=room_id, repo=repo, make_entry=make_entry, store=store
@@ -502,6 +504,7 @@ def join_room(
         inventory_state=identity.get("inventory"),
         template=trusted_builtin_level(repo, room_id),
         starter_inventory=entrypoint_inventory_state(repo, world_id),
+        place=place_on_grid,
     )
     if identity.get("hotkeys"):
         host["hotkeys"] = list(identity["hotkeys"])
@@ -588,6 +591,7 @@ def move_player(
         repo=repo,
         make_entry=make_entry,
         store=store,
+        place_on_grid=False,
     )
     return dest
 
@@ -616,6 +620,9 @@ def after_tick(
     session: GameSession = player_entry["session"]
     pending = dict(getattr(session, "pending_shared_transition", None) or {})
     session.pending_shared_transition = {}
+    member = (mp.ensure_members(player_entry) or [{}])[0]
+    old_body = str(member.get("body") or "")
+    old_inventory = str(member.get("inventory") or "")
     save_player_from_room(player_session_id, player_entry, store=store)
     checkpoint_room(meta["world_id"], meta["room_id"], empty=False, store=store)
     bump_world_version()
@@ -630,14 +637,83 @@ def after_tick(
             make_entry=make_entry,
             store=store,
         )
+        new_member = (mp.ensure_members(player_entry) or [{}])[0]
+        new_body = str(new_member.get("body") or "")
+        new_inventory = str(new_member.get("inventory") or "")
+        keys = _remap_persistency_keys(
+            list(pending.get("persistency_keys") or []),
+            old_body=old_body,
+            old_inventory=old_inventory,
+            new_body=new_body,
+            new_inventory=new_inventory,
+        )
+        _merge_carried_into_destination(
+            player_entry["session"],
+            pending.get("persistent_player_data") or {},
+            pending.get("persistent_player_behaviors") or {},
+            old_body=old_body,
+            old_inventory=old_inventory,
+            new_body=new_body,
+            new_inventory=new_inventory,
+        )
         player_entry["pending_arrival"] = {
             "previous_level_id": previous,
-            "persistency_keys": list(pending.get("persistency_keys") or []),
+            "persistency_keys": keys,
             "message_to_new_level": str(pending.get("message_to_new_level") or ""),
             "dest": moved,
         }
         return moved
     return None
+
+
+def _remap_persistency_keys(
+    keys: List[Any],
+    *,
+    old_body: str,
+    old_inventory: str,
+    new_body: str,
+    new_inventory: str,
+) -> List[str]:
+    """Keep carried keys, rewriting the departing body/inventory onto the destination names."""
+    remapped: List[str] = []
+    for key in keys:
+        if not isinstance(key, str) or not key:
+            continue
+        dest = key
+        if old_body and key == old_body and new_body:
+            dest = new_body
+        elif old_inventory and key == old_inventory and new_inventory:
+            dest = new_inventory
+        if dest not in remapped:
+            remapped.append(dest)
+    return remapped
+
+
+def _merge_carried_into_destination(
+    session: GameSession,
+    carried: Dict[str, Any],
+    behaviors: Dict[str, Any],
+    *,
+    old_body: str,
+    old_inventory: str,
+    new_body: str,
+    new_inventory: str,
+) -> None:
+    """Merge carried PersistencyKeys objects/states into the destination room without grid placement."""
+    remapped: Dict[str, Any] = {}
+    for key, data in (carried or {}).items():
+        dest_key = str(key)
+        if old_body and dest_key == old_body and new_body:
+            dest_key = new_body
+        elif old_inventory and dest_key == old_inventory and new_inventory:
+            dest_key = new_inventory
+        remapped[dest_key] = copy.deepcopy(data)
+    session.persistent_player_data = remapped
+    session.persistent_player_behaviors = copy.deepcopy(behaviors or {})
+    session.apply_persistent_data()
+    # Arrival places the arriver; keep that body off the destination grid until then.
+    if new_body:
+        session.current_grid = remove_body_from_grid(session.current_grid, new_body)
 
 
 def starting_room_for(identity: Dict[str, Any], requested: str, repo: Any, world_id: str) -> str:

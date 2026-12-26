@@ -158,6 +158,8 @@ def test_arrival_prompt_is_a_turn_prompt_with_carried_context():
     assert "Do not return a Full Grid." in shared
     assert "leave ### Grid Delta as {}" not in shared
     assert "Do not move, remove, rewrite, or relocate any other player already in this room" in shared
+    assert "The arriving player is not yet on the Grid" in shared
+    assert "If the doorway or arrival tile is occupied, place the arriver on a nearby open tile." in shared
 
 
 def test_arrival_prompt_follows_the_turn_reasoning_setting(monkeypatch):

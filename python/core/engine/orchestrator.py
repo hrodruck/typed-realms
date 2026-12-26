@@ -987,8 +987,7 @@ class TurnOrchestrator:
                       use_mock: bool = False,
                       on_narration: Optional[Callable[[str], Any]] = None,
                       previous_level_id: Optional[str] = None,
-                      shared_room: bool = False,
-                      arriver_body: str = "") -> Dict[str, Any]:
+                      shared_room: bool = False) -> Dict[str, Any]:
         """The arrival call: the destination room (saved or template, carried data merged in),
         the MessageToNewLevel and PersistencyKeys, and the room's opening text go to the model,
         which answers as a normal turn (placing the player, applying arrival rules, adapting the
@@ -996,18 +995,11 @@ class TurnOrchestrator:
         carried in_grid object off the Grid; after that the room stays as loaded (player possibly
         unplaced, the next command fixes it) and the failure is reported for the debug log.
 
-        shared_room keeps other occupants in place: the model answers with a Grid Delta, then
-        this method restores every other player and falls back if the arriver is missing or
-        stacked on someone else.
+        shared_room asks the model for a Grid Delta so other occupants already in the room stay
+        put. The model's delta is applied as-is; placement, doorway collisions, and occupant
+        positions are resolved by the model.
         """
         from .tick_chain import _model_of
-        from ..api.persistent_world import (
-            body_tile,
-            place_body,
-            restore_other_players,
-            snapshot_other_players,
-        )
-        from ..domain.players import player_body_keys
 
         s = self.session
         level = s.current_level_name
@@ -1023,15 +1015,6 @@ class TurnOrchestrator:
                 level_data, carried, keys, intro, revisit, previous_level_id=previous_level_id,
                 shared_room=shared_room,
             )
-        arriver = (arriver_body or "").strip()
-        others_before = snapshot_other_players(s, arriver) if shared_room else {}
-        arriver_before = None
-        if shared_room and arriver:
-            arriver_before = {
-                "object": copy.deepcopy(s.current_objects.get(arriver)) if isinstance((s.current_objects or {}).get(arriver), dict) else None,
-                "state": (s.current_states or {}).get(arriver),
-                "tile": body_tile(s.current_grid, arriver),
-            }
         if getattr(s, "multiplayer_section", ""):
             base_prompt += "\n\n" + s.multiplayer_section + "\n"
         for note in getattr(s, "prompt_notes", None) or []:
@@ -1054,7 +1037,7 @@ class TurnOrchestrator:
                     await _arrival_retry_sleep(last_exc)
                 prompt = base_prompt + ARRIVAL_RETRY_NOTE.format(problem=problem)
             if use_mock:
-                text = self._get_mock_arrival_response(intro)
+                text = self._get_mock_arrival_response(intro, keys=keys, shared_room=shared_room)
             elif client is None:
                 problem = "no model is configured for the arrival call"
                 break
@@ -1099,37 +1082,12 @@ class TurnOrchestrator:
                     continue
                 arrived["current_grid"] = [[c.strip() for c in row] for row in sections["full_grid"]]
             missing = unplaced_objects(arrived["current_objects"], arrived["current_grid"], keys)
-            if missing and not shared_room:
+            if missing:
                 problem = f"it left {', '.join(missing)} off the Grid"
                 continue
             s.current_objects = arrived["current_objects"]
             s.current_grid = arrived["current_grid"]
             s.current_states = arrived["current_states"]
-            if shared_room:
-                from ..api.persistent_world import remove_body_from_grid
-
-                arriver_tile = body_tile(s.current_grid, arriver) if arriver else None
-                if arriver:
-                    s.current_grid = remove_body_from_grid(s.current_grid, arriver)
-                restore_other_players(s, others_before)
-                if arriver:
-                    if arriver not in (s.current_objects or {}) and arriver_before and arriver_before.get("object"):
-                        s.current_objects[arriver] = copy.deepcopy(arriver_before["object"])
-                        if arriver_before.get("state") is not None:
-                            s.current_states[arriver] = arriver_before["state"]
-                    occupied = False
-                    if arriver_tile is not None:
-                        others = set(player_body_keys(s.current_objects or {}, on_grid_only=True))
-                        others.discard(arriver)
-                        cell = ""
-                        if 0 <= arriver_tile[0] < len(s.current_grid) and 0 <= arriver_tile[1] < len(s.current_grid[arriver_tile[0]]):
-                            cell = str(s.current_grid[arriver_tile[0]][arriver_tile[1]] or "")
-                        names = [p.strip() for p in cell.split(";") if p.strip()]
-                        occupied = any(n in others for n in names)
-                    if arriver_tile is None or occupied:
-                        place_body(s, arriver)
-                    else:
-                        place_body(s, arriver, arriver_tile)
             return {
                 "player_view": join_arrival_view(departing_view, arrived["player_view"]),
                 "has_ended": bool(arrived.get("has_ended")),
@@ -1156,14 +1114,62 @@ class TurnOrchestrator:
         if notes:
             self.session.prompt_notes = [n for n in notes if n not in (prompt or "")]
 
-    def _get_mock_arrival_response(self, intro: str) -> str:
-        """Mock arrival: the opening text as the Player View, no state changes."""
+    def _get_mock_arrival_response(
+        self, intro: str, keys: Optional[List[str]] = None, shared_room: bool = False,
+    ) -> str:
+        """Mock arrival: the opening text as the Player View, no state changes.
+
+        Shared-room mocks place carried in_grid objects with a Grid Delta, matching the
+        real arrival contract now that the engine no longer pre-places the arriver.
+        """
+        delta = "{}"
+        if shared_room:
+            delta = self._mock_shared_arrival_delta(keys or [])
         return (
             "<response>\n### Player View\n" + (intro or "") + "\n\n### Optional Object Updates\n{}\n\n"
-            "### Grid Delta\n{}\n\n### Ending Status\n"
+            f"### Grid Delta\n{delta}\n\n### Ending Status\n"
             '{"HasEnded": false, "HasWon": false, "HasLost": false, "NewLevel": "", '
             '"PersistencyKeys": [], "MessageToNewLevel": ""}\n</response>'
         )
+
+    def _mock_shared_arrival_delta(self, keys: List[str]) -> str:
+        """Grid Delta that places each carried in_grid key that is still off the grid."""
+        from ..api.persistent_world import body_on_grid, cell_names
+        from ..domain.players import player_body_keys
+
+        s = self.session
+        objects = s.current_objects or {}
+        pending = [
+            key for key in keys
+            if isinstance(objects.get(key), dict) and objects[key].get("in_grid")
+            and not body_on_grid(s.current_grid, key)
+        ]
+        if not pending:
+            return "{}"
+        occupied_bodies = set(player_body_keys(objects, on_grid_only=True))
+        changes: Dict[str, str] = {}
+        claimed: set = set()
+        for key in pending:
+            placed = False
+            for y, row in enumerate(s.current_grid or []):
+                if not isinstance(row, list):
+                    continue
+                for x, cell in enumerate(row):
+                    if (y, x) in claimed:
+                        continue
+                    names = cell_names(changes.get(f"{y},{x}", cell))
+                    if not names or any(n in occupied_bodies for n in names):
+                        continue
+                    if key not in names:
+                        names.append(key)
+                    changes[f"{y},{x}"] = ";".join(names)
+                    claimed.add((y, x))
+                    occupied_bodies.add(key)
+                    placed = True
+                    break
+                if placed:
+                    break
+        return json.dumps(changes, ensure_ascii=False)
 
     # ------------------------------------------------------------------
     # LLM interaction logging (per-session, never leaks to clients/players)

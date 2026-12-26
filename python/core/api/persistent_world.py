@@ -375,45 +375,6 @@ def entrypoint_inventory_state(repo: Any, world_id: str) -> str:
     return "[]"
 
 
-def snapshot_other_players(session: GameSession, arriver_body: str) -> Dict[str, Any]:
-    """Bodies, inventories, and tiles of every player already in the room except the arriver."""
-    objects = session.current_objects or {}
-    snap: Dict[str, Any] = {"bodies": {}, "inventories": {}}
-    for body in player_body_keys(objects, on_grid_only=False):
-        if body == arriver_body:
-            continue
-        inv = inventory_key_for_body(body)
-        snap["bodies"][body] = {
-            "object": copy.deepcopy(objects.get(body)) if isinstance(objects.get(body), dict) else None,
-            "state": (session.current_states or {}).get(body),
-            "tile": body_tile(session.current_grid, body),
-        }
-        if inv in objects:
-            snap["inventories"][inv] = {
-                "object": copy.deepcopy(objects.get(inv)),
-                "state": (session.current_states or {}).get(inv),
-            }
-    return snap
-
-
-def restore_other_players(session: GameSession, snapshot: Dict[str, Any]) -> None:
-    """Put other occupants back exactly where they were before an arrival delta."""
-    for inv, info in (snapshot.get("inventories") or {}).items():
-        if info.get("object") is not None:
-            session.current_objects[inv] = copy.deepcopy(info["object"])
-        if info.get("state") is not None:
-            session.current_states[inv] = info["state"]
-    for body, info in (snapshot.get("bodies") or {}).items():
-        if info.get("object") is not None:
-            session.current_objects[body] = copy.deepcopy(info["object"])
-        if info.get("state") is not None:
-            session.current_states[body] = info["state"]
-        session.current_grid = remove_body_from_grid(session.current_grid, body)
-        tile = info.get("tile")
-        if tile is not None:
-            place_body(session, body, tile)
-
-
 def spawn_player_in_room(
     session: GameSession,
     *,
@@ -425,8 +386,14 @@ def spawn_player_in_room(
     inventory_state: Any = None,
     template: Optional[Dict[str, Any]] = None,
     starter_inventory: Optional[str] = None,
+    place: bool = True,
 ) -> None:
-    """Put this player's body and inventory into the live room on an open tile."""
+    """Put this player's body and inventory into the live room.
+
+    First-ever world joins (and later resumes) place the body on an open tile.
+    Persistent room transitions merge the body and inventory into objects/states
+    and leave grid placement to the arrival model.
+    """
     template = template or session.current_level_template() or {}
     tmpl_objects = template.get("Objects") or {}
     start_body_key = level_body_key(tmpl_objects) or "Player_1"
@@ -462,7 +429,10 @@ def spawn_player_in_room(
 
     # Fresh rooms already drop the template starter in ensure_room. Never delete another
     # live player's body here: Browser 1 stays Player_1 when Browser 2 joins.
-    place_body(session, body)
+    if place:
+        place_body(session, body)
+    else:
+        session.current_grid = remove_body_from_grid(session.current_grid, body)
 
 
 def unique_body_name(

@@ -2406,7 +2406,6 @@ async def _run_persistent_arrival(
         use_mock=use_mock,
         previous_level_id=str(info.get("previous_level_id") or "") or None,
         shared_room=True,
-        arriver_body=body,
     )
 
 

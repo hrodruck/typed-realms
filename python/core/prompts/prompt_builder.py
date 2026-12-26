@@ -154,10 +154,11 @@ def build_arrival_prompt(level_data: dict, carried_message: str, persistency_key
         )
     if shared_room:
         grid_rule = (
-            "On this turn return ### Grid Delta for only the cells that change. Place only the arriving "
-            "player, and anything they brought that belongs on the Grid. Do not move, remove, rewrite, "
-            "or relocate any other player already in this room; leave those players on their current tiles. "
-            "Do not return a Full Grid."
+            "On this turn return ### Grid Delta for only the cells that change. The arriving player is "
+            "not yet on the Grid: place them, and anything they brought that belongs on the Grid. If the "
+            "doorway or arrival tile is occupied, place the arriver on a nearby open tile. Do not move, "
+            "remove, rewrite, or relocate any other player already in this room; leave those players on "
+            "their current tiles. Do not return a Full Grid."
         )
     else:
         grid_rule = (
