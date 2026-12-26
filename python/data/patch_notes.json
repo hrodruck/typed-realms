@@ -5,6 +5,7 @@
 			"version": "0.5.6",
 			"date": "2026-12-26",
 			"items": [
+				"Full-bleed (fill_cell) tiles now use a cleaner sprite prompt that asks for one uniform, continuous surface instead of a repeating tile texture.",
 				"The scene editor now sends each object's fill_cell setting when it looks up or fetches sprites, so it shows the same full-bleed tile sprites as the game.",
 				"Speculative ticks are off by default (TICK_SPECULATE or a scene's TickSpeculate true turns them back on), saving Cerebras quota.",
 				"The One Tool rat cell now uses low reasoning effort; the other One Tool rooms stay at medium.",

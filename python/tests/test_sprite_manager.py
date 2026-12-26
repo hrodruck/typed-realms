@@ -795,9 +795,11 @@ async def test_fill_cell_uses_seamless_prompt_and_distinct_cache_key(tmp_path, m
     assert "three-quarter" not in lowered
     assert "#ff00ff" not in lowered
     assert "magenta" not in lowered
-    assert "straight-overhead" in lowered
-    assert "edge-to-edge" in lowered
-    assert "full-bleed" in lowered
+    assert "flat overhead surface" in lowered
+    assert "from edge to edge" in lowered
+    assert "uniform" in lowered
+    assert "full-bleed" not in lowered
+    assert "tile seamlessly" not in lowered
     assert prompt.endswith('Core concept is: "short green town grass"')
 
     plain = m._get_cache_key("Grass", "short green town grass")

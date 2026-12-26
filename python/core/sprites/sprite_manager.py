@@ -795,12 +795,11 @@ class SpriteManager:
         style_clause = f" Scene style: {style}." if style else ""
         if fill_cell:
             prompt = (
-                "Generate a flat, straight-overhead, edge-to-edge full-bleed square tile texture. "
-                "The texture must cover every pixel of the square from edge to edge, "
-                "with no border, no padding, no rounded island, no visible sides, and no perspective. "
-                "It must tile seamlessly with matching edges. "
+                "Generate a single uniform, continuous flat overhead surface filling the entire square frame from edge to edge, "
+                "with no border, no padding, no visible sides, and no perspective. "
+                "Keep the surface clean, even, and minimal with very few details and matching edges so adjacent squares blend smoothly. "
                 "Crisp fantasy illustration style, sharp lines. "
-                "Few details, straightforward depiction of the concept. "
+                "Straightforward depiction of the concept. "
                 "Mild, family-friendly depiction. "
                 "Explicitly designed to look clean and readable when downscaled to 64×64. "
                 "There should be NO TEXT in the generated image. "
