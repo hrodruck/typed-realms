@@ -1,0 +1,9 @@
+# Sundered Gate, Artificer. One command per line. Blank lines and lines starting with # are skipped.
+# The clean path describes the wound mainspring and the open shutter, then links that to the sentinel stopping.
+# Run: cd python && uv run python -m core.headless.bench_models --level 97_sundered_gate --commands core/headless/bench_commands_sundered_gate_artificer.txt
+I am an Artificer.
+look at the bronze sentinel
+I weave the Mainspring and the Shutter. The mainspring is wound, and the gears sit still. The barrel is closed around the mainspring. The plates are bronze, and the hinges hold them. The flue shutter stands open. Let the wound mainspring run down and the open shutter close, so the sentinel stops! Still the Spring!
+walk north to the arch
+walk north to the arch
+walk through the north arch

@@ -1,0 +1,9 @@
+# Sundered Gate, Elementalist. One command per line. Blank lines and lines starting with # are skipped.
+# The clean path names the still water and the burning fire, then links them to meeting in the bowl.
+# Run: cd python && uv run python -m core.headless.bench_models --level 97_sundered_gate --commands core/headless/bench_commands_sundered_gate_elementalist.txt
+I am an Elementalist.
+look at the cistern, the brazier and the stone bowl
+I weave Water and Fire. The cistern holds still water, and the pool is deep. The water stays inside the cistern. The brazier burns with fire, and flame sits on the coals. The coals are hot. The stone bowl between them is cold and dry. Let that water and that fire meet in the bowl. Steam in the Bowl!
+walk north to the arch
+walk north to the arch
+walk through the north arch

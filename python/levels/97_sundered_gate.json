@@ -1,0 +1,298 @@
+{
+  "Entrypoint": true,
+  "LiveClock": true,
+  "MaxTicks": 30,
+  "SpriteStyle": "base palette #2B2B2E, #4A4A4F, #6E6A63, #8C7B63, #5A4632, #3E4A3A, #C9B98A, #B23A2E for stone, wood, metal and cloth; living things and magic keep their natural colors, slightly muted to sit with the palette; flat tones, even lighting",
+  "InitialMessage": "You are teleported into a sealed vault, sword on your belt, red cape dark in the daylight from a high window. A bronze sentinel stands just west of the north arch, furnace lit behind its shutter. A cistern of still water, a burning brazier, and a cold stone bowl sit in the middle of the floor. The arch's lintel is carved with a sun and a moon, and an hourglass beside it is stuck mid-fall. A calm voice asks what kind of mage you are. The arch is shut.\n",
+  "PlayerInstructions": "This vault does not wait for you. You get one action per tick: move up to 3 tiles, chant, look, or use something nearby. Click a tile to put its coordinates in your command, like \"move to 3,5\".\nYour first command picks a class: Elementalist, Daynight mage, or Artificer. Then cast with a chant and the spell's name, like \"I weave two themes. <literal scene>. <the link to the effect>! <Spell Name>!\". Describe the scene literally. The chant never names your class.",
+  "Objects": {
+    "PlayerBody": {
+      "z_index": 500,
+      "in_grid": true,
+      "state": "Healthy warrior (health 20/20); armored; Class: none; ControlledBy: Player",
+      "sprite_description": "armored adventurer with flowing red cape. Their armor is dark."
+    },
+    "Floor": {
+      "z_index": 10,
+      "in_grid": true,
+      "fill_cell": true,
+      "state": "sturdy stone",
+      "sprite_description": "gray stone dungeon floor"
+    },
+    "Wall": {
+      "z_index": 200,
+      "in_grid": true,
+      "fill_cell": true,
+      "state": "impenetrable",
+      "sprite_description": "Solid stone wall blocking the way."
+    },
+    "Inventory": {
+      "z_index": 0,
+      "in_grid": false,
+      "state": "[\"sword\"]",
+      "sprite_description": ""
+    },
+    "NorthExit": {
+      "z_index": 20,
+      "in_grid": true,
+      "state": "sealed arch; east jamb carved with a sun, daylight and day; west jamb carved with a moon, night and stars; daylight and a night-light on either side",
+      "sprite_description": "stone arch carved with a sun on one jamb and a moon on the other"
+    },
+    "HighWindow": {
+      "z_index": 200,
+      "in_grid": true,
+      "fill_cell": true,
+      "state": "daylight and day through a fixed shutter; not a way out",
+      "sprite_description": "narrow stone window full of daylight"
+    },
+    "Sentinel": {
+      "z_index": 250,
+      "in_grid": true,
+      "state": "health 12/12; armored; facing south; mainspring wound; gears still; spring barrel closed; plates held by hinges; flue shutter open; furnace lit",
+      "sprite_description": "bronze sentinel with a glowing slit over its furnace"
+    },
+    "Hourglass": {
+      "z_index": 80,
+      "in_grid": true,
+      "state": "sand stuck mid-fall; glass, bronze frame, hinge, collar and a jammed pin; one tap remains",
+      "sprite_description": "tall hourglass in a bronze frame, sand stuck halfway"
+    },
+    "Cistern": {
+      "z_index": 90,
+      "in_grid": true,
+      "state": "still water; a pool; depth",
+      "sprite_description": "round stone cistern full of still water"
+    },
+    "Sluice": {
+      "z_index": 70,
+      "in_grid": true,
+      "state": "bronze valve, shut; a channel runs to the WardGlyph",
+      "sprite_description": "small bronze sluice valve set in the floor"
+    },
+    "Brazier": {
+      "z_index": 100,
+      "in_grid": true,
+      "state": "burning fire, flame and coals; a night-light",
+      "sprite_description": "iron brazier with a steady flame and coals"
+    },
+    "WardGlyph": {
+      "z_index": 60,
+      "in_grid": true,
+      "state": "cold dry stone bowl",
+      "sprite_description": "shallow stone bowl set in the floor"
+    }
+  },
+  "Grid": [
+    [
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall",
+      "NorthExit",
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor;Hourglass",
+      "Floor",
+      "Floor",
+      "Floor",
+      "HighWindow"
+    ],
+    [
+      "Wall",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor;Sentinel",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "Floor",
+      "Floor;Cistern",
+      "Floor",
+      "Floor",
+      "Floor;WardGlyph",
+      "Floor",
+      "Floor",
+      "Floor;Brazier",
+      "Floor",
+      "Floor",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "Floor",
+      "Floor",
+      "Floor;Sluice",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor;PlayerBody",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall"
+    ]
+  ],
+  "Behaviors": {
+    "ActionValidity": "Allow any player-described action that is physically or logically plausible given the visible properties of objects and the environment. Do not reject an action simply because it would create new effects. Magic works only through the chant rules. Do not allow inventing other magical powers, creating items from nothing, or clear exploits. Creative grounded uses of objects or the environment are allowed and should feel consequential. Apply difficulty checks (5-20) when appropriate. Prefer interesting partial outcomes. A rejected action uses no roll. If every action in the command is rejected, nothing happens this tick: no creature or mob acts, nothing changes, no Tip line, and Player View only says why it can't be done, followed by the usual Health and inventory lines. This overrides rules that make others act every tick.",
+    "CoreSystems": "A player's body is a RigidBody. The player gets one action per tick (OneAction).",
+    "OneAction": "Each tick the player gets one action, such as moving up to 3 Manhattan tiles, a chant, a look or using an object. A queued Move names its destination tile, and each tick covers up to 3 tiles toward it.",
+    "NoWaiting": "This realm does not wait for the player. A command that says the player made no new command this tick means they hesitated: they stand still, and the world goes on.",
+    "SeveralPlayers": "There may be several players. Every rule about the player applies to each player.",
+    "Movement": "Use Manhattan paths only. A movement action covers at most 3 tiles. In Grid Delta, write the moving body only on the cell where it stops. Restore the floor on the cell it left. Never list a player's body on two coordinates. Movement cannot pass through a RigidBody. To reach a goal, plan the whole route around what blocks the way. When the route takes more than one tick, the rest of the route goes under Next Actions, and a route already in the Command is followed, not planned again.",
+    "RigidBody": "A rigid body cannot share a tile with another rigid body, and movement cannot pass through one, unless one is atop the other. A player's body, living creatures, walls, and other solid objects are rigid bodies.",
+    "Joined": "Rigid bodies can join on one tile, like a rider on a mount or a creature carried by another. Each stays its own object, both are listed in that cell, they move together, and each one's state names the other. While joined, the lower one is hidden: its z_index goes below the floor's, its state keeps its usual z_index, and the top one's sprite_description shows both together. When they separate, the lower one gets its usual z_index back, and each sprite_description again shows only its own object.",
+    "SplitObjects": "Objects are shared definitions: every grid cell that lists an object name uses that same object, so changing the object changes every cell that lists it. When an action changes only one tile of a shared object, such as breaking a single Floor tile, do not change the shared object. In Optional Object Updates, create a new object for that tile, named after the original plus a short change and its row and column, such as Floor_hole_3_4, with its own z_index, in_grid, state, and sprite_description. Then, in Grid Delta, swap the name in that cell only. Change the shared object only when the change really applies to every tile that uses it.",
+    "HiddenStaysHidden": "A hidden object, creature, or item stays hidden until the player discovers it through an action, such as searching, opening, or moving its cover, or until a rule reveals it. While it is hidden, keep its z_index at 1-9, below Floor, so it does not show on the screen, and Player View must not describe it. On discovery, raise its z_index to the normal range, 100-500, and remove hidden from its state in Optional Object Updates on that same tick.",
+    "Inventory": "Inventory.state is a JSON list of strings. Add or remove an item by parsing that list and writing it back. Do not duplicate an item. Only an item listed in Inventory.state can be used, thrown, or given; an item the player does not carry cannot be used. Picking something up moves it from the grid into the inventory: remove it from its grid cell in Grid Delta and add it to Inventory.state on the same tick. Dropping or giving an item removes it from Inventory.state.",
+    "OtherCharacters": "Other characters act for themselves. Every creature, every monster, and every mob must make decisions proactively on every tick. A narrator-controlled character reacts according to its own state, goals, and personality, and does not simply obey the player. A companion or pet may willingly follow or help the player when its state and goals make that plausible, for example when it is friendly, tamed, or allied. Each talking character keeps a 'Remembers:' note in its state: the last 3 exchanges, one line each, plus anything the player promised or revealed; drop older lines.",
+    "Combat": "Every hit deals damage from one bracket, chosen by the source's force, not by how well it was described:\n- Light, 1: unarmed blows, kicks, small thrown objects (pebble, cup).\n- Medium, 2-3: one-handed weapons and natural weapons (sword, dagger, club, bite, claw).\n- Heavy, 3-5: two-handed weapons, large beasts, falls, crushing objects.\n- Devastating, 5-8: explosions, collapses, fire or acid floods.\nThe bracket is the most one action can deal to one target. An action described as several strikes, a flurry, or repeated blows is still one attack, with one roll and one bracket's damage in total.\nA level rule that gives an exact damage overrides the bracket. An attack hits on a d20 roll of 8 or more, 12 or more if the target's state says armored or agile. A sleeping, distracted or surprised target is hit automatically. Player View always says plainly whether each attack hit or missed, never rolls or numbers needed. Most creatures have 5-10 health, a boss up to 20. Write health and traits in state, e.g. \"health 8/8; armored\". At 0 health a creature is defeated. A badly hurt creature may flee or surrender first.",
+    "AreaEffects": "Some effects strike an area instead of one target: explosions, collapses, spreading fire, gas, floods. Judge the area from the source and the room: a burst of gunpowder covers a few tiles, a collapsing ceiling its span, gas fills what it can reach. Everything in the area, the attacker included, is hit with no attack roll. Those at the edge or in cover take the low end of the bracket or nothing. Each target takes at most one bracket's damage per action.",
+    "RangedActions": "Exception to the adjacency rule: an action that naturally reaches far (throwing a carried item, firing a projectile, a defined ability with range) may target beyond Chebyshev distance 1. A magical casting is a ranged action. It needs a carried throwable, a ranged weapon or a ranged ability, plus a reasonably clear line of effect, and costs one action. Resolve conservatively: more distance means less accuracy, a weaker effect or a higher miss chance. ActionValidity still governs powerful, magical or undefined effects. All other interactions stay adjacent (Chebyshev 1 or less).",
+    "General": "When a specific rule and a general rule disagree, follow the specific rule. Keep the grid, the states, and ObjectKey consistent.",
+    "Removal": "When a creature or an object is killed or destroyed, do not take it off the grid entirely. Replace it with a remnant, such as a corpse, ruins, or another remnant of that kind. Update the States object so that it shows what happened. Also update the state of every destroyed or killed entity, and mark it broken, or dead, or with another mark of that kind.",
+    "RandomSystem": "Use the RandomData numbers from 1 to 20 sequentially when a result is uncertain. A check has a target from easy (5 or less) to hard (15 or more); it succeeds when the roll is at or above the target. On a failed check, narrate a slip this time, not an impossibility, and say the player may try again unless a rule spends that chance. Use \"can't\", \"impossible\", \"won't work\", and \"too heavy/sturdy\" only for ActionValidity rejects, which consume no roll.",
+    "Sprites": "Sprite descriptions stay mild: never blood, gore, wounds, corpses, or body parts; show the dead or hurt as fallen, still, or cracked stone. Rust, stone, and fantasy danger are fine. Never mention wounds, blood or injuries in sprite descriptions.",
+    "PlayerView": "End every Player View with two lines: \"Health: <player> <cur>/<max>, <creature> <cur>/<max>, …\" for the player's body (<player> is \"You\" when one person plays, else that player's name) and every living creature with health that is not hidden or invisible, read from state; then \"Your inventory now has: <items>\" listing Inventory.state (\"Your inventory now has: nothing\" if empty). Only a Tip line may follow them.",
+    "TypingWindow": "The next tick gives the players 30 seconds to type, or 60 seconds when any player is in immediate danger. A player is in immediate danger whenever a hostile creature is alive and close enough to harm them, or harm to them is marked or under way, even if they are not standing where the harm is shown and even if they are protected from it for now. When no player is in immediate danger and Next Actions lists an action for every player, the next tick gives the players 8 seconds to type instead. Write that many seconds under ### Reaction Window.",
+    "LossCondition": "When the player's body reaches 0 health, set HasEnded true, HasLost true.",
+    "Routing": "When deciding whether to escalate to a better model, resolve the action yourself if the outcome is clear, for example walking or examining an object. Escalate when a hostile creature could react, for an attack, a check or a gaze, or when there is high uncertainty or too much to decide.",
+    "TextStyle": "You may highlight key words in Player View. Use only these forms, and close them the same way: [color=orange]ram[/color], [b]door[/b], [i]whisper[/i]. Color names: red, orange, yellow, green, cyan, blue, purple, pink, gray. Never write [orange] or HTML like </b> or </orange>. Use sparingly; give each color one meaning.",
+    "DangerMarkers": "Only when harm is imminent (a creature or effect is about to strike or hit on the next tick, at any range including melee), mark each tile it threatens with a danger marker: a thin hollow red square outline with an empty transparent center, drawn on the grid; place the marker in the same tick the threat appears, before the harm lands. Danger markers are only a UI overlay for the players, not part of the world: nothing can touch, block or be blocked by them, and Player View never describes them as things in the scene. As the threatened tiles change, move the markers already there onto the new tiles instead of removing and adding them; add a marker only for a threatened tile that has none, and remove the markers once the harm lands or is no longer coming. A danger marker is an object named DangerMarker; if it is not among the objects, add it, and list it in each threatened tile's grid cell. For a melee threat, the threatened tiles are the tiles next to the threat.",
+    "Interaction": "An interaction generally affects adjacent tiles (Chebyshev distance of 1 or less).",
+    "StatePersistence": "Read current numeric stats only from object state strings. Never reset existing entities to template values.",
+    "PlayerHealth": "Read current and maximum health from the player's body state; never raise current health above its maximum.",
+    "Narration": "In Player View, describe only what is noteworthy; a routine action such as walking is barely more than \"You move.\" When the player looks, examines, searches, or asks, describe fully.",
+    "HallDoors": "WestDoor leads to magic_drowning_gears, CenterDoor to magic_echo_knight, EastDoor to magic_lightless_gallery. The doors stand open. A player who steps onto a door tile goes through it in that same action; that is the transition. On any transition, include every player's body and inventory and LampRecord in PersistencyKeys.",
+    "HallLamps": "LampRecord says which hall lamps are lit. WestLamp, CenterLamp and EastLamp each show lit or unlit as LampRecord says; update them whenever they differ, including on arrival. Arrival tiles: a player coming from the left, center or right door arrives on the floor tile directly south of that door, never on the door tile itself.",
+    "HallWin": "When LampRecord says all three lamps are lit and a player is in this room, set HasEnded true and HasWon true. Player View: the three lights meet, and the way home opens.",
+    "ClassPick": "Each player has one class, written as 'Class: <name>' in their body's state ('Class: none' until picked). Classes and what powers them: Elementalist (the elements); Daynight mage (day, night, dreams, time, thresholds); Artificer (made things). While a player has no class, Player View offers them these three, and their first command picks one: set it in their body's state; that is their action this tick. A player without a class cannot cast.",
+    "ElementalistDomain": "Elementalist domain: fire and heat (flame, ember, smoke, ash, magma, burning); water and cold (rain, ice, snow, tide, mist, frost); earth, stone and metal (rock, soil, sand, mountain, mud, crystal, ore, iron, steel); air and weather (wind, gale, cloud, storm, breath, sky); lightning and thunder (spark, bolt, arc, static, shock); poison and acid (venom, toxin, corrosion, fume, rot, bile). A word counts if it evokes one of these, even indirectly.",
+    "DaynightDomain": "Daynight mage domain: day and night and what marks them (light, dark, sun, moon, stars, dawn, dusk, shadow); time and its passing (hours, seasons, age, waiting, beginnings and endings); dreams and the drowsing mind (sleep, waking, visions, forgetting); thresholds of every kind (doors, edges, crossings, between-states). A word counts if it evokes one of these, even indirectly.",
+    "ArtificerDomain": "Artificer domain: materials and their qualities (wood, metal, stone, glass, hard, sharp, brittle); making and its labor (forge, carve, build, mend, tools); made things (blades, walls, gears, vessels, machines); structure and mechanism (joints, hinges, frames, locks, springs). A word counts if it evokes one of these, even indirectly.",
+    "KinDomain": "Kin mage domain: blood and the body's life (heart, vein, breath, birth, flesh); ancestors and lineage (forebears, graves, bones, inheritance, oaths); memory and remembrance (recall, echoes, keepsakes, mourning, old tales); bonds and belonging (family, hearth, home, loyalty). A word counts if it evokes one of these, even indirectly.",
+    "BeastspeakerDomain": "Beastspeaker domain: animals and their bodies (fur, fang, claw, wing, scale, hoof); instinct and the hunt (hunger, fear, stalking, fleeing, territory); the pack and the wild (herds, nests, dens, calls, wilderness); senses and signs (scent, tracks, hearing, howl). A word counts if it evokes one of these, even indirectly.",
+    "WordwrightDomain": "Wordwright domain: names and naming (titles, true names, calling, labels); writing and its tools (ink, quill, page, letter, script); inscriptions and marks (runes, carvings, seals, signs, engravings); speech and meaning (words, vows, riddles, stories, silence). A word counts if it evokes one of these, even indirectly.",
+    "Chant": "A player casts only by speaking a chant and then the spell's name, like '<chant>! <Spell Name>!'; casting is one action and costs nothing. The chant builds a metaphor from literal things and properties actually present in the scene to the intended effect, in words of the caster's class domain; the class is the source of power, so naming it does not count. Describe the scene itself literally; the metaphor lives in the link from the scene to the effect. The spell's name is not counted; it only labels the effect, which is only what the chant's metaphors imply. A caster may open the spell by invoking or naming their braid themes in any phrasing that calls on or addresses them (such as 'I weave X and Y', 'I call forth X and Y', or 'X and Y, help me'); that opening declaration sentence is excluded from the braid check, and Player View uses them as the braid categories. After every cast, Player View names the categories of the braids that held, each in its braid's color, like 'Drawing upon the mystic arts of [color=<color>]<category>[/color] and [color=<color>]<category>[/color]...', even when the spell fails; when it fails for any reason, Player View then says why in story terms, without breaking the fiction. When the spell succeeds, Player View clearly states that the spell took effect before describing whether the target resisted, dodged, or was affected. Work out the braids word by word, check for synonym lists or padding, and for each thing named in the scene check whether every quality or action attributed to it is literally true right now before deciding.",
+    "ChantEcho": "After every cast, Player View first repeats the full chant word for word, with each group of domain words in its own color: each braid, and any noise words grouped by the domain concept they evoke, like '[color=<color>]<word>[/color]'; words outside the domain stay uncolored. Echo the spell's name in bold without color, like '[b]<Spell Name>[/b]'. After the chant echo, Player View always narrates the outcome in at least one sentence: whether the spell took effect or fizzled, what happened, and how the world reacted.",
+    "Braids": "Any word related to the caster's class domain counts, even indirectly; only words completely unrelated to it do not count. A braid is a group of related domain words, each braid on a different concept of the domain. A valid spell has at least 2 braids, each with at least 3 words, all braids the same size, and braid size times braid count dividing 60 (total 6, 10, 12, 15, 20, 30 or 60). The total is the number of words in all braids; a higher total gives a stronger cast. Each word belongs to at most one braid. When a word fits more than one braid, put it in the braid that helps the spell most. Words sharing a root ('rock' and 'rocks', 'sleep' and 'sleeping') count as one word. A word counts in the sense the chant uses it. Categories are open: judge fit from the class's concept, with no closed list. If the caster declares braid themes, form braids only around those declared themes (each must fit the class domain), and treat any domain word that fits none of them as noise; if no themes are declared, judge categories openly as above. Spread: each braid must have words in at least two different sentences, not counting the spell's name or any opening theme declaration. A sentence ends at a period, exclamation mark or question mark.",
+    "Noise": "Any domain word that is not in a braid is noise: it weakens the spell and bends its effect toward its concept, so the interference is readable.",
+    "Fizzle": "A spell fizzles when the total does not divide 60 or the shape breaks a rule: fewer than 2 braids, a braid under 3 words, unequal braids, or a braid that does not span at least two sentences, or when the chant does not name things present in the scene and relate them to the effect. Every property, quality, or action the chant attributes to something in the scene must be literally true of it right now, not just that the object exists; never use figurative, emotional, or idiomatic descriptions of the scene. Only the step from those real facts to the new effect is metaphorical. Even one untrue description of the scene breaks the entire spell. A chant also fizzles if it pads braids by listing synonyms, repeated word forms, or near-equivalent words instead of giving each domain word a distinct role in the incantation. A fizzle has no effect, and Player View says in story terms how the chant fell flat.",
+    "SpellPower": "A spell rolls like any check, adding half its total to the roll. A damaging spell's bracket is set by how much the roll beats the difficulty (for an attack, its hit number): by 0–4 Light, 5–9 Medium, 10–14 Heavy, 15 or more Devastating. An effect of the spell that another creature rolls against to resist uses the same bracket, which sets its counter-DC: Light 5–8, Medium 9–12, Heavy 13–16, Devastating 17–20. For non-damage effects, the bracket caps the magnitude of whatever effect the chant asks for (from a brief, mild effect at Light to a strong, lasting one at Devastating).",
+    "MechanismSeal": "The Sentinel stays on its tile, facing south. Its mainspring is wound, its gears sit still, its spring barrel is closed, its plates are held by hinges, and its flue shutter stands open over a lit furnace. It strikes anyone on an adjacent tile for Medium damage. It is armored, health 12/12. While its state says furnace lit, it regains 2 health at the end of the tick, up to 12. At 0 health it is ruined, and the mechanism seal stays shut. A valid chant whose metaphor, drawn from those literal facts, implies the wound mainspring running down, the open flue shutter closing, or the furnace going dark, adds 'mainspring stopped; furnace dark; mechanism seal loose' to Sentinel.state. Prying the shutter with the sword from the tile directly north of the Sentinel is a check of 16 or more. On a failure the Sentinel hits for Heavy damage. On a success, add those same words. A chant that only catches the pause between its beats holds it still for that tick and does not loose the seal.",
+    "ThresholdSeal": "The NorthExit is a shut arch. Its east jamb is carved with a sun, daylight and day, and the HighWindow casts daylight. Its west jamb is carved with a moon, night and stars, and the Brazier burns as a night-light. The room is not dusk: both lights are present. The HighWindow shutter is fixed. A valid chant whose metaphor, drawn from those literal facts, implies the moment between that carved day and that carved night opening the arch, sets NorthExit.state to 'open arch; threshold seal loose'. The Hourglass is sand stuck mid-fall, in glass with a bronze frame, a hinge, a collar and a jammed pin. A careful tap, only after the player has looked at it and only while its state says one tap remains, is a check of 16 or more: success lets the sand finish and sets NorthExit.state the same way; failure sets Hourglass.state to 'cracked; tap spent' and that path is gone. A valid chant true of the pin, the hinge, the collar, the frame, the bronze and the glass frees the pin; on the next tick the sand finishes and the threshold seal loosens.",
+    "ElementSeal": "The WardGlyph is a cold dry stone bowl. The Cistern holds still water, a pool with depth. The Brazier burns with fire, flame and coals, and keeps burning if one coal is taken. The water and the fire are apart. A valid chant whose metaphor, drawn from those literal facts, implies that water and that fire meeting in the bowl, sets WardGlyph.state to 'steam; element seal loose'. Hands cannot move the Sluice. A valid chant true of its bronze valve sets Sluice.state to 'open' and lets the water run along the channel into the bowl; a coal then dropped into the wet bowl sets the same steam state. A coal in a dry bowl, or water with no fire, does nothing. The cistern's water cannot reach the Sentinel's furnace.",
+    "WinCondition": "Three seals bind the arch, and any one loose seal opens it. The mechanism seal is loose when Sentinel.state contains 'mechanism seal loose'. The threshold seal is loose when NorthExit.state contains 'threshold seal loose'. The element seal is loose when WardGlyph.state contains 'element seal loose'. A chant loosens only the seal its metaphors truly imply. On the tick a seal becomes loose, NorthExit.state must contain 'open arch'. While NorthExit.state does not contain 'open arch', the NorthExit tile blocks movement and stepping into it spends the action. A player who moves onto the NorthExit tile while it contains 'open arch' wins: set HasEnded true, HasWon true, HasLost false. Breaking the bowl, the cistern, the hourglass or the sentinel does not loose a seal. There is no other exit."
+  },
+  "StarterChants": {
+    "Artificer": [
+      {
+        "name": "Still the Spring",
+        "text": "I weave the Mainspring and the Shutter. The mainspring is wound, and the gears sit still. The barrel is closed around the mainspring. The plates are bronze, and the hinges hold them. The flue shutter stands open. Let the wound mainspring run down and the open shutter close, so the sentinel stops! Still the Spring!"
+      }
+    ],
+    "Daynight mage": [
+      {
+        "name": "Open the Threshold",
+        "text": "I weave Day and Night. The east jamb is carved with a sun, and daylight comes through the high window. The day falls on the east side of the arch. The west jamb is carved with a moon, and stars are carved beside it. The brazier burns, and its light is the night-light in this room. The arch stands between that carved day and that carved night. Open the Threshold!"
+      }
+    ],
+    "Elementalist": [
+      {
+        "name": "Steam in the Bowl",
+        "text": "I weave Water and Fire. The cistern holds still water, and the pool is deep. The water stays inside the cistern. The brazier burns with fire, and flame sits on the coals. The coals are hot. The stone bowl between them is cold and dry. Let that water and that fire meet in the bowl. Steam in the Bowl!"
+      }
+    ]
+  }
+}

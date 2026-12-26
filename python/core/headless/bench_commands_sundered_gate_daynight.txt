@@ -1,0 +1,9 @@
+# Sundered Gate, Daynight mage. One command per line. Blank lines and lines starting with # are skipped.
+# The clean path names the carved day and the carved night, then links the arch to the moment between them.
+# Run: cd python && uv run python -m core.headless.bench_models --level 97_sundered_gate --commands core/headless/bench_commands_sundered_gate_daynight.txt
+I am a Daynight mage.
+look at the arch and the hourglass
+I weave Day and Night. The east jamb is carved with a sun, and daylight comes through the high window. The day falls on the east side of the arch. The west jamb is carved with a moon, and stars are carved beside it. The brazier burns, and its light is the night-light in this room. The arch stands between that carved day and that carved night. Open the Threshold!
+walk north to the arch
+walk north to the arch
+walk through the north arch
