@@ -5,6 +5,7 @@
 			"version": "0.5.6",
 			"date": "2026-12-26",
 			"items": [
+				"The scene editor now sends each object's fill_cell setting when it looks up or fetches sprites, so it shows the same full-bleed tile sprites as the game.",
 				"Speculative ticks are off by default (TICK_SPECULATE or a scene's TickSpeculate true turns them back on), saving Cerebras quota.",
 				"The One Tool rat cell now uses low reasoning effort; the other One Tool rooms stay at medium.",
 				"Tick and arrival prompts now share the same text through the rules, grid, and RandomData, with the tick-chain, reasoning, and reaction-window parts moved to the end, so arrivals reuse the cached prefix.",

@@ -15,8 +15,8 @@ class FakeBackend extends Node:
 	var session_id := ""
 	var calls: Array = []
 
-	func request_sprite_preview(n: String, d: String, regen: bool, sid: String = "", existing_only: bool = false, _sprite_style: String = "") -> void:
-		calls.append(["preview", n, d, regen, sid, existing_only])
+	func request_sprite_preview(n: String, d: String, regen: bool, sid: String = "", existing_only: bool = false, _sprite_style: String = "", fill_cell: bool = false) -> void:
+		calls.append(["preview", n, d, regen, sid, existing_only, fill_cell])
 
 	func fetch_cached_sprites(objects: Dictionary) -> void:
 		calls.append(["cached", objects])
@@ -69,6 +69,8 @@ func _initialize() -> void:
 	_check(fake.count("cached") == 1, "existing sprites are looked up (free)")
 	var cached_objects: Dictionary = fake.calls[-1][1]
 	_check(cached_objects.has("Floor") and not cached_objects.has("Inventory"), "lookup skips objects without a look")
+	_check(cached_objects.has("Floor") and cached_objects["Floor"].get("fill_cell") == true, "cached lookup sends Floor's fill_cell")
+	_check(cached_objects.has("PlayerBody") and cached_objects["PlayerBody"].get("fill_cell") == false, "cached lookup sends fill_cell false for props")
 
 	fake.cached_sprites_received.emit({"Floor": {"thumb_png_b64": _png_b64(64, Color.GRAY), "source": "cache"}})
 	_check(editor.sprite_thumbs.has("Floor"), "cached Floor sprite kept for the grid")
@@ -117,6 +119,12 @@ func _initialize() -> void:
 	_check((floor_dialog.find_child("BigSprite", true, false) as TextureRect).texture.get_width() == 256, "large view switches to 256 px")
 	_check((floor_dialog.find_child("BigSpriteNote", true, false) as Label).text == "", "loading note cleared")
 	floor_dialog.queue_free()
+	_check(fake.calls[-1][6] == true, "large view asks for Floor's fill_cell sprite")
+	var floor_fill: CheckBox = floor_card.find_child("FillCellCheck", true, false)
+	floor_fill.button_pressed = false
+	editor._request_cached_sprites()
+	_check(fake.calls[-1][1]["Floor"].get("fill_cell") == false, "cached lookup follows the fill_cell checkbox")
+	floor_fill.button_pressed = true
 	# Not available: the card is left alone and the view says so.
 	var floor_note := (floor_card.find_child("SpriteNote", true, false) as Label).text
 	floor_card.get_meta("sprite_versions")[0]["full"] = false
