@@ -13,13 +13,19 @@ import asyncio
 import inspect
 import json
 import random
-from typing import Any, Awaitable, Callable, Optional, Union
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
+from typing import Any, Awaitable, Callable, Mapping, Optional, Union
 
 import httpx
 
 from .usage import LLMResult, estimate_usage, usage_from_openai_response
 
 TextCallback = Callable[[str], Union[None, Awaitable[None]]]
+
+# A Retry-After longer than this is capped so a request never hangs indefinitely.
+RETRY_AFTER_CAP_SECONDS = 30.0
+RETRY_JITTER_SECONDS = 0.2
 
 
 async def _call(cb: Optional[TextCallback], text: str) -> None:
@@ -28,6 +34,69 @@ async def _call(cb: Optional[TextCallback], text: str) -> None:
     out = cb(text)
     if inspect.isawaitable(out):
         await out
+
+
+def parse_retry_after_seconds(
+    headers: Optional[Mapping[str, Any]],
+    *,
+    now: Optional[datetime] = None,
+) -> Optional[float]:
+    """Seconds to wait from a Retry-After header (delta-seconds or HTTP-date).
+
+    Returns None when the header is absent or cannot be parsed. A date in the
+    past yields 0.
+    """
+    if headers is None:
+        return None
+    raw = None
+    try:
+        raw = headers.get("Retry-After") or headers.get("retry-after")
+    except Exception:
+        return None
+    if raw is None:
+        return None
+    text = str(raw).strip()
+    if not text:
+        return None
+    try:
+        seconds = float(text)
+    except ValueError:
+        seconds = None
+    if seconds is not None:
+        return max(0.0, seconds)
+    try:
+        when = parsedate_to_datetime(text)
+    except (TypeError, ValueError, OverflowError, IndexError):
+        return None
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=timezone.utc)
+    current = now or datetime.now(timezone.utc)
+    if current.tzinfo is None:
+        current = current.replace(tzinfo=timezone.utc)
+    return max(0.0, (when - current).total_seconds())
+
+
+def retry_sleep_seconds(
+    *,
+    attempt: int,
+    retry_base: float,
+    status: int = 0,
+    headers: Optional[Mapping[str, Any]] = None,
+    cap: float = RETRY_AFTER_CAP_SECONDS,
+    jitter: float = RETRY_JITTER_SECONDS,
+) -> float:
+    """Backoff before the next try: Retry-After on 429 when present, else exponential.
+
+    The wait is at least the parsed Retry-After (and at least the exponential
+    delay), then capped, plus a little jitter.
+    """
+    delay = retry_base * (2 ** (max(1, attempt) - 1))
+    if status == 429:
+        retry_after = parse_retry_after_seconds(headers)
+        if retry_after is not None:
+            delay = max(delay, retry_after)
+    delay = min(max(0.0, delay), cap)
+    return delay + random.uniform(0.0, max(0.0, jitter))
 
 
 async def stream_chat_completion(
@@ -89,7 +158,15 @@ async def stream_chat_completion(
             retryable = not isinstance(e, httpx.HTTPStatusError) or status == 429 or status >= 500
             # Retry only before any reply text was shown, so a narration never restarts mid-way.
             if retryable and not text_parts and attempt < max(1, max_retries):
-                await asyncio.sleep(retry_base * (2 ** (attempt - 1)) + random.uniform(0.0, 0.2))
+                resp_headers = e.response.headers if isinstance(e, httpx.HTTPStatusError) and e.response is not None else None
+                await asyncio.sleep(
+                    retry_sleep_seconds(
+                        attempt=attempt,
+                        retry_base=retry_base,
+                        status=status,
+                        headers=resp_headers,
+                    )
+                )
                 continue
             raise
         text = "".join(text_parts)

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+import httpx
 import pytest
 from httpx import ASGITransport, AsyncClient
 
@@ -239,6 +240,72 @@ async def test_real_run_start_falls_back_to_the_opening_text(orch):
     result = await orch.start_run(starting_level="00_one_tool")
     intro = orch.session.get_level_initial_message("00_one_tool")
     assert not result["arrival"]["ok"] and result["player_view"] == intro
+
+
+class _FailThenSucceed:
+    def __init__(self, error: Exception, reply: str):
+        self.error = error
+        self.reply = reply
+        self.calls = 0
+        self.default_model = "arrival-model"
+
+    async def generate(self, prompt: str, model: Any = None) -> str:
+        self.calls += 1
+        if self.calls == 1:
+            raise self.error
+        return self.reply
+
+    async def close(self):
+        pass
+
+
+def _http_429(retry_after: str | None) -> httpx.HTTPStatusError:
+    headers = {"Retry-After": retry_after} if retry_after is not None else {}
+    request = httpx.Request("POST", "https://example.invalid/chat")
+    response = httpx.Response(429, headers=headers, request=request)
+    return httpx.HTTPStatusError("rate limited", request=request, response=response)
+
+
+@pytest.mark.asyncio
+async def test_arrive_retry_respects_retry_after_on_429(orch, monkeypatch):
+    sleeps: list[float] = []
+
+    async def spy_sleep(delay: float):
+        sleeps.append(delay)
+
+    monkeypatch.setattr("core.engine.orchestrator.asyncio.sleep", spy_sleep)
+    monkeypatch.setattr("core.engine.orchestrator.random.uniform", lambda a, b: 0.0)
+    tmpl = orch.session._resolve_level_template("00_one_tool")
+    clean = [[";".join(p for p in c.split(";") if p != "PlayerBody") for c in row] for row in tmpl["Grid"]]
+    one = [list(r) for r in clean]
+    one[2][3] += ";PlayerBody"
+    client = _FailThenSucceed(_http_429("1.5"), _full_turn("You wake in the cell.", one))
+    orch.llm_client = client
+    result = await orch.start_run(starting_level="00_one_tool")
+    assert client.calls == 2
+    assert result["arrival"]["ok"] and result["arrival"]["attempts"] == 2
+    assert sleeps and sleeps[0] >= 1.5
+
+
+@pytest.mark.asyncio
+async def test_arrive_retry_backs_off_after_a_generic_error(orch, monkeypatch):
+    sleeps: list[float] = []
+
+    async def spy_sleep(delay: float):
+        sleeps.append(delay)
+
+    monkeypatch.setattr("core.engine.orchestrator.asyncio.sleep", spy_sleep)
+    monkeypatch.setattr("core.engine.orchestrator.random.uniform", lambda a, b: 0.0)
+    tmpl = orch.session._resolve_level_template("00_one_tool")
+    clean = [[";".join(p for p in c.split(";") if p != "PlayerBody") for c in row] for row in tmpl["Grid"]]
+    one = [list(r) for r in clean]
+    one[2][3] += ";PlayerBody"
+    client = _FailThenSucceed(RuntimeError("boom"), _full_turn("You wake in the cell.", one))
+    orch.llm_client = client
+    result = await orch.start_run(starting_level="00_one_tool")
+    assert client.calls == 2
+    assert result["arrival"]["ok"]
+    assert sleeps and sleeps[0] >= 0.8
 
 
 def _with_sections(text: str, *, reasoning: str | None = None, window: str | None = None) -> str:

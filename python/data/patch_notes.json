@@ -3,8 +3,10 @@
 	"entries": [
 		{
 			"version": "0.5.6",
-			"date": "2026-12-25",
+			"date": "2026-12-26",
 			"items": [
+				"Oakhaven scenes no longer precompute the next tick during the reaction window, the starter worn dagger counts as a light attack, and outskirts grass now fills the whole tile.",
+				"The Scenes tab and the Smart Assistant can turn tick speculation on or off for a scene, or leave the server default.",
 				"Oakhaven's five deep forest scenes now use medium reasoning effort.",
 				"Oakhaven town scenes now use Player_1, keep NPC knowledge isolated, close the square's south road with houses, and open the north gate onto the city whereabouts; Herbalist Sella wants fresh forest moss, Guard Bren confirms the wolf tracks, and five deep forest encounters wait beyond the palisade.",
 				"Oakhaven Square is now marked as a prototype in the realm list, the town scenes use independent ticks, and they use a warmer daylight sprite style with refreshed tile descriptions.",

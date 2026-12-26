@@ -449,6 +449,11 @@ static func merge_parts(base: Dictionary, edited: Dictionary, part: String) -> D
 		out.erase(key)
 		if edited.has(key) and edited[key] is Dictionary and not (edited[key] as Dictionary).is_empty():
 			out[key] = _dup(edited[key])
+	out.erase("TickSpeculate")
+	if edited.has("TickSpeculate") and edited["TickSpeculate"] != null:
+		var speculate = tick_speculate_value(edited)
+		if speculate != null:
+			out["TickSpeculate"] = speculate
 	# Keys the editor does not show stay on the saved version. A contract map is the
 	# exception on a behaviors save: it has to match the rules just saved, including a rename.
 	var saved_rules := _rule_name_set(out.get("Behaviors", {}))
@@ -588,6 +593,40 @@ static func compact_tick_arrival_block(provider: String, model: String, effort: 
 	return out
 
 
+## true, false, or null when TickSpeculate is omitted, empty, or unreadable.
+static func tick_speculate_value(data: Dictionary):
+	if not data.has("TickSpeculate") and not data.has("tickSpeculate") and not data.has("tick_speculate"):
+		return null
+	var raw = data.get("TickSpeculate", data.get("tickSpeculate", data.get("tick_speculate", null)))
+	if raw == null:
+		return null
+	if raw is bool:
+		return raw
+	if raw is int or raw is float:
+		if raw == 1:
+			return true
+		if raw == 0:
+			return false
+	var text := str(raw).strip_edges().to_lower()
+	if text.is_empty():
+		return null
+	if text in ["1", "on", "true", "yes"]:
+		return true
+	if text in ["0", "off", "false", "no"]:
+		return false
+	return null
+
+
+## "", "on", or "off" for the Scenes-tab TickSpeculate picker.
+static func tick_speculate_choice(data: Dictionary) -> String:
+	var value = tick_speculate_value(data)
+	if value == true:
+		return "on"
+	if value == false:
+		return "off"
+	return ""
+
+
 static func validate_scene_models(data: Dictionary) -> Dictionary:
 	for key in ["LLM", "TickArrival"]:
 		if not data.has(key) or data[key] == null:
@@ -603,6 +642,11 @@ static func validate_scene_models(data: Dictionary) -> Dictionary:
 			var raw_thinking := _thinking_text(data[key])
 			if not raw_thinking.is_empty() and raw_thinking != "on" and raw_thinking != "off":
 				return {"ok": false, "error": "TickArrival.thinking must be on or off."}
+	if data.has("TickSpeculate") and data["TickSpeculate"] != null:
+		var raw = data["TickSpeculate"]
+		var empty_text := raw is String and str(raw).strip_edges().is_empty()
+		if not empty_text and tick_speculate_value(data) == null:
+			return {"ok": false, "error": "TickSpeculate must be true or false."}
 	return {"ok": true}
 
 

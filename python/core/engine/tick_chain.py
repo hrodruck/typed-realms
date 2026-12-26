@@ -25,7 +25,7 @@ import re
 import time
 from datetime import datetime, timezone
 from dataclasses import dataclass, field
-from typing import Any, Callable, Optional
+from typing import Any, Callable, Mapping, Optional
 
 from ..llm.base import BaseLLMClient
 
@@ -207,8 +207,18 @@ def background_enabled() -> bool:
     return os.getenv("TICK_BACKGROUND", "").strip().lower() not in ("off", "false", "0", "no")
 
 
-def speculation_enabled() -> bool:
-    """Compute the next chain tick during the reaction window (TICK_SPECULATE, default on)."""
+def speculation_enabled(level: Optional[Mapping[str, Any]] = None) -> bool:
+    """Compute the next chain tick during the reaction window (TICK_SPECULATE, default on).
+
+    A scene's TickSpeculate boolean overrides the env var. Omitted or null falls
+    back to TICK_SPECULATE.
+    """
+    if level is not None:
+        from ..llm.scene_config import runtime_scene_tick_speculate
+
+        override = runtime_scene_tick_speculate(level)
+        if override is not None:
+            return override
     return os.getenv("TICK_SPECULATE", "").strip().lower() not in ("off", "false", "0", "no")
 
 

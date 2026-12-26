@@ -20,11 +20,14 @@ from core.llm.scene_config import (
     canonical_scene_block,
     parse_scene_llm,
     parse_scene_tick_arrival,
+    parse_scene_tick_speculate,
     runtime_scene_llm,
     runtime_scene_tick_arrival,
+    runtime_scene_tick_speculate,
     serialize_scene_llm,
     serialize_scene_tick_arrival,
 )
+from core.engine.tick_chain import speculation_enabled
 
 TEMPLATE = Path("levels") / "99_level_template.json"
 
@@ -66,8 +69,10 @@ def test_allowlists_match_factory_and_tick_chain():
 def test_omitted_blocks_are_none():
     assert parse_scene_llm({}) is None
     assert parse_scene_tick_arrival({}) is None
+    assert parse_scene_tick_speculate({}) is None
     assert parse_scene_llm({"LLM": {}}) is None
     assert parse_scene_tick_arrival({"TickArrival": {}}) is None
+    assert parse_scene_tick_speculate({"TickSpeculate": None}) is None
 
 
 def test_parse_scene_llm_and_tick_arrival():
@@ -190,6 +195,41 @@ def test_template_without_scene_llm_still_validates():
     level["level_name"] = "template_check"
     validate_level_structure(LevelApplyRequest(**level), require_name=True)
     assert "LLM" not in level and "TickArrival" not in level
+    assert "TickSpeculate" not in level
+
+
+def test_parse_scene_tick_speculate():
+    assert parse_scene_tick_speculate({"TickSpeculate": False}) is False
+    assert parse_scene_tick_speculate({"TickSpeculate": True}) is True
+    assert parse_scene_tick_speculate({"TickSpeculate": "off"}) is False
+    assert parse_scene_tick_speculate({"TickSpeculate": "on"}) is True
+    with pytest.raises(SceneLLMConfigError, match="true or false"):
+        parse_scene_tick_speculate({"TickSpeculate": "maybe"})
+    assert runtime_scene_tick_speculate({"TickSpeculate": "maybe"}) is None
+
+
+def test_scene_tick_speculate_overrides_env(monkeypatch):
+    monkeypatch.setenv("TICK_SPECULATE", "on")
+    assert speculation_enabled() is True
+    assert speculation_enabled({}) is True
+    assert speculation_enabled({"TickSpeculate": None}) is True
+    assert speculation_enabled({"TickSpeculate": False}) is False
+    monkeypatch.setenv("TICK_SPECULATE", "off")
+    assert speculation_enabled() is False
+    assert speculation_enabled({"TickSpeculate": True}) is True
+    assert speculation_enabled({"TickSpeculate": False}) is False
+
+
+def test_level_validation_accepts_tick_speculate():
+    level = _level(TickSpeculate=False)
+    level["level_name"] = "scene_speculate_ok"
+    validate_level_structure(LevelApplyRequest(**level), require_name=True)
+    record = level_record(LevelApplyRequest(**level), level["Behaviors"])
+    assert record["TickSpeculate"] is False
+    bad = _level(TickSpeculate="maybe")
+    bad["level_name"] = "scene_speculate_bad"
+    with pytest.raises(LevelStructureError, match="true or false"):
+        validate_level_structure(LevelApplyRequest(**bad), require_name=True)
 
 
 def test_orchestrator_uses_scene_clients_and_reuses_cache(level_repo, monkeypatch):

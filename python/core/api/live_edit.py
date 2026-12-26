@@ -22,7 +22,7 @@ PLAYER_KEY_RE = re.compile(r"^PlayerBody\w*$")
 MAX_BASES = 6
 REALM_KEYS = (
     "LiveClock", "MaxTicks", "Recompute", "EachVisit", "SpriteStyle",
-    "StarterChants", "Hotkeys", "LLM", "TickArrival",
+    "StarterChants", "Hotkeys", "LLM", "TickArrival", "TickSpeculate",
 )
 PROGRAM_KEYS = ("Glossary", "RuleContracts")
 MAX_NOTE_CHARS = 1200
