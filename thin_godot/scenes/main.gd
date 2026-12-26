@@ -95,6 +95,8 @@ var _last_sent_command := ""  # restored to the box when the server rejects it
 var _narration_streamed := false  # this turn's narration was already shown as it streamed in
 # Optional ?lock_level= from the page: skip the picker and stay on that realm.
 var _lock_level := ""
+# Optional ?level= from a persistent-world share link: skip the picker and open that realm.
+var _share_level := ""
 
 func _ready() -> void:
 	# Center like the legacy client
@@ -103,6 +105,7 @@ func _ready() -> void:
 
 	_backend = BackendClient  # Autoload singleton (see project.godot)
 	_lock_level = str(_backend.lock_level) if _backend else ""
+	_share_level = str(_backend.share_level) if _backend and "share_level" in _backend else MP.level_id_from_search(_page_search())
 
 	_game_ui_nodes = [
 		grid_panel,
@@ -145,7 +148,7 @@ func _ready() -> void:
 	_setup_tile_selection()
 
 	_hide_game_ui()
-	if not LockLevel.should_autostart(_lock_level, _page_join_id()):
+	if not _should_autostart_from_link():
 		status_label.text = "Press Play to start."
 		if play_level_picker and play_level_picker.has_method("open_picker"):
 			play_level_picker.open_picker()
@@ -160,6 +163,8 @@ func _ready() -> void:
 	_place_live_countdown()
 	if LockLevel.should_autostart(_lock_level, _page_join_id()):
 		_start_locked_level()
+	elif _should_autostart_share_level():
+		_start_share_level()
 
 
 ## Saved runs: the main screen offers "Continue run" when the server still has one; quiet
@@ -252,6 +257,14 @@ func _page_join_id() -> String:
 	return MP.join_id_from_search(_page_search())
 
 
+func _should_autostart_share_level() -> bool:
+	return not _share_level.strip_edges().is_empty() and _page_join_id().is_empty() and not LockLevel.is_locked(_lock_level)
+
+
+func _should_autostart_from_link() -> bool:
+	return LockLevel.should_autostart(_lock_level, _page_join_id()) or _should_autostart_share_level()
+
+
 func _start_locked_level() -> void:
 	_editor_return_level = ""
 	_current_state = {}
@@ -261,6 +274,17 @@ func _start_locked_level() -> void:
 	if intro_screen:
 		intro_screen.hide()
 	_start_session_at(_lock_level)
+
+
+func _start_share_level() -> void:
+	_editor_return_level = ""
+	_current_state = {}
+	_clear_tile_selection()
+	if play_level_picker:
+		play_level_picker.hide()
+	if intro_screen:
+		intro_screen.hide()
+	_start_session_at(_share_level)
 
 
 ## Death, victory, restart, or Main menu: locked visits stay on that realm.
@@ -691,7 +715,7 @@ func _hide_game_ui() -> void:
 		language_popup.close()
 
 
-## Play together, Debug, Scene Editor and Smart Assistant always show and hide together.
+## Multiplayer settings, Debug, Scene Editor and Smart Assistant always show and hide together.
 func _set_top_buttons(on: bool) -> void:
 	for b in [play_together_button, debug_button, level_editor_button, smart_assistant_button]:
 		if b:
@@ -808,14 +832,18 @@ func _on_error(message: String) -> void:
 	_chain_paused = false
 	_queued_command = ""
 	_buffered_enter_text = ""
+	var failed_join := _join_request_pending
+	_join_request_pending = false
+	if failed_join:
+		_mp_joining = false
 	if input_buffer.text.is_empty() and not _last_sent_command.is_empty():
 		input_buffer.text = _last_sent_command  # nothing was played: keep it to retry
 	_stop_status_pulse()
-	status_label.text = "Error: " + message
+	status_label.text = message if failed_join else ("Error: " + message)
 	push_error(message)
 	if play_level_picker and play_level_picker.visible and play_level_picker.has_method("set_status"):
 		play_level_picker.set_status(message)
-	elif not LockLevel.is_locked(_lock_level) and play_level_picker and play_level_picker.has_method("open_picker"):
+	elif (failed_join or not LockLevel.is_locked(_lock_level)) and play_level_picker and play_level_picker.has_method("open_picker"):
 		_hide_game_ui()
 		play_level_picker.open_picker()
 		if play_level_picker.has_method("set_status"):
@@ -1200,6 +1228,7 @@ func _apply_state_received(state: Dictionary) -> void:
 	var arrived_level := str(state.get("level_name", ""))
 	var entered_room := arrived_level != "" and arrived_level != previous_level
 	_current_state = state
+	_join_request_pending = false
 	_reset_hotkey_target_for_turn()
 	if input_buffer:
 		input_buffer.placeholder_text = _prompt_placeholder_for(state)
@@ -1924,7 +1953,7 @@ func _flush_buffered_enter() -> void:
 
 
 # ----------------------------------------------------------------------------
-# Play together: invite link, join dialog, polling and notices (see multiplayer_sync.gd).
+# Multiplayer settings: invite or realm share link, join dialog, polling and notices (see multiplayer_sync.gd).
 # With two players the server owns the clock; this client never sends continue_chain.
 # ----------------------------------------------------------------------------
 
@@ -1943,13 +1972,19 @@ var _mp_clock_offset := 0  # server clock minus this client's wall clock, ms
 var _mp_clock_offset_set := false
 var _mp_focus_cb = null
 var _mp_joining := false
+var _join_request_pending := false
 var _mp_countdown_shown := false
 var play_together_button: Button
 var _invite_dialog: AcceptDialog
+var _invite_intro_label: Label
 var _invite_link_edit: LineEdit
 var _invite_link_label: Label
+var _invite_copy_button: Button
 var _invite_name_edit: LineEdit
 var _invite_members_label: Label
+var _invite_resume_row: HBoxContainer
+var _invite_resume_label: Label
+var _invite_resume_copy: Button
 var _join_dialog: ConfirmationDialog
 var _join_name_edit: LineEdit
 var _join_session_id := ""
@@ -1961,12 +1996,14 @@ func _setup_multiplayer() -> void:
 		return
 	play_together_button = Button.new()
 	play_together_button.name = "PlayTogetherButton"
-	play_together_button.text = "Play together"
-	play_together_button.tooltip_text = "Invite a friend to this scene with a link"
+	play_together_button.text = "Multiplayer settings"
+	play_together_button.tooltip_text = "Share this realm, set your name, and see who is here"
 	play_together_button.focus_mode = Control.FOCUS_NONE
+	play_together_button.clip_text = false
 	play_together_button.anchor_left = 1.0
 	play_together_button.anchor_right = 1.0
-	play_together_button.offset_left = -600.0
+	# Wider than the old Play together slot so the longer label is not clipped; Debug stays at -450.
+	play_together_button.offset_left = -670.0
 	play_together_button.offset_right = -460.0
 	play_together_button.offset_top = 10.0
 	play_together_button.offset_bottom = 50.0
@@ -1978,14 +2015,14 @@ func _setup_multiplayer() -> void:
 	canvas.add_child(play_together_button)
 
 	_invite_dialog = AcceptDialog.new()
-	_invite_dialog.title = "Play together"
+	_invite_dialog.title = "Multiplayer settings"
 	_invite_dialog.ok_button_text = "Close"
 	var box := VBoxContainer.new()
 	box.custom_minimum_size = Vector2(minf(560.0, get_viewport_rect().size.x - 80.0), 0)
-	var intro := Label.new()
-	intro.text = "Send this link to a friend. They join this scene with their own character, and you both play the same ticks."
-	intro.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	box.add_child(intro)
+	_invite_intro_label = Label.new()
+	_invite_intro_label.text = "Send this link to a friend. They join this scene with their own character, and you both play the same ticks."
+	_invite_intro_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	box.add_child(_invite_intro_label)
 	var link_row := HBoxContainer.new()
 	_invite_link_edit = LineEdit.new()  # kept for the copy button; the wrapped label shows the link
 	_invite_link_label = Label.new()
@@ -1993,11 +2030,23 @@ func _setup_multiplayer() -> void:
 	_invite_link_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_invite_link_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	link_row.add_child(_invite_link_label)
-	var copy := Button.new()
-	copy.text = "Copy link"
-	copy.pressed.connect(_copy_invite_link)
-	link_row.add_child(copy)
+	_invite_copy_button = Button.new()
+	_invite_copy_button.text = "Copy link"
+	_invite_copy_button.pressed.connect(_copy_invite_link)
+	link_row.add_child(_invite_copy_button)
 	box.add_child(link_row)
+	_invite_resume_row = HBoxContainer.new()
+	_invite_resume_label = Label.new()
+	_invite_resume_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_invite_resume_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_invite_resume_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_invite_resume_row.add_child(_invite_resume_label)
+	_invite_resume_copy = Button.new()
+	_invite_resume_copy.text = "Copy code"
+	_invite_resume_copy.pressed.connect(_copy_resume_code)
+	_invite_resume_row.add_child(_invite_resume_copy)
+	_invite_resume_row.visible = false
+	box.add_child(_invite_resume_row)
 	var name_label := Label.new()
 	name_label.text = MP.NAME_HINT
 	box.add_child(name_label)
@@ -2070,19 +2119,48 @@ func _page_url() -> String:
 	return DESKTOP_PAGE_URL
 
 
+func _is_persistent_world() -> bool:
+	return str(_current_state.get("persistent_world", "")).strip_edges() != ""
+
+
+func _persistent_resume_code() -> String:
+	var from_state := str(_current_state.get("resume_code", "")).strip_edges()
+	if not from_state.is_empty():
+		return from_state
+	return PlayerPrefs.resume_code()
+
+
 func _open_invite_dialog() -> void:
 	if _backend.session_id.is_empty():
-		status_label.text = "Start a scene first, then invite a friend."
+		status_label.text = "Start a scene first, then open Multiplayer settings."
 		return
 	_mp_invited = true
-	_invite_link_edit.text = MP.join_link(_page_url(), _backend.session_id)
+	if _is_persistent_world():
+		var entry_level := MP.persistent_entry_level(
+			str(_current_state.get("persistent_world", "")),
+			str(_current_state.get("level_name", ""))
+		)
+		_invite_link_edit.text = MP.realm_share_link(_page_url(), entry_level)
+		if _invite_intro_label:
+			_invite_intro_label.text = "Send this realm link to a friend. They open the shared world directly. Keep your resume code to return as the same character."
+		var resume := _persistent_resume_code()
+		if _invite_resume_row:
+			_invite_resume_row.visible = not resume.is_empty()
+		if _invite_resume_label:
+			_invite_resume_label.text = ("Resume code: " + resume) if not resume.is_empty() else ""
+	else:
+		_invite_link_edit.text = MP.join_link(_page_url(), _backend.session_id)
+		if _invite_intro_label:
+			_invite_intro_label.text = "Send this link to a friend. They join this scene with their own character, and you both play the same ticks."
+		if _invite_resume_row:
+			_invite_resume_row.visible = false
 	_invite_link_label.text = _invite_link_edit.text
 	_fit_invite_box()
 	if _invite_name_edit.text.strip_edges().is_empty():
 		var remembered := _remembered_name()
 		_invite_name_edit.text = _mp_my_name if _mp_my_name != "" else (remembered if remembered != "" else "Player 1")
 	_refresh_invite_members()
-	_invite_dialog.popup_centered(Vector2i(620, 260))
+	_invite_dialog.popup_centered(Vector2i(620, 320 if _is_persistent_world() else 260))
 
 
 func _fit_invite_box() -> void:
@@ -2094,13 +2172,45 @@ func _fit_invite_box() -> void:
 
 func _copy_invite_link() -> void:
 	DisplayServer.clipboard_set(_invite_link_edit.text)
-	status_label.text = "Invite link copied."
+	status_label.text = "Realm link copied." if _is_persistent_world() else "Invite link copied."
+
+
+func _copy_resume_code() -> void:
+	var resume := _persistent_resume_code()
+	if resume.is_empty():
+		return
+	DisplayServer.clipboard_set(resume)
+	status_label.text = "Resume code copied."
 
 
 func _refresh_invite_members() -> void:
 	if _invite_members_label == null:
 		return
 	var names := PackedStringArray()
+	if _is_persistent_world():
+		var objects = _current_state.get("objects", {})
+		if objects is Dictionary:
+			for key in objects:
+				var obj = objects[key]
+				if not (obj is Dictionary):
+					continue
+				var state := str(obj.get("state", ""))
+				var at := state.findn("ControlledBy")
+				if at < 0:
+					continue
+				var rest := state.substr(at + "ControlledBy".length()).strip_edges()
+				if not rest.begins_with(":"):
+					continue
+				var who := rest.substr(1).split(";")[0].split(",")[0].split("(")[0].strip_edges().trim_suffix(".")
+				if who != "" and not names.has(who):
+					names.append(who)
+		if names.is_empty():
+			for m in _mp_last.get("members", []):
+				var n := str(m.get("name", ""))
+				if n != "":
+					names.append(n)
+		_invite_members_label.text = ("Players: " + ", ".join(names)) if not names.is_empty() else ""
+		return
 	for m in _mp_last.get("members", []):
 		names.append("%s (%s)" % [str(m.get("name", "")), "host" if m.get("host", false) else "guest"])
 	_invite_members_label.text = ("Players: " + ", ".join(names)) if not names.is_empty() else ""
@@ -2163,6 +2273,8 @@ func _on_join_confirmed() -> void:
 		intro_screen.hide()
 	_show_game_ui()
 	status_label.text = "Joining your friend's game..."
+	_join_request_pending = true
+	_mp_joining = true
 	_backend.join_session(sid, _mp_my_name)
 
 
@@ -2187,6 +2299,7 @@ func _mp_reset_local() -> void:
 	_mp_chain_running = false
 	_mp_deadline_ms = 0
 	_mp_joining = false
+	_join_request_pending = false
 	_multiplayer = false
 	_mp_invited = false
 	_mp_last = {}

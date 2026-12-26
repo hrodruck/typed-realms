@@ -66,6 +66,7 @@ const PatchNotes := preload("res://scripts/patch_notes.gd")
 const PlaytestTags := preload("res://scripts/playtest_tags.gd")
 const LockLevel := preload("res://scripts/lock_level.gd")
 const PlayerPrefs := preload("res://scripts/player_prefs.gd")
+const MP := preload("res://scripts/multiplayer_sync.gd")
 const ASSISTANT_TIMEOUT_SEC := 120.0
 ## No request may wait forever: a game turn (narrator) gets 5 minutes, editor tools a minute.
 const GAME_TIMEOUT_SEC := 300.0
@@ -124,6 +125,8 @@ var playtest_tags: Dictionary = {}
 ## Optional ?lock_level= from the page query, cached before join-link handling strips it.
 ## Empty when absent: the realm picker stays the normal start screen.
 var lock_level: String = ""
+## Optional ?level= from a persistent-world share link, cached before join-link handling strips it.
+var share_level: String = ""
 var _poll_http: HTTPRequest
 var _poll_busy := false
 static var _session_file: String = SESSION_FILE
@@ -248,12 +251,14 @@ func create_and_start_session(starting_level: String = "") -> void:
 func _cache_page_query() -> void:
 	playtest_tags = {}
 	lock_level = ""
+	share_level = ""
 	if not OS.has_feature("web"):
 		return
 	var search = JavaScriptBridge.eval("window.location.search", true)
 	var query := "" if search == null else str(search)
 	playtest_tags = PlaytestTags.parse_query(query)
 	lock_level = LockLevel.from_search(query)
+	share_level = MP.level_id_from_search(query)
 
 
 ## JSON body for POST /sessions: cached playtest tags plus player identity and language.

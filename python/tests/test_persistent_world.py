@@ -185,3 +185,39 @@ async def test_midgame_language_switch_persistent_world(monkeypatch):
         assert later.status_code == 200
         assert later.json()["language"] == "Français"
         assert later.json()["sprite_view"]["TownWell"]["description"].startswith("[Français] ")
+
+
+@pytest.mark.asyncio
+async def test_join_rejected_for_persistent_oakhaven_but_works_for_standard_session(monkeypatch):
+    monkeypatch.setenv("IMG_API_KEY", "test-key")
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        created = await client.post(
+            "/sessions",
+            json={"player_token": "join-oak", "language": "English"},
+        )
+        assert created.status_code == 200
+        sid = created.json()["session_id"]
+        started = await client.post(
+            f"/sessions/{sid}/start?use_mock=true&starting_level=10_oakhaven_square",
+            json={"player_token": "join-oak", "language": "English"},
+        )
+        assert started.status_code == 200
+        assert started.json().get("persistent_world") == "oakhaven"
+        blocked = await client.post(f"/sessions/{sid}/join", json={"name": "Guest"})
+        assert blocked.status_code == 409
+        assert blocked.json()["detail"] == (
+            "This realm is a shared persistent world. Open the realm directly instead of using a join link."
+        )
+
+        standard = await client.post("/sessions")
+        assert standard.status_code == 200
+        standard_sid = standard.json()["session_id"]
+        standard_started = await client.post(
+            f"/sessions/{standard_sid}/start?use_mock=true&starting_level=01_treasure_dungeon"
+        )
+        assert standard_started.status_code == 200
+        joined = await client.post(f"/sessions/{standard_sid}/join", json={"name": "Bo"})
+        assert joined.status_code == 200, joined.text
+        assert joined.json()["name"] == "Bo"
+        assert joined.json()["state"]["multiplayer"] is True
