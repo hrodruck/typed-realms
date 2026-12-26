@@ -188,6 +188,44 @@ async def test_midgame_language_switch_persistent_world(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_persistent_non_english_start_batches_one_translation_call(monkeypatch):
+    monkeypatch.setenv("IMG_API_KEY", "test-key")
+    monkeypatch.setenv("TRANSLATION_MOCK", "0")
+    calls = []
+
+    async def fake_batch(payload, language):
+        calls.append(dict(payload))
+        return {key: f"[{language}] {text}" for key, text in payload.items()}
+
+    monkeypatch.setattr("core.api.language._llm_translate_batch", fake_batch)
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        created = await client.post(
+            "/sessions",
+            json={"player_token": "batch-lang-tok", "language": "Portuguese"},
+        )
+        assert created.status_code == 200
+        sid = created.json()["session_id"]
+        started = await client.post(
+            f"/sessions/{sid}/start?use_mock=true&starting_level=10_oakhaven_square",
+            json={"player_token": "batch-lang-tok", "language": "Portuguese"},
+        )
+        assert started.status_code == 200
+        body = started.json()
+        assert body["language"] == "Portuguese"
+        assert body["player_instructions"].startswith("[Portuguese] ")
+        assert body["narrative"].startswith("[Portuguese] ")
+        assert body["sprite_view"]["TownWell"]["label"] == "[Portuguese] TownWell"
+        assert len(calls) == 1
+        assert len(calls[0]) > 10
+
+        later = await client.get(f"/sessions/{sid}/state")
+        assert later.status_code == 200
+        assert later.json()["sprite_view"]["TownWell"]["label"] == "[Portuguese] TownWell"
+        assert len(calls) == 1
+
+
+@pytest.mark.asyncio
 async def test_join_rejected_for_persistent_oakhaven_but_works_for_standard_session(monkeypatch):
     monkeypatch.setenv("IMG_API_KEY", "test-key")
     transport = ASGITransport(app=app)
