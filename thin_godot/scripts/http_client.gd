@@ -11,6 +11,8 @@ extends Node
 ## - Emits clean RenderState dicts matching the contract in RENDER_STATE.md v0.9+.
 
 signal state_received(state: Dictionary)
+## Mid-game language change: translated instructions, Sprite View, and latest narration.
+signal language_updated(state: Dictionary)
 signal error_occurred(message: String)
 signal thinking_changed(is_thinking: bool)
 signal behaviors_received(data: Dictionary)
@@ -80,7 +82,7 @@ const DEV_SESSION_FILE := "user://session_dev.cfg"  # dev and prod share the ori
 ## In-game requests that are safe to resend: setup steps, state reads, and turns (sent with a
 ## request_id, so the server answers a resent turn from its saved result instead of playing it
 ## twice). Main screen requests (catalog, saved-run check, Continue) are never resent.
-const RETRYABLE_TYPES := ["create", "levels_sync", "start", "command", "state"]
+const RETRYABLE_TYPES := ["create", "levels_sync", "start", "command", "state", "language"]
 ## About three minutes in total: enough for a server restart during a deploy.
 const RETRY_MAX_ATTEMPTS := 20
 const RETRY_MAX_DELAY_SEC := 10.0
@@ -965,6 +967,16 @@ func _on_request_completed(result: int, response_code: int, headers: PackedStrin
 
 	_pending_request_type = ""
 	_finish_game_request(req_type)
+
+	if req_type == "language":
+		if response_code == 200 and json is Dictionary:
+			if json.has("language") and str(json.get("language", "")).strip_edges() != "":
+				PlayerPrefs.save_language(str(json.get("language")))
+			language_updated.emit(json)
+			return
+		_log_failure(req_type, result, response_code, text)
+		error_occurred.emit(friendly_http_error(response_code, "Changing language failed."))
+		return
 
 	if req_type == "level_apply":
 		if response_code == 200:

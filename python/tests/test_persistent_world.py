@@ -144,3 +144,44 @@ async def test_custom_level_persistent_world_stays_isolated(monkeypatch):
     assert store.get_room("oakhaven", "custom_spoof_town") is before_room
     assert store.get_player("spoof-tok") is None
     assert store.list_players_in_room("oakhaven", "10_oakhaven_square") == []
+
+
+@pytest.mark.asyncio
+async def test_midgame_language_switch_persistent_world(monkeypatch):
+    monkeypatch.setenv("IMG_API_KEY", "test-key")
+    store = get_world_store()
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        created = await client.post(
+            "/sessions",
+            json={"player_token": "lang-tok", "language": "English"},
+        )
+        assert created.status_code == 200
+        sid = created.json()["session_id"]
+        started = await client.post(
+            f"/sessions/{sid}/start?use_mock=true&starting_level=10_oakhaven_square",
+            json={"player_token": "lang-tok", "language": "English"},
+        )
+        assert started.status_code == 200
+        english = started.json()
+        assert english.get("persistent_world") == "oakhaven"
+        assert english["language"] == "English"
+        well = english["objects"]["TownWell"]["sprite_description"]
+
+        switched = await client.post(f"/sessions/{sid}/language", json={"language": "Français"})
+        assert switched.status_code == 200
+        french = switched.json()
+        assert french["language"] == "Français"
+        assert french["player_instructions"].startswith("[Français] ")
+        assert french["narrative"].startswith("[Français] ")
+        assert french["sprite_view"]["TownWell"]["label"] == "[Français] TownWell"
+        assert french["objects"]["TownWell"]["sprite_description"] == well
+
+        saved = store.get_player("lang-tok")
+        assert saved is not None
+        assert saved["language"] == "Français"
+
+        later = await client.get(f"/sessions/{sid}/state")
+        assert later.status_code == 200
+        assert later.json()["language"] == "Français"
+        assert later.json()["sprite_view"]["TownWell"]["description"].startswith("[Français] ")

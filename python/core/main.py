@@ -766,7 +766,9 @@ async def create_session(
     host = mp.ensure_members(entry)[0]
     if body is not None:
         if body.language:
-            entry["language"] = normalize_language(body.language)
+            lang = normalize_language(body.language)
+            entry["language"] = lang
+            host["language"] = lang
         if body.player_token:
             entry["player_token"] = str(body.player_token).strip()
         if body.resume_code:
@@ -802,9 +804,23 @@ def _make_persistent_room_entry(room_sid: str) -> Dict[str, Any]:
     }
 
 
-async def _apply_player_language(state: RenderState, entry: Dict[str, Any]) -> RenderState:
+def _player_language(entry: Dict[str, Any], member: Dict[str, Any] | None = None) -> str:
+    """This player's language: persistent save, then seat, then the session default."""
     meta = entry.get("persistent") or {}
-    language = normalize_language(meta.get("language") or entry.get("language") or "English")
+    if isinstance(meta, dict) and meta.get("language"):
+        return normalize_language(meta.get("language"))
+    if member and member.get("language"):
+        return normalize_language(member.get("language"))
+    return normalize_language(entry.get("language") or "English")
+
+
+async def _apply_player_language(
+    state: RenderState,
+    entry: Dict[str, Any],
+    member: Dict[str, Any] | None = None,
+) -> RenderState:
+    meta = entry.get("persistent") or {}
+    language = _player_language(entry, member)
     state.language = language
     state.player_token = str(meta.get("player_token") or entry.get("player_token") or "")
     state.resume_code = str(meta.get("resume_code") or entry.get("resume_code") or "")
@@ -887,7 +903,7 @@ async def _start_persistent_world(
     state.live_clock = realm_live_clock(orchestrator.session.current_level_template()) or True
     member = mp.ensure_members(entry)[0]
     stamped = _stamp_versions(state, entry, member)
-    return await _apply_player_language(stamped, entry)
+    return await _apply_player_language(stamped, entry, member)
 
 
 @app.post("/sessions/{session_id}/start", response_model=RenderState)
@@ -928,7 +944,9 @@ async def start_session(
         "name": name,
     }
     if identity_src.get("language"):
-        entry["language"] = normalize_language(identity_src["language"])
+        lang = normalize_language(identity_src["language"])
+        entry["language"] = lang
+        member["language"] = lang
     chosen_preview = (starting_level or DEFAULT_STARTING_LEVEL or "01_treasure_dungeon").strip()
     if trusted_persistent_world_config(_get_repo(), chosen_preview):
         return await _start_persistent_world(
@@ -1021,7 +1039,7 @@ async def start_session(
         entry["window_opened_at"] = time.time()
     log_session_meta(session_id, entry=entry)
     _ws_push(session_id, skip=member["member_id"])
-    return await _apply_player_language(_stamp_versions(state, entry, member), entry)
+    return await _apply_player_language(_stamp_versions(state, entry, member), entry, member)
 
 
 @app.post("/sessions/{session_id}/close")
@@ -1118,7 +1136,7 @@ async def send_command(
                 refreshed = await _current_render_state(session_id, entry)
                 refreshed.narrative = state.narrative
                 state = _stamp_versions(refreshed, entry, _member_or_403(entry, x_member_id))
-        state = await _apply_player_language(state, entry)
+        state = await _apply_player_language(state, entry, _member_or_403(entry, x_member_id))
         if body.request_id:
             entry["last_request_id"] = body.request_id
             entry["last_request_state"] = state.model_dump()
@@ -1845,7 +1863,12 @@ async def recompute(
             entry["chain_pending"] = command
             entry["chain_tick"] = max(int(played.get("tick", 1)) - 1, 0)
         body = CommandRequest(command=command, continue_chain=continue_chain)
-        return _stamp_versions(await _play_tick(session_id, entry, body, use_mock, log_kind="recompute"), entry)
+        member = _member_or_403(entry, x_member_id)
+        return await _apply_player_language(
+            _stamp_versions(await _play_tick(session_id, entry, body, use_mock, log_kind="recompute"), entry, member),
+            entry,
+            member,
+        )
 
 
 @app.get("/sessions/{session_id}/state", response_model=RenderState)
@@ -1871,6 +1894,7 @@ async def get_state(
     return await _apply_player_language(
         _stamp_versions(await _current_render_state(session_id, entry), entry, member),
         entry,
+        member,
     )
 
 
@@ -2571,10 +2595,10 @@ def _stamp_versions(state: RenderState, entry: Dict[str, Any],
     if meta:
         state.player_token = str(meta.get("player_token") or "")
         state.resume_code = str(meta.get("resume_code") or "")
-        state.language = str(meta.get("language") or entry.get("language") or "English")
+        state.language = _player_language(entry, member)
         state.persistent_world = str(meta.get("world_id") or "")
-    elif entry.get("language"):
-        state.language = str(entry.get("language") or "English")
+    else:
+        state.language = _player_language(entry, member)
     if member is not None:
         state.you = {"name": member.get("name", ""), "body": member.get("body", ""),
                      "host": bool(member.get("host")),
@@ -3342,7 +3366,7 @@ async def _mp_member_state(session_id: str, entry: Dict[str, Any], member: Dict[
         final = inbox[-1].model_copy(deep=True)
         missed = inbox[:-1]
     _mp_attach_missed(final, missed)
-    return _stamp_versions(final, entry, member)
+    return await _apply_player_language(_stamp_versions(final, entry, member), entry, member)
 
 
 async def _mp_command(session_id: str, entry: Dict[str, Any], body: CommandRequest, use_mock: bool,
@@ -3370,7 +3394,7 @@ async def _mp_command(session_id: str, entry: Dict[str, Any], body: CommandReque
             earlier = _mp_inbox.get(session_id, {}).pop(member["member_id"], [])
             out = state.model_copy(deep=True)
             _mp_attach_missed(out, earlier)
-            return _stamp_versions(out, entry, member)
+            return await _apply_player_language(_stamp_versions(out, entry, member), entry, member)
         return await _mp_member_state(session_id, entry, member)
     if not playing and not _mp_armed(session_id):
         # No countdown is running (e.g. the first move, or a room with no typing window): play right away.
@@ -3380,7 +3404,7 @@ async def _mp_command(session_id: str, entry: Dict[str, Any], body: CommandReque
             earlier = _mp_inbox.get(session_id, {}).pop(member["member_id"], [])
             out = state.model_copy(deep=True)
             _mp_attach_missed(out, earlier)
-            return _stamp_versions(out, entry, member)
+            return await _apply_player_language(_stamp_versions(out, entry, member), entry, member)
         return await _mp_member_state(session_id, entry, member)
     state = await _mp_member_state(session_id, entry, member)
     state.queued = True
@@ -3536,14 +3560,14 @@ async def rename_member(
     return {"name": name, "members": mp.public_members(entry)}
 
 
-@app.post("/sessions/{session_id}/language")
+@app.post("/sessions/{session_id}/language", response_model=RenderState)
 async def set_language(
     session_id: str,
     body: LanguageUpdateRequest,
     x_game_token: str | None = None,
     x_game_token_header: str | None = Header(default=None, alias="X-Game-Token"),
     x_member_id: str | None = Header(default=None, alias="X-Member-Id"),
-) -> dict:
+) -> RenderState:
     """Update this player's language mid-session. Canonical room state stays English."""
     provided = x_game_token or x_game_token_header
     if GAME_CLIENT_TOKEN and provided != GAME_CLIENT_TOKEN:
@@ -3551,14 +3575,24 @@ async def set_language(
     entry = _find_session(session_id)
     if entry is None:
         raise HTTPException(status_code=404, detail="Unknown session_id")
-    _member_or_403(entry, x_member_id)
+    member = _member_or_403(entry, x_member_id)
     language = normalize_language(body.language)
-    entry["language"] = language
+    member["language"] = language
+    if not mp.is_multiplayer(entry) or member.get("host"):
+        entry["language"] = language
     meta = entry.get("persistent")
     if isinstance(meta, dict):
         meta["language"] = language
         pw.save_player_from_room(session_id, entry)
-    return {"language": language}
+    entry["last_activity"] = time.time()
+    await _persist_session(session_id)
+    if mp.is_multiplayer(entry):
+        return await _mp_member_state(session_id, entry, member)
+    return await _apply_player_language(
+        _stamp_versions(await _current_render_state(session_id, entry), entry, member),
+        entry,
+        member,
+    )
 
 
 def _mp_rename_note(entry: Dict[str, Any], member: Dict[str, Any], old: str, name: str) -> None:
