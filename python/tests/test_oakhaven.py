@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 
 from core.api.behaviors_validation import validate_behaviors_dict
+from core.api.hotkeys import DEFAULT_SLOTS, apply_starter_chants
 from core.api.level_validation import validate_level_structure
 from core.api.models import LevelApplyRequest
 from core.engine.tick_chain import live_clock, realm_max_ticks
@@ -84,6 +85,7 @@ BASELINE = (
     "Inventory",
     "OtherCharacters",
     "Combat",
+    "Healing",
     "AreaEffects",
     "RangedActions",
     "General",
@@ -97,6 +99,16 @@ BASELINE = (
     "TextStyle",
     "DangerMarkers",
 )
+MAGIC_RULES = (
+    "ElementalistDomain",
+    "Chant",
+    "ChantEcho",
+    "Braids",
+    "Noise",
+    "Fizzle",
+    "SpellPower",
+)
+PLAYER_STATE = "Healthy traveler (health 20/20); Class: Elementalist; RigidBody; ControlledBy: Player"
 FOREST_BUCKETS = {
     WHEREABOUTS: {
         "1-4": HOLLOW,
@@ -168,7 +180,25 @@ def test_every_scene_validates_and_keeps_town_rules(level_repo: LevelRepository)
         assert data["LLM"] == expected_llm
         assert data["TickSpeculate"] is False
         assert "worn or improvised blades" in data["Behaviors"]["Combat"]
-        assert "Light, 1: unarmed blows, kicks, small thrown objects (pebble, cup), worn or improvised blades." in data["Behaviors"]["Combat"]
+        assert "Light, 1-2: unarmed blows, kicks, worn or improvised blades, small thrown objects" in data["Behaviors"]["Combat"]
+        assert "Easy 5+, Moderate 10+, Hard 15+, Extreme 18+" in data["Behaviors"]["RandomSystem"]
+        assert "Modest, +3-4" in data["Behaviors"]["Healing"]
+        assert "can be used in combat" in data["Behaviors"]["Healing"]
+        assert data["Objects"][PLAYER]["state"] == PLAYER_STATE
+        assert "ClassPick" not in data["Behaviors"]
+        if name == CAMP:
+            assert "StarterChants" in data
+        else:
+            assert "StarterChants" not in data
+        opening = f"{data.get('InitialMessage', '')}\n{data.get('PlayerInstructions', '')}".lower()
+        assert "elementalist" not in opening
+        assert "magic" not in opening
+        assert "chant" not in opening
+        for key in MAGIC_RULES:
+            assert key in data["Behaviors"], (name, key)
+        assert "should not be announced to the player until they attempt to cast" in data["Behaviors"]["Chant"]
+        assert "2x3 (6-word) spell lands in Heavy" in data["Behaviors"]["SpellPower"]
+        assert "Devastating (8-10)" in data["Behaviors"]["SpellPower"]
         parsed = parse_scene_llm(data)
         assert parsed is not None
         assert (parsed.provider, parsed.model, parsed.reasoning_effort) == (
@@ -272,10 +302,11 @@ def test_held_batch_fixes_and_true_rumors(level_repo: LevelRepository):
     herbalist = levels[MARKET]["Objects"]["Herbalist"]["state"]
     assert "fresh forest moss" in herbalist
     assert "8 gold" in herbalist
+    assert "healing draught (Major) 6 gold, bitter herb bundle (Modest) 2 gold, clean bandage (Minor) 1 gold" in herbalist
     harl = levels[MARKET]["Objects"]["Blacksmith"]["state"]
     assert "iron dagger" in harl and "short sword" in harl
     combat = levels[MARKET]["Behaviors"]["Combat"]
-    assert "Medium, 2-3: one-handed weapons and natural weapons (sword, dagger, club, bite, claw)." in combat
+    assert "Medium, 3-4: standard one-handed weapons, natural weapons (sword, dagger, club, bite, claw), simple traps" in combat
 
     gate = levels[GATE]
     guard = gate["Objects"]["TownGuard"]["state"]
@@ -300,6 +331,8 @@ def test_held_batch_fixes_and_true_rumors(level_repo: LevelRepository):
     assert wolves["Objects"]["GauntWolf"]["state"].startswith("Gaunt Wolf, health 6/6")
     camp = levels[CAMP]
     assert "Tinker Vex" in camp["Objects"]["TinkerVex"]["state"]
+    assert "magic lesson 20 gold" in camp["Objects"]["TinkerVex"]["state"]
+    assert "MagicLesson" in camp["Behaviors"]
     ruins = levels[RUINS]
     assert "health 12/12" in ruins["Objects"]["StoneSentinel"]["state"]
     cache = ruins["Objects"]["StoneCache"]
@@ -329,8 +362,50 @@ def test_npc_sprite_descriptions_reflect_sex(level_repo: LevelRepository):
         assert sex in desc, (scene, name, desc)
 
 
+GUST_SLAM = (
+    "I weave Earth and Air. The stone beneath me stands firm as I draw breath from the air. "
+    "Drive my foe back with a gale as heavy as rock and earth! Gust Slam!"
+)
+
+
+def test_camp_starter_chants_wait_for_awakened_elementalist(level_repo: LevelRepository):
+    camp = level_repo.get_level(CAMP)
+    assert list(camp["StarterChants"]) == ["Awakened Elementalist"]
+    assert camp["StarterChants"]["Awakened Elementalist"][0]["name"] == "Gust Slam"
+    assert camp["StarterChants"]["Awakened Elementalist"][0]["text"] == GUST_SLAM
+
+    member = {}
+    entry = {"hotkey_defaults": list(DEFAULT_SLOTS)}
+    member["hotkeys"] = list(DEFAULT_SLOTS)
+    assert apply_starter_chants(
+        member,
+        entry,
+        "Healthy traveler (health 20/20); Class: Elementalist; RigidBody; ControlledBy: Player",
+        camp,
+    ) is False
+    assert member["hotkeys"] == DEFAULT_SLOTS
+    assert member["hotkeys"][0] == ""
+
+    member = {}
+    entry = {"hotkey_defaults": list(DEFAULT_SLOTS)}
+    member["hotkeys"] = list(DEFAULT_SLOTS)
+    assert apply_starter_chants(
+        member,
+        entry,
+        "Healthy traveler (health 20/20); Class: Awakened Elementalist; RigidBody; ControlledBy: Player",
+        camp,
+    ) is True
+    assert member["hotkeys"][0] == GUST_SLAM
+    assert member["hotkeys"][1:] == DEFAULT_SLOTS[1:]
+
+
 def test_templates_keep_knowledge_isolation_and_match():
     py_text = TEMPLATE.read_text(encoding="utf-8")
     editor_text = EDITOR_TEMPLATE.read_text(encoding="utf-8")
     assert py_text == editor_text
-    assert ISOLATION in json.loads(py_text)["Behaviors"]["OtherCharacters"]
+    behaviors = json.loads(py_text)["Behaviors"]
+    assert ISOLATION in behaviors["OtherCharacters"]
+    assert "Healing" in behaviors
+    assert "can be used in combat" in behaviors["Healing"]
+    assert "Easy 5+, Moderate 10+, Hard 15+, Extreme 18+" in behaviors["RandomSystem"]
+    assert "Light, 1-2:" in behaviors["Combat"]

@@ -17,6 +17,8 @@ STANDARD = [
     "HiddenStaysHidden",
     "Inventory",
     "OtherCharacters",
+    "Combat",
+    "Healing",
 ]
 
 
