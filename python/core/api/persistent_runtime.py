@@ -109,8 +109,76 @@ def room_entry_for(session_id: str) -> Optional[Dict[str, Any]]:
     return _ROOM_ENTRIES.get(meta.get("room_session_id") or "")
 
 
+def live_room_entry(room_sid: str) -> Optional[Dict[str, Any]]:
+    return _ROOM_ENTRIES.get(room_sid or "")
+
+
+def is_room_session_id(session_id: str) -> bool:
+    return bool(session_id) and session_id in _ROOM_ENTRIES
+
+
 def occupants(room_sid: str) -> List[str]:
     return list(_OCCUPANTS.get(room_sid) or [])
+
+
+def room_sid_of(session_id: str, entry: Optional[Dict[str, Any]] = None) -> str:
+    """Shared room session id for a persistent player, else the session id itself."""
+    meta = None
+    if isinstance(entry, dict):
+        meta = entry.get("persistent")
+    if not isinstance(meta, dict) or not meta:
+        meta = _PLAYERS.get(session_id)
+    room_sid = str((meta or {}).get("room_session_id") or "")
+    if room_sid:
+        return room_sid
+    if session_id in _ROOM_ENTRIES:
+        return session_id
+    return session_id
+
+
+def room_entry_of(entry: Optional[Dict[str, Any]], session_id: str = "") -> Optional[Dict[str, Any]]:
+    """The shared room entry for a persistent player, else the session entry itself."""
+    if not entry:
+        return entry
+    if entry.get("persistent_room"):
+        return entry
+    meta = entry.get("persistent") if isinstance(entry.get("persistent"), dict) else None
+    if not meta and session_id:
+        meta = _PLAYERS.get(session_id)
+    if isinstance(meta, dict) and meta:
+        room = _ROOM_ENTRIES.get(str(meta.get("room_session_id") or ""))
+        if room is not None:
+            return room
+        if session_id:
+            room = room_entry_for(session_id)
+            if room is not None:
+                return room
+    return entry
+
+
+def occupant_members(
+    room_sid: str,
+    session_lookup: Callable[[str], Optional[Dict[str, Any]]],
+) -> List[Dict[str, Any]]:
+    """Live member dicts for every occupant currently in this persistent room."""
+    members: List[Dict[str, Any]] = []
+    for sid in occupants(room_sid):
+        other = session_lookup(sid)
+        if other is not None:
+            members.extend(mp.ensure_members(other))
+    return members
+
+
+def occupant_entries(
+    room_sid: str,
+    session_lookup: Callable[[str], Optional[Dict[str, Any]]],
+) -> List[Tuple[str, Dict[str, Any]]]:
+    out: List[Tuple[str, Dict[str, Any]]] = []
+    for sid in occupants(room_sid):
+        other = session_lookup(sid)
+        if other is not None:
+            out.append((sid, other))
+    return out
 
 
 def live_sessions_for_identity(*, player_token: str = "", resume_code: str = "") -> List[str]:
@@ -284,6 +352,16 @@ def ensure_room(
     entry["spawn_tile"] = spawn
     entry["persistent_room"] = {"world_id": world_id, "room_id": room_id}
     entry["shared"] = True
+    entry.setdefault("mp_pending", {})
+    entry.setdefault("mp_pending_ts", {})
+    entry.setdefault("mp_playing", False)
+    entry.setdefault("mp_seq", 0)
+    entry.setdefault("mp_steps", {})
+    entry.setdefault("open_notes", [])
+    entry.setdefault("live_edit_bases", {})
+    entry.setdefault("chain_pending", "")
+    entry.setdefault("chain_tick", 0)
+    entry.setdefault("edit_version", 0)
     _ROOM_SIDS[key] = room_sid
     _ROOM_ENTRIES[room_sid] = entry
     _OCCUPANTS.setdefault(room_sid, [])
@@ -293,18 +371,18 @@ def ensure_room(
 
 
 def bind_player_session(player_entry: Dict[str, Any], room_entry: Dict[str, Any], meta: Dict[str, Any]) -> None:
+    """Attach this seat to the shared room. Room-level state stays on the room entry."""
     player_entry["session"] = room_entry["session"]
     player_entry["orchestrator"] = room_entry["orchestrator"]
     player_entry["persistent"] = meta
     player_entry["shared"] = True
-    player_entry["turn"] = room_entry.get("turn", 1)
-    player_entry["last_narrative"] = room_entry.get("last_narrative", "")
-    player_entry["chain_pending"] = room_entry.get("chain_pending", "")
-    player_entry["chain_tick"] = room_entry.get("chain_tick", 0)
-    if "last_reaction_window_ms" in room_entry:
-        player_entry["last_reaction_window_ms"] = int(room_entry.get("last_reaction_window_ms", 0) or 0)
-    if room_entry.get("last_actor_sid"):
-        player_entry["last_actor_sid"] = room_entry.get("last_actor_sid")
+    # Drop stale copies from older binds so /state cannot clobber the room mid-tick.
+    for key in (
+        "chain_pending", "chain_tick", "mp_pending", "mp_pending_ts", "mp_playing", "mp_seq",
+        "mp_steps", "open_notes", "edit_version", "live_edit_bases", "last_editor_snapshot",
+        "last_edit", "window_opened_at", "last_reaction_window_ms", "last_actor_sid",
+    ):
+        player_entry.pop(key, None)
 
 
 def next_default_display_name(world_id: str, store: Optional[WorldStore] = None) -> str:
@@ -528,12 +606,8 @@ def after_tick(
     room = _ROOM_ENTRIES.get(room_sid)
     if room is not None:
         room["room_history"] = append_history(room.get("room_history"), command, player_view)
-        room["turn"] = int(room.get("turn", 0)) + 1
-        room["last_narrative"] = player_view
-        # Occupant sessions rebind from the room on every request, so the chain lives here.
-        room["chain_pending"] = player_entry.get("chain_pending", "") or ""
-        room["chain_tick"] = int(player_entry.get("chain_tick", 0) or 0)
-        room["last_reaction_window_ms"] = int(player_entry.get("last_reaction_window_ms", 0) or 0)
+        if player_view:
+            room["last_narrative"] = player_view
         room["last_actor_sid"] = player_session_id
     session: GameSession = player_entry["session"]
     pending = dict(getattr(session, "pending_shared_transition", None) or {})
