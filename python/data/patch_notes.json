@@ -5,6 +5,10 @@
 			"version": "0.5.6",
 			"date": "2026-12-26",
 			"items": [
+				"Speculative ticks are off by default (TICK_SPECULATE or a scene's TickSpeculate true turns them back on), saving Cerebras quota.",
+				"The One Tool rat cell now uses low reasoning effort; the other One Tool rooms stay at medium.",
+				"Tick and arrival prompts now share the same text through the rules, grid, and RandomData, with the tick-chain, reasoning, and reaction-window parts moved to the end, so arrivals reuse the cached prefix.",
+				"The Ending Status instructions are shorter while keeping the same rules for level changes, carried keys, and departure state.",
 				"Cerebras requests now cap reserved output tokens (max_completion_tokens, default 12288) and send the level as prompt_cache_key, so a few players are less likely to hit rate limits.",
 				"Shared persistent worlds keep one room clock, command queue, member list, and scene-edit version for everyone in the room, so closed tabs leave cleanly and one player's death does not end the others.",
 				"Oakhaven deep forest scenes now use low reasoning effort to match the rest of the realm for faster turns.",

@@ -385,6 +385,7 @@ async def test_recompute_false_realm_refuses_and_tells_the_client(monkeypatch):
 async def test_api_new_command_cancels_pending_chain(monkeypatch):
     """Typing something else mid-chain: the queued actions and any precomputed tick are dropped."""
     monkeypatch.setenv("TICK_CHAIN", "on")
+    monkeypatch.setenv("TICK_SPECULATE", "on")  # speculation is off by default
     monkeypatch.setenv("IMG_API_KEY", "fake-key-for-test")
     # The 2nd reply may go to the precomputed tick (discarded) or to the new command: same text.
     elsewhere = _reply("Something else.", "")

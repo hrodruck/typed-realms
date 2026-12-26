@@ -77,7 +77,7 @@ def test_turn_prompt_prefix_cache_layout():
 
     assert "You may only choose keys from this exact list:" not in north
     assert (
-        "You may only choose keys from the Rules keys and the Object Names listed in Data below."
+        "`PersistencyKeys` (choose only from `Rules` keys and `Object Names` in Data;"
         in north
     )
 
@@ -138,8 +138,8 @@ def test_arrival_prompt_is_a_turn_prompt_with_carried_context():
     assert "The player came from '00_one_tool'." in placed
     assert "Place the player at the exit that leads back to '00_one_tool'." in placed
     assert (
-        "Describe how the player left in this room's terms only. "
-        "Never say where they enter the next room."
+        "describing how the player left in *this* room's terms only "
+        "(never where they enter the next room)"
     ) in prompt
     for text in ("### Player View", "### Reaction Window", "### Grid Delta", "### Ending Status",
                  "### CARRIED CONTEXT FROM PREVIOUS LEVEL:\nPlayer is PlayerBody, left through the east door.",
@@ -147,7 +147,9 @@ def test_arrival_prompt_is_a_turn_prompt_with_carried_context():
                  "### ROOM'S OPENING TEXT:\nA mosaic atrium.", "a return visit",
                  "describe the arrival in your own words, continuing from how the player left; the opening text is only a source of facts."):
         assert text in prompt
-    assert prompt.index("### Player View") < prompt.index("### Reaction Window") < prompt.index("### Optional Object Updates")
+    # Mode-specific sections (Reaction Window) now follow RandomData so tick and arrival share a prefix.
+    assert prompt.index("### Player View") < prompt.index("### Optional Object Updates") < prompt.index("- RandomData:")
+    assert prompt.index("- RandomData:") < prompt.rindex("### Reaction Window")
 
 
 def test_arrival_prompt_follows_the_turn_reasoning_setting(monkeypatch):
