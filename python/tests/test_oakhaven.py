@@ -371,8 +371,14 @@ def test_held_batch_fixes_and_true_rumors(level_repo: LevelRepository):
     assert "Modest, +3-4 health" in pell
     assert "eaten on the spot" in pell
     assert "full recovery to max health 20/20" in pell
-    assert "The Catacombs" in pell
-    assert "Town Elder Mara" in pell
+    assert "north gate watch has seen tracks beyond the palisade" in pell
+    assert "herbalist wants fresh moss" in pell
+    assert "wandering tinker" in pell
+    assert "Tinker Vex" in pell
+    assert "deep forest" in pell
+    assert "deeper rumors" in pell
+    assert "The Catacombs" not in pell
+    assert "Town Elder Mara" not in pell
     vex = camp["Objects"]["TinkerVex"]["state"]
     assert "The Catacombs" in vex
     assert "Town Elder Mara" in vex
