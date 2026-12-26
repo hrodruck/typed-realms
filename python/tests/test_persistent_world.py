@@ -114,6 +114,52 @@ def test_per_player_room_transition_leaves_others_behind():
     assert saved_bob["current_room"] == "10_oakhaven_square"
 
 
+def test_first_join_places_arriver_and_transition_does_not_preplace():
+    """First-ever world join still uses the starter tile; a later room change does not."""
+    from core.api.persistent_world import body_on_grid, body_tile
+
+    repo = LevelRepository("levels")
+    store = get_world_store()
+    entry = {
+        "session": GameSession(repo),
+        "orchestrator": None,
+        "members": [{"member_id": "a", "name": "Ada", "body": "Player_1", "inventory": "Inventory", "host": True}],
+    }
+    pw.join_room(
+        player_session_id="ada",
+        player_entry=entry,
+        world_id="oakhaven",
+        room_id="10_oakhaven_square",
+        identity=pw.resolve_identity(player_token="ada-tok", display_name="Ada", world_id="oakhaven", store=store),
+        repo=repo,
+        make_entry=_make_entry,
+        store=store,
+    )
+    square = pw.room_entry_for("ada")
+    body = entry["members"][0]["body"]
+    starter = body_tile(square["session"].current_grid, body)
+    assert starter is not None
+    spawn = square.get("spawn_tile") or getattr(square["session"], "persistent_spawn_tile", None)
+    if spawn is not None:
+        assert starter == tuple(spawn) or body_on_grid(square["session"].current_grid, body)
+
+    dest = pw.move_player(
+        player_session_id="ada",
+        player_entry=entry,
+        dest_room="oakhaven_market",
+        repo=repo,
+        make_entry=_make_entry,
+        store=store,
+    )
+    assert dest == "oakhaven_market"
+    market = pw.room_entry_for("ada")
+    arriver = entry["members"][0]["body"]
+    inventory = entry["members"][0]["inventory"]
+    assert arriver in market["session"].current_objects
+    assert inventory in market["session"].current_objects
+    assert not body_on_grid(market["session"].current_grid, arriver)
+
+
 @pytest.mark.asyncio
 async def test_custom_level_persistent_world_stays_isolated(monkeypatch):
     monkeypatch.setenv("IMG_API_KEY", "test-key")
@@ -1258,18 +1304,31 @@ async def test_persistent_transition_keeps_debug_and_runs_shared_arrival(monkeyp
         )
         market = pw.room_entry_for(sid_g)
         guest_body = main_module._sessions[sid_g]["members"][0]["body"]
+        from core.api.persistent_world import find_open_tile, place_body
+
+        # Guest already finished arriving in the market before Host walks over.
+        place_body(market["session"], guest_body)
         guest_tile = body_tile(market["session"].current_grid, guest_body)
         assert guest_tile is not None
+        host_tile = find_open_tile(market["session"], ignore_body=guest_body)
+        assert host_tile is not None and host_tile != guest_tile
 
-        class _ArriveOnGuest(_Scripted):
+        class _ArriveBesideGuest(_Scripted):
             async def generate(self, prompt, model=None):
                 self.prompts.append(prompt)
                 host_body = main_module._sessions[sid_h]["members"][0]["body"]
-                y, x = guest_tile
+                gy, gx = guest_tile
+                hy, hx = host_tile
+                guest_cell = market["session"].current_grid[gy][gx]
+                host_cell = market["session"].current_grid[hy][hx]
+                host_names = [p for p in str(host_cell).split(";") if p.strip()]
+                if host_body not in host_names:
+                    host_names.append(host_body)
                 return (
                     "<response>\n### Player View\nYou step in from the square.\n\n"
                     "### Optional Object Updates\n{}\n\n"
-                    f"### Grid Delta\n{{\"{y},{x}\": \"Road;{guest_body};{host_body}\"}}\n\n"
+                    f"### Grid Delta\n{{\"{gy},{gx}\": \"{guest_cell}\", "
+                    f"\"{hy},{hx}\": \"{';'.join(host_names)}\"}}\n\n"
                     "### Ending Status\n"
                     '{"HasEnded": false, "HasWon": false, "HasLost": false, "NewLevel": "", '
                     '"PersistencyKeys": [], "MessageToNewLevel": ""}\n'
@@ -1278,7 +1337,7 @@ async def test_persistent_transition_keeps_debug_and_runs_shared_arrival(monkeyp
 
         square = pw.room_entry_for(sid_h)
         square["orchestrator"].llm_client = _Scripted([leave], "tick-model")
-        arrival = _ArriveOnGuest([], "arrival-model")
+        arrival = _ArriveBesideGuest([], "arrival-model")
         monkeypatch.setattr(main_module, "_get_arrival_client", lambda: arrival)
         market["orchestrator"].llm_client = _Scripted([stay], "tick-model")
 
@@ -1288,10 +1347,12 @@ async def test_persistent_transition_keeps_debug_and_runs_shared_arrival(monkeyp
         assert body["level_name"] == "oakhaven_market"
         kinds = [c.get("kind") for c in body.get("debug") or []]
         assert "arrival" in kinds
+        assert any(kind and kind != "arrival" for kind in kinds)
         assert any(c.get("kind") == "arrival" and "WestExit" in str(c.get("prompt")) for c in body["debug"])
         market = pw.room_entry_for(sid_h)
         assert body_tile(market["session"].current_grid, guest_body) == guest_tile
-        host_tile = body_tile(market["session"].current_grid, main_module._sessions[sid_h]["members"][0]["body"])
-        assert host_tile is not None and host_tile != guest_tile
+        placed_host = body_tile(market["session"].current_grid, main_module._sessions[sid_h]["members"][0]["body"])
+        assert placed_host == host_tile
         assert arrival.prompts and "WestExit" in arrival.prompts[0]
         assert "Do not return a Full Grid." in arrival.prompts[0]
+        assert "The player came from '10_oakhaven_square'." in arrival.prompts[0]
