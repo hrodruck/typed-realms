@@ -719,3 +719,87 @@ async def test_world_version_stays_monotonic_across_restart(monkeypatch, tmp_pat
         room = pw.room_entry_for(sid)
         assert room is not None
         assert "Player_1" in room["session"].current_objects
+
+
+@pytest.mark.asyncio
+async def test_persistent_room_suggestions_per_occupant_and_translated(monkeypatch):
+    """Each persistent occupant gets their own Next Actions hint, including a lone unprefixed line."""
+    monkeypatch.setenv("IMG_API_KEY", "test-key")
+    monkeypatch.setenv("TRANSLATION_MOCK", "0")
+    calls = []
+
+    async def fake_batch(payload, language):
+        calls.append(dict(payload))
+        return {key: f"[{language}] {text}" for key, text in payload.items()}
+
+    monkeypatch.setattr("core.api.language._llm_translate_batch", fake_batch)
+    import core.main as main_module
+
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        a = await client.post("/sessions", json={"player_token": "sug-a", "display_name": "Ann", "language": "English"})
+        b = await client.post(
+            "/sessions",
+            json={"player_token": "sug-b", "display_name": "Bea", "language": "Portuguese"},
+        )
+        sid_a, sid_b = a.json()["session_id"], b.json()["session_id"]
+        assert (await client.post(
+            f"/sessions/{sid_a}/start?use_mock=true&starting_level=10_oakhaven_square",
+            json={"player_token": "sug-a", "display_name": "Ann", "language": "English"},
+        )).status_code == 200
+        started_b = await client.post(
+            f"/sessions/{sid_b}/start?use_mock=true&starting_level=10_oakhaven_square",
+            json={"player_token": "sug-b", "display_name": "Bea", "language": "Portuguese"},
+        )
+        assert started_b.status_code == 200
+        calls.clear()
+
+        room = pw.room_entry_for(sid_a)
+        assert room is not None
+        room["chain_pending"] = "Ann: talk to Mara\nBea: look at the well"
+        room["chain_tick"] = 1
+        room["last_reaction_window_ms"] = 30000
+        state_a = (await client.get(f"/sessions/{sid_a}/state")).json()
+        state_b = (await client.get(f"/sessions/{sid_b}/state")).json()
+        assert state_a["multiplayer"] is True
+        assert len(main_module._sessions[sid_a]["members"]) == 1
+        assert state_a["suggestion"] == "talk to Mara"
+        assert state_a["pending_actions"] == "Ann: talk to Mara\nBea: look at the well"
+        assert state_b["suggestion"] == "[Portuguese] look at the well"
+        assert state_b["pending_actions"] == "[Portuguese] Ann: talk to Mara\nBea: look at the well"
+        assert len(calls) == 1
+        assert any(text == "look at the well" for text in calls[0].values())
+        assert any(text == "Ann: talk to Mara\nBea: look at the well" for text in calls[0].values())
+
+        room["chain_pending"] = "Bea: look at the well"
+        leaked = (await client.get(f"/sessions/{sid_a}/state")).json()
+        assert leaked["suggestion"] == ""
+
+        closed = await client.post(f"/sessions/{sid_b}/close")
+        assert closed.status_code == 200
+        room = pw.room_entry_for(sid_a)
+        assert room is not None
+        room["chain_pending"] = "walk to the well and wait"
+        room["chain_tick"] = 1
+        alone = (await client.get(f"/sessions/{sid_a}/state")).json()
+        assert alone["suggestion"] == "walk to the well and wait"
+
+        original = TurnOrchestrator._get_mock_turn_response
+
+        def with_next_actions(self, player_input: str) -> str:
+            text = original(self, player_input)
+            return text.replace(
+                "</response>",
+                "### Next Actions\nAnn: keep talking to Mara\n\n### Reaction Window\n30\n</response>",
+            )
+
+        monkeypatch.setattr(TurnOrchestrator, "_get_mock_turn_response", with_next_actions)
+        turned = await client.post(
+            f"/sessions/{sid_a}/command?use_mock=true",
+            json={"command": "look around"},
+        )
+        assert turned.status_code == 200, turned.text
+        assert turned.json()["suggestion"] == "keep talking to Mara"
+        later = (await client.get(f"/sessions/{sid_a}/state")).json()
+        assert later["pending_actions"] == "Ann: keep talking to Mara"
+        assert later["suggestion"] == "keep talking to Mara"

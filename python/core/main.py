@@ -965,11 +965,15 @@ async def _apply_player_language(
         objects=state.objects or {},
         language=language,
         level_name=str(state.level_name or ""),
+        suggestion=state.suggestion or "",
+        pending_actions=state.pending_actions or "",
         store=get_world_store(),
     )
     state.narrative = localized["narrative"]
     state.player_instructions = localized["player_instructions"]
     state.sprite_view = localized["sprite_view"]
+    state.suggestion = localized.get("suggestion", state.suggestion)
+    state.pending_actions = localized.get("pending_actions", state.pending_actions)
     return state
 
 
@@ -2804,8 +2808,59 @@ def _stamp_versions(state: RenderState, entry: Dict[str, Any],
         state.you = {"name": member.get("name", ""), "body": member.get("body", ""),
                      "host": bool(member.get("host")),
                      "in_room": _mp_body_in_room(entry, member, state)}
-        state.suggestion = mp.suggestion_for(member, state.pending_actions) if len(members) > 1 else ""
+        if mp.is_multiplayer(entry):
+            state.suggestion = _member_suggestion(entry, member, state.pending_actions, session_id)
+        else:
+            state.suggestion = ""
     return state
+
+
+def _persistent_occupant_members(entry: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """Every live occupant of this persistent room, each on their own session."""
+    meta = entry.get("persistent") or {}
+    room_sid = str(meta.get("room_session_id") or "")
+    members: List[Dict[str, Any]] = []
+    if room_sid:
+        for sid in pw.occupants(room_sid):
+            other = _sessions.get(sid)
+            if other is not None:
+                members.extend(mp.ensure_members(other))
+    return members or mp.ensure_members(entry)
+
+
+def _member_suggestion(
+    entry: Dict[str, Any],
+    member: Dict[str, Any],
+    pending_actions: str,
+    session_id: str = "",
+) -> str:
+    """This seat's Next Actions hint. Persistent rooms keep one member per session, so a
+    lone occupant (or the player who just acted) may take an unprefixed line."""
+    named = mp.suggestion_for(member, pending_actions)
+    if named:
+        return named
+    persistent = bool(entry.get("persistent"))
+    members = mp.ensure_members(entry)
+    if not persistent and len(members) > 1:
+        return ""  # classic co-op: a shared unprefixed line is never shown as one player's
+    occupants = _persistent_occupant_members(entry) if persistent else members
+    names = [str(m.get("name") or "") for m in occupants]
+    allow_unprefixed = False
+    if persistent:
+        if len(occupants) <= 1:
+            allow_unprefixed = True
+        else:
+            room = pw.room_entry_for(session_id) if session_id else None
+            actor = str((room or {}).get("last_actor_sid") or entry.get("last_actor_sid") or "")
+            allow_unprefixed = bool(session_id) and actor == session_id
+    elif len(members) == 1:
+        allow_unprefixed = True
+    return mp.suggestion_with_fallback(
+        member,
+        pending_actions,
+        player_names=names,
+        allow_unprefixed=allow_unprefixed,
+    )
 
 
 def _note_scene_edit(entry: Dict[str, Any], by: str = "", summary: str = "") -> None:
@@ -3621,8 +3676,11 @@ async def _mp_tick(session_id: str, requester: str | None, use_mock: bool, seq: 
                 window = max(state.reaction_window_ms, 0) / 1000.0
                 if window > 0:
                     _mp_arm(session_id, window)
-                elif entry.get("mp_pending"):
-                    _mp_arm(session_id, 0.0)  # no countdown: commands sent while this tick played go right away
+                else:
+                    # No typing window: leftover commands play now, and a queued chain continues
+                    # at once. In multiplayer the server owns the clock; pending_actions is that
+                    # chain (clients ignore continue_chain), not a hint that waits for Enter.
+                    _mp_arm(session_id, 0.0)
                 _stamp_versions(state, entry)  # carries the new deadline
         finally:
             entry["mp_playing"] = False
