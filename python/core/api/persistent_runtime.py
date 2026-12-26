@@ -1,0 +1,445 @@
+"""Live shared-world rooms: hydrate, join, checkpoint, transition, hibernate."""
+
+from __future__ import annotations
+
+import copy
+import time
+from typing import Any, Callable, Dict, List, Optional, Tuple
+
+from core.api import hotkeys as hk
+from core.api import multiplayer as mp
+from core.api.language import normalize_language
+from core.api.persistent_world import (
+    ENTRY_FALLBACK_ROOM,
+    MAX_ROOM_PLAYERS,
+    append_history,
+    apply_room_snapshot,
+    extract_player_from_room,
+    new_player_token,
+    new_resume_code,
+    player_record,
+    remove_player_from_room,
+    resolve_resume_room,
+    room_session_id,
+    should_reset_room,
+    snapshot_room,
+    spawn_player_in_room,
+    trusted_builtin_level,
+    trusted_persistent_world_config,
+    unique_body_name,
+)
+from core.engine import GameSession, TurnOrchestrator
+from core.persistence.world_store import WorldStore, get_world_store
+
+# (world_id, room_id) -> room session id
+_ROOM_SIDS: Dict[Tuple[str, str], str] = {}
+# room session id -> live entry
+_ROOM_ENTRIES: Dict[str, Dict[str, Any]] = {}
+# room session id -> player session ids currently in the room
+_OCCUPANTS: Dict[str, List[str]] = {}
+# player session id -> persistent identity
+_PLAYERS: Dict[str, Dict[str, Any]] = {}
+
+
+def reset_runtime() -> None:
+    _ROOM_SIDS.clear()
+    _ROOM_ENTRIES.clear()
+    _OCCUPANTS.clear()
+    _PLAYERS.clear()
+
+
+def player_meta(session_id: str) -> Optional[Dict[str, Any]]:
+    return _PLAYERS.get(session_id)
+
+
+def is_persistent_session(entry: Optional[Dict[str, Any]]) -> bool:
+    return bool(entry and entry.get("persistent"))
+
+
+def room_entry_for(session_id: str) -> Optional[Dict[str, Any]]:
+    meta = _PLAYERS.get(session_id)
+    if not meta:
+        return None
+    return _ROOM_ENTRIES.get(meta.get("room_session_id") or "")
+
+
+def occupants(room_sid: str) -> List[str]:
+    return list(_OCCUPANTS.get(room_sid) or [])
+
+
+def _store(store: Optional[WorldStore] = None) -> WorldStore:
+    return store or get_world_store()
+
+
+def _history(room_sid: str) -> List[Any]:
+    entry = _ROOM_ENTRIES.get(room_sid) or {}
+    return list(entry.get("room_history") or [])
+
+
+def checkpoint_room(world_id: str, room_id: str, *, empty: bool = False, store: Optional[WorldStore] = None) -> None:
+    db = _store(store)
+    sid = _ROOM_SIDS.get((world_id, room_id))
+    entry = _ROOM_ENTRIES.get(sid or "")
+    if not entry:
+        return
+    session: GameSession = entry["session"]
+    history = _history(sid)
+    last_empty = time.time() if empty else None
+    db.save_room(world_id, room_id, snapshot_room(session, history), history, last_empty_at=last_empty)
+    if not empty:
+        db.clear_room_empty(world_id, room_id)
+
+
+def save_player_from_room(
+    session_id: str,
+    entry: Dict[str, Any],
+    *,
+    store: Optional[WorldStore] = None,
+) -> None:
+    meta = entry.get("persistent") or _PLAYERS.get(session_id)
+    if not meta:
+        return
+    session: GameSession = entry["session"]
+    member = (mp.ensure_members(entry) or [{}])[0]
+    extracted = extract_player_from_room(
+        session,
+        body=member.get("body") or "",
+        inventory=member.get("inventory") or "",
+        display_name=member.get("name") or meta.get("display_name") or "Player",
+    )
+    record = player_record(
+        player_token=meta["player_token"],
+        resume_code=meta["resume_code"],
+        world_id=meta["world_id"],
+        display_name=member.get("name") or meta.get("display_name") or "",
+        language=meta.get("language") or "English",
+        current_room=meta.get("room_id") or session.current_level_name or "",
+        extracted=extracted,
+        hotkeys=list(hk.slots_for(member, entry)),
+    )
+    _store(store).save_player(record)
+    meta.update({
+        "display_name": record["display_name"],
+        "language": record["language"],
+        "room_id": record["current_room"],
+    })
+
+
+def _load_trusted_room(session: GameSession, repo: Any, room_id: str) -> bool:
+    level = trusted_builtin_level(repo, room_id)
+    if not level:
+        return False
+    session.current_level_name = GameSession.normalize_level_stem(room_id)
+    session.current_objects = copy.deepcopy(level.get("Objects") or {})
+    session.current_grid = copy.deepcopy(level.get("Grid") or [])
+    session._initial_behaviors = copy.deepcopy(level.get("Behaviors") or {})
+    session.current_behaviors = copy.deepcopy(session._initial_behaviors)
+    session.current_states = session._extract_states_from_objects(session.current_objects)
+    session._set_prompt_program(level)
+    session._level_initial_message = str(level.get("InitialMessage") or "")
+    session._level_player_instructions = str(level.get("PlayerInstructions") or "")
+    session._level_entrypoint = bool(level.get("Entrypoint", False))
+    session._registered_levels[session.current_level_name] = {
+        k: copy.deepcopy(v) for k, v in level.items() if k != "PersistentWorld"
+    }
+    session.hold_shared_transition = True
+    session.persistent_shared_room = True
+    return True
+
+
+def ensure_room(
+    *,
+    world_id: str,
+    room_id: str,
+    repo: Any,
+    make_entry: Callable[[str], Dict[str, Any]],
+    store: Optional[WorldStore] = None,
+    now: Optional[float] = None,
+) -> Dict[str, Any]:
+    """Return the live room entry, hydrating or resetting from the trusted template as needed."""
+    db = _store(store)
+    db.ensure_world(world_id, {"world": world_id})
+    key = (world_id, room_id)
+    sid = _ROOM_SIDS.get(key)
+    live = _ROOM_ENTRIES.get(sid or "")
+    occupied = bool(sid and _OCCUPANTS.get(sid))
+    cfg = trusted_persistent_world_config(repo, room_id)
+    saved = db.get_room(world_id, room_id)
+    reset = should_reset_room(saved, cfg, now=now, occupied=occupied)
+
+    if live is not None and not reset:
+        live["session"].hold_shared_transition = True
+        live["session"].persistent_shared_room = True
+        return live
+
+    if live is not None and reset:
+        _ROOM_ENTRIES.pop(sid, None)
+        _OCCUPANTS.pop(sid, None)
+        db.delete_room(world_id, room_id)
+        saved = None
+
+    room_sid = room_session_id(world_id, room_id)
+    entry = make_entry(room_sid)
+    session: GameSession = entry["session"]
+    if saved and not reset and isinstance(saved.get("level"), dict) and saved["level"].get("Objects"):
+        apply_room_snapshot(session, room_id, saved["level"])
+        entry["room_history"] = list(saved.get("history") or [])
+        trusted = trusted_builtin_level(repo, room_id) or {}
+        session._registered_levels[room_id] = {k: copy.deepcopy(v) for k, v in trusted.items() if k != "PersistentWorld"}
+    else:
+        if not _load_trusted_room(session, repo, room_id):
+            session.load_level(room_id, trigger="persistent")
+        session.hold_shared_transition = True
+        session.persistent_shared_room = True
+        entry["room_history"] = []
+        # Drop the template player body; joiners spawn their own saved or starter bodies.
+        tmpl = trusted_builtin_level(repo, room_id) or {}
+        from core.domain.players import level_body_key
+
+        starter = level_body_key(tmpl.get("Objects") or {})
+        if starter:
+            remove_player_from_room(session, starter, "Inventory")
+    entry["persistent_room"] = {"world_id": world_id, "room_id": room_id}
+    entry["shared"] = True
+    _ROOM_SIDS[key] = room_sid
+    _ROOM_ENTRIES[room_sid] = entry
+    _OCCUPANTS.setdefault(room_sid, [])
+    db.clear_room_empty(world_id, room_id)
+    checkpoint_room(world_id, room_id, empty=False, store=db)
+    return entry
+
+
+def bind_player_session(player_entry: Dict[str, Any], room_entry: Dict[str, Any], meta: Dict[str, Any]) -> None:
+    player_entry["session"] = room_entry["session"]
+    player_entry["orchestrator"] = room_entry["orchestrator"]
+    player_entry["persistent"] = meta
+    player_entry["shared"] = True
+    player_entry["turn"] = room_entry.get("turn", 1)
+    player_entry["last_narrative"] = room_entry.get("last_narrative", "")
+    player_entry["chain_pending"] = room_entry.get("chain_pending", "")
+    player_entry["chain_tick"] = room_entry.get("chain_tick", 0)
+
+
+def resolve_identity(
+    *,
+    player_token: str = "",
+    resume_code: str = "",
+    language: str = "",
+    display_name: str = "",
+    world_id: str,
+    store: Optional[WorldStore] = None,
+) -> Dict[str, Any]:
+    db = _store(store)
+    saved = None
+    code = (resume_code or "").strip().upper()
+    token = (player_token or "").strip()
+    if code:
+        saved = db.get_player_by_resume_code(code)
+    if saved is None and token:
+        saved = db.get_player(token)
+    if saved and saved.get("world_id") == world_id:
+        if language:
+            saved["language"] = normalize_language(language)
+        if display_name:
+            saved["display_name"] = mp.clean_name(display_name, saved.get("display_name") or "Player")
+        saved["last_seen"] = time.time()
+        db.save_player(saved)
+        return saved
+    token = token or new_player_token()
+    record = {
+        "player_token": token,
+        "resume_code": new_resume_code(world_id, db),
+        "world_id": world_id,
+        "display_name": mp.clean_name(display_name, "Player"),
+        "language": normalize_language(language),
+        "current_room": "",
+        "body_state": "",
+        "sprite_description": "",
+        "inventory": [],
+        "hotkeys": [],
+        "hotkey_class": "",
+        "last_seen": time.time(),
+    }
+    db.save_player(record)
+    return record
+
+
+def join_room(
+    *,
+    player_session_id: str,
+    player_entry: Dict[str, Any],
+    world_id: str,
+    room_id: str,
+    identity: Dict[str, Any],
+    repo: Any,
+    make_entry: Callable[[str], Dict[str, Any]],
+    store: Optional[WorldStore] = None,
+) -> Dict[str, Any]:
+    room = ensure_room(
+        world_id=world_id, room_id=room_id, repo=repo, make_entry=make_entry, store=store
+    )
+    room_sid = room_session_id(world_id, room_id)
+    occupants_now = _OCCUPANTS.setdefault(room_sid, [])
+    if player_session_id not in occupants_now and len(occupants_now) >= MAX_ROOM_PLAYERS:
+        raise RuntimeError("This room is full.")
+
+    session: GameSession = room["session"]
+    members = mp.ensure_members(player_entry)
+    host = members[0]
+    display_name = identity.get("display_name") or host.get("name") or "Player"
+    host["name"] = display_name
+    body, inventory = unique_body_name(session, display_name, members)
+    # First body in an empty room may keep a readable starter name.
+    if not occupants_now and "Player_1" not in (session.current_objects or {}):
+        body, inventory = "Player_1", "Inventory"
+        host["body"] = body
+        host["inventory"] = inventory
+    else:
+        host["body"] = body
+        host["inventory"] = inventory
+
+    spawn_player_in_room(
+        session,
+        display_name=display_name,
+        body=host["body"],
+        inventory=host["inventory"],
+        body_state=identity.get("body_state") or "",
+        sprite_description=identity.get("sprite_description") or "",
+        inventory_state=identity.get("inventory"),
+        template=trusted_builtin_level(repo, room_id),
+    )
+    if identity.get("hotkeys"):
+        host["hotkeys"] = list(identity["hotkeys"])
+
+    meta = {
+        "player_token": identity["player_token"],
+        "resume_code": identity["resume_code"],
+        "world_id": world_id,
+        "room_id": room_id,
+        "room_session_id": room_sid,
+        "language": normalize_language(identity.get("language")),
+        "display_name": display_name,
+    }
+    bind_player_session(player_entry, room, meta)
+    _PLAYERS[player_session_id] = meta
+    if player_session_id not in occupants_now:
+        occupants_now.append(player_session_id)
+    save_player_from_room(player_session_id, player_entry, store=store)
+    checkpoint_room(world_id, room_id, empty=False, store=store)
+    return room
+
+
+def leave_room(
+    player_session_id: str,
+    player_entry: Dict[str, Any],
+    *,
+    store: Optional[WorldStore] = None,
+    hibernate: bool = True,
+) -> None:
+    meta = player_entry.get("persistent") or _PLAYERS.get(player_session_id)
+    if not meta:
+        return
+    save_player_from_room(player_session_id, player_entry, store=store)
+    session: GameSession = player_entry["session"]
+    member = mp.ensure_members(player_entry)[0]
+    remove_player_from_room(session, member.get("body") or "", member.get("inventory") or "")
+    room_sid = meta.get("room_session_id") or ""
+    occ = _OCCUPANTS.get(room_sid) or []
+    if player_session_id in occ:
+        occ.remove(player_session_id)
+    world_id, room_id = meta["world_id"], meta["room_id"]
+    empty = not occ
+    checkpoint_room(world_id, room_id, empty=empty, store=store)
+    if empty and hibernate:
+        _ROOM_ENTRIES.pop(room_sid, None)
+        _ROOM_SIDS.pop((world_id, room_id), None)
+        _OCCUPANTS.pop(room_sid, None)
+    _PLAYERS.pop(player_session_id, None)
+    player_entry.pop("persistent", None)
+
+
+def move_player(
+    *,
+    player_session_id: str,
+    player_entry: Dict[str, Any],
+    dest_room: str,
+    repo: Any,
+    make_entry: Callable[[str], Dict[str, Any]],
+    store: Optional[WorldStore] = None,
+) -> str:
+    """Move only this player to dest_room. Other occupants stay in the old room."""
+    meta = player_entry.get("persistent") or _PLAYERS.get(player_session_id)
+    if not meta:
+        return dest_room
+    world_id = meta["world_id"]
+    dest = GameSession.normalize_level_stem(dest_room)
+    dest_cfg = trusted_persistent_world_config(repo, dest)
+    if not dest_cfg or dest_cfg.get("world") != world_id:
+        dest = resolve_resume_room("", world_id, lambda n: trusted_builtin_level(repo, n), fallback=ENTRY_FALLBACK_ROOM)
+
+    save_player_from_room(player_session_id, player_entry, store=store)
+    identity = _store(store).get_player(meta["player_token"]) or {}
+    leave_room(player_session_id, player_entry, store=store, hibernate=True)
+    # leave_room clears persistent meta; restore identity for the destination join.
+    player_entry["members"] = player_entry.get("members") or mp.ensure_members(player_entry)
+    join_room(
+        player_session_id=player_session_id,
+        player_entry=player_entry,
+        world_id=world_id,
+        room_id=dest,
+        identity=identity,
+        repo=repo,
+        make_entry=make_entry,
+        store=store,
+    )
+    return dest
+
+
+def after_tick(
+    player_session_id: str,
+    player_entry: Dict[str, Any],
+    *,
+    command: str,
+    player_view: str,
+    repo: Any,
+    make_entry: Callable[[str], Dict[str, Any]],
+    store: Optional[WorldStore] = None,
+) -> Optional[str]:
+    """Checkpoint the room and move this player if the tick set NewLevel. Returns dest or None."""
+    meta = player_entry.get("persistent") or _PLAYERS.get(player_session_id)
+    if not meta:
+        return None
+    room_sid = meta["room_session_id"]
+    room = _ROOM_ENTRIES.get(room_sid)
+    if room is not None:
+        room["room_history"] = append_history(room.get("room_history"), command, player_view)
+        room["turn"] = int(room.get("turn", 0)) + 1
+        room["last_narrative"] = player_view
+    session: GameSession = player_entry["session"]
+    pending = dict(getattr(session, "pending_shared_transition", None) or {})
+    session.pending_shared_transition = {}
+    save_player_from_room(player_session_id, player_entry, store=store)
+    checkpoint_room(meta["world_id"], meta["room_id"], empty=False, store=store)
+    dest = str(pending.get("new_level") or "").strip()
+    if dest:
+        return move_player(
+            player_session_id=player_session_id,
+            player_entry=player_entry,
+            dest_room=dest,
+            repo=repo,
+            make_entry=make_entry,
+            store=store,
+        )
+    return None
+
+
+def starting_room_for(identity: Dict[str, Any], requested: str, repo: Any, world_id: str) -> str:
+    saved = identity.get("current_room") or ""
+    if saved:
+        return resolve_resume_room(
+            saved, world_id, lambda n: trusted_builtin_level(repo, n), fallback=requested or ENTRY_FALLBACK_ROOM
+        )
+    requested_cfg = trusted_persistent_world_config(repo, requested)
+    if requested_cfg and requested_cfg.get("world") == world_id:
+        return GameSession.normalize_level_stem(requested)
+    return ENTRY_FALLBACK_ROOM

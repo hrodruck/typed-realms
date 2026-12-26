@@ -23,6 +23,23 @@ def _level_call_log_to_tmp(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
     monkeypatch.setenv("LEVEL_CALL_LOG_FILE", str(tmp_path / "level_assistant_calls.jsonl"))
 
 
+@pytest.fixture(autouse=True)
+def _persistent_world_db_to_tmp(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
+    """Keep shared-world SQLite files out of the developer's data directory."""
+    from core.api.persistent_runtime import reset_runtime
+    from core.persistence.world_store import get_world_store, reset_world_store
+
+    db_path = tmp_path / "persistent_worlds.db"
+    monkeypatch.setenv("PERSISTENT_WORLD_DB_PATH", str(db_path))
+    monkeypatch.setenv("TRANSLATION_MOCK", "1")
+    reset_world_store()
+    reset_runtime()
+    get_world_store(db_path)
+    yield
+    reset_runtime()
+    reset_world_store()
+
+
 @pytest.fixture(scope="session")
 def level_repo() -> LevelRepository:
     """Real v2 level repository (shared across tests for speed)."""

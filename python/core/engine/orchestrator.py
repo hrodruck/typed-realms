@@ -673,18 +673,34 @@ class TurnOrchestrator:
             #   save the leaving room, then switch to target (rely on load_level for first-visit entry or saved state for returns),
             #   apply carried persist data.
             # - We still do not use the processed post-state as the live world for the *target* room.
-            previous_level_id = self.session.current_level_name or None
-            revisit = self._handle_level_transition(processed)
-            dest = self.session.normalize_level_stem(processed["new_level"])
-            if self.session.current_level_name == dest:
-                arrival = await self._arrive(processed, revisit, result["player_view"],
-                                             use_mock=use_mock, on_narration=on_narration,
-                                             previous_level_id=previous_level_id)
-                result["player_view"] = arrival.pop("player_view")
-                for flag in ("has_ended", "has_won", "has_lost"):
-                    if arrival.pop(flag, False):
-                        result[flag] = True
-                result["arrival"] = arrival
+            # Shared persistent rooms keep this loop on the leaving room; the API moves only that player.
+            if getattr(self.session, "hold_shared_transition", False):
+                persist_keys = processed.get("persistency_keys", [])
+                self.session.current_objects = processed.get("current_objects", self.session.current_objects)
+                self.session.current_grid = processed.get("current_grid", self.session.current_grid)
+                self.session.current_states = processed.get("current_states", self.session.current_states)
+                self.session.save_current_room_state()
+                self.session.extract_persistent_data(persist_keys)
+                self.session.pending_shared_transition = {
+                    "new_level": processed["new_level"],
+                    "persistency_keys": persist_keys,
+                    "message_to_new_level": processed.get("message_to_new_level", ""),
+                    "persistent_player_data": copy.deepcopy(self.session.persistent_player_data),
+                    "persistent_player_behaviors": copy.deepcopy(self.session.persistent_player_behaviors),
+                }
+            else:
+                previous_level_id = self.session.current_level_name or None
+                revisit = self._handle_level_transition(processed)
+                dest = self.session.normalize_level_stem(processed["new_level"])
+                if self.session.current_level_name == dest:
+                    arrival = await self._arrive(processed, revisit, result["player_view"],
+                                                 use_mock=use_mock, on_narration=on_narration,
+                                                 previous_level_id=previous_level_id)
+                    result["player_view"] = arrival.pop("player_view")
+                    for flag in ("has_ended", "has_won", "has_lost"):
+                        if arrival.pop(flag, False):
+                            result[flag] = True
+                    result["arrival"] = arrival
         else:
             # Normal turn: apply the simulator's object/grid/state updates
             self.session.current_objects = processed["current_objects"]

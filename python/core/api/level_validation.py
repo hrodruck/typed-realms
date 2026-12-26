@@ -111,3 +111,18 @@ def validate_level_structure(
         )
     except SceneLLMConfigError as e:
         raise LevelStructureError(str(e)) from e
+
+    raw_world = getattr(body, "PersistentWorld", None)
+    if raw_world is not None:
+        if not isinstance(raw_world, dict):
+            raise LevelStructureError("PersistentWorld must be an object.")
+        world = str(raw_world.get("world") or "").strip()
+        if not world:
+            raise LevelStructureError("PersistentWorld.world is required.")
+        if "reset_after_empty_seconds" in raw_world and raw_world.get("reset_after_empty_seconds") is not None:
+            try:
+                seconds = int(raw_world["reset_after_empty_seconds"])
+            except (TypeError, ValueError) as e:
+                raise LevelStructureError("PersistentWorld.reset_after_empty_seconds must be an integer.") from e
+            if seconds < 0:
+                raise LevelStructureError("PersistentWorld.reset_after_empty_seconds must be >= 0.")

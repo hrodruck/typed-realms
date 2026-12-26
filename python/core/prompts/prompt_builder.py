@@ -202,6 +202,8 @@ def build_turn_prompt_v2(
 
     prompt = f"""You are a fast, strict roguelike state updater. Respond **ONLY** inside <response> ... </response> using the exact headers below.
 
+The player may type commands in any language. Accept those commands. Keep every JSON key, object id, state string (including RigidBody, ControlledBy, and Class: names), Behavior text, PersistencyKeys, and sprite_description in English. sprite_description is used for sprite generation and caching, so it stays English even when Player View is later shown in another language. Magic chant domain words count in any language.
+
 {chain_intro}<response>
 {reasoning_block}### Player View
 [Be concise: keep each response to two or three short sentences, describing only what is noteworthy; a routine action such as walking is barely more than "You move." When the player looks, examines, searches, or asks, describe fully, but still briefly. Do not recap what they already know. Mention a sense only when it carries game information (a sound behind a door, a smell of gas). No mood padding. Avoid revealing information the in-game character would not know, such as a hidden item or creature. Every time the character gets wounded, mention their new HP value. If they acquired or lost items, state it clearly at the end of the section. Example: "You now have: pebble, tinderbox" or "You no longer have: shield"]

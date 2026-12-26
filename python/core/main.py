@@ -72,6 +72,10 @@ from .api.level_validation import LevelStructureError, validate_level_structure
 from .api.level_sync import level_record, register_library_levels
 from .api import multiplayer as mp
 from .api import hotkeys as hk
+from .api import persistent_runtime as pw
+from .api.language import normalize_language, translate_render_fields
+from .api.persistent_world import trusted_persistent_world_config
+from .persistence.world_store import get_world_store
 from .engine.session import ROOM_GAP_NOTE_SEC, is_room_gap_note, room_gap_note
 from .api.live_edit import compute_live_patch, designer_note as live_designer_note, remember_base as remember_live_base
 from .api.patch_notes import load_patch_notes
@@ -86,7 +90,7 @@ from .logging.trajectory import (
     warm_provenance_cache,
 )
 from .api.session_store import SessionStore, restore_into as _session_store_restore
-from .api.models import PlayFromStartRequest, PlayFromStartResponse
+from .api.models import PlayFromStartRequest, PlayFromStartResponse, SessionStartRequest, LanguageUpdateRequest
 from core.levels.dungeon import (
     DUNGEON_MAX_LEVELS,
     check_dungeon_change,
@@ -760,8 +764,130 @@ async def create_session(
         for k in PLAYTEST_TAG_KEYS
     }
     host = mp.ensure_members(entry)[0]
+    if body is not None:
+        if body.language:
+            entry["language"] = normalize_language(body.language)
+        if body.player_token:
+            entry["player_token"] = str(body.player_token).strip()
+        if body.resume_code:
+            entry["resume_code"] = str(body.resume_code).strip().upper()
+        if body.display_name:
+            host["name"] = mp.clean_name(body.display_name, host.get("name", mp.HOST_DEFAULT_NAME))
     await _persist_session(sid)
-    return SessionCreateResponse(session_id=sid, member_id=host["member_id"])
+    return SessionCreateResponse(
+        session_id=sid,
+        member_id=host["member_id"],
+        player_token=str(entry.get("player_token") or ""),
+        resume_code=str(entry.get("resume_code") or ""),
+        language=str(entry.get("language") or "English"),
+    )
+
+
+def _make_persistent_room_entry(room_sid: str) -> Dict[str, Any]:
+    """A live shared-room loop. Kept out of the per-player session store."""
+    repo = _get_repo()
+    session = GameSession(repo)
+    llm = _create_llm_client()
+    orchestrator = TurnOrchestrator(session, llm_client=llm, session_id=room_sid)
+    return {
+        "session": session,
+        "orchestrator": orchestrator,
+        "turn": 0,
+        "last_activity": time.time(),
+        "world_version": 0,
+        "edit_version": 0,
+        "chain_pending": "",
+        "chain_tick": 0,
+        "room_history": [],
+    }
+
+
+async def _apply_player_language(state: RenderState, entry: Dict[str, Any]) -> RenderState:
+    meta = entry.get("persistent") or {}
+    language = normalize_language(meta.get("language") or entry.get("language") or "English")
+    state.language = language
+    state.player_token = str(meta.get("player_token") or entry.get("player_token") or "")
+    state.resume_code = str(meta.get("resume_code") or entry.get("resume_code") or "")
+    state.persistent_world = str(meta.get("world_id") or "")
+    from core.api.language import is_english, sprite_view_source
+
+    if is_english(language):
+        state.sprite_view = sprite_view_source(state.objects or {})
+        return state
+    localized = await translate_render_fields(
+        narrative=state.narrative or "",
+        player_instructions=state.player_instructions or "",
+        objects=state.objects or {},
+        language=language,
+        level_name=str(state.level_name or ""),
+        store=get_world_store(),
+    )
+    state.narrative = localized["narrative"]
+    state.player_instructions = localized["player_instructions"]
+    state.sprite_view = localized["sprite_view"]
+    return state
+
+
+async def _start_persistent_world(
+    session_id: str,
+    entry: Dict[str, Any],
+    *,
+    chosen_level: str,
+    identity_src: Dict[str, Any],
+    use_mock: bool,
+) -> RenderState:
+    repo = _get_repo()
+    cfg = trusted_persistent_world_config(repo, chosen_level)
+    if not cfg:
+        raise HTTPException(status_code=400, detail="That scene is not a persistent world.")
+    world_id = cfg["world"]
+    identity = pw.resolve_identity(
+        player_token=str(identity_src.get("player_token") or entry.get("player_token") or ""),
+        resume_code=str(identity_src.get("resume_code") or entry.get("resume_code") or ""),
+        language=str(identity_src.get("language") or entry.get("language") or "English"),
+        display_name=str(identity_src.get("display_name") or identity_src.get("name") or ""),
+        world_id=world_id,
+    )
+    room_id = pw.starting_room_for(identity, chosen_level, repo, world_id)
+    if entry.get("persistent"):
+        pw.leave_room(session_id, entry)
+    try:
+        room = pw.join_room(
+            player_session_id=session_id,
+            player_entry=entry,
+            world_id=world_id,
+            room_id=room_id,
+            identity=identity,
+            repo=repo,
+            make_entry=_make_persistent_room_entry,
+        )
+    except RuntimeError as e:
+        raise HTTPException(status_code=409, detail=str(e)) from e
+    orchestrator: TurnOrchestrator = room["orchestrator"]
+    orchestrator.session.hold_shared_transition = True
+    orchestrator.session.persistent_shared_room = True
+    if int(room.get("turn", 0) or 0) <= 0:
+        intro = orchestrator.session._level_initial_message or ""
+        room["turn"] = 1
+        room["last_narrative"] = intro
+        entry["last_narrative"] = intro
+        pw.checkpoint_room(world_id, room_id)
+    entry["turn"] = int(room.get("turn", 1) or 1)
+    entry["language"] = identity.get("language") or "English"
+    entry["player_token"] = identity["player_token"]
+    entry["resume_code"] = identity["resume_code"]
+    session_data = orchestrator.session.get_render_data()
+    narrative = entry.get("last_narrative") or room.get("last_narrative") or orchestrator.session._level_initial_message or ""
+    state = build_render_state(
+        session_id=session_id,
+        turn_number=entry["turn"],
+        session_data=session_data,
+        narrative=narrative,
+    )
+    state.live_clock = realm_live_clock(orchestrator.session.current_level_template()) or True
+    member = mp.ensure_members(entry)[0]
+    stamped = _stamp_versions(state, entry, member)
+    return await _apply_player_language(stamped, entry)
 
 
 @app.post("/sessions/{session_id}/start", response_model=RenderState)
@@ -770,6 +896,10 @@ async def start_session(
     use_mock: bool = False,
     starting_level: str | None = None,
     name: str | None = None,
+    player_token: str | None = None,
+    resume_code: str | None = None,
+    language: str | None = None,
+    body: SessionStartRequest | None = Body(default=None),
     x_game_token: str | None = None,
     x_game_token_header: str | None = Header(default=None, alias="X-Game-Token"),
     x_member_id: str | None = Header(default=None, alias="X-Member-Id"),
@@ -787,6 +917,23 @@ async def start_session(
         raise HTTPException(status_code=403, detail="Only the host can start a new run.")
     if name:
         member["name"] = mp.clean_name(name, member.get("name", mp.HOST_DEFAULT_NAME))
+    identity_src = {
+        "player_token": (body.player_token if body and body.player_token else player_token) or entry.get("player_token"),
+        "resume_code": (body.resume_code if body and body.resume_code else resume_code) or entry.get("resume_code"),
+        "language": (body.language if body and body.language else language) or entry.get("language"),
+        "display_name": (body.display_name if body and body.display_name else None)
+        or (body.name if body and body.name else None)
+        or name
+        or member.get("name"),
+        "name": name,
+    }
+    if identity_src.get("language"):
+        entry["language"] = normalize_language(identity_src["language"])
+    chosen_preview = (starting_level or DEFAULT_STARTING_LEVEL or "01_treasure_dungeon").strip()
+    if trusted_persistent_world_config(_get_repo(), chosen_preview):
+        return await _start_persistent_world(
+            session_id, entry, chosen_level=chosen_preview, identity_src=identity_src, use_mock=use_mock
+        )
     _mp_reset(session_id, entry)
     orchestrator.session.prompt_notes = []
     entry["open_notes"] = []
@@ -874,7 +1021,7 @@ async def start_session(
         entry["window_opened_at"] = time.time()
     log_session_meta(session_id, entry=entry)
     _ws_push(session_id, skip=member["member_id"])
-    return _stamp_versions(state, entry, member)
+    return await _apply_player_language(_stamp_versions(state, entry, member), entry)
 
 
 @app.post("/sessions/{session_id}/close")
@@ -889,6 +1036,8 @@ async def close_session(
     if GAME_CLIENT_TOKEN and provided != GAME_CLIENT_TOKEN:
         raise HTTPException(status_code=401, detail="Invalid client token")
     entry = _find_session(session_id)
+    if entry is not None and entry.get("persistent"):
+        pw.leave_room(session_id, entry)
     if entry is not None and mp.is_multiplayer(entry):
         member = mp.find_member(entry, x_member_id or None)
         if member is None:
@@ -954,6 +1103,22 @@ async def send_command(
             if cached:
                 return RenderState(**cached)
         state = _stamp_versions(await _play_command(session_id, entry, body, use_mock, arrived_at=arrived_at), entry)
+        if entry.get("persistent"):
+            dest = pw.after_tick(
+                session_id,
+                entry,
+                command=body.command,
+                player_view=state.narrative or "",
+                repo=_get_repo(),
+                make_entry=_make_persistent_room_entry,
+            )
+            if dest:
+                state.level_name = dest
+                state.new_level = dest
+                refreshed = await _current_render_state(session_id, entry)
+                refreshed.narrative = state.narrative
+                state = _stamp_versions(refreshed, entry, _member_or_403(entry, x_member_id))
+        state = await _apply_player_language(state, entry)
         if body.request_id:
             entry["last_request_id"] = body.request_id
             entry["last_request_state"] = state.model_dump()
@@ -1184,7 +1349,8 @@ async def _play_tick_inner(
         next_actions = (result.get("next_actions") or "").strip()
         if not next_actions and state.live_clock:
             next_actions = LIVE_CLOCK_WAIT  # the world does not wait for the player
-        if next_actions and tick < realm_max_ticks(level) and not flags["has_ended"]:
+        tick_cap = 10**9 if entry.get("persistent") or getattr(orchestrator.session, "persistent_shared_room", False) else realm_max_ticks(level)
+        if next_actions and tick < tick_cap and not flags["has_ended"]:
             entry["chain_pending"] = next_actions
             entry["chain_tick"] = tick
             state.pending_actions = next_actions
@@ -1701,8 +1867,11 @@ async def get_state(
     entry["last_activity"] = time.time()
     if mp.is_multiplayer(entry):
         return await _mp_member_state(session_id, entry, _member_or_403(entry, x_member_id))
-    _member_or_403(entry, x_member_id)  # a guest who left (or timed out) is no longer a player
-    return _stamp_versions(await _current_render_state(session_id, entry), entry)
+    member = _member_or_403(entry, x_member_id)  # a guest who left (or timed out) is no longer a player
+    return await _apply_player_language(
+        _stamp_versions(await _current_render_state(session_id, entry), entry, member),
+        entry,
+    )
 
 
 async def _current_render_state(session_id: str, entry: Dict[str, Any], adopt: bool = True) -> RenderState:
@@ -2398,6 +2567,14 @@ def _stamp_versions(state: RenderState, entry: Dict[str, Any],
     seat = member if member is not None else (members[0] if len(members) == 1 else None)
     if seat is not None:
         state.hotkeys = list(hk.slots_for(seat, entry))
+    meta = entry.get("persistent") or {}
+    if meta:
+        state.player_token = str(meta.get("player_token") or "")
+        state.resume_code = str(meta.get("resume_code") or "")
+        state.language = str(meta.get("language") or entry.get("language") or "English")
+        state.persistent_world = str(meta.get("world_id") or "")
+    elif entry.get("language"):
+        state.language = str(entry.get("language") or "English")
     if member is not None:
         state.you = {"name": member.get("name", ""), "body": member.get("body", ""),
                      "host": bool(member.get("host")),
@@ -3357,6 +3534,31 @@ async def rename_member(
     _mp_sync_party(entry)
     _ws_push(session_id)
     return {"name": name, "members": mp.public_members(entry)}
+
+
+@app.post("/sessions/{session_id}/language")
+async def set_language(
+    session_id: str,
+    body: LanguageUpdateRequest,
+    x_game_token: str | None = None,
+    x_game_token_header: str | None = Header(default=None, alias="X-Game-Token"),
+    x_member_id: str | None = Header(default=None, alias="X-Member-Id"),
+) -> dict:
+    """Update this player's language mid-session. Canonical room state stays English."""
+    provided = x_game_token or x_game_token_header
+    if GAME_CLIENT_TOKEN and provided != GAME_CLIENT_TOKEN:
+        raise HTTPException(status_code=401, detail="Invalid client token")
+    entry = _find_session(session_id)
+    if entry is None:
+        raise HTTPException(status_code=404, detail="Unknown session_id")
+    _member_or_403(entry, x_member_id)
+    language = normalize_language(body.language)
+    entry["language"] = language
+    meta = entry.get("persistent")
+    if isinstance(meta, dict):
+        meta["language"] = language
+        pw.save_player_from_room(session_id, entry)
+    return {"language": language}
 
 
 def _mp_rename_note(entry: Dict[str, Any], member: Dict[str, Any], old: str, name: str) -> None:

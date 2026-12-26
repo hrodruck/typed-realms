@@ -89,6 +89,10 @@ class GameSession:
         # section ("" with one player), and one-shot notes such as a player joining.
         self.multiplayer_section: str = ""
         self.prompt_notes: List[str] = []
+        # Shared persistent rooms: keep this session on the current room when a player leaves.
+        self.hold_shared_transition: bool = False
+        self.persistent_shared_room: bool = False
+        self.pending_shared_transition: Dict[str, Any] = {}
 
     # ------------------------------------------------------------------
     # Level Loading & Reset
@@ -122,6 +126,8 @@ class GameSession:
         ):
             if key in data:
                 template[key] = copy.deepcopy(data[key])
+        # PersistentWorld is never taken from a client overlay; trusted disk levels supply it.
+        template.pop("PersistentWorld", None)
         return template
 
     def register_level(self, level_name: str, data: Dict[str, Any], *, trigger: str = "register") -> bool:
@@ -129,7 +135,10 @@ class GameSession:
         normalized = self.normalize_level_stem(level_name)
         if not normalized:
             return False
-        template = self._template_from_level_payload(data)
+        payload = copy.deepcopy(data) if isinstance(data, dict) else {}
+        payload.pop("PersistentWorld", None)
+        payload.pop("persistent_world", None)
+        template = self._template_from_level_payload(payload)
         if not template:
             return False
         self._registered_levels[normalized] = template
@@ -204,6 +213,13 @@ class GameSession:
         ):  # per-realm keys
             if key in template:
                 snapshot[key] = template[key]
+        trusted = None
+        try:
+            trusted = self.level_repo.get_level(self.current_level_name or "")
+        except Exception:
+            trusted = None
+        if isinstance(trusted, dict) and isinstance(trusted.get("PersistentWorld"), dict):
+            snapshot["PersistentWorld"] = copy.deepcopy(trusted["PersistentWorld"])
         return snapshot
 
     def _extract_states_from_objects(self, objects: Dict[str, Any]) -> Dict[str, Any]:
@@ -525,6 +541,10 @@ class GameSession:
         The caller (apply endpoint) is responsible for full validation + moderation.
         Here we still apply basic sanitization and hard limits as defense-in-depth.
         """
+        if isinstance(data, dict):
+            data = copy.deepcopy(data)
+            data.pop("PersistentWorld", None)
+            data.pop("persistent_world", None)
         grid = data.get("Grid", data.get("grid"))
         objects = data.get("Objects", data.get("objects"))
         behaviors = data.get("Behaviors", data.get("behaviors"))

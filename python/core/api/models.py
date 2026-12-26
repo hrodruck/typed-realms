@@ -37,6 +37,23 @@ class SessionCreateRequest(BaseModel):
     cohort: Optional[str] = None
     consent: Optional[bool] = None
     brief: Optional[str] = None
+    player_token: Optional[str] = None
+    resume_code: Optional[str] = None
+    language: Optional[str] = None
+    display_name: Optional[str] = None
+
+
+class SessionStartRequest(BaseModel):
+    """Optional identity sent when starting or resuming a run."""
+    player_token: Optional[str] = None
+    resume_code: Optional[str] = None
+    language: Optional[str] = None
+    display_name: Optional[str] = None
+    name: Optional[str] = None
+
+
+class LanguageUpdateRequest(BaseModel):
+    language: str = Field(default="English", max_length=64)
 
 
 class SessionCreateResponse(BaseModel):
@@ -45,6 +62,9 @@ class SessionCreateResponse(BaseModel):
     message: str = "Session created. Call /start next."
     # The host's member id (send it as X-Member-Id); see core.api.multiplayer.
     member_id: str = ""
+    player_token: str = ""
+    resume_code: str = ""
+    language: str = "English"
 
 
 class RenderState(BaseModel):
@@ -124,6 +144,12 @@ class RenderState(BaseModel):
     # Playing together: this player's own line of the model's Next Actions (the command box hint).
     suggestion: str = ""
     render_state_version: str = "0.9-phase3"
+    # Player-facing language and identity (canonical objects stay English).
+    language: str = "English"
+    player_token: str = ""
+    resume_code: str = ""
+    sprite_view: Dict[str, Any] = Field(default_factory=dict)
+    persistent_world: str = ""
 
 
 class BehaviorsResponse(BaseModel):
@@ -176,6 +202,8 @@ class LevelSnapshotResponse(BaseModel):
     TickArrival: Optional[Dict[str, Any]] = None
     # Per-scene speculation override. Omit or null to use TICK_SPECULATE.
     TickSpeculate: Optional[Any] = None
+    # Shared persistent world opt-in (see core.api.persistent_world).
+    PersistentWorld: Optional[Dict[str, Any]] = None
     # Live edit: send base_id back with level/apply mode "live" (see core.api.live_edit).
     base_id: Optional[str] = None
     edit_version: Optional[int] = None
@@ -214,6 +242,7 @@ class LevelApplyRequest(BaseModel):
     TickArrival: Optional[Dict[str, Any]] = None
     # Per-scene speculation override. Omit or null to use TICK_SPECULATE.
     TickSpeculate: Optional[Any] = None
+    PersistentWorld: Optional[Dict[str, Any]] = None
     # "live": merge the edit into the running room (needs base_id from level-snapshot).
     # "replace": the old behavior, the edited level replaces the room.
     mode: Literal["replace", "live"] = "replace"
