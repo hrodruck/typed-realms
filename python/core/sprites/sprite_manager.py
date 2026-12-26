@@ -795,9 +795,9 @@ class SpriteManager:
         style_clause = f" Scene style: {style}." if style else ""
         if fill_cell:
             prompt = (
-                "Generate a single uniform, continuous flat overhead surface filling the entire square frame from edge to edge, "
+                "Generate a top-down 2D game terrain tile of the concept filling the entire square frame from edge to edge, "
                 "with no border, no padding, no visible sides, and no perspective. "
-                "Keep the surface clean, even, and minimal with very few details and matching edges so adjacent squares blend smoothly. "
+                "Depict the concept's described material and color faithfully with clear, recognizable surface texture, kept simple and cohesive with matching edges so adjacent tiles blend smoothly without busy clutter. "
                 "Crisp fantasy illustration style, sharp lines. "
                 "Straightforward depiction of the concept. "
                 "Mild, family-friendly depiction. "
