@@ -5,6 +5,7 @@
 			"version": "0.5.6",
 			"date": "2026-12-26",
 			"items": [
+				"Oakhaven forest fights are fairer: Finn and the gaunt wolf hit lightly and break off when their leader is badly hurt, bandits leave a richer toll cache, the ruins cache is smaller and opens only by the peaceful rite, declaring you are heading back to town always returns you to the outskirts, checks now use Easy 5-8, Moderate 9-12, Hard 13-16, and Extreme 17-19, and the tavern meal, inn bed, and shrine blessing restore health.",
 				"Checks, damage, and healing now share one ruleset: Easy 5+, Moderate 10+, Hard 15+, Extreme 18+; hits use Light, Medium, Heavy, or Devastating damage; modest healing can be used in combat.",
 				"Fill-cell floors, walls, and grass now generate as full-bleed seamless tiles, Oakhaven NPCs show their sex in their sprites, and the ruins stone cache draws in front of the waystone altar.",
 				"Oakhaven scenes no longer precompute the next tick during the reaction window, the starter worn dagger counts as a light attack, and outskirts grass now fills the whole tile.",
