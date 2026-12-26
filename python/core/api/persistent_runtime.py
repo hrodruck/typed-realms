@@ -15,6 +15,7 @@ from core.api.persistent_world import (
     append_history,
     apply_room_snapshot,
     body_tile,
+    entrypoint_inventory_state,
     extract_player_from_room,
     new_player_token,
     new_resume_code,
@@ -446,7 +447,7 @@ def resolve_identity(
         "current_room": "",
         "body_state": "",
         "sprite_description": "",
-        "inventory": [],
+        "inventory": None,
         "hotkeys": [],
         "hotkey_class": "",
         "last_seen": time.time(),
@@ -500,6 +501,7 @@ def join_room(
         sprite_description=identity.get("sprite_description") or "",
         inventory_state=identity.get("inventory"),
         template=trusted_builtin_level(repo, room_id),
+        starter_inventory=entrypoint_inventory_state(repo, world_id),
     )
     if identity.get("hotkeys"):
         host["hotkeys"] = list(identity["hotkeys"])
@@ -619,7 +621,8 @@ def after_tick(
     bump_world_version()
     dest = str(pending.get("new_level") or "").strip()
     if dest:
-        return move_player(
+        previous = str(meta.get("room_id") or session.current_level_name or "")
+        moved = move_player(
             player_session_id=player_session_id,
             player_entry=player_entry,
             dest_room=dest,
@@ -627,6 +630,13 @@ def after_tick(
             make_entry=make_entry,
             store=store,
         )
+        player_entry["pending_arrival"] = {
+            "previous_level_id": previous,
+            "persistency_keys": list(pending.get("persistency_keys") or []),
+            "message_to_new_level": str(pending.get("message_to_new_level") or ""),
+            "dest": moved,
+        }
+        return moved
     return None
 
 

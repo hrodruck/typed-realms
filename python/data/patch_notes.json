@@ -5,6 +5,8 @@
 			"version": "0.5.6",
 			"date": "2026-12-26",
 			"items": [
+				"Shared persistent worlds run an arrival turn when you change rooms, keep other players in place, and show that arrival in the Debug tab.",
+				"New persistent characters start with the realm's starter inventory, including gold, while returning players keep an empty pack if they spent it.",
 				"Shared worlds keep each player's own body when someone renames or joins before the next turn, so two players no longer share one character.",
 				"The Chess border wall sprite description now specifies completely gray slate stone.",
 				"Full-bleed (fill_cell) tiles now use a terrain-tile sprite prompt that keeps each tile's described material, color, and surface texture while avoiding busy repeating patterns.",
