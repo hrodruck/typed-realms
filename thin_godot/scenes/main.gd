@@ -37,6 +37,7 @@ var smart_assistant_screen: Control
 var _backend  # Will be the BackendClient autoload singleton
 var _game_ui_nodes: Array[Node] = []
 var _current_state: Dictionary = {}
+var _last_world_version := -1
 var _status_pulse: Tween
 var _status_pulse_token := 0
 # Library level to reopen in the editor after "Play from start" (empty: the session's level).
@@ -136,6 +137,10 @@ func _ready() -> void:
 	# Listen to the autoload BackendClient
 	_backend.state_received.connect(_on_state_received)
 	_backend.error_occurred.connect(_on_error)
+	if _backend.has_signal("notice_occurred"):
+		_backend.notice_occurred.connect(_on_notice)
+	if _backend.has_signal("server_build_changed"):
+		_backend.server_build_changed.connect(_on_server_build_changed)
 	_backend.thinking_changed.connect(_on_thinking_changed)
 	if _backend.has_signal("narration_streamed"):
 		_backend.narration_streamed.connect(_on_narration_streamed)
@@ -266,15 +271,15 @@ func _apply_url_language() -> void:
 		PlayerPrefs.save_language(lang)
 
 
-## Apply ?resume= before a locked or shared realm auto-starts, including incognito tabs.
+## Cache ?resume= before a locked or shared realm auto-starts. Persist only after /start succeeds.
 func _apply_url_resume() -> void:
 	var code := ""
 	if _backend and "page_resume" in _backend:
 		code = str(_backend.page_resume).strip_edges()
 	if code.is_empty():
 		code = PlayerPrefs.resume_from_search(_page_search())
-	if not code.is_empty():
-		PlayerPrefs.save_resume_code(code)
+	if not code.is_empty() and _backend and "page_resume" in _backend:
+		_backend.page_resume = code
 
 
 func _page_join_id() -> String:
@@ -847,6 +852,18 @@ func _on_recompute() -> void:
 	_backend.recompute_last_turn()
 
 
+func _on_notice(message: String) -> void:
+	if status_label:
+		status_label.text = message
+
+
+func _on_server_build_changed(_build: String) -> void:
+	# A deploy restarted the server: accept the next state even if world_version looks older.
+	_last_world_version = -1
+	if _current_state.has("world_version"):
+		_current_state["world_version"] = -1
+
+
 func _on_error(message: String) -> void:
 	if _resume_switch_pending:
 		_resume_switch_pending = false
@@ -1259,6 +1276,9 @@ func _on_state_received(state: Dictionary) -> void:
 			# Our command waits for the other player (or the merge window): nothing to show yet.
 			_show_mp_notices(notes)
 			return
+		if _last_world_version >= 0 and int(state.get("world_version", 0)) <= _last_world_version:
+			_show_mp_notices(notes)
+			return
 		if not MP.should_apply(state, _current_state):
 			_show_mp_notices(notes)
 			return
@@ -1273,6 +1293,7 @@ func _apply_state_received(state: Dictionary) -> void:
 	var arrived_level := str(state.get("level_name", ""))
 	var entered_room := arrived_level != "" and arrived_level != previous_level
 	_current_state = state
+	_last_world_version = int(state.get("world_version", _last_world_version))
 	_join_request_pending = false
 	_reset_hotkey_target_for_turn()
 	if input_buffer:
@@ -2233,7 +2254,12 @@ func _page_url() -> String:
 
 
 func _is_persistent_world() -> bool:
-	return str(_current_state.get("persistent_world", "")).strip_edges() != ""
+	if str(_current_state.get("persistent_world", "")).strip_edges() != "":
+		return true
+	var level := _lock_level.strip_edges()
+	if level.is_empty():
+		level = _share_level.strip_edges()
+	return level.begins_with("10_oakhaven") or level.begins_with("oakhaven")
 
 
 func _persistent_resume_code() -> String:
@@ -2244,15 +2270,18 @@ func _persistent_resume_code() -> String:
 
 
 func _open_invite_dialog() -> void:
-	if _backend.session_id.is_empty():
+	if _backend.session_id.is_empty() and not _is_persistent_world():
 		status_label.text = "Start a scene first, then open Multiplayer settings."
 		return
 	_mp_invited = true
 	if _is_persistent_world():
-		var entry_level := MP.persistent_entry_level(
-			str(_current_state.get("persistent_world", "")),
-			str(_current_state.get("level_name", ""))
-		)
+		var world_id := str(_current_state.get("persistent_world", "")).strip_edges()
+		if world_id.is_empty():
+			world_id = "oakhaven"
+		var current_level := str(_current_state.get("level_name", "")).strip_edges()
+		if current_level.is_empty():
+			current_level = _lock_level if not _lock_level.strip_edges().is_empty() else _share_level
+		var entry_level := MP.persistent_entry_level(world_id, current_level)
 		_invite_link_edit.text = MP.realm_share_link(_page_url(), entry_level)
 		if _invite_intro_label:
 			_invite_intro_label.text = "Send this realm link to a friend so they can join the shared world."
@@ -2511,6 +2540,7 @@ func _mp_reset_local() -> void:
 	_mp_invited = false
 	_mp_last = {}
 	_mp_seen_edit_version = 0
+	_last_world_version = -1
 
 
 func _wall_ms() -> int:

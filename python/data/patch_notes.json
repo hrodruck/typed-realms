@@ -5,6 +5,7 @@
 			"version": "0.5.6",
 			"date": "2026-12-26",
 			"items": [
+				"Shared persistent worlds keep both browsers' bodies, give each a unique Player name and tile, keep world updates moving after a restart, and recover from a bad resume link.",
 				"Shared persistent worlds keep co-op bodies, serialize turns per room, push live updates with a shared version, keep saved names and bodies on reload, and reject unknown resume codes.",
 				"Shared persistent worlds now finish room changes after each turn, show live updates to everyone in the room, drop leftover bodies, and keep translations from repeating or flashing English.",
 				"Opening a realm in another language no longer stalls on a long chain of translation requests; room text is translated together and reused from cache.",

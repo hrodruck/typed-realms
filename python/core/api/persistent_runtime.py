@@ -14,6 +14,7 @@ from core.api.persistent_world import (
     MAX_ROOM_PLAYERS,
     append_history,
     apply_room_snapshot,
+    body_tile,
     extract_player_from_room,
     new_player_token,
     new_resume_code,
@@ -43,25 +44,53 @@ _PLAYERS: Dict[str, Dict[str, Any]] = {}
 # World-wide monotonic version so every occupant (and a player changing rooms) sees a
 # strictly newer world_version than the last state their client applied.
 _WORLD_VERSION = 0
+_WORLD_VERSION_READY = False
+
+
+def _seed_world_version(store: Optional[WorldStore] = None) -> int:
+    """Keep world_version ahead of any value a client or restored session already saw."""
+    global _WORLD_VERSION, _WORLD_VERSION_READY
+    stored = 0
+    try:
+        stored = int(_store(store).get_world_version() or 0)
+    except Exception:
+        stored = 0
+    now_ms = int(time.time() * 1000)
+    _WORLD_VERSION = max(int(_WORLD_VERSION), stored, now_ms)
+    try:
+        _store(store).set_world_version(_WORLD_VERSION)
+    except Exception:
+        pass
+    _WORLD_VERSION_READY = True
+    return _WORLD_VERSION
 
 
 def reset_runtime() -> None:
-    global _WORLD_VERSION
+    global _WORLD_VERSION, _WORLD_VERSION_READY
     _ROOM_SIDS.clear()
     _ROOM_ENTRIES.clear()
     _OCCUPANTS.clear()
     _PLAYERS.clear()
     _WORLD_VERSION = 0
+    _WORLD_VERSION_READY = False
 
 
 def world_version() -> int:
+    if not _WORLD_VERSION_READY:
+        _seed_world_version()
     return int(_WORLD_VERSION)
 
 
 def bump_world_version() -> int:
     """Advance the shared persistent-world version after any room mutation."""
     global _WORLD_VERSION
+    if not _WORLD_VERSION_READY:
+        _seed_world_version()
     _WORLD_VERSION += 1
+    try:
+        _store().set_world_version(_WORLD_VERSION)
+    except Exception:
+        pass
     return _WORLD_VERSION
 
 
@@ -229,6 +258,7 @@ def ensure_room(
         session._registered_levels[room_id] = {k: copy.deepcopy(v) for k, v in trusted.items() if k != "PersistentWorld"}
         # Snapshots keep bodies from the previous process; live occupants re-spawn on join.
         strip_unoccupied_player_bodies(session, occupant_bodies(room_sid))
+        tmpl = trusted
     else:
         if not _load_trusted_room(session, repo, room_id):
             session.load_level(room_id, trigger="persistent")
@@ -242,6 +272,16 @@ def ensure_room(
         starter = level_body_key(tmpl.get("Objects") or {})
         if starter:
             remove_player_from_room(session, starter, "Inventory")
+    starter_key = ""
+    try:
+        from core.domain.players import level_body_key as _level_body_key
+
+        starter_key = _level_body_key((tmpl or {}).get("Objects") or {})
+    except Exception:
+        starter_key = ""
+    spawn = body_tile((tmpl or {}).get("Grid") or [], starter_key) if starter_key else None
+    session.persistent_spawn_tile = spawn
+    entry["spawn_tile"] = spawn
     entry["persistent_room"] = {"world_id": world_id, "room_id": room_id}
     entry["shared"] = True
     _ROOM_SIDS[key] = room_sid
@@ -261,6 +301,29 @@ def bind_player_session(player_entry: Dict[str, Any], room_entry: Dict[str, Any]
     player_entry["last_narrative"] = room_entry.get("last_narrative", "")
     player_entry["chain_pending"] = room_entry.get("chain_pending", "")
     player_entry["chain_tick"] = room_entry.get("chain_tick", 0)
+
+
+def next_default_display_name(world_id: str, store: Optional[WorldStore] = None) -> str:
+    """Lowest unused 'Player N' among saved players and live occupants of this world."""
+    taken = set()
+    db = _store(store)
+    try:
+        for player in db.list_players(world_id):
+            name = str(player.get("display_name") or "").strip().lower()
+            if name:
+                taken.add(name)
+    except Exception:
+        pass
+    for meta in _PLAYERS.values():
+        if str(meta.get("world_id") or "") != world_id:
+            continue
+        name = str(meta.get("display_name") or "").strip().lower()
+        if name:
+            taken.add(name)
+    n = 1
+    while f"player {n}" in taken:
+        n += 1
+    return f"Player {n}"
 
 
 def resolve_identity(
@@ -291,11 +354,12 @@ def resolve_identity(
         db.save_player(saved)
         return saved
     token = token or new_player_token()
+    fallback_name = display_name or next_default_display_name(world_id, db)
     record = {
         "player_token": token,
         "resume_code": new_resume_code(world_id, db),
         "world_id": world_id,
-        "display_name": mp.clean_name(display_name, "Player 1"),
+        "display_name": mp.clean_name(display_name, fallback_name),
         "language": normalize_language(language),
         "current_room": "",
         "body_state": "",

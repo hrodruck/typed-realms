@@ -233,11 +233,10 @@ func _build_start_view() -> void:
 	resume_code_edit = LineEdit.new()
 	resume_code_edit.name = "ResumeCodeEdit"
 	resume_code_edit.placeholder_text = "Resume code (optional)"
+	var url_resume := ""
 	if _backend and "page_resume" in _backend:
-		var url_resume := str(_backend.page_resume).strip_edges()
-		if not url_resume.is_empty():
-			PlayerPrefs.save_resume_code(url_resume)
-	resume_code_edit.text = PlayerPrefs.resume_code()
+		url_resume = str(_backend.page_resume).strip_edges()
+	resume_code_edit.text = url_resume if not url_resume.is_empty() else PlayerPrefs.resume_code()
 	resume_code_edit.text_submitted.connect(func(_t: String) -> void: _save_resume_code())
 	resume_code_edit.focus_exited.connect(_save_resume_code)
 	vbox.add_child(resume_code_edit)
@@ -572,8 +571,16 @@ func _save_language_choice() -> void:
 
 
 func _save_resume_code() -> void:
-	if resume_code_edit:
-		PlayerPrefs.save_resume_code(resume_code_edit.text)
+	if resume_code_edit == null:
+		return
+	var typed := resume_code_edit.text.strip_edges()
+	var url_resume := ""
+	if _backend and "page_resume" in _backend:
+		url_resume = str(_backend.page_resume).strip_edges()
+	# Keep an unvalidated ?resume= code out of storage until /start accepts it.
+	if not url_resume.is_empty() and typed.to_upper() == url_resume.to_upper():
+		return
+	PlayerPrefs.save_resume_code(typed)
 
 
 func set_status(message: String) -> void:
