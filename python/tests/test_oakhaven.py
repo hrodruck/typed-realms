@@ -371,6 +371,21 @@ def test_held_batch_fixes_and_true_rumors(level_repo: LevelRepository):
     assert "Modest, +3-4 health" in pell
     assert "eaten on the spot" in pell
     assert "full recovery to max health 20/20" in pell
+    assert "The Catacombs" in pell
+    assert "Town Elder Mara" in pell
+    vex = camp["Objects"]["TinkerVex"]["state"]
+    assert "The Catacombs" in vex
+    assert "Town Elder Mara" in vex
+    mara = square["Objects"]["TownElder"]["state"]
+    assert "The Catacombs" in mara
+    catacombs = square["Behaviors"]["CatacombsGate"]
+    assert "without naming The Catacombs" in catacombs
+    assert "dismissive" in catacombs
+    assert "kills the unprepared" in catacombs
+    assert "solid gear, healing, or the old craft" in catacombs
+    assert "do not end the run" in catacombs
+    assert "out-of-character" in catacombs
+    assert "cleared the current main storyline" in catacombs
     iven = tavern["Objects"]["Caretaker"]["state"]
     assert "Minor, +2 health" in iven
     assert "once per return from the wilds" in iven

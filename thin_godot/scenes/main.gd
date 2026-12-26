@@ -9,6 +9,7 @@ const Hotkeys := preload("res://scripts/hotkeys.gd")
 const HotkeysMenu := preload("res://scripts/hotkeys_menu.gd")
 const MP := preload("res://scripts/multiplayer_sync.gd")
 const LockLevel := preload("res://scripts/lock_level.gd")
+const PlayerPrefs := preload("res://scripts/player_prefs.gd")
 
 @onready var grid_panel: GridPanel = $GridPanel
 @onready var narrative_panel: NarrativePanel = $NarrativePanel
@@ -76,6 +77,8 @@ var _click_span_snapshot := ""
 var _past_first_tick := false
 var _buffered_enter_text := ""  # Enter pressed while a non-chain request was in flight
 var help_popup: Control
+var language_button: Button
+var language_popup: Control
 # Tick-chain mode (server TICK_CHAIN=on): after a tick with pending_actions, wait the reaction
 # window (counted from when the tick is on screen). Any key pauses the chain; it stays paused
 # until Enter (empty: continue now; with a command: replace it) or Esc (stop).
@@ -117,6 +120,7 @@ func _ready() -> void:
 	_setup_level_editor()
 	_setup_smart_assistant()
 	_setup_help()
+	_setup_language()
 	_setup_hotkeys()
 	_setup_intro_screen()
 	_setup_play_level_picker()
@@ -131,6 +135,8 @@ func _ready() -> void:
 	if _backend.has_signal("narration_streamed"):
 		_backend.narration_streamed.connect(_on_narration_streamed)
 	_backend.sprite_loaded.connect(_on_sprite_loaded)
+	if _backend.has_signal("language_updated"):
+		_backend.language_updated.connect(_on_language_updated)
 
 	# Hover exit detection (so we restore action rules text, like legacy)
 	if grid_panel:
@@ -301,6 +307,8 @@ func _on_main_menu_pressed() -> void:
 		return
 	if help_popup:
 		help_popup.visible = false
+	if language_popup:
+		language_popup.close()
 	_editor_return_level = ""
 	_current_state = {}
 	_clear_tile_selection()
@@ -419,6 +427,83 @@ func _setup_help() -> void:
 		recompute_button.offset_top = help_button.offset_top
 		recompute_button.offset_right = 639.0
 		recompute_button.offset_bottom = help_button.offset_bottom
+
+
+func _setup_language() -> void:
+	var canvas := get_node_or_null("UICanvas")
+	if canvas == null:
+		return
+	language_popup = preload("res://scripts/language_popup.gd").new()
+	canvas.add_child(language_popup)
+	language_popup.applied.connect(_on_language_applied)
+
+	language_button = Button.new()
+	language_button.name = "LanguageButton"
+	language_button.tooltip_text = "Change the language of Player View, instructions, and Sprite View"
+	language_button.focus_mode = Control.FOCUS_NONE
+	language_button.add_theme_font_size_override("font_size", 18)
+	language_button.add_theme_color_override("font_color", Color(0.08, 0.06, 0.02))
+	language_button.add_theme_color_override("font_hover_color", Color(0, 0, 0))
+	language_button.add_theme_color_override("font_pressed_color", Color(0, 0, 0))
+	for state in ["normal", "hover", "pressed"]:
+		var box := StyleBoxFlat.new()
+		box.bg_color = {"normal": Color(1, 0.84, 0.35), "hover": Color(1, 0.92, 0.55), "pressed": Color(0.9, 0.7, 0.2)}[state]
+		box.set_corner_radius_all(8)
+		box.set_border_width_all(2)
+		box.border_color = Color(1, 1, 1)
+		language_button.add_theme_stylebox_override(state, box)
+	language_button.anchor_left = 0.0
+	language_button.anchor_right = 0.0
+	language_button.offset_left = 10.0
+	language_button.offset_top = 10.0
+	language_button.offset_right = 250.0
+	language_button.offset_bottom = 46.0
+	language_button.visible = false
+	language_button.pressed.connect(func():
+		if language_popup:
+			language_popup.open())
+	canvas.add_child(language_button)
+	_refresh_language_button()
+
+
+func _refresh_language_button() -> void:
+	if language_button == null:
+		return
+	var lang := str(_current_state.get("language", "")).strip_edges()
+	if lang.is_empty():
+		lang = PlayerPrefs.language()
+	language_button.text = "Language: " + lang
+
+
+func _on_language_applied(language: String) -> void:
+	PlayerPrefs.save_language(language)
+	_refresh_language_button()
+	if _backend and _backend.has_method("save_language"):
+		_backend.save_language(language)
+
+
+func _on_language_updated(state: Dictionary) -> void:
+	if state.has("language") and str(state.get("language", "")).strip_edges() != "":
+		PlayerPrefs.save_language(str(state.get("language")))
+	if _current_state.is_empty():
+		_current_state = state.duplicate()
+	else:
+		for key in ["language", "player_instructions", "sprite_view", "narrative"]:
+			if state.has(key):
+				_current_state[key] = state[key]
+	_refresh_language_button()
+	if state.has("player_instructions"):
+		_apply_player_instructions(str(state.get("player_instructions", "")))
+	var narrative := str(state.get("narrative", "")).strip_edges()
+	if not narrative.is_empty() and narrative_panel:
+		if narrative_panel.has_method("set_text_instant"):
+			narrative_panel.set_text_instant(narrative)
+		else:
+			narrative_panel.text = narrative
+	if _last_hovered_cell.x >= 0 and not _current_state.is_empty():
+		_update_hover_preview()
+	elif _selected_cell.x >= 0 and not _current_state.is_empty():
+		_update_hover_preview()
 
 
 func _setup_smart_assistant() -> void:
@@ -600,6 +685,10 @@ func _hide_game_ui() -> void:
 	_clear_hotkey_target()
 	if help_popup:
 		help_popup.visible = false
+	if language_button:
+		language_button.visible = false
+	if language_popup:
+		language_popup.close()
 
 
 ## Play together, Debug, Scene Editor and Smart Assistant always show and hide together.
@@ -618,6 +707,9 @@ func _show_game_ui() -> void:
 	_set_top_buttons(true)
 	if help_button:
 		help_button.visible = true
+	if language_button:
+		language_button.visible = true
+		_refresh_language_button()
 	if main_menu_button:
 		main_menu_button.visible = not LockLevel.is_locked(_lock_level)
 	if hotkeys_button:
@@ -1114,6 +1206,7 @@ func _apply_state_received(state: Dictionary) -> void:
 	_live_clock = bool(state.get("live_clock", false))
 	_update_recompute_button()
 	_apply_player_instructions(str(state.get("player_instructions", "")))
+	_refresh_language_button()
 
 	var g: Array = state.get("grid", [])
 	var o: Dictionary = state.get("objects", {})
@@ -1661,6 +1754,8 @@ func _hotkeys_blocked() -> bool:
 	if _hotkeys_menu_open():
 		return true
 	if help_popup and help_popup.visible:
+		return true
+	if language_popup and language_popup.visible:
 		return true
 	return _other_text_field_has_content()
 
