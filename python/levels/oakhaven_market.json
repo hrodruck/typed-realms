@@ -69,7 +69,7 @@
       "z_index": 400,
       "in_grid": true,
       "state": "Blacksmith Harl, health 12/12; RigidBody; blunt, proud of honest work; wares: iron dagger 8 gold, short sword 15 gold, repairs 3 gold; Remembers: nothing yet",
-      "sprite_description": "broad blacksmith in a leather apron holding tongs"
+      "sprite_description": "broad man blacksmith in a leather apron holding tongs"
     },
     "ApothecaryStall": {
       "z_index": 130,
@@ -81,7 +81,7 @@
       "z_index": 400,
       "in_grid": true,
       "state": "Herbalist Sella, health 8/8; RigidBody; gentle, sharp-eyed, talks in plant names; wares: healing draught 6 gold, bitter herb bundle 2 gold, clean bandage 1 gold; wants: fresh forest moss from damp hollows in the deep forest north of town — pays 8 gold or trades a healing draught + 3 gold for a bundle; Remembers: nothing yet",
-      "sprite_description": "herbalist in a green apron with a basket of leaves"
+      "sprite_description": "woman herbalist in a green apron with a basket of leaves"
     },
     "SupplyCrate": {
       "z_index": 100,

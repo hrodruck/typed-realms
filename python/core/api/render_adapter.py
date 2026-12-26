@@ -72,6 +72,7 @@ def build_render_state(
         from core.sprites.sprite_manager import (
             bind_sprite_session,
             bind_sprite_style,
+            read_fill_cell,
             reset_sprite_session,
             reset_sprite_style,
         )
@@ -85,7 +86,7 @@ def build_render_state(
                 if desc and str(desc).strip():
                     # A designer-picked sprite needs no generation (see core/sprites/preview.py).
                     if pick_paths_for(obj) is None:
-                        mgr.ensure(obj_name, str(desc))
+                        mgr.ensure(obj_name, str(desc), fill_cell=read_fill_cell(obj))
                     # Future endpoints will be /sessions/{id}/sprites/{name}/64 and /256
                     # For now we emit the planned shape so the contract and client can evolve.
                     sprite_urls[obj_name] = f"/sessions/{session_id}/sprites/{obj_name}/64"

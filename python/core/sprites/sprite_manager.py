@@ -176,6 +176,20 @@ def _read_description(obj: Any) -> str:
     return str(getattr(obj, "sprite_description", "") or "")
 
 
+def read_fill_cell(obj: Any) -> bool:
+    """True when the object asks for a full-bleed tile (fill_cell)."""
+    if isinstance(obj, dict):
+        value = obj.get("fill_cell", False)
+    else:
+        value = getattr(obj, "fill_cell", False)
+    return value is True or str(value).strip().lower() == "true"
+
+
+def cache_key_is_fill(key: str) -> bool:
+    """Fill-cell cache keys end with `_fill`; other keys stay unchanged."""
+    return str(key).endswith("_fill")
+
+
 def _write_description(obj: Any, description: str) -> None:
     if isinstance(obj, dict):
         obj["sprite_description"] = description
@@ -198,8 +212,8 @@ class SpriteManager:
     Thread/async safe manager for sprite generation and serving.
 
     Public surface (used by render_adapter + API routes):
-      - ensure(object_name, description)
-      - get_bytes(object_name, description, size=64) -> PNG bytes or None
+      - ensure(object_name, description, fill_cell=False)
+      - get_bytes(object_name, description, size=64, fill_cell=False) -> PNG bytes or None
     """
 
     def __init__(self):
@@ -273,11 +287,11 @@ class SpriteManager:
     # Public API
     # ------------------------------------------------------------------
 
-    def ensure(self, object_name: str, description: str) -> None:
+    def ensure(self, object_name: str, description: str, fill_cell: bool = False) -> None:
         """Fire-and-forget ensure. Safe to call from sync context (e.g. background task)."""
         if not description or not description.strip():
             return
-        key = self._get_cache_key(object_name, description)
+        key = self._get_cache_key(object_name, description, fill_cell=fill_cell)
         entry = self._catalog.entries.get(key)
         if self._real_files(key) and (entry is None or entry.status in ("ready", "rejected")):
             self._current_desc[object_name] = description
@@ -287,11 +301,11 @@ class SpriteManager:
             asyncio.get_running_loop()
         except RuntimeError:
             return
-        asyncio.create_task(self._ensure_async(object_name, description))
+        asyncio.create_task(self._ensure_async(object_name, description, fill_cell=fill_cell))
 
-    async def _ensure_async(self, object_name: str, description: str) -> None:
+    async def _ensure_async(self, object_name: str, description: str, fill_cell: bool = False) -> None:
         try:
-            await self.get_bytes(object_name, description, size=64)
+            await self.get_bytes(object_name, description, size=64, fill_cell=fill_cell)
         except Exception as e:
             _log_err("sprite_ensure_failed", e, object=object_name)
 
@@ -307,8 +321,9 @@ class SpriteManager:
             desc = _read_description(obj)
             if not desc.strip():
                 return
+            fill_cell = read_fill_cell(obj)
             try:
-                decision = await self._decide(name, desc)
+                decision = await self._decide(name, desc, fill_cell=fill_cell)
             except Exception as e:
                 _log_err("sprite_adopt_failed", e, object=name)
                 return
@@ -317,13 +332,19 @@ class SpriteManager:
 
         await asyncio.gather(*(one(name, obj) for name, obj in objects.items()))
 
-    async def get_bytes(self, object_name: str, description: str, size: int = 64) -> Optional[bytes]:
+    async def get_bytes(
+        self,
+        object_name: str,
+        description: str,
+        size: int = 64,
+        fill_cell: bool = False,
+    ) -> Optional[bytes]:
         """Return the PNG bytes for the given size (64 or 256). Triggers generation if missing."""
         if not description or not description.strip():
             return None
 
         try:
-            decision = await self._decide(object_name, description)
+            decision = await self._decide(object_name, description, fill_cell=fill_cell)
         except Exception as e:
             _log_err("sprite_resolve_failed", e, object=object_name)
             return None
@@ -331,11 +352,11 @@ class SpriteManager:
         if decision.future is not None:
             await decision.future
         # A match against a generation that then failed must not serve the placeholder.
-        exact_key = self._get_cache_key(object_name, description)
+        exact_key = self._get_cache_key(object_name, description, fill_cell=fill_cell)
         if decision.key != exact_key:
             matched = self._catalog.entries.get(decision.key)
             if matched is None or matched.status not in ("ready", "rejected"):
-                decision = await self._decide(object_name, description)
+                decision = await self._decide(object_name, description, fill_cell=fill_cell)
                 if decision.future is not None:
                     await decision.future
 
@@ -346,12 +367,19 @@ class SpriteManager:
             return target_path.read_bytes()
         return None
 
-    async def register_sprite(self, object_name: str, description: str, low: Path, high: Path) -> bool:
+    async def register_sprite(
+        self,
+        object_name: str,
+        description: str,
+        low: Path,
+        high: Path,
+        fill_cell: bool = False,
+    ) -> bool:
         """Add an image drawn elsewhere (an editor pick) to the shared cache, so other objects
         reuse it by exact wording or appearance matching. The pick's own object keeps showing
         its pick (picks are checked first). An existing sprite for this wording is kept."""
         description = description.strip()
-        key = self._get_cache_key(object_name, description)
+        key = self._get_cache_key(object_name, description, fill_cell=fill_cell)
         async with self._catalog._lock:
             entry = self._catalog.entries.get(key)
             if entry is not None and entry.status in ("ready", "pending"):
@@ -366,13 +394,14 @@ class SpriteManager:
             self._catalog.add_ready(key, description, object_name)
             return True
 
-    async def _decide(self, object_name: str, description: str) -> _Decision:
+    async def _decide(self, object_name: str, description: str, fill_cell: bool = False) -> _Decision:
         """Pick the cache key to show. Jev runs before any new Imagine call."""
         description = description.strip()
-        exact_key = self._get_cache_key(object_name, description)
+        exact_key = self._get_cache_key(object_name, description, fill_cell=fill_cell)
         judged_keys: set[str] = set()
         scores: dict[str, float] = {}
         judge_failed = False
+        want_fill = bool(fill_cell)
 
         while True:
             async with self._catalog._lock:
@@ -380,7 +409,11 @@ class SpriteManager:
                 if found is not None:
                     return found
 
-                candidates = self._catalog.candidates(self._real_files)
+                candidates = {
+                    key: text
+                    for key, text in self._catalog.candidates(self._real_files).items()
+                    if cache_key_is_fill(key) == want_fill
+                }
                 candidates.pop(exact_key, None)
                 unseen = [k for k in candidates if k not in judged_keys]
                 if unseen and self._judge is not None and not judge_failed:
@@ -388,7 +421,7 @@ class SpriteManager:
                     start = None
                 else:
                     to_judge = None
-                    found, start = self._claim(exact_key, description, object_name)
+                    found, start = self._claim(exact_key, description, object_name, fill_cell=fill_cell)
                     if found is not None:
                         return found
 
@@ -410,7 +443,11 @@ class SpriteManager:
                 if found is not None:
                     return found
 
-                fresh = self._catalog.candidates(self._real_files)
+                fresh = {
+                    key: text
+                    for key, text in self._catalog.candidates(self._real_files).items()
+                    if cache_key_is_fill(key) == want_fill
+                }
                 fresh.pop(exact_key, None)
                 if any(k not in judged_keys for k in fresh) and not judge_failed:
                     continue
@@ -440,7 +477,7 @@ class SpriteManager:
                     _log_event("sprite_semantic_miss", object=object_name)
                     _inc_metric("sprite_semantic_misses_total", 1)
 
-                found, start = self._claim(exact_key, description, object_name)
+                found, start = self._claim(exact_key, description, object_name, fill_cell=fill_cell)
                 if found is not None:
                     return found
 
@@ -461,6 +498,7 @@ class SpriteManager:
         exact_key: str,
         description: str,
         object_name: str,
+        fill_cell: bool = False,
     ) -> tuple[Optional[_Decision], Optional[tuple]]:
         """Take an in-flight row, or reserve a new Imagine call. Lock must be held."""
         entry = self._catalog.entries.get(exact_key)
@@ -473,7 +511,7 @@ class SpriteManager:
             return _Decision(exact_key, entry.description, None), None
         fut = self._catalog.reserve(exact_key, description, object_name)
         _inc_metric("sprite_cache_misses_total", 1)
-        return None, (exact_key, description, object_name, fut)
+        return None, (exact_key, description, object_name, fut, bool(fill_cell))
 
     def _begin_generation(
         self,
@@ -481,10 +519,13 @@ class SpriteManager:
         description: str,
         object_name: str,
         fut: asyncio.Future,
+        fill_cell: bool = False,
     ) -> _Decision:
         # Capture style now. The image is drawn later, and the cache key stays the description.
         asyncio.create_task(
-            self._finish_generation(object_name, description, key, _sprite_style.get())
+            self._finish_generation(
+                object_name, description, key, _sprite_style.get(), fill_cell=fill_cell
+            )
         )
         return _Decision(key, description, fut)
 
@@ -501,13 +542,18 @@ class SpriteManager:
     def _normalize_for_hash(s: str) -> str:
         return normalize_description(s)
 
-    def _get_cache_key(self, object_name: str, description: str) -> str:
+    def _get_cache_key(self, object_name: str, description: str, fill_cell: bool = False) -> str:
         norm = self._normalize_for_hash(description)
         # Stable deterministic "hash" (same input always same key within this manager)
         import hashlib
         digest = hashlib.md5(norm.encode("utf-8")).digest()[:4]
         desc_hash = int.from_bytes(digest, "little")
-        return f"{object_name}_{desc_hash}"
+        key = f"{object_name}_{desc_hash}"
+        # fill_cell tiles use a distinct suffix so they regenerate without colliding
+        # with previously cached isolated sprites. fill_cell=False keys stay unchanged.
+        if fill_cell:
+            key = f"{key}_fill"
+        return key
 
     def _paths_for_key(self, key: str) -> tuple[Path, Path]:
         low = self._cache_dir / f"{key}.png"
@@ -585,12 +631,17 @@ class SpriteManager:
     # ------------------------------------------------------------------
 
     async def _finish_generation(
-        self, object_name: str, description: str, key: str, style: str = ""
+        self,
+        object_name: str,
+        description: str,
+        key: str,
+        style: str = "",
+        fill_cell: bool = False,
     ) -> None:
         token = _sprite_style.set(style or "")
         try:
             try:
-                status = await self._generate(object_name, description, key)
+                status = await self._generate(object_name, description, key, fill_cell=fill_cell)
             except Exception as e:
                 _log_err("sprite_generate_exception", e, object=object_name, key=key)
                 status = "failed"
@@ -599,20 +650,22 @@ class SpriteManager:
         finally:
             _sprite_style.reset(token)
 
-    async def _generate(self, object_name: str, description: str, key: str) -> str:
+    async def _generate(
+        self, object_name: str, description: str, key: str, fill_cell: bool = False
+    ) -> str:
         low_path, high_path = self._paths_for_key(key)
         low_tmp = low_path.with_suffix(".tmp.png")
         high_tmp = high_path.with_suffix(".tmp.png")
 
         try:
             rejected = False
-            if self._catalog.is_rejected(description):
+            if self._catalog.is_rejected(description, fill_cell=fill_cell):
                 # Wording already refused by a provider guardrail. Do not call Imagine.
                 img = None
                 rejected = True
                 _log_event("sprite_guardrail_cached", object=object_name, key=key)
             else:
-                result = await self._call_imagine(description)
+                result = await self._call_imagine(description, fill_cell=fill_cell)
                 # Tests may stub this with a raw Image or None.
                 if isinstance(result, Image.Image):
                     img, rejected = result, False
@@ -643,7 +696,12 @@ class SpriteManager:
                 else:
                     high_img = img.convert("RGBA")
             else:
-                img = self._process_image(img, object_name=object_name, description=description)
+                img = self._process_image(
+                    img,
+                    object_name=object_name,
+                    description=description,
+                    fill_cell=fill_cell,
+                )
                 low_img = self._force_resize(img.copy(), 64)
                 high_img = self._force_resize(img.copy(), 256)
 
@@ -721,7 +779,7 @@ class SpriteManager:
         except Exception:
             pass
 
-    async def _call_imagine(self, description: str) -> _ImagineResult:
+    async def _call_imagine(self, description: str, fill_cell: bool = False) -> _ImagineResult:
         """Real Grok Imagine call with rate limiting + retries (final phase).
 
         Returns an _ImagineResult. Retries of transient errors are transparent
@@ -735,24 +793,39 @@ class SpriteManager:
         style = _sprite_style.get().strip()
         # Style is prompt-only. _get_cache_key hashes the description, never this clause.
         style_clause = f" Scene style: {style}." if style else ""
-        prompt = (
-            "Generate a single isolated game sprite of the concept, perfectly centered. "
-            "The main object must be LARGE, BOLD, and fill the entire frame, perfectly centered, "
-            "with no outer borders, no empty padding, and no background elements outside the object. "
-            "Crisp fantasy illustration style, sharp lines. "
-            "**Use a perfectly uniform solid background in color #FF00FF, with ZERO variation, noise, gradients or anti-aliasing on the background.** "
-            "Solid magenta background only. No shadows, no gradients, no checkered background. "
-            "A single object is seen from a three-quarter top-down view. "
-            "If the concept is terrain (a floor, wall, water, grass and the like), instead draw it as a flat, straight-overhead square texture that covers every pixel edge to edge, with no perspective, no visible sides, no border and no magenta at all, so it tiles seamlessly. "
-            "Any other object is drawn alone, with no floor, ground, base, walls or scenery around or under it. "
-            "Few details, straightforward depiction of the concept. "
-            "Mild, family-friendly depiction. "
-            "Explicitly designed to look clean and readable when downscaled to 64×64. "
-            "The portrayed object should be very visible, taking up the entire frame. "
-            "There should be NO TEXT in the generated image. "
-            f'Core concept is: "{clean}"'
-            f"{style_clause}"
-        )
+        if fill_cell:
+            prompt = (
+                "Generate a flat, straight-overhead, edge-to-edge full-bleed square tile texture. "
+                "The texture must cover every pixel of the square from edge to edge, "
+                "with no border, no padding, no rounded island, no visible sides, and no perspective. "
+                "It must tile seamlessly with matching edges. "
+                "Crisp fantasy illustration style, sharp lines. "
+                "Few details, straightforward depiction of the concept. "
+                "Mild, family-friendly depiction. "
+                "Explicitly designed to look clean and readable when downscaled to 64×64. "
+                "There should be NO TEXT in the generated image. "
+                f'Core concept is: "{clean}"'
+                f"{style_clause}"
+            )
+        else:
+            prompt = (
+                "Generate a single isolated game sprite of the concept, perfectly centered. "
+                "The main object must be LARGE, BOLD, and fill the entire frame, perfectly centered, "
+                "with no outer borders, no empty padding, and no background elements outside the object. "
+                "Crisp fantasy illustration style, sharp lines. "
+                "**Use a perfectly uniform solid background in color #FF00FF, with ZERO variation, noise, gradients or anti-aliasing on the background.** "
+                "Solid magenta background only. No shadows, no gradients, no checkered background. "
+                "A single object is seen from a three-quarter top-down view. "
+                "If the concept is terrain (a floor, wall, water, grass and the like), instead draw it as a flat, straight-overhead square texture that covers every pixel edge to edge, with no perspective, no visible sides, no border and no magenta at all, so it tiles seamlessly. "
+                "Any other object is drawn alone, with no floor, ground, base, walls or scenery around or under it. "
+                "Few details, straightforward depiction of the concept. "
+                "Mild, family-friendly depiction. "
+                "Explicitly designed to look clean and readable when downscaled to 64×64. "
+                "The portrayed object should be very visible, taking up the entire frame. "
+                "There should be NO TEXT in the generated image. "
+                f'Core concept is: "{clean}"'
+                f"{style_clause}"
+            )
 
         async def _do_post() -> tuple[Image.Image, int, bool]:
             await self._rate_limiter.acquire()
@@ -1142,8 +1215,12 @@ class SpriteManager:
         img: Image.Image,
         object_name: str = "",
         description: str = "",
+        fill_cell: bool = False,
     ) -> Image.Image:
         """Remove the backdrop, then crop and scale the sprite to fill the cell.
+
+        fill_cell tiles skip chroma-keying and corner flood-fill: the generated
+        image is kept as an opaque full-bleed square so every pixel reaches the edge.
 
         Stage 1 keys out pixels within Euclidean distance 0.70 of #FF00FF in
         normalized RGB, the same metric as the legacy Godot client. The global
@@ -1160,9 +1237,11 @@ class SpriteManager:
         Stage 3 crops to the opaque bounding box and scales to the original size
         with nearest-neighbour sampling: full-frame art fills the cell with no padding,
         anything smaller keeps 6% padding and its aspect ratio. The name and description
-        do not change the result; the per-object fill_cell flag is applied client-side.
+        do not change the result for isolated sprites.
         """
         img = img.convert("RGBA")
+        if fill_cell:
+            return img
         if img.width < 8 or img.height < 8:
             return img
 

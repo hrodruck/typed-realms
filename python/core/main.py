@@ -3510,6 +3510,8 @@ class SpritePreviewRequest(BaseModel):
     existing_only: bool = False
     # Scene SpriteStyle. Used only when this call draws a new image; not part of the cache key.
     sprite_style: str = Field(default="", max_length=256)
+    # True when the object is a full-bleed tile: dedicated prompt, cache suffix, no chroma key.
+    fill_cell: bool = False
 
 
 class CachedSpritesRequest(BaseModel):
@@ -3576,6 +3578,7 @@ async def sprite_preview_endpoint(
             current_sprite_id=body.sprite_id,
             quota=quota,
             existing_only=body.existing_only and not body.regenerate,
+            fill_cell=body.fill_cell,
         )
     except sprite_preview.PreviewBudgetExhausted as e:
         _log(429, error="quota_exhausted")
@@ -3666,6 +3669,9 @@ async def get_sprite_image(
     if not desc or not str(desc).strip():
         raise HTTPException(status_code=404, detail=f"No sprite description for '{object_name}'")
 
+    from core.sprites.sprite_manager import read_fill_cell
+    fill_cell = read_fill_cell(obj_data)
+
     # The designer picked this sprite in the editor and its description still matches.
     pick = sprite_preview.pick_paths_for(obj_data)
     if pick is not None:
@@ -3692,7 +3698,7 @@ async def get_sprite_image(
                 desc = obj_data.get("sprite_description", "") or desc
             else:
                 desc = getattr(obj_data, "sprite_description", "") or desc
-            png_bytes = await mgr.get_bytes(object_name, str(desc), size=size)
+            png_bytes = await mgr.get_bytes(object_name, str(desc), size=size, fill_cell=fill_cell)
         finally:
             reset_sprite_style(style_token)
             reset_sprite_session(session_token)

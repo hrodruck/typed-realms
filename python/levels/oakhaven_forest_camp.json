@@ -86,7 +86,7 @@
       "z_index": 400,
       "in_grid": true,
       "state": "Tinker Vex, health 8/8; RigidBody; fast-talking wandering peddler; trades lantern oil 3 gold, dried meat 2 gold, rope coil 4 gold, lucky bone charm 5 gold; swaps forest gossip; Remembers: nothing yet",
-      "sprite_description": "fast-talking peddler in a patched coat with many pockets"
+      "sprite_description": "androgynous fast-talking peddler in a patched coat with many pockets"
     },
     "CampHound": {
       "z_index": 400,
