@@ -28,6 +28,7 @@ from ..prompt_as_code import enabled as prompt_as_code_enabled
 from ..prompts.prompt_builder import ARRIVAL_RETRY_NOTE, ROUTER_INSTRUCTION, build_arrival_prompt
 from ..llm import BaseLLMClient, create_llm_client, llm_provider, provider_of_client
 from ..llm.mercury_client import SafetyGuardrailError
+from ..llm.cerebras_client import prompt_cache_key_scope
 from ..llm.scene_config import runtime_scene_llm, runtime_scene_tick_arrival
 from ..llm.streaming import RETRY_AFTER_CAP_SECONDS, parse_retry_after_seconds
 from ..logging import log_llm_interaction
@@ -310,7 +311,8 @@ class TurnOrchestrator:
             latency_ms = (time.perf_counter() - t0) * 1000
         else:
             try:
-                response_text = await self.llm_client.generate(initial_prompt)
+                with prompt_cache_key_scope(self._prompt_cache_key()):
+                    response_text = await self.llm_client.generate(initial_prompt)
                 latency_ms = (time.perf_counter() - t0) * 1000
                 self._log_llm_interaction(
                     initial_prompt, response_text, command="(start)", kind="start",
@@ -330,7 +332,8 @@ class TurnOrchestrator:
                 try:
                     retry_started = datetime.now(timezone.utc).isoformat(timespec="milliseconds")
                     retry_t0 = time.perf_counter()
-                    response_text = await self.llm_client.generate(initial_prompt)
+                    with prompt_cache_key_scope(self._prompt_cache_key()):
+                        response_text = await self.llm_client.generate(initial_prompt)
                     retry_ms = (time.perf_counter() - retry_t0) * 1000
                     latency_ms = (time.perf_counter() - t0) * 1000
                     self._log_llm_interaction(
@@ -507,6 +510,32 @@ class TurnOrchestrator:
         """One simulator call for compute_turn (mock, router, or main model)."""
         started_at = datetime.now(timezone.utc).isoformat(timespec="milliseconds")
         tick_info: Dict[str, Any] = {}
+        with prompt_cache_key_scope(self._prompt_cache_key()):
+            return await self._generate_turn_reply_call(
+                player_input, prompt, use_mock=use_mock, chain=chain, tick_router=tick_router,
+                narration=narration, on_narration=on_narration, log_kind=log_kind, t0=t0,
+                started_at=started_at, tick_info=tick_info,
+            )
+
+    def _prompt_cache_key(self) -> str:
+        """Cerebras prompt_cache_key: the current level, shared by every player in that level."""
+        return (self.session.current_level_name or "").strip()
+
+    async def _generate_turn_reply_call(
+        self,
+        player_input: str,
+        prompt: str,
+        *,
+        use_mock: bool,
+        chain: bool,
+        tick_router: Optional[Any],
+        narration: "_NarrationRelay",
+        on_narration: Optional[Callable[[str], Any]],
+        log_kind: str,
+        t0: float,
+        started_at: str,
+        tick_info: Dict[str, Any],
+    ) -> Dict[str, Any]:
         if use_mock or (self.llm_client is None and tick_router is None):
             response_text = self._get_mock_turn_response(player_input)
             await narration.feed(response_text)
@@ -1010,7 +1039,8 @@ class TurnOrchestrator:
                 call_started = datetime.now(timezone.utc).isoformat(timespec="milliseconds")
                 call_t0 = time.perf_counter()
                 try:
-                    text = await generate_text(client, prompt, on_text=relay.feed if on_narration else None)
+                    with prompt_cache_key_scope(self._prompt_cache_key()):
+                        text = await generate_text(client, prompt, on_text=relay.feed if on_narration else None)
                     self._consume_notes(prompt)  # the model has seen them once
                     call_ms = round((time.perf_counter() - call_t0) * 1000, 2)
                     self._log_llm_interaction(

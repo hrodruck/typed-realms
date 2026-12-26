@@ -5,6 +5,7 @@
 			"version": "0.5.6",
 			"date": "2026-12-26",
 			"items": [
+				"Cerebras requests now cap reserved output tokens (max_completion_tokens, default 12288) and send the level as prompt_cache_key, so a few players are less likely to hit rate limits.",
 				"Oakhaven deep forest scenes now use low reasoning effort to match the rest of the realm for faster turns.",
 				"Shared persistent worlds show each player's next-action hint, including a lone unprefixed line, keep chained ticks moving when the typing window is zero, and translate those hints with the rest of the room text.",
 				"Shared persistent worlds keep both browsers' bodies, give each a unique Player name and tile, keep world updates moving after a restart, and recover from a bad resume link.",
