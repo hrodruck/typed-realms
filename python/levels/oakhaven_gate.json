@@ -77,7 +77,7 @@
       "z_index": 400,
       "in_grid": true,
       "state": "Town Guard Bren, health 14/14; armored; RigidBody; steady, fair, keeps the peace; watches the gate; has spotted heavy clawed wolf tracks just beyond the palisade in the outskirts and warns travelers heading north to stay alert; Remembers: nothing yet",
-      "sprite_description": "town guard in a blue tabard holding a spear upright"
+      "sprite_description": "man town guard in a blue tabard holding a spear upright"
     },
     "Signpost": {
       "z_index": 120,

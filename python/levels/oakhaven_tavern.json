@@ -76,7 +76,7 @@
       "z_index": 400,
       "in_grid": true,
       "state": "Innkeeper Pell, health 9/9; RigidBody; warm, nosy, keeps a clean house; services: meal 2 gold, bed for the night 5 gold; rumors: the north gate watch has seen tracks beyond the palisade, and the herbalist wants fresh moss; Remembers: nothing yet",
-      "sprite_description": "innkeeper in a cream shirt and brown vest holding a tankard"
+      "sprite_description": "woman innkeeper in a cream shirt and brown vest holding a tankard"
     },
     "WaysideShrine": {
       "z_index": 140,
@@ -88,7 +88,7 @@
       "z_index": 400,
       "in_grid": true,
       "state": "Caretaker Iven, health 7/7; RigidBody; quiet, kind, keeps the shrine swept; offers a blessing of rest and points travelers to the inn or the square; Remembers: nothing yet",
-      "sprite_description": "caretaker in a gray robe holding a small broom"
+      "sprite_description": "man caretaker in a gray robe holding a small broom"
     },
     "ShadeTree": {
       "z_index": 210,

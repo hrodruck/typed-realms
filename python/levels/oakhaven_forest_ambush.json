@@ -68,13 +68,13 @@
       "z_index": 400,
       "in_grid": true,
       "state": "Bandit Leader Red Cap, health 10/10; RigidBody; bold, greedy, theatrical; demands a 5 gold road toll; can be paid, haggled or bluffed with a social check, or fought; Remembers: nothing yet",
-      "sprite_description": "bandit leader in a red cap and leather jerkin holding a club"
+      "sprite_description": "androgynous bandit leader in a red cap and leather jerkin holding a club"
     },
     "BanditLookout": {
       "z_index": 400,
       "in_grid": true,
       "state": "Bandit Lookout Finn, health 7/7; agile; RigidBody; nervous, sharp-eyed; backs Red Cap's 5 gold toll; can be paid, talked down, or fought; Remembers: nothing yet",
-      "sprite_description": "wiry bandit lookout in a hooded cloak"
+      "sprite_description": "wiry man bandit lookout in a hooded cloak"
     },
     "TollStump": {
       "z_index": 90,

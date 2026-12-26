@@ -5,6 +5,7 @@
 			"version": "0.5.6",
 			"date": "2026-12-26",
 			"items": [
+				"Fill-cell floors, walls, and grass now generate as full-bleed seamless tiles, Oakhaven NPCs show their sex in their sprites, and the ruins stone cache draws in front of the waystone altar.",
 				"Oakhaven scenes no longer precompute the next tick during the reaction window, the starter worn dagger counts as a light attack, and outskirts grass now fills the whole tile.",
 				"The Scenes tab and the Smart Assistant can turn tick speculation on or off for a scene, or leave the server default.",
 				"Oakhaven's five deep forest scenes now use medium reasoning effort.",

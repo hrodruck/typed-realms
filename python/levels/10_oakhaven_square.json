@@ -89,7 +89,7 @@
       "z_index": 400,
       "in_grid": true,
       "state": "Town Elder Mara, health 8/8; RigidBody; calm, practical, knows every lane; leads: market west for supplies, tavern east for rumors and a bed, gate north if you mean to look at the wilds; Remembers: nothing yet",
-      "sprite_description": "older townswoman in a russet shawl holding a walking staff"
+      "sprite_description": "older woman town elder in a russet shawl holding a walking staff"
     },
     "Bench": {
       "z_index": 90,

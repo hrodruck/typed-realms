@@ -302,8 +302,31 @@ def test_held_batch_fixes_and_true_rumors(level_repo: LevelRepository):
     assert "Tinker Vex" in camp["Objects"]["TinkerVex"]["state"]
     ruins = levels[RUINS]
     assert "health 12/12" in ruins["Objects"]["StoneSentinel"]["state"]
+    cache = ruins["Objects"]["StoneCache"]
+    altar = ruins["Objects"]["WaystoneAltar"]
+    assert cache["z_index"] > altar["z_index"]
     ambush = levels[AMBUSH]
     assert "5 gold" in ambush["Objects"]["BanditLeader"]["state"]
+
+
+def test_npc_sprite_descriptions_reflect_sex(level_repo: LevelRepository):
+    levels = _levels(level_repo)
+    expected = {
+        (SQUARE, "TownElder"): "woman",
+        (MARKET, "Blacksmith"): "man",
+        (MARKET, "Herbalist"): "woman",
+        (TAVERN, "Innkeeper"): "woman",
+        (TAVERN, "Caretaker"): "man",
+        (GATE, "TownGuard"): "man",
+        (WHEREABOUTS, "Woodcutter"): "man",
+        (HOLLOW, "HermitWren"): "androgynous",
+        (CAMP, "TinkerVex"): "androgynous",
+        (AMBUSH, "BanditLeader"): "androgynous",
+        (AMBUSH, "BanditLookout"): "man",
+    }
+    for (scene, name), sex in expected.items():
+        desc = levels[scene]["Objects"][name]["sprite_description"].lower()
+        assert sex in desc, (scene, name, desc)
 
 
 def test_templates_keep_knowledge_isolation_and_match():

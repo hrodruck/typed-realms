@@ -113,7 +113,7 @@
       "z_index": 400,
       "in_grid": true,
       "state": "Woodcutter Osric, health 10/10; RigidBody; wary, practical, smells of sap; chops near the palisade; knows the woods shift and twist once you go deep, and warns that trails beyond the first trees do not stay put; Remembers: nothing yet",
-      "sprite_description": "woodcutter in a patched green tunic holding an axe beside cut logs"
+      "sprite_description": "man woodcutter in a patched green tunic holding an axe beside cut logs"
     }
   },
   "Grid": [

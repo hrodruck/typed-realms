@@ -152,7 +152,7 @@ async def test_generation_uses_real_path_and_produces_pngs(tmp_path, monkeypatch
     m = SpriteManager()
 
     # Monkeypatch the actual network call to return a fake valid image
-    async def fake_imagine(desc):
+    async def fake_imagine(desc, fill_cell=False):
         img = Image.new("RGB", (256, 256), (255, 0, 255))
         # Draw something non-magenta so after processing we have visible content
         from PIL import ImageDraw
@@ -192,7 +192,7 @@ async def test_different_descriptions_get_different_files(tmp_path, monkeypatch)
 
     m = SpriteManager()
 
-    async def fake_imagine(desc):
+    async def fake_imagine(desc, fill_cell=False):
         img = Image.new("RGB", (256, 256), (255, 0, 255))
         from PIL import ImageDraw
         draw = ImageDraw.Draw(img)
@@ -362,7 +362,7 @@ async def test_get_bytes_unlinks_corrupt_png_and_regens(tmp_path, monkeypatch):
 
     generated = {"did": False}
 
-    async def fake_gen(desc):
+    async def fake_gen(desc, fill_cell=False):
         generated["did"] = True
         img = Image.new("RGB", (256, 256), (255, 0, 255))
         from PIL import ImageDraw
@@ -427,7 +427,7 @@ async def test_same_wording_reuses_file_and_rewrites_description(tmp_path, monke
     m = _manager(tmp_path, monkeypatch)
     calls = {"n": 0}
 
-    async def fake_imagine(desc):
+    async def fake_imagine(desc, fill_cell=False):
         calls["n"] += 1
         return _solid_sprite()
 
@@ -447,7 +447,7 @@ async def test_jev_runs_before_imagine_and_reuses_on_a_clear_match(tmp_path, mon
     m = _manager(tmp_path, monkeypatch)
     order: list[str] = []
 
-    async def fake_imagine(desc):
+    async def fake_imagine(desc, fill_cell=False):
         order.append("imagine:" + desc)
         return _solid_sprite()
 
@@ -478,7 +478,7 @@ async def test_close_scores_still_generate(tmp_path, monkeypatch):
     m = _manager(tmp_path, monkeypatch)
     calls: list[str] = []
 
-    async def fake_imagine(desc):
+    async def fake_imagine(desc, fill_cell=False):
         calls.append(desc)
         return _solid_sprite()
 
@@ -501,7 +501,7 @@ async def test_fallback_is_not_a_match_candidate_and_is_retried(tmp_path, monkey
     m = _manager(tmp_path, monkeypatch)
     calls: list[str] = []
 
-    async def fake_imagine(desc):
+    async def fake_imagine(desc, fill_cell=False):
         calls.append(desc)
         if calls.count("this will fallback") == 1:
             return None
@@ -536,7 +536,7 @@ async def test_judge_error_still_generates(tmp_path, monkeypatch):
     m = _manager(tmp_path, monkeypatch)
     calls: list[str] = []
 
-    async def fake_imagine(desc):
+    async def fake_imagine(desc, fill_cell=False):
         calls.append(desc)
         return _solid_sprite()
 
@@ -558,7 +558,7 @@ async def test_parallel_paraphrases_imagine_once(tmp_path, monkeypatch):
     m = _manager(tmp_path, monkeypatch)
     calls: list[str] = []
 
-    async def fake_imagine(desc):
+    async def fake_imagine(desc, fill_cell=False):
         calls.append(desc)
         await asyncio.sleep(0.05)
         return _solid_sprite()
@@ -709,7 +709,7 @@ async def test_registered_pick_is_reused_by_other_objects(tmp_path, monkeypatch)
     m = _manager(tmp_path, monkeypatch)
     calls = {"n": 0}
 
-    async def fake_imagine(desc):
+    async def fake_imagine(desc, fill_cell=False):
         calls["n"] += 1
         return _solid_sprite()
 
@@ -729,7 +729,7 @@ async def test_registered_pick_is_reused_by_other_objects(tmp_path, monkeypatch)
 async def test_register_keeps_an_existing_sprite_for_that_wording(tmp_path, monkeypatch):
     m = _manager(tmp_path, monkeypatch)
 
-    async def fake_imagine(desc):
+    async def fake_imagine(desc, fill_cell=False):
         return _solid_sprite()
 
     m._call_imagine = fake_imagine  # type: ignore
@@ -773,6 +773,71 @@ async def test_prompt_asks_for_an_isolated_sprite_with_a_terrain_exception(tmp_p
     assert styled.endswith("Scene style: muted stone-and-iron palette, flat tones, even lighting.")
     assert 'Core concept is: "a wooden chest"' in styled
     assert m._get_cache_key("Chest", "a wooden chest") == plain_key
+
+
+@pytest.mark.asyncio
+async def test_fill_cell_uses_seamless_prompt_and_distinct_cache_key(tmp_path, monkeypatch):
+    m = _manager(tmp_path, monkeypatch)
+    monkeypatch.setenv("IMG_API_URL", "https://imagine.test/v1/images/generations")
+    m.img_api_url = "https://imagine.test/v1/images/generations"
+    seen = {}
+
+    async def fake_post(prompt):
+        seen["prompt"] = prompt
+        return Image.new("RGBA", (64, 64), (40, 120, 50, 255))
+
+    m._post_grok = fake_post  # type: ignore
+    await m._call_imagine("short green town grass", fill_cell=True)
+    prompt = seen["prompt"]
+    lowered = prompt.lower()
+    assert "isolated sprite" not in lowered
+    assert "centered" not in lowered
+    assert "three-quarter" not in lowered
+    assert "#ff00ff" not in lowered
+    assert "magenta" not in lowered
+    assert "straight-overhead" in lowered
+    assert "edge-to-edge" in lowered
+    assert "full-bleed" in lowered
+    assert prompt.endswith('Core concept is: "short green town grass"')
+
+    plain = m._get_cache_key("Grass", "short green town grass")
+    filled = m._get_cache_key("Grass", "short green town grass", fill_cell=True)
+    assert filled == f"{plain}_fill"
+    assert m._get_cache_key("Grass", "short green town grass", fill_cell=False) == plain
+
+
+def test_fill_cell_process_skips_chroma_key_and_keeps_full_bleed():
+    img = Image.new("RGBA", (32, 32), (40, 140, 50, 255))
+    img.putpixel((0, 0), (255, 0, 255, 255))
+    out = SpriteManager._process_image(img, fill_cell=True)
+    assert out.size == (32, 32)
+    assert out.getpixel((0, 0)) == (255, 0, 255, 255)
+    assert out.getpixel((16, 16)) == (40, 140, 50, 255)
+    assert all(out.getpixel((x, y))[3] == 255 for y in range(32) for x in range(32))
+
+
+@pytest.mark.asyncio
+async def test_fill_cell_generation_resizes_without_transparent_border(tmp_path, monkeypatch):
+    m = _manager(tmp_path, monkeypatch)
+
+    async def fake_imagine(desc, fill_cell=False):
+        assert fill_cell is True
+        img = Image.new("RGBA", (48, 48), (30, 110, 40, 255))
+        img.putpixel((0, 0), (20, 80, 30, 255))
+        return img
+
+    m._call_imagine = fake_imagine  # type: ignore
+    data = await m.get_bytes("Grass", "short green town grass", 64, fill_cell=True)
+    assert data is not None
+    tile = Image.open(BytesIO(data)).convert("RGBA")
+    assert tile.size == (64, 64)
+    assert all(tile.getpixel((x, y))[3] == 255 for y in range(64) for x in range(64))
+    key = m._get_cache_key("Grass", "short green town grass", fill_cell=True)
+    assert key.endswith("_fill")
+    assert (tmp_path / f"{key}.png").exists()
+    # The old isolated-sprite cache key is left unused.
+    assert not (tmp_path / f"{m._get_cache_key('Grass', 'short green town grass')}.png").exists()
+
 
 def _count_edge_spill(img: Image.Image, min_spill: int = 26) -> int:
     """Opaque pixels adjacent to transparency with min(R, B) - G >= min_spill."""

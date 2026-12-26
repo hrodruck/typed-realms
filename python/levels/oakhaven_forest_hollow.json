@@ -93,7 +93,7 @@
       "z_index": 400,
       "in_grid": true,
       "state": "Moss Collector Hermit Wren, health 7/7; RigidBody; eccentric, gentle, talks to moss; tends the brook bank; trades forest tips for a small courtesy such as a kind word, a drink of brook water fetched for them, or a bit of dried meat; knows damp hollows hold the best fresh forest moss; Remembers: nothing yet",
-      "sprite_description": "eccentric hermit in a moss-green cloak with a collecting basket"
+      "sprite_description": "androgynous eccentric hermit in a moss-green cloak with a collecting basket"
     },
     "Badger": {
       "z_index": 400,
