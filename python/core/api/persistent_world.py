@@ -1,0 +1,390 @@
+"""Persistent shared-world rooms: opt-in via level JSON, no hardcoded scene names."""
+
+from __future__ import annotations
+
+import copy
+import os
+import random
+import re
+import time
+import uuid
+from typing import Any, Dict, List, Optional, Tuple
+
+from core.api import multiplayer as mp
+from core.domain.players import controlled_by, level_body_key, player_body_keys
+from core.engine.session import GameSession
+from core.persistence.world_store import RESUME_ALPHABET, WorldStore, get_world_store
+
+HISTORY_WINDOW = 10
+DEFAULT_RESET_SECONDS = 900
+ENTRY_FALLBACK_ROOM = "10_oakhaven_square"
+MAX_ROOM_PLAYERS = int(os.getenv("PERSISTENT_WORLD_MAX_PLAYERS", "8"))
+
+
+def persistent_world_config(level: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """The level's PersistentWorld block, or None when the scene is a private session."""
+    if not isinstance(level, dict):
+        return None
+    raw = level.get("PersistentWorld")
+    if not isinstance(raw, dict):
+        return None
+    world = str(raw.get("world") or "").strip()
+    if not world:
+        return None
+    cfg: Dict[str, Any] = {"world": world}
+    if "reset_after_empty_seconds" in raw and raw.get("reset_after_empty_seconds") is not None:
+        try:
+            cfg["reset_after_empty_seconds"] = max(0, int(raw["reset_after_empty_seconds"]))
+        except (TypeError, ValueError):
+            pass
+    return cfg
+
+
+def strip_persistent_world(data: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """Drop PersistentWorld from client-supplied level JSON. Mutates and returns data."""
+    if isinstance(data, dict):
+        data.pop("PersistentWorld", None)
+        data.pop("persistent_world", None)
+    return data
+
+
+def trusted_builtin_level(repo: Any, level_name: str) -> Optional[Dict[str, Any]]:
+    """A level loaded from the server's published python/levels/*.json files, else None.
+
+    Client overlays, editor drafts, and archive files are not trusted sources.
+    """
+    name = GameSession.normalize_level_stem(level_name)
+    if not name or repo is None:
+        return None
+    published = getattr(repo, "levels", None)
+    if not isinstance(published, dict) or name not in published:
+        return None
+    level = repo.get_level(name)
+    return level if isinstance(level, dict) else None
+
+
+def trusted_persistent_world_config(repo: Any, level_name: str) -> Optional[Dict[str, Any]]:
+    """PersistentWorld is honored only for built-in levels from the trusted levels directory."""
+    return persistent_world_config(trusted_builtin_level(repo, level_name))
+
+
+def reset_after_empty_seconds(cfg: Optional[Dict[str, Any]]) -> Optional[int]:
+    """Seconds a resettable room may sit empty. Env PERSISTENT_ROOM_RESET_SECONDS overrides."""
+    if not cfg or "reset_after_empty_seconds" not in cfg:
+        return None
+    env = (os.getenv("PERSISTENT_ROOM_RESET_SECONDS") or "").strip()
+    if env:
+        try:
+            return max(0, int(env))
+        except ValueError:
+            pass
+    return int(cfg["reset_after_empty_seconds"])
+
+
+def should_reset_room(
+    room: Optional[Dict[str, Any]],
+    cfg: Optional[Dict[str, Any]],
+    *,
+    now: Optional[float] = None,
+    occupied: bool = False,
+) -> bool:
+    """True when a resettable room has been empty for at least the cooldown."""
+    if occupied or not room:
+        return False
+    seconds = reset_after_empty_seconds(cfg)
+    if seconds is None:
+        return False
+    last_empty = room.get("last_empty_at")
+    if last_empty is None:
+        return False
+    return (now if now is not None else time.time()) - float(last_empty) >= seconds
+
+
+def new_player_token() -> str:
+    return uuid.uuid4().hex
+
+
+def new_resume_code(world_id: str, store: Optional[WorldStore] = None) -> str:
+    prefix = re.sub(r"[^A-Za-z]", "", world_id or "WLD")[:3].upper() or "WLD"
+    db = store or get_world_store()
+    for _ in range(64):
+        tail = "".join(random.choice(RESUME_ALPHABET) for _ in range(4))
+        code = f"{prefix}-{tail}"
+        if not db.resume_code_taken(code):
+            return code
+    return f"{prefix}-{uuid.uuid4().hex[:4].upper()}"
+
+
+def room_session_id(world_id: str, room_id: str) -> str:
+    safe_world = re.sub(r"[^A-Za-z0-9_-]", "", world_id)[:32]
+    safe_room = re.sub(r"[^A-Za-z0-9_-]", "", room_id)[:32]
+    return f"pw-{safe_world}-{safe_room}"
+
+
+def snapshot_room(session: GameSession, history: Optional[List[Any]] = None) -> Dict[str, Any]:
+    snap = session.get_level_editor_snapshot()
+    snap["states"] = copy.deepcopy(session.current_states)
+    if history is not None:
+        snap["history"] = list(history)[-HISTORY_WINDOW:]
+    return snap
+
+
+def apply_room_snapshot(session: GameSession, room_id: str, level: Dict[str, Any]) -> None:
+    session.current_level_name = GameSession.normalize_level_stem(room_id)
+    session.current_objects = copy.deepcopy(level.get("Objects") or {})
+    session.current_grid = copy.deepcopy(level.get("Grid") or [])
+    session.current_behaviors = copy.deepcopy(level.get("Behaviors") or {})
+    session._initial_behaviors = copy.deepcopy(session.current_behaviors)
+    states = level.get("states")
+    if isinstance(states, dict) and states:
+        session.current_states = copy.deepcopy(states)
+    else:
+        session.current_states = session._extract_states_from_objects(session.current_objects)
+    session._level_initial_message = str(level.get("InitialMessage") or "")
+    session._level_player_instructions = str(level.get("PlayerInstructions") or "")
+    session._level_entrypoint = bool(level.get("Entrypoint", False))
+    session._set_prompt_program(level)
+    session.hold_shared_transition = True
+    session.persistent_shared_room = True
+
+
+def trim_history(history: Optional[List[Any]]) -> List[Any]:
+    items = list(history or [])
+    return items[-HISTORY_WINDOW:]
+
+
+def append_history(history: Optional[List[Any]], command: str, player_view: str) -> List[Any]:
+    items = list(history or [])
+    items.append({"command": command, "player_view": player_view, "at": time.time()})
+    return trim_history(items)
+
+
+def cell_names(cell: Any) -> List[str]:
+    if not isinstance(cell, str):
+        return []
+    return [part.strip() for part in cell.split(";") if part.strip()]
+
+
+def body_on_grid(grid: List[List[Any]], body: str) -> bool:
+    for row in grid or []:
+        if not isinstance(row, list):
+            continue
+        for cell in row:
+            if body in cell_names(cell):
+                return True
+    return False
+
+
+def remove_body_from_grid(grid: List[List[Any]], body: str) -> List[List[Any]]:
+    out = copy.deepcopy(grid or [])
+    for y, row in enumerate(out):
+        if not isinstance(row, list):
+            continue
+        for x, cell in enumerate(row):
+            names = [n for n in cell_names(cell) if n != body]
+            out[y][x] = ";".join(names)
+    return out
+
+
+def find_open_tile(session: GameSession) -> Optional[Tuple[int, int]]:
+    """A walkable tile with no rigid body. Prefer floor-like cells."""
+    objects = session.current_objects or {}
+    occupied_bodies = set(player_body_keys(objects, on_grid_only=True))
+    grid = session.current_grid or []
+    fallback: Optional[Tuple[int, int]] = None
+    for y, row in enumerate(grid):
+        if not isinstance(row, list):
+            continue
+        for x, cell in enumerate(row):
+            names = cell_names(cell)
+            if not names:
+                continue
+            if any(n in occupied_bodies for n in names):
+                continue
+            blocked = False
+            for n in names:
+                obj = objects.get(n) if isinstance(objects.get(n), dict) else {}
+                state = str((obj or {}).get("state") or "").lower()
+                if "rigidbody" in state.replace(" ", "") and n not in occupied_bodies:
+                    blocked = True
+                    break
+                if n.lower() in ("wall", "townwall", "palisade"):
+                    blocked = True
+                    break
+            if blocked:
+                continue
+            if fallback is None:
+                fallback = (y, x)
+            if any("floor" in n.lower() or "cobble" in n.lower() or "grass" in n.lower() or "road" in n.lower() for n in names):
+                return (y, x)
+    return fallback
+
+
+def place_body(session: GameSession, body: str, tile: Optional[Tuple[int, int]] = None) -> None:
+    session.current_grid = remove_body_from_grid(session.current_grid, body)
+    spot = tile or find_open_tile(session)
+    if spot is None:
+        return
+    y, x = spot
+    if y < 0 or y >= len(session.current_grid) or x < 0 or x >= len(session.current_grid[y]):
+        return
+    cell = session.current_grid[y][x]
+    names = cell_names(cell)
+    if body not in names:
+        names.append(body)
+    session.current_grid[y][x] = ";".join(names)
+
+
+def extract_player_from_room(
+    session: GameSession,
+    *,
+    body: str,
+    inventory: str,
+    display_name: str,
+) -> Dict[str, Any]:
+    objects = session.current_objects or {}
+    body_obj = objects.get(body) if isinstance(objects.get(body), dict) else {}
+    inv_obj = objects.get(inventory) if isinstance(objects.get(inventory), dict) else {}
+    inv_state = inv_obj.get("state", "[]") if inv_obj else "[]"
+    inventory_value: Any = inv_state
+    if isinstance(inv_state, str):
+        try:
+            import json
+
+            inventory_value = json.loads(inv_state)
+        except Exception:
+            inventory_value = inv_state
+    hotkey_class = ""
+    state = str((body_obj or {}).get("state") or session.current_states.get(body) or "")
+    m = re.search(r"Class:\s*([^;]+)", state)
+    if m:
+        hotkey_class = m.group(1).strip()
+    return {
+        "body": body,
+        "inventory_key": inventory,
+        "body_state": state,
+        "sprite_description": str((body_obj or {}).get("sprite_description") or ""),
+        "inventory": inventory_value,
+        "hotkey_class": hotkey_class,
+        "display_name": display_name,
+        "body_object": copy.deepcopy(body_obj) if body_obj else {},
+        "inventory_object": copy.deepcopy(inv_obj) if inv_obj else {},
+    }
+
+
+def remove_player_from_room(session: GameSession, body: str, inventory: str = "") -> None:
+    session.current_grid = remove_body_from_grid(session.current_grid, body)
+    if body in session.current_objects:
+        session.current_objects.pop(body, None)
+        session.current_states.pop(body, None)
+    if inventory and inventory in session.current_objects:
+        session.current_objects.pop(inventory, None)
+        session.current_states.pop(inventory, None)
+
+
+def spawn_player_in_room(
+    session: GameSession,
+    *,
+    display_name: str,
+    body: str,
+    inventory: str,
+    body_state: str = "",
+    sprite_description: str = "",
+    inventory_state: Any = None,
+    template: Optional[Dict[str, Any]] = None,
+) -> None:
+    """Put this player's body and inventory into the live room on an open tile."""
+    template = template or session.current_level_template() or {}
+    tmpl_objects = template.get("Objects") or {}
+    start_body_key = level_body_key(tmpl_objects) or "Player_1"
+    start_body = tmpl_objects.get(start_body_key) if isinstance(tmpl_objects.get(start_body_key), dict) else {}
+    start_inv = tmpl_objects.get("Inventory") if isinstance(tmpl_objects.get("Inventory"), dict) else {}
+
+    state = body_state or str((start_body or {}).get("state") or "Healthy traveler (health 20/20); RigidBody")
+    state = mp.with_controller(mp.without_controller(state), display_name)
+    look = sprite_description or str((start_body or {}).get("sprite_description") or "traveler")
+    session.current_objects[body] = {
+        "z_index": int((start_body or {}).get("z_index") or 500),
+        "in_grid": True,
+        "state": state,
+        "sprite_description": look,
+    }
+    session.current_states[body] = state
+
+    if isinstance(inventory_state, list):
+        import json
+
+        inv_text = json.dumps(inventory_state, ensure_ascii=False)
+    elif isinstance(inventory_state, str) and inventory_state:
+        inv_text = inventory_state
+    else:
+        inv_text = str((start_inv or {}).get("state") or "[]")
+    session.current_objects[inventory] = {
+        "z_index": 0,
+        "in_grid": False,
+        "state": inv_text,
+        "sprite_description": "",
+    }
+    session.current_states[inventory] = inv_text
+
+    # Drop the template body if it is still the unclaimed starter and this player is not using it.
+    if start_body_key != body and start_body_key in session.current_objects:
+        owner = controlled_by((session.current_objects.get(start_body_key) or {}).get("state", ""))
+        if not owner or owner.lower() in ("player", "player 1"):
+            others = [k for k in player_body_keys(session.current_objects) if k != start_body_key]
+            if others or body in session.current_objects:
+                remove_player_from_room(session, start_body_key, "Inventory" if inventory != "Inventory" else "")
+
+    place_body(session, body)
+
+
+def unique_body_name(session: GameSession, display_name: str, members: List[Dict[str, Any]]) -> Tuple[str, str]:
+    taken = set((session.current_objects or {}).keys())
+    taken |= {m.get("body") for m in members}
+    taken |= {m.get("inventory") for m in members}
+    body = mp.body_name_for(display_name, taken)
+    inventory = mp.body_name_for(f"{body}_Inventory", taken | {body})
+    return body, inventory
+
+
+def player_record(
+    *,
+    player_token: str,
+    resume_code: str,
+    world_id: str,
+    display_name: str,
+    language: str,
+    current_room: str,
+    extracted: Dict[str, Any],
+    hotkeys: Optional[List[str]] = None,
+) -> Dict[str, Any]:
+    return {
+        "player_token": player_token,
+        "resume_code": resume_code,
+        "world_id": world_id,
+        "display_name": display_name,
+        "language": language,
+        "current_room": current_room,
+        "body_state": extracted.get("body_state") or "",
+        "sprite_description": extracted.get("sprite_description") or "",
+        "inventory": extracted.get("inventory") if extracted.get("inventory") is not None else [],
+        "hotkeys": list(hotkeys or []),
+        "hotkey_class": extracted.get("hotkey_class") or "",
+        "last_seen": time.time(),
+    }
+
+
+def resolve_resume_room(
+    saved_room: str,
+    world_id: str,
+    repo_get,
+    *,
+    fallback: str = ENTRY_FALLBACK_ROOM,
+) -> str:
+    room = GameSession.normalize_level_stem(saved_room or "")
+    if room:
+        level = repo_get(room)
+        cfg = persistent_world_config(level)
+        if cfg and cfg.get("world") == world_id:
+            return room
+    return fallback

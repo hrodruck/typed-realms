@@ -60,3 +60,6 @@ htmlcov/
 
 # Saved game sessions (zero-downtime deploys; on the Render disk in production)
 sessions/
+data/*.db
+data/*.db-wal
+data/*.db-shm

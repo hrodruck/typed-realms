@@ -63,6 +63,7 @@ const DebugLog := preload("res://scripts/debug_log.gd")
 const PatchNotes := preload("res://scripts/patch_notes.gd")
 const PlaytestTags := preload("res://scripts/playtest_tags.gd")
 const LockLevel := preload("res://scripts/lock_level.gd")
+const PlayerPrefs := preload("res://scripts/player_prefs.gd")
 const ASSISTANT_TIMEOUT_SEC := 120.0
 ## No request may wait forever: a game turn (narrator) gets 5 minutes, editor tools a minute.
 const GAME_TIMEOUT_SEC := 300.0
@@ -253,9 +254,27 @@ func _cache_page_query() -> void:
 	lock_level = LockLevel.from_search(query)
 
 
-## JSON body for POST /sessions: cached playtest tags, or {} when none are present.
+## JSON body for POST /sessions: cached playtest tags plus player identity and language.
 func session_create_body() -> Dictionary:
-	return playtest_tags.duplicate()
+	var body := playtest_tags.duplicate()
+	body.merge(PlayerPrefs.identity_payload())
+	return body
+
+
+func session_start_body() -> Dictionary:
+	return PlayerPrefs.identity_payload()
+
+
+func save_language(language: String) -> void:
+	PlayerPrefs.save_language(language)
+	if session_id.is_empty():
+		return
+	_enqueue_game_request(
+		"language",
+		HTTPClient.METHOD_POST,
+		"/sessions/%s/language" % session_id,
+		{"language": language}
+	)
 
 
 ## The start screen's patch notes live on the server. A failure is silent (the screen keeps
@@ -941,7 +960,7 @@ func _on_request_completed(result: int, response_code: int, headers: PackedStrin
 		var start_path := "/sessions/%s/start" % session_id
 		if not _pending_starting_level.is_empty():
 			start_path += "?starting_level=%s" % _pending_starting_level.uri_encode()
-		_enqueue_game_request("start", HTTPClient.METHOD_POST, start_path, {})
+		_enqueue_game_request("start", HTTPClient.METHOD_POST, start_path, session_start_body())
 		return
 
 	_pending_request_type = ""
@@ -974,6 +993,12 @@ func _on_request_completed(result: int, response_code: int, headers: PackedStrin
 		DebugLog.take_from_state(json)  # this run's own model calls; kept in the browser
 	if json is Dictionary and (json.has("narrative") or json.has("grid")):
 		_update_run_ended_from_state(json)
+		if json.has("player_token") and str(json.get("player_token", "")).strip_edges() != "":
+			PlayerPrefs.save_player_token(str(json.get("player_token")))
+		if json.has("resume_code") and str(json.get("resume_code", "")).strip_edges() != "":
+			PlayerPrefs.save_resume_code(str(json.get("resume_code")))
+		if json.has("language") and str(json.get("language", "")).strip_edges() != "":
+			PlayerPrefs.save_language(str(json.get("language")))
 		state_received.emit(json)
 	elif json is Dictionary:
 		_update_run_ended_from_state(json)

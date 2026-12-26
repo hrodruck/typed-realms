@@ -1,0 +1,376 @@
+"""SQLite WAL store for persistent shared worlds, players, and translation cache."""
+
+from __future__ import annotations
+
+import json
+import os
+import sqlite3
+import threading
+import time
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+
+from core.headless.paths import PYTHON_ROOT
+
+_STORE: Optional["WorldStore"] = None
+_STORE_LOCK = threading.Lock()
+
+RESUME_ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"
+
+
+def _writable_dir(path: Path) -> bool:
+    try:
+        path.mkdir(parents=True, exist_ok=True)
+        probe = path / ".pw_write_probe"
+        probe.write_text("ok", encoding="utf-8")
+        probe.unlink(missing_ok=True)
+        return True
+    except OSError:
+        return False
+
+
+def default_db_path() -> Path:
+    """PERSISTENT_WORLD_DB_PATH, else /data when that disk is writable, else python/data."""
+    configured = (os.getenv("PERSISTENT_WORLD_DB_PATH") or "").strip()
+    if configured:
+        return Path(configured)
+    data_mount = Path("/data")
+    if data_mount.is_dir() and os.access(data_mount, os.W_OK):
+        return data_mount / "persistent_worlds.db"
+    return PYTHON_ROOT / "data" / "persistent_worlds.db"
+
+
+def _json_dump(value: Any) -> str:
+    return json.dumps(value, ensure_ascii=False, default=list)
+
+
+def _json_load(raw: Any, fallback: Any) -> Any:
+    if raw is None or raw == "":
+        return fallback
+    if isinstance(raw, (dict, list)):
+        return raw
+    try:
+        return json.loads(raw)
+    except (TypeError, ValueError):
+        return fallback
+
+
+class WorldStore:
+    """Thread-safe SQLite store. One connection, WAL mode, serialized writes."""
+
+    def __init__(self, path: Path | str):
+        self.path = Path(path)
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self._lock = threading.RLock()
+        self._conn = sqlite3.connect(str(self.path), check_same_thread=False)
+        self._conn.row_factory = sqlite3.Row
+        self._conn.execute("PRAGMA journal_mode=WAL")
+        self._conn.execute("PRAGMA synchronous=NORMAL")
+        self._conn.execute("PRAGMA foreign_keys=ON")
+        self._init_schema()
+
+    def close(self) -> None:
+        with self._lock:
+            self._conn.close()
+
+    def _init_schema(self) -> None:
+        with self._lock:
+            self._conn.executescript(
+                """
+                CREATE TABLE IF NOT EXISTS worlds (
+                    world_id TEXT PRIMARY KEY,
+                    meta_json TEXT NOT NULL DEFAULT '{}',
+                    created_at REAL NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS rooms (
+                    world_id TEXT NOT NULL,
+                    room_id TEXT NOT NULL,
+                    level_json TEXT NOT NULL,
+                    history_json TEXT NOT NULL DEFAULT '[]',
+                    last_empty_at REAL,
+                    updated_at REAL NOT NULL,
+                    PRIMARY KEY (world_id, room_id)
+                );
+                CREATE TABLE IF NOT EXISTS players (
+                    player_token TEXT PRIMARY KEY,
+                    resume_code TEXT NOT NULL UNIQUE,
+                    world_id TEXT NOT NULL,
+                    display_name TEXT NOT NULL DEFAULT '',
+                    language TEXT NOT NULL DEFAULT 'English',
+                    current_room TEXT NOT NULL DEFAULT '',
+                    body_state TEXT NOT NULL DEFAULT '',
+                    sprite_description TEXT NOT NULL DEFAULT '',
+                    inventory_json TEXT NOT NULL DEFAULT '[]',
+                    hotkeys_json TEXT NOT NULL DEFAULT '[]',
+                    hotkey_class TEXT NOT NULL DEFAULT '',
+                    last_seen REAL NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS translation_cache (
+                    cache_key TEXT NOT NULL,
+                    language TEXT NOT NULL,
+                    translated_text TEXT NOT NULL,
+                    updated_at REAL NOT NULL,
+                    PRIMARY KEY (cache_key, language)
+                );
+                CREATE INDEX IF NOT EXISTS idx_players_resume ON players(resume_code);
+                CREATE INDEX IF NOT EXISTS idx_players_world_room ON players(world_id, current_room);
+                """
+            )
+            self._conn.commit()
+
+    def ensure_world(self, world_id: str, meta: Optional[Dict[str, Any]] = None) -> None:
+        now = time.time()
+        with self._lock:
+            self._conn.execute(
+                """
+                INSERT INTO worlds(world_id, meta_json, created_at)
+                VALUES (?, ?, ?)
+                ON CONFLICT(world_id) DO NOTHING
+                """,
+                (world_id, _json_dump(meta or {}), now),
+            )
+            self._conn.commit()
+
+    def get_world(self, world_id: str) -> Optional[Dict[str, Any]]:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT world_id, meta_json, created_at FROM worlds WHERE world_id = ?",
+                (world_id,),
+            ).fetchone()
+        if row is None:
+            return None
+        return {
+            "world_id": row["world_id"],
+            "meta": _json_load(row["meta_json"], {}),
+            "created_at": row["created_at"],
+        }
+
+    def save_room(
+        self,
+        world_id: str,
+        room_id: str,
+        level: Dict[str, Any],
+        history: Optional[List[Any]] = None,
+        last_empty_at: Optional[float] = None,
+    ) -> None:
+        now = time.time()
+        with self._lock:
+            self._conn.execute(
+                """
+                INSERT INTO rooms(world_id, room_id, level_json, history_json, last_empty_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?)
+                ON CONFLICT(world_id, room_id) DO UPDATE SET
+                    level_json = excluded.level_json,
+                    history_json = excluded.history_json,
+                    last_empty_at = excluded.last_empty_at,
+                    updated_at = excluded.updated_at
+                """,
+                (
+                    world_id,
+                    room_id,
+                    _json_dump(level),
+                    _json_dump(history or []),
+                    last_empty_at,
+                    now,
+                ),
+            )
+            self._conn.commit()
+
+    def get_room(self, world_id: str, room_id: str) -> Optional[Dict[str, Any]]:
+        with self._lock:
+            row = self._conn.execute(
+                """
+                SELECT world_id, room_id, level_json, history_json, last_empty_at, updated_at
+                FROM rooms WHERE world_id = ? AND room_id = ?
+                """,
+                (world_id, room_id),
+            ).fetchone()
+        if row is None:
+            return None
+        return {
+            "world_id": row["world_id"],
+            "room_id": row["room_id"],
+            "level": _json_load(row["level_json"], {}),
+            "history": _json_load(row["history_json"], []),
+            "last_empty_at": row["last_empty_at"],
+            "updated_at": row["updated_at"],
+        }
+
+    def mark_room_empty(self, world_id: str, room_id: str, when: Optional[float] = None) -> None:
+        now = time.time() if when is None else when
+        with self._lock:
+            self._conn.execute(
+                """
+                UPDATE rooms SET last_empty_at = ?, updated_at = ?
+                WHERE world_id = ? AND room_id = ?
+                """,
+                (now, now, world_id, room_id),
+            )
+            self._conn.commit()
+
+    def clear_room_empty(self, world_id: str, room_id: str) -> None:
+        now = time.time()
+        with self._lock:
+            self._conn.execute(
+                """
+                UPDATE rooms SET last_empty_at = NULL, updated_at = ?
+                WHERE world_id = ? AND room_id = ?
+                """,
+                (now, world_id, room_id),
+            )
+            self._conn.commit()
+
+    def delete_room(self, world_id: str, room_id: str) -> None:
+        with self._lock:
+            self._conn.execute(
+                "DELETE FROM rooms WHERE world_id = ? AND room_id = ?",
+                (world_id, room_id),
+            )
+            self._conn.commit()
+
+    def save_player(self, player: Dict[str, Any]) -> None:
+        now = time.time()
+        with self._lock:
+            self._conn.execute(
+                """
+                INSERT INTO players(
+                    player_token, resume_code, world_id, display_name, language, current_room,
+                    body_state, sprite_description, inventory_json, hotkeys_json, hotkey_class, last_seen
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(player_token) DO UPDATE SET
+                    resume_code = excluded.resume_code,
+                    world_id = excluded.world_id,
+                    display_name = excluded.display_name,
+                    language = excluded.language,
+                    current_room = excluded.current_room,
+                    body_state = excluded.body_state,
+                    sprite_description = excluded.sprite_description,
+                    inventory_json = excluded.inventory_json,
+                    hotkeys_json = excluded.hotkeys_json,
+                    hotkey_class = excluded.hotkey_class,
+                    last_seen = excluded.last_seen
+                """,
+                (
+                    player["player_token"],
+                    player["resume_code"],
+                    player["world_id"],
+                    player.get("display_name") or "",
+                    player.get("language") or "English",
+                    player.get("current_room") or "",
+                    player.get("body_state") or "",
+                    player.get("sprite_description") or "",
+                    _json_dump(player.get("inventory") if "inventory" in player else _json_load(player.get("inventory_json"), [])),
+                    _json_dump(player.get("hotkeys") if "hotkeys" in player else _json_load(player.get("hotkeys_json"), [])),
+                    player.get("hotkey_class") or "",
+                    float(player.get("last_seen") or now),
+                ),
+            )
+            self._conn.commit()
+
+    def get_player(self, player_token: str) -> Optional[Dict[str, Any]]:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT * FROM players WHERE player_token = ?",
+                (player_token,),
+            ).fetchone()
+        return self._player_row(row)
+
+    def get_player_by_resume_code(self, resume_code: str) -> Optional[Dict[str, Any]]:
+        code = (resume_code or "").strip().upper()
+        if not code:
+            return None
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT * FROM players WHERE resume_code = ?",
+                (code,),
+            ).fetchone()
+        return self._player_row(row)
+
+    def list_players_in_room(self, world_id: str, room_id: str) -> List[Dict[str, Any]]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT * FROM players WHERE world_id = ? AND current_room = ?",
+                (world_id, room_id),
+            ).fetchall()
+        return [p for p in (self._player_row(r) for r in rows) if p]
+
+    def resume_code_taken(self, resume_code: str) -> bool:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT 1 FROM players WHERE resume_code = ?",
+                (resume_code,),
+            ).fetchone()
+        return row is not None
+
+    def get_translation(self, cache_key: str, language: str) -> Optional[str]:
+        with self._lock:
+            row = self._conn.execute(
+                """
+                SELECT translated_text FROM translation_cache
+                WHERE cache_key = ? AND language = ?
+                """,
+                (cache_key, language),
+            ).fetchone()
+        return None if row is None else str(row["translated_text"])
+
+    def put_translation(self, cache_key: str, language: str, translated_text: str) -> None:
+        now = time.time()
+        with self._lock:
+            self._conn.execute(
+                """
+                INSERT INTO translation_cache(cache_key, language, translated_text, updated_at)
+                VALUES (?, ?, ?, ?)
+                ON CONFLICT(cache_key, language) DO UPDATE SET
+                    translated_text = excluded.translated_text,
+                    updated_at = excluded.updated_at
+                """,
+                (cache_key, language, translated_text, now),
+            )
+            self._conn.commit()
+
+    @staticmethod
+    def _player_row(row: Optional[sqlite3.Row]) -> Optional[Dict[str, Any]]:
+        if row is None:
+            return None
+        return {
+            "player_token": row["player_token"],
+            "resume_code": row["resume_code"],
+            "world_id": row["world_id"],
+            "display_name": row["display_name"],
+            "language": row["language"],
+            "current_room": row["current_room"],
+            "body_state": row["body_state"],
+            "sprite_description": row["sprite_description"],
+            "inventory": _json_load(row["inventory_json"], []),
+            "hotkeys": _json_load(row["hotkeys_json"], []),
+            "hotkey_class": row["hotkey_class"],
+            "last_seen": row["last_seen"],
+        }
+
+
+def get_world_store(path: Optional[Path | str] = None) -> WorldStore:
+    global _STORE
+    with _STORE_LOCK:
+        if path is not None:
+            if _STORE is not None:
+                try:
+                    _STORE.close()
+                except Exception:
+                    pass
+            _STORE = WorldStore(path)
+            return _STORE
+        if _STORE is None:
+            _STORE = WorldStore(default_db_path())
+        return _STORE
+
+
+def reset_world_store() -> None:
+    """Close the process-wide store (tests)."""
+    global _STORE
+    with _STORE_LOCK:
+        if _STORE is not None:
+            try:
+                _STORE.close()
+            except Exception:
+                pass
+        _STORE = None

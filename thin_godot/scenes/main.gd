@@ -1082,6 +1082,9 @@ func _hold_chain(action: String) -> void:
 
 func _on_state_received(state: Dictionary) -> void:
 	hotkeys.apply_server_slots(state.get("hotkeys"))
+	var resume := str(state.get("resume_code", "")).strip_edges()
+	if not resume.is_empty() and status_label and not thinking_label.visible:
+		status_label.tooltip_text = "Resume code: " + resume
 	if debug_screen and debug_screen.has_method("refresh_if_open"):
 		debug_screen.refresh_if_open()
 	var was_multiplayer := _multiplayer
@@ -1508,6 +1511,18 @@ func _update_hover_description(z_list: Array, objects_dict: Dictionary) -> void:
 
 	var hover_name: String = chosen_name
 	var obj = chosen_obj if chosen_obj != null else {}
+	var sprite_view: Dictionary = _current_state.get("sprite_view", {})
+	if sprite_view is Dictionary and sprite_view.has(hover_name) and sprite_view[hover_name] is Dictionary:
+		var shown: Dictionary = sprite_view[hover_name]
+		var view_label := str(shown.get("label", "")).strip_edges()
+		var view_desc := str(shown.get("description", "")).strip_edges()
+		if not view_label.is_empty():
+			hover_name = view_label
+		if not view_desc.is_empty():
+			var safe_view_name := hover_name.replace("[", "[lb]").replace("]", "[rb]")
+			var safe_view_desc := view_desc.replace("[", "[lb]").replace("]", "[rb]")
+			action_rules_label.text = "[b]" + safe_view_name + "[/b]\n" + safe_view_desc
+			return
 
 	# Safe extraction — the backend can occasionally send non-string or missing
 	# values for "state"/"sprite_description" (LLM variability, edge objects, etc.).

@@ -57,6 +57,8 @@ def register_library_levels(
             failed.append(str(raw_name))
             continue
         payload = dict(raw_data) if isinstance(raw_data, dict) else {}
+        payload.pop("PersistentWorld", None)
+        payload.pop("persistent_world", None)
         payload.setdefault("level_name", name)
         try:
             req = LevelApplyRequest.model_validate(payload)

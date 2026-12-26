@@ -99,6 +99,7 @@ static func display_name(level_name: String) -> String:
 
 const PatchNotes := preload("res://scripts/patch_notes.gd")
 const RichText := preload("res://scripts/rich_text.gd")
+const PlayerPrefs := preload("res://scripts/player_prefs.gd")
 
 var level_option: OptionButton
 var quick_play_button: Button
@@ -108,6 +109,9 @@ var status_label: Label
 var patch_notes_panel: Control
 var start_card: PanelContainer
 var client_version_label: Label
+var language_option: OptionButton
+var custom_language_edit: LineEdit
+var resume_code_edit: LineEdit
 
 ## The realm the saved run started in ("" = unknown, e.g. a run saved by an older build).
 var saved_realm := ""
@@ -203,6 +207,35 @@ func _build_start_view() -> void:
 	_style_button(level_option, BUTTON_BG, BUTTON_BORDER)
 	level_option.item_selected.connect(func(_index: int) -> void: _update_continue())
 	vbox.add_child(level_option)
+
+	language_option = OptionButton.new()
+	language_option.name = "LanguageOption"
+	language_option.custom_minimum_size = Vector2(0, 36)
+	language_option.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	language_option.add_theme_font_size_override("font_size", 15)
+	_style_button(language_option, BUTTON_BG, BUTTON_BORDER)
+	for preset in PlayerPrefs.PRESET_LANGUAGES:
+		language_option.add_item(preset)
+	language_option.add_item("Custom…")
+	language_option.item_selected.connect(_on_language_selected)
+	vbox.add_child(language_option)
+
+	custom_language_edit = LineEdit.new()
+	custom_language_edit.name = "CustomLanguageEdit"
+	custom_language_edit.placeholder_text = "Custom language"
+	custom_language_edit.visible = false
+	custom_language_edit.text_submitted.connect(func(_t: String) -> void: _save_language_choice())
+	custom_language_edit.focus_exited.connect(_save_language_choice)
+	vbox.add_child(custom_language_edit)
+
+	resume_code_edit = LineEdit.new()
+	resume_code_edit.name = "ResumeCodeEdit"
+	resume_code_edit.placeholder_text = "Resume code (optional)"
+	resume_code_edit.text = PlayerPrefs.resume_code()
+	resume_code_edit.text_submitted.connect(func(_t: String) -> void: _save_resume_code())
+	resume_code_edit.focus_exited.connect(_save_resume_code)
+	vbox.add_child(resume_code_edit)
+	_restore_language_choice()
 
 	continue_button = Button.new()
 	continue_button.name = "ContinueButton"
@@ -487,12 +520,54 @@ func _on_catalog_received(catalog: Array) -> void:
 func _on_play_pressed() -> void:
 	if quick_play_button.disabled:
 		return
+	_save_language_choice()
+	_save_resume_code()
 	var level_name := selected_realm()
 	if level_name.is_empty():
 		return
 	LevelLibrary.set_last_entrypoint(level_name)
 	hide()
 	play_requested.emit(level_name)
+
+
+func _restore_language_choice() -> void:
+	if language_option == null:
+		return
+	var current := PlayerPrefs.language()
+	var idx := PlayerPrefs.PRESET_LANGUAGES.find(current)
+	if idx >= 0:
+		language_option.select(idx)
+		if custom_language_edit:
+			custom_language_edit.visible = false
+		return
+	language_option.select(PlayerPrefs.PRESET_LANGUAGES.size())
+	if custom_language_edit:
+		custom_language_edit.visible = true
+		custom_language_edit.text = current
+
+
+func _on_language_selected(index: int) -> void:
+	if custom_language_edit:
+		custom_language_edit.visible = index >= PlayerPrefs.PRESET_LANGUAGES.size()
+	_save_language_choice()
+	if _backend and _backend.has_method("save_language"):
+		_backend.save_language(PlayerPrefs.language())
+
+
+func _save_language_choice() -> void:
+	if language_option == null:
+		return
+	var index := language_option.selected
+	if index >= 0 and index < PlayerPrefs.PRESET_LANGUAGES.size():
+		PlayerPrefs.save_language(PlayerPrefs.PRESET_LANGUAGES[index])
+		return
+	var custom := custom_language_edit.text.strip_edges() if custom_language_edit else ""
+	PlayerPrefs.save_language(custom if not custom.is_empty() else "English")
+
+
+func _save_resume_code() -> void:
+	if resume_code_edit:
+		PlayerPrefs.save_resume_code(resume_code_edit.text)
 
 
 func set_status(message: String) -> void:

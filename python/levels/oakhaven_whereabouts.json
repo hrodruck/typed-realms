@@ -9,6 +9,7 @@
     "reasoning_effort": "low"
   },
   "TickSpeculate": false,
+  "PersistentWorld": {"world": "oakhaven"},
   "InitialMessage": "You stand outside Oakhaven's north palisade, in the city whereabouts. Wild grass and a dirt trail run toward the trees. Fresh clawed tracks mark the mud. A wary woodcutter chops logs by the wall, and a watch lantern and milestone stand near the trail. The Town Gate behind you leads back into the North Gate. Trail exits north and along the woods lead deeper into the forest.",
   "PlayerInstructions": "This town does not wait for you. After your first command the world acts every few seconds, whether you type or not.\nExplore Oakhaven on foot. You can move up to 3 tiles or do one thing per tick: talk, trade, or Interact with something beside you. Click a tile to put its coordinates in your command, like \"move to 3,5\". Walk onto a road exit to visit the next district. Talk with townsfolk, read the notices, and trade with gold. The north gate opens onto these outskirts. Walk a ForestExit trail to enter the deep forest.",
   "Objects": {
