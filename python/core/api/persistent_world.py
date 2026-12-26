@@ -407,10 +407,16 @@ def spawn_player_in_room(
     place_body(session, body)
 
 
-def unique_body_name(session: GameSession, display_name: str, members: List[Dict[str, Any]]) -> Tuple[str, str]:
-    taken = set((session.current_objects or {}).keys())
-    taken |= {m.get("body") for m in members}
-    taken |= {m.get("inventory") for m in members}
+def unique_body_name(
+    session: GameSession,
+    display_name: str,
+    members: List[Dict[str, Any]],
+    extra_taken: Any = (),
+    notes: Any = (),
+) -> Tuple[str, str]:
+    taken = mp.reserved_object_names(
+        (session.current_objects or {}).keys(), members, notes, extra_taken
+    )
     body = mp.body_name_for(display_name, taken)
     inventory = mp.body_name_for(f"{body}_Inventory", taken | {body})
     return body, inventory
