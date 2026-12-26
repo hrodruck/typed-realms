@@ -6,7 +6,7 @@
   "LLM": {
     "provider": "cerebras",
     "model": "inkling-2-small",
-    "reasoning_effort": "medium"
+    "reasoning_effort": "low"
   },
   "TickSpeculate": false,
   "PersistentWorld": {"world": "oakhaven", "reset_after_empty_seconds": 900},
