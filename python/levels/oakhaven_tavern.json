@@ -76,7 +76,7 @@
     "Innkeeper": {
       "z_index": 400,
       "in_grid": true,
-      "state": "Innkeeper Pell, health 9/9; RigidBody; warm, nosy, keeps a clean house; services: meal 2 gold (Modest, +3-4 health, eaten on the spot, non-portable; also clears hunger/fatigue), bed for the night 5 gold (full recovery to max health 20/20; clears non-permanent ailments such as bleeding, mild poison, daze/fatigue); rumors: the north gate watch has seen tracks beyond the palisade, the herbalist wants fresh moss, and The Catacombs is a deadly old vault that only Town Elder Mara knows how to reach, where the unprepared do not come back; Remembers: nothing yet",
+      "state": "Innkeeper Pell, health 9/9; RigidBody; warm, nosy, keeps a clean house; services: meal 2 gold (Modest, +3-4 health, eaten on the spot, non-portable; also clears hunger/fatigue), bed for the night 5 gold (full recovery to max health 20/20; clears non-permanent ailments such as bleeding, mild poison, daze/fatigue); rumors: the north gate watch has seen tracks beyond the palisade, the herbalist wants fresh moss, and a wandering tinker named Tinker Vex is camped in the deep forest, trading oddities and keeping deeper rumors for travelers who find them; Remembers: nothing yet",
       "sprite_description": "woman innkeeper in a cream shirt and brown vest holding a tankard"
     },
     "WaysideShrine": {
