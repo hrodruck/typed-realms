@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import copy
 
 import pytest
@@ -516,9 +517,14 @@ async def test_room_world_version_advances_for_idle_co_occupant(monkeypatch):
         assert idle_after_join["world_version"] > version_alone
         assert started_b.json()["world_version"] == idle_after_join["world_version"]
 
-        turned = await client.post(
+        queued = await client.post(
             f"/sessions/{sid_b}/command?use_mock=true",
             json={"command": "look around"},
+        )
+        assert queued.status_code == 200, queued.text
+        turned = await client.post(
+            f"/sessions/{sid_a}/command?use_mock=true",
+            json={"command": "wait"},
         )
         assert turned.status_code == 200, turned.text
         idle_after_turn = (await client.get(f"/sessions/{sid_a}/state")).json()
@@ -803,3 +809,232 @@ async def test_persistent_room_suggestions_per_occupant_and_translated(monkeypat
         later = (await client.get(f"/sessions/{sid_a}/state")).json()
         assert later["pending_actions"] == "Ann: keep talking to Mara"
         assert later["suggestion"] == "keep talking to Mara"
+
+
+async def _ok_moderation(behaviors):
+    from core.api.behaviors_moderation import ModerationResult
+
+    return ModerationResult(approved=True, reason="")
+
+
+async def _start_pair(client, token_a, name_a, token_b, name_b):
+    a = await client.post("/sessions", json={"player_token": token_a, "display_name": name_a})
+    b = await client.post("/sessions", json={"player_token": token_b, "display_name": name_b})
+    sid_a, sid_b = a.json()["session_id"], b.json()["session_id"]
+    started_a = await client.post(
+        f"/sessions/{sid_a}/start?use_mock=true&starting_level=10_oakhaven_square",
+        json={"player_token": token_a, "display_name": name_a},
+    )
+    started_b = await client.post(
+        f"/sessions/{sid_b}/start?use_mock=true&starting_level=10_oakhaven_square",
+        json={"player_token": token_b, "display_name": name_b},
+    )
+    assert started_a.status_code == 200, started_a.text
+    assert started_b.status_code == 200, started_b.text
+    return sid_a, sid_b, a.json()["member_id"], b.json()["member_id"]
+
+
+@pytest.mark.asyncio
+async def test_closed_tab_ws_leave_removes_ghost_body_and_notifies(monkeypatch):
+    monkeypatch.setenv("IMG_API_KEY", "test-key")
+    import core.main as main_module
+
+    monkeypatch.setattr(main_module, "WS_LEAVE_GRACE_SEC", 0.0)
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        sid_a, sid_b, mid_a, mid_b = await _start_pair(client, "leave-a", "Ann", "leave-b", "Ben")
+        room = pw.room_entry_for(sid_a)
+        assert room is not None
+        body_b = main_module._sessions[sid_b]["members"][0]["body"]
+        assert body_b in room["session"].current_objects
+        main_module._client_seen.setdefault(sid_b, {})
+        main_module._client_seen[sid_b][mid_b] = 0.0
+        main_module._client_seen[sid_b]["host"] = 0.0
+        main_module._schedule_ws_leave(sid_b, mid_b)
+        await asyncio.sleep(0.05)
+        assert pw.player_meta(sid_b) is None
+        assert sid_b not in pw.occupants(pw.player_meta(sid_a)["room_session_id"])
+        live = pw.room_entry_for(sid_a)
+        assert live is not None
+        assert body_b not in live["session"].current_objects
+        remaining = (await client.get(f"/sessions/{sid_a}/state")).json()
+        assert remaining["members"]
+        assert all(m["name"] != "Ben" for m in remaining["members"])
+        assert sid_a in pw.occupants(pw.player_meta(sid_a)["room_session_id"])
+
+
+@pytest.mark.asyncio
+async def test_two_occupants_merge_on_room_pending_and_share_clock(monkeypatch):
+    monkeypatch.setenv("IMG_API_KEY", "test-key")
+    import core.main as main_module
+
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        sid_a, sid_b, _, _ = await _start_pair(client, "merge-a", "Ann", "merge-b", "Ben")
+        room = pw.room_entry_for(sid_a)
+        assert room is pw.room_entry_for(sid_b)
+        room_sid = pw.player_meta(sid_a)["room_session_id"]
+        seq_before = int(room.get("mp_seq", 0) or 0)
+        version_before = (await client.get(f"/sessions/{sid_a}/state")).json()["world_version"]
+
+        first = await client.post(
+            f"/sessions/{sid_a}/command?use_mock=true",
+            json={"command": "look around"},
+        )
+        assert first.status_code == 200, first.text
+        assert first.json().get("queued") is True
+        assert room.get("mp_pending")
+        state_a = (await client.get(f"/sessions/{sid_a}/state")).json()
+        state_b = (await client.get(f"/sessions/{sid_b}/state")).json()
+        assert state_a["tick_deadline_ms"] > 0
+        assert state_a["tick_deadline_ms"] == state_b["tick_deadline_ms"]
+        assert room_sid in main_module._mp_deadlines
+        timers = [key for key in main_module._mp_timers if key == room_sid]
+        assert len(timers) == 1
+
+        second = await client.post(
+            f"/sessions/{sid_b}/command?use_mock=true",
+            json={"command": "wait"},
+        )
+        assert second.status_code == 200, second.text
+        assert not second.json().get("queued")
+        assert not room.get("mp_pending")
+        assert int(room.get("mp_seq", 0) or 0) == seq_before + 1
+        after_a = (await client.get(f"/sessions/{sid_a}/state")).json()
+        after_b = (await client.get(f"/sessions/{sid_b}/state")).json()
+        assert after_a["world_version"] > version_before
+        assert after_a["world_version"] == after_b["world_version"]
+        assert after_a["turn_number"] == after_b["turn_number"]
+
+
+@pytest.mark.asyncio
+async def test_room_members_rename_and_party_include_every_occupant(monkeypatch):
+    monkeypatch.setenv("IMG_API_KEY", "test-key")
+    import core.main as main_module
+
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        sid_a, sid_b, _, _ = await _start_pair(client, "party-a", "Ann", "party-b", "Ben")
+        state_a = (await client.get(f"/sessions/{sid_a}/state")).json()
+        names = sorted(m["name"] for m in state_a["members"])
+        assert names == ["Ann", "Ben"]
+        room = pw.room_entry_for(sid_a)
+        section = room["session"].multiplayer_section or ""
+        assert "2 players" in section
+
+        taken = await client.post(f"/sessions/{sid_a}/name", json={"name": "Ben"})
+        assert taken.status_code == 409
+
+        renamed = await client.post(f"/sessions/{sid_a}/name", json={"name": "Mira"})
+        assert renamed.status_code == 200, renamed.text
+        assert sorted(m["name"] for m in renamed.json()["members"]) == ["Ben", "Mira"]
+        notes = room.get("open_notes") or []
+        assert any(n.get("kind") == "rename" and n.get("name") == "Mira" for n in notes)
+        idle_b = (await client.get(f"/sessions/{sid_b}/state")).json()
+        assert sorted(m["name"] for m in idle_b["members"]) == ["Ben", "Mira"]
+        main_module._mp_adopt_renames(main_module._sessions[sid_b])
+
+
+@pytest.mark.asyncio
+async def test_persistent_death_ends_only_the_dead_body(monkeypatch):
+    monkeypatch.setenv("IMG_API_KEY", "test-key")
+    import core.main as main_module
+
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        sid_a, sid_b, _, _ = await _start_pair(client, "die-a", "Ann", "die-b", "Ben")
+        room = pw.room_entry_for(sid_a)
+        body_b = main_module._sessions[sid_b]["members"][0]["body"]
+        original = TurnOrchestrator._get_mock_turn_response
+
+        def kill_ben(self, player_input: str) -> str:
+            text = original(self, player_input)
+            return text.replace(
+                "</response>",
+                "### Optional Object Updates\n"
+                "{\n"
+                f'  "{body_b}": {{\n'
+                '    "z_index": 500,\n'
+                '    "in_grid": true,\n'
+                '    "state": "Dead traveler (health 0/20); RigidBody; ControlledBy: Ben",\n'
+                '    "sprite_description": "fallen traveler"\n'
+                "  }\n"
+                "}\n\n"
+                "### Ending Status\n"
+                "{\n"
+                '  "HasEnded": true,\n'
+                '  "HasWon": false,\n'
+                '  "HasLost": true,\n'
+                '  "NewLevel": "",\n'
+                '  "PersistencyKeys": [],\n'
+                '  "MessageToNewLevel": ""\n'
+                "}\n"
+                "</response>",
+            )
+
+        monkeypatch.setattr(TurnOrchestrator, "_get_mock_turn_response", kill_ben)
+        first = await client.post(
+            f"/sessions/{sid_a}/command?use_mock=true",
+            json={"command": "strike Ben"},
+        )
+        assert first.status_code == 200, first.text
+        second = await client.post(
+            f"/sessions/{sid_b}/command?use_mock=true",
+            json={"command": "wait"},
+        )
+        assert second.status_code == 200, second.text
+        assert main_module._sessions[sid_b].get("run_ended") is True
+        assert not main_module._sessions[sid_a].get("run_ended")
+        living = (await client.get(f"/sessions/{sid_a}/state")).json()
+        dead = (await client.get(f"/sessions/{sid_b}/state")).json()
+        assert living["has_ended"] is False
+        assert dead["has_ended"] is True
+        assert pw.room_entry_for(sid_a) is not None
+        assert sid_a in pw.occupants(pw.player_meta(sid_a)["room_session_id"])
+        later = await client.post(
+            f"/sessions/{sid_a}/command?use_mock=true",
+            json={"command": "look around"},
+        )
+        assert later.status_code == 200, later.text
+        assert later.json()["has_ended"] is False
+        assert not later.json().get("queued")
+
+
+@pytest.mark.asyncio
+async def test_live_scene_edit_locks_room_and_protects_co_occupant_bodies(monkeypatch):
+    monkeypatch.setenv("IMG_API_KEY", "test-key")
+    monkeypatch.setattr("core.main.moderate_behaviors", _ok_moderation)
+    import core.main as main_module
+
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        sid_a, sid_b, mid_a, _ = await _start_pair(client, "edit-a", "Ann", "edit-b", "Ben")
+        room = pw.room_entry_for(sid_a)
+        body_a = main_module._sessions[sid_a]["members"][0]["body"]
+        body_b = main_module._sessions[sid_b]["members"][0]["body"]
+        before_b = copy.deepcopy(room["session"].current_objects[body_b])
+        version_before = int(room.get("edit_version", 0) or 0)
+        snap = (await client.get(
+            f"/sessions/{sid_a}/level-snapshot",
+            headers={"X-Member-Id": mid_a},
+        )).json()
+        name = next(
+            k for k, v in snap["Objects"].items()
+            if k not in (body_a, body_b) and isinstance(v, dict) and "state" in v
+        )
+        body = {**copy.deepcopy(snap), "mode": "live"}
+        body["Objects"][name]["state"] = "edited live"
+        applied = await client.post(
+            f"/sessions/{sid_a}/level/apply",
+            json=body,
+            headers={"X-Member-Id": mid_a},
+        )
+        assert applied.status_code == 200, applied.text
+        assert applied.json()["mode"] == "live"
+        assert int(room.get("edit_version", 0) or 0) == version_before + 1
+        assert body_a in room["session"].current_objects
+        assert body_b in room["session"].current_objects
+        assert room["session"].current_objects[body_b]["state"] == before_b["state"]
+        idle_b = (await client.get(f"/sessions/{sid_b}/state")).json()
+        assert idle_b["edit_version"] == version_before + 1
+        assert idle_b["objects"][name]["state"] == "edited live"
