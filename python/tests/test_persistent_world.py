@@ -619,3 +619,103 @@ async def test_invalid_resume_code_returns_404_without_falling_back(monkeypatch)
         still = await client.get(f"/sessions/{sid}/state")
         assert still.status_code == 200
         assert still.json()["resume_code"] == resume
+
+
+def _body_tiles(grid: list, body: str) -> list[tuple[int, int]]:
+    tiles = []
+    for y, row in enumerate(grid or []):
+        if not isinstance(row, list):
+            continue
+        for x, cell in enumerate(row):
+            names = [part.strip() for part in str(cell).split(";") if part.strip()]
+            if body in names:
+                tiles.append((y, x))
+    return tiles
+
+
+@pytest.mark.asyncio
+async def test_two_fresh_browsers_keep_distinct_bodies_names_and_tiles(monkeypatch):
+    monkeypatch.setenv("IMG_API_KEY", "test-key")
+    import core.main as main_module
+
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        a = await client.post("/sessions", json={"player_token": "fresh-a", "language": "English"})
+        b = await client.post("/sessions", json={"player_token": "fresh-b", "language": "English"})
+        sid_a, sid_b = a.json()["session_id"], b.json()["session_id"]
+        started_a = await client.post(
+            f"/sessions/{sid_a}/start?use_mock=true&starting_level=10_oakhaven_square",
+            json={"player_token": "fresh-a", "language": "English"},
+        )
+        started_b = await client.post(
+            f"/sessions/{sid_b}/start?use_mock=true&starting_level=10_oakhaven_square",
+            json={"player_token": "fresh-b", "language": "English"},
+        )
+        assert started_a.status_code == 200, started_a.text
+        assert started_b.status_code == 200, started_b.text
+
+        room = pw.room_entry_for(sid_a)
+        assert room is pw.room_entry_for(sid_b)
+        objects = room["session"].current_objects
+        assert "Player_1" in objects
+        assert "Player_2" in objects
+        state_a = str(objects["Player_1"].get("state", ""))
+        state_b = str(objects["Player_2"].get("state", ""))
+        assert "ControlledBy: Player 1" in state_a
+        assert "ControlledBy: Player 2" in state_b
+        tiles_a = _body_tiles(room["session"].current_grid, "Player_1")
+        tiles_b = _body_tiles(room["session"].current_grid, "Player_2")
+        assert len(tiles_a) == 1 and len(tiles_b) == 1
+        assert tiles_a[0] != tiles_b[0]
+
+        still_a = await client.get(f"/sessions/{sid_a}/state")
+        still_b = await client.get(f"/sessions/{sid_b}/state")
+        assert still_a.status_code == 200 and still_b.status_code == 200
+        assert "Player_1" in still_a.json()["objects"]
+        assert "Player_2" in still_a.json()["objects"]
+        members_a = main_module._sessions[sid_a]["members"]
+        members_b = main_module._sessions[sid_b]["members"]
+        assert members_a[0]["name"] == "Player 1"
+        assert members_b[0]["name"] == "Player 2"
+        assert members_a[0]["body"] == "Player_1"
+        assert members_b[0]["body"] == "Player_2"
+
+
+@pytest.mark.asyncio
+async def test_world_version_stays_monotonic_across_restart(monkeypatch, tmp_path):
+    monkeypatch.setenv("IMG_API_KEY", "test-key")
+    import core.main as main_module
+    from core.api.session_store import SessionStore
+
+    store = SessionStore(tmp_path / "sessions")
+    monkeypatch.setattr(main_module, "_session_store", store)
+
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        created = await client.post(
+            "/sessions",
+            json={"player_token": "restart-tok", "language": "English"},
+        )
+        sid = created.json()["session_id"]
+        started = await client.post(
+            f"/sessions/{sid}/start?use_mock=true&starting_level=10_oakhaven_square",
+            json={"player_token": "restart-tok", "language": "English"},
+        )
+        assert started.status_code == 200, started.text
+        before = int(started.json()["world_version"])
+        saved_entry_version = int(main_module._sessions[sid].get("world_version", 0) or 0)
+        assert before >= saved_entry_version
+
+        pw.reset_runtime()
+        main_module._sessions.clear()
+        main_module._turn_locks.clear()
+
+        restored = await client.get(f"/sessions/{sid}/state")
+        assert restored.status_code == 200, restored.text
+        after = int(restored.json()["world_version"])
+        assert after > before
+        assert after > saved_entry_version
+        assert pw.world_version() >= after
+        room = pw.room_entry_for(sid)
+        assert room is not None
+        assert "Player_1" in room["session"].current_objects

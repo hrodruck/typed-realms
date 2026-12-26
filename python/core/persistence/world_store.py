@@ -112,6 +112,10 @@ class WorldStore:
                     updated_at REAL NOT NULL,
                     PRIMARY KEY (cache_key, language)
                 );
+                CREATE TABLE IF NOT EXISTS runtime_meta (
+                    key TEXT PRIMARY KEY,
+                    value TEXT NOT NULL
+                );
                 CREATE INDEX IF NOT EXISTS idx_players_resume ON players(resume_code);
                 CREATE INDEX IF NOT EXISTS idx_players_world_room ON players(world_id, current_room);
                 """
@@ -293,6 +297,39 @@ class WorldStore:
                 (world_id, room_id),
             ).fetchall()
         return [p for p in (self._player_row(r) for r in rows) if p]
+
+    def list_players(self, world_id: str) -> List[Dict[str, Any]]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT * FROM players WHERE world_id = ?",
+                (world_id,),
+            ).fetchall()
+        return [p for p in (self._player_row(r) for r in rows) if p]
+
+    def get_world_version(self) -> int:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT value FROM runtime_meta WHERE key = ?",
+                ("world_version",),
+            ).fetchone()
+        if row is None:
+            return 0
+        try:
+            return max(0, int(row["value"]))
+        except (TypeError, ValueError):
+            return 0
+
+    def set_world_version(self, version: int) -> None:
+        value = str(max(0, int(version)))
+        with self._lock:
+            self._conn.execute(
+                """
+                INSERT INTO runtime_meta(key, value) VALUES (?, ?)
+                ON CONFLICT(key) DO UPDATE SET value = excluded.value
+                """,
+                ("world_version", value),
+            )
+            self._conn.commit()
 
     def resume_code_taken(self, resume_code: str) -> bool:
         with self._lock:

@@ -134,6 +134,10 @@ static func save_resume_code(code: String) -> void:
 	set_value(RESUME_KEY, code.strip_edges().to_upper())
 
 
+static func clear_resume_code() -> void:
+	set_value(RESUME_KEY, "")
+
+
 static func language() -> String:
 	var lang := get_value(LANGUAGE_KEY).strip_edges()
 	return lang if not lang.is_empty() else "English"
@@ -219,13 +223,9 @@ static func resume_from_search(search: String) -> String:
 	return ""
 
 
-## Save `?resume=` when present. Returns the saved code, or "" when absent.
+## Read `?resume=` when present. Does not persist: /start must accept the code first.
 static func apply_resume_from_search(search: String) -> String:
-	var code := resume_from_search(search)
-	if code.is_empty():
-		return ""
-	save_resume_code(code)
-	return code
+	return resume_from_search(search)
 
 
 static func identity_payload() -> Dictionary:

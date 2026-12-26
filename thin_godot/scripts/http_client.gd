@@ -56,6 +56,10 @@ signal world_moving()
 ## Server push: the Player View of a tick another player triggered, as the model writes it.
 signal narration_pushed(text: String)
 signal session_gone(message: String)
+## Non-blocking notice, such as a bad ?resume= code that was cleared after /start failed.
+signal notice_occurred(message: String)
+## The server build header changed (a deploy). Open tabs must accept the next world_version.
+signal server_build_changed(build: String)
 signal member_name_saved(name: String)
 ## The server's copy of this seat's nine hotkey slots, after save_hotkeys.
 signal hotkeys_saved(slots: Array)
@@ -129,8 +133,11 @@ var lock_level: String = ""
 var share_level: String = ""
 ## Optional ?lang= / ?language= from the page query, cached and saved before the start UI.
 var page_language: String = ""
-## Optional ?resume= from the page query, cached and saved before a locked/share auto-start.
+## Optional ?resume= from the page query, cached before a locked/share auto-start.
+## Persisted only after /start succeeds.
 var page_resume: String = ""
+var _resume_fallback_attempted := false
+var _server_build := ""
 var _poll_http: HTTPRequest
 var _poll_busy := false
 static var _session_file: String = SESSION_FILE
@@ -313,13 +320,18 @@ func _cache_page_query() -> void:
 	lock_level = LockLevel.from_search(query)
 	share_level = MP.level_id_from_search(query)
 	page_language = PlayerPrefs.apply_language_from_search(query)
-	page_resume = PlayerPrefs.apply_resume_from_search(query)
+	page_resume = PlayerPrefs.resume_from_search(query)
+	_resume_fallback_attempted = false
 
 
 ## JSON body for POST /sessions: cached playtest tags plus player identity and language.
 func session_create_body() -> Dictionary:
 	var body := playtest_tags.duplicate()
 	body.merge(PlayerPrefs.identity_payload())
+	if not _resume_fallback_attempted and not page_resume.strip_edges().is_empty():
+		body["resume_code"] = page_resume.strip_edges().to_upper()
+	elif _resume_fallback_attempted:
+		body["resume_code"] = ""
 	return body
 
 
@@ -327,7 +339,73 @@ func session_start_body() -> Dictionary:
 	var body := PlayerPrefs.identity_payload()
 	if resume_switch_in_progress and not _resume_switch_code.is_empty():
 		body["resume_code"] = _resume_switch_code
+	elif not _resume_fallback_attempted and not page_resume.strip_edges().is_empty():
+		body["resume_code"] = page_resume.strip_edges().to_upper()
+	elif _resume_fallback_attempted:
+		# Bad URL/saved resume: rejoin with this browser's player_token only.
+		body["resume_code"] = ""
 	return body
+
+
+func _header_value(headers: PackedStringArray, name: String) -> String:
+	var want := name.to_lower()
+	for h in headers:
+		var line := str(h)
+		var at := line.find(":")
+		if at < 0:
+			continue
+		if line.substr(0, at).strip_edges().to_lower() == want:
+			return line.substr(at + 1).strip_edges()
+	return ""
+
+
+func _note_server_build(headers: PackedStringArray) -> void:
+	var build := _header_value(headers, "X-Server-Build")
+	if build.is_empty():
+		return
+	if not _server_build.is_empty() and build != _server_build:
+		server_build_changed.emit(build)
+	_server_build = build
+
+
+func _strip_resume_query() -> void:
+	if not OS.has_feature("web"):
+		return
+	var search = JavaScriptBridge.eval("window.location.search", true)
+	var query := "" if search == null else str(search)
+	var q := query.strip_edges()
+	if q.begins_with("?"):
+		q = q.substr(1)
+	var parts: PackedStringArray = []
+	if not q.is_empty():
+		for part in q.split("&", false):
+			if part.is_empty():
+				continue
+			var kv := part.split("=", true, 1)
+			var key := PlayerPrefs.decode_query_value(kv[0]).strip_edges()
+			if key == "resume":
+				continue
+			parts.append(part)
+	var next := "" if parts.is_empty() else ("?" + "&".join(parts))
+	var path_js := "window.location.pathname + " + JSON.stringify(next)
+	JavaScriptBridge.eval("history.replaceState(null, '', %s)" % path_js, true)
+
+
+func _recover_from_missing_resume(failed_code: String) -> void:
+	_resume_fallback_attempted = true
+	var failed := failed_code.strip_edges().to_upper()
+	var saved := PlayerPrefs.resume_code()
+	if saved.is_empty() or saved == failed or saved == page_resume.strip_edges().to_upper():
+		PlayerPrefs.clear_resume_code()
+	page_resume = ""
+	_strip_resume_query()
+	notice_occurred.emit("Resume code not found — starting with your browser character")
+	if session_id.is_empty():
+		return
+	var start_path := "/sessions/%s/start" % session_id
+	if not _pending_starting_level.is_empty():
+		start_path += "?starting_level=%s" % _pending_starting_level.uri_encode()
+	_enqueue_game_request("start", HTTPClient.METHOD_POST, start_path, session_start_body())
 
 
 func save_language(language: String) -> void:
@@ -917,6 +995,7 @@ func _on_cheat_request_completed(result: int, response_code: int, headers: Packe
 
 
 func _on_request_completed(result: int, response_code: int, headers: PackedStringArray, body: PackedByteArray) -> void:
+	_note_server_build(headers)
 	var req_type := _pending_request_type
 
 	if should_retry(req_type, result, response_code) and _game_retry_attempt < RETRY_MAX_ATTEMPTS:
@@ -1081,6 +1160,12 @@ func _on_request_completed(result: int, response_code: int, headers: PackedStrin
 		if resume_switch_in_progress:
 			_resume_switch_failed(message)
 			return
+		if req_type == "start" and response_code == 404 and message.findn("Resume code not found") >= 0 and not _resume_fallback_attempted:
+			var failed := page_resume
+			if failed.strip_edges().is_empty():
+				failed = PlayerPrefs.resume_code()
+			_recover_from_missing_resume(failed)
+			return
 		error_occurred.emit(message)
 		return
 
@@ -1092,6 +1177,8 @@ func _on_request_completed(result: int, response_code: int, headers: PackedStrin
 			PlayerPrefs.save_player_token(str(json.get("player_token")))
 		if json.has("resume_code") and str(json.get("resume_code", "")).strip_edges() != "":
 			PlayerPrefs.save_resume_code(str(json.get("resume_code")))
+			page_resume = ""
+			_resume_fallback_attempted = false
 		if json.has("language") and str(json.get("language", "")).strip_edges() != "":
 			PlayerPrefs.save_language(str(json.get("language")))
 		if resume_switch_in_progress:
@@ -1267,11 +1354,19 @@ func poll_state() -> void:
 		_poll_busy = false
 
 
-func _on_poll_completed(result: int, response_code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
+func _on_poll_completed(result: int, response_code: int, headers: PackedStringArray, body: PackedByteArray) -> void:
 	_poll_busy = false
+	_note_server_build(headers)
 	if result != HTTPRequest.RESULT_SUCCESS or session_id.is_empty():
 		return
 	if response_code == 404 or response_code == 403:
+		if response_code == 404:
+			var realm := lock_level if not lock_level.is_empty() else share_level
+			if realm.is_empty():
+				realm = saved_session_realm()
+			if not realm.is_empty() and (not lock_level.is_empty() or not share_level.is_empty() or realm.begins_with("10_oakhaven") or realm.begins_with("oakhaven")):
+				create_and_start_session(realm)
+				return
 		session_gone.emit("This game has ended: the host left or it expired." if response_code == 404 else "You are no longer a player in this game.")
 		return
 	if response_code != 200:

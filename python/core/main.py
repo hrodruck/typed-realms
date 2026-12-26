@@ -74,7 +74,7 @@ from .api import multiplayer as mp
 from .api import hotkeys as hk
 from .api import persistent_runtime as pw
 from .api.language import is_english, normalize_language, translate_render_fields
-from .api.persistent_world import trusted_persistent_world_config
+from .api.persistent_world import ENTRY_FALLBACK_ROOM, trusted_persistent_world_config
 from .persistence.world_store import get_world_store
 from .engine.session import ROOM_GAP_NOTE_SEC, is_room_gap_note, room_gap_note
 from .api.live_edit import compute_live_patch, designer_note as live_designer_note, remember_base as remember_live_base
@@ -548,10 +548,49 @@ async def _evict_duplicate_persistent_sessions(
             _ws_push_sessions(remaining)
 
 
+def _ensure_persistent_bound(session_id: str, entry: Dict[str, Any]) -> bool:
+    """Rejoin a restored persistent player to the live shared room after a restart."""
+    meta = entry.get("persistent")
+    if not isinstance(meta, dict) or not meta:
+        return True
+    live_meta = pw.player_meta(session_id)
+    room = pw.room_entry_for(session_id) if live_meta else None
+    if live_meta and room is not None:
+        pw.bind_player_session(entry, room, live_meta)
+        return True
+    token = str(meta.get("player_token") or entry.get("player_token") or "").strip()
+    code = str(meta.get("resume_code") or entry.get("resume_code") or "").strip()
+    identity = get_world_store().get_player(token) if token else None
+    if identity is None and code:
+        identity = get_world_store().get_player_by_resume_code(code)
+    if not identity:
+        return False
+    world_id = str(meta.get("world_id") or identity.get("world_id") or "")
+    room_id = str(meta.get("room_id") or identity.get("current_room") or ENTRY_FALLBACK_ROOM)
+    if not world_id:
+        return False
+    try:
+        pw.join_room(
+            player_session_id=session_id,
+            player_entry=entry,
+            world_id=world_id,
+            room_id=room_id,
+            identity=identity,
+            repo=_get_repo(),
+            make_entry=_make_persistent_room_entry,
+        )
+    except Exception:
+        return False
+    return True
+
+
 def _find_session(session_id: str) -> Dict[str, Any] | None:
     """The live entry, or one rebuilt from the store (after a restart or deploy), or None."""
     entry = _sessions.get(session_id)
     if entry is not None:
+        if not _ensure_persistent_bound(session_id, entry):
+            _sessions.pop(session_id, None)
+            return None
         return entry
     data = _session_store.load(session_id)
     if data is None:
@@ -574,6 +613,9 @@ def _find_session(session_id: str) -> Dict[str, Any] | None:
             log_structured("session_restored", session_id=session_id, turn=entry.get("turn", 0))
     except Exception:
         pass
+    if not _ensure_persistent_bound(session_id, entry):
+        _sessions.pop(session_id, None)
+        return None
     return entry
 
 

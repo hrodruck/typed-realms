@@ -11,7 +11,7 @@ import uuid
 from typing import Any, Dict, List, Optional, Tuple
 
 from core.api import multiplayer as mp
-from core.domain.players import controlled_by, level_body_key, player_body_keys
+from core.domain.players import level_body_key, player_body_keys
 from core.engine.session import GameSession
 from core.persistence.world_store import RESUME_ALPHABET, WorldStore, get_world_store
 
@@ -186,11 +186,38 @@ def remove_body_from_grid(grid: List[List[Any]], body: str) -> List[List[Any]]:
     return out
 
 
-def find_open_tile(session: GameSession) -> Optional[Tuple[int, int]]:
-    """A walkable tile with no rigid body. Prefer floor-like cells."""
+def body_tile(grid: List[List[Any]], body: str) -> Optional[Tuple[int, int]]:
+    """Grid coordinates of `body`, or None when it is not on the grid."""
+    for y, row in enumerate(grid or []):
+        if not isinstance(row, list):
+            continue
+        for x, cell in enumerate(row):
+            if body in cell_names(cell):
+                return (y, x)
+    return None
+
+
+def _floor_like(names: List[str]) -> bool:
+    return any(
+        "floor" in n.lower() or "cobble" in n.lower() or "grass" in n.lower() or "road" in n.lower()
+        for n in names
+    )
+
+
+def find_open_tile(
+    session: GameSession,
+    *,
+    ignore_body: str = "",
+    near: Optional[Tuple[int, int]] = None,
+) -> Optional[Tuple[int, int]]:
+    """A walkable tile with no other player body or solid object. Prefer cells near spawn."""
     objects = session.current_objects or {}
     occupied_bodies = set(player_body_keys(objects, on_grid_only=True))
+    if ignore_body:
+        occupied_bodies.discard(ignore_body)
     grid = session.current_grid or []
+    spawn = near if near is not None else getattr(session, "persistent_spawn_tile", None)
+    candidates: List[Tuple[int, int, int, int]] = []
     fallback: Optional[Tuple[int, int]] = None
     for y, row in enumerate(grid):
         if not isinstance(row, list):
@@ -213,23 +240,42 @@ def find_open_tile(session: GameSession) -> Optional[Tuple[int, int]]:
                     break
             if blocked:
                 continue
+            floor = 0 if _floor_like(names) else 1
+            if spawn is not None:
+                dist = abs(y - int(spawn[0])) + abs(x - int(spawn[1]))
+            else:
+                dist = y * 1000 + x
+            candidates.append((floor, dist, y, x))
             if fallback is None:
                 fallback = (y, x)
-            if any("floor" in n.lower() or "cobble" in n.lower() or "grass" in n.lower() or "road" in n.lower() for n in names):
-                return (y, x)
+    if candidates:
+        candidates.sort()
+        return (candidates[0][2], candidates[0][3])
     return fallback
 
 
 def place_body(session: GameSession, body: str, tile: Optional[Tuple[int, int]] = None) -> None:
     session.current_grid = remove_body_from_grid(session.current_grid, body)
-    spot = tile or find_open_tile(session)
+    spot = tile or find_open_tile(session, ignore_body=body)
     if spot is None:
         return
     y, x = spot
     if y < 0 or y >= len(session.current_grid) or x < 0 or x >= len(session.current_grid[y]):
         return
-    cell = session.current_grid[y][x]
-    names = cell_names(cell)
+    # Never stack onto another live player body; pick a different open cell instead.
+    others = set(player_body_keys(session.current_objects or {}, on_grid_only=True))
+    others.discard(body)
+    names = cell_names(session.current_grid[y][x])
+    if any(n in others for n in names):
+        spot = find_open_tile(session, ignore_body=body)
+        if spot is None:
+            return
+        y, x = spot
+        if y < 0 or y >= len(session.current_grid) or x < 0 or x >= len(session.current_grid[y]):
+            return
+        names = cell_names(session.current_grid[y][x])
+        if any(n in others for n in names):
+            return
     if body not in names:
         names.append(body)
     session.current_grid[y][x] = ";".join(names)
@@ -356,14 +402,8 @@ def spawn_player_in_room(
     }
     session.current_states[inventory] = inv_text
 
-    # Drop the template body if it is still the unclaimed starter and this player is not using it.
-    if start_body_key != body and start_body_key in session.current_objects:
-        owner = controlled_by((session.current_objects.get(start_body_key) or {}).get("state", ""))
-        if not owner or owner.lower() in ("player", "player 1"):
-            others = [k for k in player_body_keys(session.current_objects) if k != start_body_key]
-            if others or body in session.current_objects:
-                remove_player_from_room(session, start_body_key, "Inventory" if inventory != "Inventory" else "")
-
+    # Fresh rooms already drop the template starter in ensure_room. Never delete another
+    # live player's body here: Browser 1 stays Player_1 when Browser 2 joins.
     place_body(session, body)
 
 
