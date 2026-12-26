@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import os
@@ -46,6 +47,8 @@ BatchItem = Union[Tuple[str, str], Mapping[str, Any]]
 
 _translator: Optional[TranslateFn] = None
 _batch_translator: Optional[BatchTranslateFn] = None
+# (cache_key, language) -> Future of the translated string, or None on failure.
+_inflight: Dict[Tuple[str, str], "asyncio.Future[Optional[str]]"] = {}
 
 
 def set_translator(fn: Optional[TranslateFn]) -> None:
@@ -58,6 +61,11 @@ def set_batch_translator(fn: Optional[BatchTranslateFn]) -> None:
     """Tests inject a fake batched translator; production uses one LLM JSON call."""
     global _batch_translator
     _batch_translator = fn
+
+
+def reset_translation_inflight() -> None:
+    """Drop in-flight translation waiters (tests / process reset)."""
+    _inflight.clear()
 
 
 def normalize_language(value: Any) -> str:
@@ -162,7 +170,8 @@ async def _llm_translate(source: str, language: str) -> str:
             await client.close()
         except Exception:
             pass
-    return _strip_model_text(reply)
+    text = _strip_model_text(reply)
+    return text if text else ""
 
 
 async def _llm_translate_batch(items: Dict[str, str], language: str) -> Dict[str, str]:
@@ -253,6 +262,9 @@ async def translate_batch(
 
     db = store or get_world_store()
     pending: List[Tuple[str, str, str, List[str]]] = []
+    waiting: List[Tuple[str, str, "asyncio.Future[Optional[str]]"]] = []
+    owned: List[str] = []
+    loop = asyncio.get_running_loop()
     for key, text in normalized:
         if not text:
             results[key] = text
@@ -261,53 +273,80 @@ async def translate_batch(
         if cached is not None:
             results[key] = cached
             continue
+        inflight_key = (key, lang)
+        existing = _inflight.get(inflight_key)
+        if existing is not None:
+            waiting.append((key, text, existing))
+            continue
+        fut: asyncio.Future[Optional[str]] = loop.create_future()
+        _inflight[inflight_key] = fut
+        owned.append(key)
         protected, tags = protect_bbcode(text)
         pending.append((key, text, protected if tags else text, tags))
 
-    if not pending:
-        return results
+    try:
+        if pending:
+            fn = translator or _translator
+            batch_fn = batch_translator or _batch_translator
+            translated_by_key: Dict[str, str] = {}
 
-    fn = translator or _translator
-    batch_fn = batch_translator or _batch_translator
-    translated_by_key: Dict[str, str] = {}
+            if fn is not None and batch_fn is None:
+                for key, _source, prompt_text, _tags in pending:
+                    try:
+                        raw = await fn(prompt_text, lang)
+                    except Exception:
+                        raw = ""
+                    usable = _usable_translation(raw)
+                    if usable is not None:
+                        translated_by_key[key] = usable
+            else:
+                payload = {str(i): prompt_text for i, (_key, _source, prompt_text, _tags) in enumerate(pending)}
+                try:
+                    raw_map = await (batch_fn or _llm_translate_batch)(payload, lang)
+                except Exception:
+                    raw_map = {}
+                if not isinstance(raw_map, Mapping):
+                    raw_map = {}
+                for i, (key, _source, _prompt_text, _tags) in enumerate(pending):
+                    usable = _usable_translation(raw_map.get(str(i)))
+                    if usable is None:
+                        usable = _usable_translation(raw_map.get(key))
+                    if usable is not None:
+                        translated_by_key[key] = usable
 
-    if fn is not None and batch_fn is None:
-        for key, _source, prompt_text, _tags in pending:
+            for key, source, _prompt_text, tags in pending:
+                raw = translated_by_key.get(key)
+                usable_out: Optional[str] = None
+                if raw is not None:
+                    restored = restore_bbcode(raw, tags) if tags else raw
+                    usable_out = _usable_translation(restored)
+                if usable_out is None:
+                    results[key] = source
+                else:
+                    db.put_translation(key, lang, usable_out)
+                    results[key] = usable_out
+                fut = _inflight.get((key, lang))
+                if fut is not None and not fut.done():
+                    fut.set_result(usable_out)
+
+        for key, source, fut in waiting:
             try:
-                raw = await fn(prompt_text, lang)
+                shared = await fut
             except Exception:
-                raw = ""
-            usable = _usable_translation(raw)
-            if usable is not None:
-                translated_by_key[key] = usable
-    else:
-        payload = {str(i): prompt_text for i, (_key, _source, prompt_text, _tags) in enumerate(pending)}
-        try:
-            raw_map = await (batch_fn or _llm_translate_batch)(payload, lang)
-        except Exception:
-            raw_map = {}
-        if not isinstance(raw_map, Mapping):
-            raw_map = {}
-        for i, (key, _source, _prompt_text, _tags) in enumerate(pending):
-            usable = _usable_translation(raw_map.get(str(i)))
-            if usable is None:
-                usable = _usable_translation(raw_map.get(key))
-            if usable is not None:
-                translated_by_key[key] = usable
-
-    for key, source, _prompt_text, tags in pending:
-        raw = translated_by_key.get(key)
-        if raw is None:
-            results[key] = source
-            continue
-        restored = restore_bbcode(raw, tags) if tags else raw
-        usable = _usable_translation(restored)
-        if usable is None:
-            results[key] = source
-            continue
-        db.put_translation(key, lang, usable)
-        results[key] = usable
-    return results
+                shared = None
+            cached = db.get_translation(key, lang)
+            if cached is not None:
+                results[key] = cached
+            elif isinstance(shared, str) and shared.strip():
+                results[key] = shared
+            else:
+                results[key] = source
+        return results
+    finally:
+        for key in owned:
+            fut = _inflight.pop((key, lang), None)
+            if fut is not None and not fut.done():
+                fut.set_result(None)
 
 
 async def translate_text(

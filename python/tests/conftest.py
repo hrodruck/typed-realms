@@ -26,6 +26,7 @@ def _level_call_log_to_tmp(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
 @pytest.fixture(autouse=True)
 def _persistent_world_db_to_tmp(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
     """Keep shared-world SQLite files out of the developer's data directory."""
+    from core.api.language import reset_translation_inflight
     from core.api.persistent_runtime import reset_runtime
     from core.persistence.world_store import get_world_store, reset_world_store
 
@@ -34,9 +35,11 @@ def _persistent_world_db_to_tmp(monkeypatch: pytest.MonkeyPatch, tmp_path) -> No
     monkeypatch.setenv("TRANSLATION_MOCK", "1")
     reset_world_store()
     reset_runtime()
+    reset_translation_inflight()
     get_world_store(db_path)
     yield
     reset_runtime()
+    reset_translation_inflight()
     reset_world_store()
 
 

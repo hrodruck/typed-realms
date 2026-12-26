@@ -129,6 +129,8 @@ var lock_level: String = ""
 var share_level: String = ""
 ## Optional ?lang= / ?language= from the page query, cached and saved before the start UI.
 var page_language: String = ""
+## Optional ?resume= from the page query, cached and saved before a locked/share auto-start.
+var page_resume: String = ""
 var _poll_http: HTTPRequest
 var _poll_busy := false
 static var _session_file: String = SESSION_FILE
@@ -255,6 +257,7 @@ func _cache_page_query() -> void:
 	lock_level = ""
 	share_level = ""
 	page_language = ""
+	page_resume = ""
 	if not OS.has_feature("web"):
 		return
 	var search = JavaScriptBridge.eval("window.location.search", true)
@@ -263,6 +266,7 @@ func _cache_page_query() -> void:
 	lock_level = LockLevel.from_search(query)
 	share_level = MP.level_id_from_search(query)
 	page_language = PlayerPrefs.apply_language_from_search(query)
+	page_resume = PlayerPrefs.apply_resume_from_search(query)
 
 
 ## JSON body for POST /sessions: cached playtest tags plus player identity and language.

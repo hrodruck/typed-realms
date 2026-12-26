@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 
 import pytest
@@ -314,3 +315,76 @@ async def test_llm_batch_uses_low_reasoning_effort_and_parses_json(tmp_path, mon
     assert out["sprite_view"]["TownWell"]["label"] == "[日本語] TownWell"
     assert out["narrative"] == "[日本語] You stand in Oakhaven Square."
     store.close()
+
+
+@pytest.mark.asyncio
+async def test_concurrent_cold_cache_shares_one_translation(tmp_path):
+    store = WorldStore(tmp_path / "lang.db")
+    started = asyncio.Event()
+    release = asyncio.Event()
+    calls = []
+
+    async def slow_batch(payload, language):
+        calls.append(dict(payload))
+        started.set()
+        await release.wait()
+        return {key: f"[{language}] {text}" for key, text in payload.items()}
+
+    items = {
+        translation_cache_key("Town Well"): "Town Well",
+        translation_cache_key("Oak door"): "Oak door",
+    }
+    first = asyncio.create_task(
+        translate_batch(items, "Español", store=store, batch_translator=slow_batch)
+    )
+    await started.wait()
+    second = asyncio.create_task(
+        translate_batch(items, "Español", store=store, batch_translator=slow_batch)
+    )
+    await asyncio.sleep(0)
+    release.set()
+    out1, out2 = await asyncio.gather(first, second)
+    assert len(calls) == 1
+    assert out1 == out2
+    assert out1[translation_cache_key("Town Well")] == "[Español] Town Well"
+    store.close()
+
+
+@pytest.mark.asyncio
+async def test_translate_text_failure_is_not_cached(tmp_path):
+    store = WorldStore(tmp_path / "lang.db")
+    key = translation_cache_key("Town Well")
+
+    async def empty(source: str, language: str) -> str:
+        return ""
+
+    failed = await translate_text("Town Well", "Français", store=store, translator=empty)
+    assert failed == "Town Well"
+    assert store.get_translation(key, "Français") is None
+
+    async def boom(source: str, language: str) -> str:
+        raise RuntimeError("translator down")
+
+    raised = await translate_text("Town Well", "Français", store=store, translator=boom)
+    assert raised == "Town Well"
+    assert store.get_translation(key, "Français") is None
+
+    async def placeholder(source: str, language: str) -> str:
+        return ""
+
+    again = await translate_text("Town Well", "Deutsch", store=store, translator=placeholder)
+    assert again == "Town Well"
+    assert store.get_translation(translation_cache_key("Town Well"), "Deutsch") is None
+    store.close()
+
+
+@pytest.mark.asyncio
+async def test_llm_translate_failure_returns_empty(monkeypatch):
+    monkeypatch.setenv("TRANSLATION_MOCK", "0")
+    from core.api.language import _llm_translate
+
+    async def no_client():
+        return None
+
+    monkeypatch.setattr("core.api.language._translation_client", no_client)
+    assert await _llm_translate("Town Well", "Français") == ""

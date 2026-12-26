@@ -282,6 +282,35 @@ def remove_player_from_room(session: GameSession, body: str, inventory: str = ""
         session.current_states.pop(inventory, None)
 
 
+def inventory_key_for_body(body: str) -> str:
+    """Starter bodies keep Inventory; later joiners use {body}_Inventory."""
+    return "Inventory" if body == "Player_1" else f"{body}_Inventory"
+
+
+def strip_unoccupied_player_bodies(session: GameSession, keep_bodies: Optional[set] = None) -> List[str]:
+    """Drop leftover player bodies (and their inventories) that no live occupant owns."""
+    keep = set(keep_bodies or [])
+    objects = session.current_objects or {}
+    removed: List[str] = []
+    for body in list(player_body_keys(objects, on_grid_only=False)):
+        if body in keep:
+            continue
+        inv = inventory_key_for_body(body)
+        if inv not in (session.current_objects or {}):
+            inv = ""
+        remove_player_from_room(session, body, inv)
+        removed.append(body)
+    leftover = session.current_objects or {}
+    keep_inventories = {inventory_key_for_body(body) for body in keep}
+    for key in list(leftover):
+        if key in keep_inventories:
+            continue
+        if key == "Inventory" or str(key).endswith("_Inventory"):
+            session.current_objects.pop(key, None)
+            session.current_states.pop(key, None)
+    return removed
+
+
 def spawn_player_in_room(
     session: GameSession,
     *,

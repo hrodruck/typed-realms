@@ -20,6 +20,7 @@ const PRESET_LANGUAGES := [
 const MAX_LANGUAGE_LENGTH := 64
 const LANG_PARAM := "lang"
 const LANGUAGE_PARAM := "language"
+const RESUME_PARAM := "resume"
 
 ## Case-insensitive codes and names mapped onto PRESET_LANGUAGES (or a custom label).
 const LANGUAGE_ALIASES := {
@@ -199,6 +200,32 @@ static func apply_language_from_search(search: String) -> String:
 		return ""
 	save_language(lang)
 	return lang
+
+
+## Resume code in a query such as "?resume=OAK-TEST". Empty when missing or blank.
+static func resume_from_search(search: String) -> String:
+	var q := search.strip_edges()
+	if q.begins_with("?"):
+		q = q.substr(1)
+	if q.is_empty():
+		return ""
+	for part in q.split("&", false):
+		if part.is_empty():
+			continue
+		var kv := part.split("=", true, 1)
+		var key := decode_query_value(kv[0]).strip_edges()
+		if key == RESUME_PARAM:
+			return decode_query_value(kv[1] if kv.size() == 2 else "").strip_edges().to_upper()
+	return ""
+
+
+## Save `?resume=` when present. Returns the saved code, or "" when absent.
+static func apply_resume_from_search(search: String) -> String:
+	var code := resume_from_search(search)
+	if code.is_empty():
+		return ""
+	save_resume_code(code)
+	return code
 
 
 static func identity_payload() -> Dictionary:
