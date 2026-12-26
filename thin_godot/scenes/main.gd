@@ -1976,12 +1976,14 @@ var _join_request_pending := false
 var _mp_countdown_shown := false
 var play_together_button: Button
 var _invite_dialog: AcceptDialog
+var _invite_box: VBoxContainer
 var _invite_intro_label: Label
 var _invite_link_edit: LineEdit
 var _invite_link_label: Label
 var _invite_copy_button: Button
 var _invite_name_edit: LineEdit
 var _invite_members_label: Label
+var _invite_resume_hint: Label
 var _invite_resume_row: HBoxContainer
 var _invite_resume_label: Label
 var _invite_resume_copy: Button
@@ -2017,13 +2019,23 @@ func _setup_multiplayer() -> void:
 	_invite_dialog = AcceptDialog.new()
 	_invite_dialog.title = "Multiplayer settings"
 	_invite_dialog.ok_button_text = "Close"
-	var box := VBoxContainer.new()
-	box.custom_minimum_size = Vector2(minf(560.0, get_viewport_rect().size.x - 80.0), 0)
+	var margin := MarginContainer.new()
+	for side in ["left", "right", "top", "bottom"]:
+		margin.add_theme_constant_override("margin_" + side, 10)
+	_invite_box = VBoxContainer.new()
+	_invite_box.custom_minimum_size = Vector2(minf(560.0, get_viewport_rect().size.x - 80.0), 0)
+	_invite_box.add_theme_constant_override("separation", 8)
+	var invite_heading := Label.new()
+	invite_heading.text = "Invite friends"
+	invite_heading.add_theme_font_size_override("font_size", 20)
+	_invite_box.add_child(invite_heading)
 	_invite_intro_label = Label.new()
-	_invite_intro_label.text = "Send this link to a friend. They join this scene with their own character, and you both play the same ticks."
+	_invite_intro_label.text = "Send this link to a friend so they can join this scene."
 	_invite_intro_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	box.add_child(_invite_intro_label)
+	_invite_intro_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_invite_box.add_child(_invite_intro_label)
 	var link_row := HBoxContainer.new()
+	link_row.add_theme_constant_override("separation", 10)
 	_invite_link_edit = LineEdit.new()  # kept for the copy button; the wrapped label shows the link
 	_invite_link_label = Label.new()
 	_invite_link_label.autowrap_mode = TextServer.AUTOWRAP_ARBITRARY
@@ -2034,23 +2046,24 @@ func _setup_multiplayer() -> void:
 	_invite_copy_button.text = "Copy link"
 	_invite_copy_button.pressed.connect(_copy_invite_link)
 	link_row.add_child(_invite_copy_button)
-	box.add_child(link_row)
-	_invite_resume_row = HBoxContainer.new()
-	_invite_resume_label = Label.new()
-	_invite_resume_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_invite_resume_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_invite_resume_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_invite_resume_row.add_child(_invite_resume_label)
-	_invite_resume_copy = Button.new()
-	_invite_resume_copy.text = "Copy code"
-	_invite_resume_copy.pressed.connect(_copy_resume_code)
-	_invite_resume_row.add_child(_invite_resume_copy)
-	_invite_resume_row.visible = false
-	box.add_child(_invite_resume_row)
+	_invite_box.add_child(link_row)
+	var gap_above := Control.new()
+	gap_above.custom_minimum_size = Vector2(0, 14)
+	_invite_box.add_child(gap_above)
+	_invite_box.add_child(HSeparator.new())
+	var gap_below := Control.new()
+	gap_below.custom_minimum_size = Vector2(0, 14)
+	_invite_box.add_child(gap_below)
+	var character_heading := Label.new()
+	character_heading.text = "Your character"
+	character_heading.add_theme_font_size_override("font_size", 20)
+	_invite_box.add_child(character_heading)
 	var name_label := Label.new()
-	name_label.text = MP.NAME_HINT
-	box.add_child(name_label)
+	name_label.text = "Your name"
+	name_label.tooltip_text = MP.NAME_HINT
+	_invite_box.add_child(name_label)
 	var name_row := HBoxContainer.new()
+	name_row.add_theme_constant_override("separation", 10)
 	_invite_name_edit = LineEdit.new()
 	_invite_name_edit.max_length = 24
 	_invite_name_edit.placeholder_text = "Player 1"
@@ -2061,10 +2074,35 @@ func _setup_multiplayer() -> void:
 	save_name.text = "Save name"
 	save_name.pressed.connect(func() -> void: _backend.set_member_name(_invite_name_edit.text.strip_edges()))
 	name_row.add_child(save_name)
-	box.add_child(name_row)
+	_invite_box.add_child(name_row)
+	_invite_resume_hint = Label.new()
+	_invite_resume_hint.text = "Personal resume code (don't share — use on your other devices to keep this character):"
+	_invite_resume_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_invite_resume_hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_invite_resume_hint.visible = false
+	_invite_box.add_child(_invite_resume_hint)
+	_invite_resume_row = HBoxContainer.new()
+	_invite_resume_row.add_theme_constant_override("separation", 10)
+	_invite_resume_label = Label.new()
+	_invite_resume_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_invite_resume_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_invite_resume_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_invite_resume_row.add_child(_invite_resume_label)
+	_invite_resume_copy = Button.new()
+	_invite_resume_copy.text = "Copy code"
+	_invite_resume_copy.pressed.connect(_copy_resume_code)
+	_invite_resume_row.add_child(_invite_resume_copy)
+	_invite_resume_row.visible = false
+	_invite_box.add_child(_invite_resume_row)
+	var members_gap := Control.new()
+	members_gap.custom_minimum_size = Vector2(0, 6)
+	_invite_box.add_child(members_gap)
 	_invite_members_label = Label.new()
-	box.add_child(_invite_members_label)
-	_invite_dialog.add_child(box)
+	_invite_members_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_invite_members_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_invite_box.add_child(_invite_members_label)
+	margin.add_child(_invite_box)
+	_invite_dialog.add_child(margin)
 	canvas.add_child(_invite_dialog)
 
 	_join_dialog = ConfirmationDialog.new()
@@ -2142,16 +2180,21 @@ func _open_invite_dialog() -> void:
 		)
 		_invite_link_edit.text = MP.realm_share_link(_page_url(), entry_level)
 		if _invite_intro_label:
-			_invite_intro_label.text = "Send this realm link to a friend. They open the shared world directly. Keep your resume code to return as the same character."
+			_invite_intro_label.text = "Send this realm link to a friend so they can join the shared world."
 		var resume := _persistent_resume_code()
+		var show_resume := not resume.is_empty()
+		if _invite_resume_hint:
+			_invite_resume_hint.visible = show_resume
 		if _invite_resume_row:
-			_invite_resume_row.visible = not resume.is_empty()
+			_invite_resume_row.visible = show_resume
 		if _invite_resume_label:
-			_invite_resume_label.text = ("Resume code: " + resume) if not resume.is_empty() else ""
+			_invite_resume_label.text = resume if show_resume else ""
 	else:
 		_invite_link_edit.text = MP.join_link(_page_url(), _backend.session_id)
 		if _invite_intro_label:
-			_invite_intro_label.text = "Send this link to a friend. They join this scene with their own character, and you both play the same ticks."
+			_invite_intro_label.text = "Send this link to a friend so they can join this scene."
+		if _invite_resume_hint:
+			_invite_resume_hint.visible = false
 		if _invite_resume_row:
 			_invite_resume_row.visible = false
 	_invite_link_label.text = _invite_link_edit.text
@@ -2160,14 +2203,22 @@ func _open_invite_dialog() -> void:
 		var remembered := _remembered_name()
 		_invite_name_edit.text = _mp_my_name if _mp_my_name != "" else (remembered if remembered != "" else "Player 1")
 	_refresh_invite_members()
-	_invite_dialog.popup_centered(Vector2i(620, 320 if _is_persistent_world() else 260))
+	_invite_dialog.popup_centered()
+	_invite_dialog.reset_size()
+	_invite_dialog.popup_centered()
 
 
 func _fit_invite_box() -> void:
 	var w := minf(560.0, get_viewport_rect().size.x - 80.0)
-	var box := _invite_link_label.get_parent().get_parent() as Control
-	if box:
-		box.custom_minimum_size = Vector2(w, 0)
+	if _invite_box:
+		_invite_box.custom_minimum_size = Vector2(w, 0)
+	# Autowrap labels need a width or they can report a huge minimum height.
+	for lab in [_invite_intro_label, _invite_resume_hint, _invite_members_label]:
+		if lab:
+			lab.custom_minimum_size.x = w
+	for lab in [_invite_link_label, _invite_resume_label]:
+		if lab:
+			lab.custom_minimum_size.x = maxf(160.0, w - 120.0)
 
 
 func _copy_invite_link() -> void:
