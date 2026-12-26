@@ -5,6 +5,7 @@
 			"version": "0.5.6",
 			"date": "2026-12-25",
 			"items": [
+				"Oakhaven town scenes now use Player_1, keep NPC knowledge isolated, close the square's south road with houses, and open the north gate onto the city whereabouts; Herbalist Sella wants fresh forest moss, Guard Bren confirms the wolf tracks, and five deep forest encounters wait beyond the palisade.",
 				"Oakhaven Square is now marked as a prototype in the realm list, the town scenes use independent ticks, and they use a warmer daylight sprite style with refreshed tile descriptions.",
 				"The Scenes tab and the Smart Assistant can now set a scene's simulator and arrival models, with Cerebras inkling-2-small at low or medium effort as the main choices, or leave the server default.",
 				"New realm, Oakhaven Square: a starter town with four connected outdoor districts: the square, the market lane, the tavern green, and the north gate.",
