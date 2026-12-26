@@ -106,6 +106,7 @@ func _ready() -> void:
 	_backend = BackendClient  # Autoload singleton (see project.godot)
 	_lock_level = str(_backend.lock_level) if _backend else ""
 	_share_level = str(_backend.share_level) if _backend and "share_level" in _backend else MP.level_id_from_search(_page_search())
+	_apply_url_language()
 
 	_game_ui_nodes = [
 		grid_panel,
@@ -251,6 +252,17 @@ func _page_search() -> String:
 		return ""
 	var search = JavaScriptBridge.eval("window.location.search", true)
 	return "" if search == null else str(search)
+
+
+## Apply ?lang= / ?language= before the HUD, picker, or a locked/share auto-start.
+func _apply_url_language() -> void:
+	var lang := ""
+	if _backend and "page_language" in _backend:
+		lang = str(_backend.page_language).strip_edges()
+	if lang.is_empty():
+		lang = PlayerPrefs.language_from_search(_page_search())
+	if not lang.is_empty():
+		PlayerPrefs.save_language(lang)
 
 
 func _page_join_id() -> String:

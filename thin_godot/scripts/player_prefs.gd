@@ -16,6 +16,57 @@ const PRESET_LANGUAGES := [
 	"Deutsch",
 	"日本語",
 ]
+## Same cap as POST /sessions language and the custom language field.
+const MAX_LANGUAGE_LENGTH := 64
+const LANG_PARAM := "lang"
+const LANGUAGE_PARAM := "language"
+
+## Case-insensitive codes and names mapped onto PRESET_LANGUAGES (or a custom label).
+const LANGUAGE_ALIASES := {
+	"en": "English",
+	"en-us": "English",
+	"en-gb": "English",
+	"eng": "English",
+	"english": "English",
+	"pt": "Português (BR)",
+	"pt-br": "Português (BR)",
+	"pt-pt": "Português (BR)",
+	"portuguese": "Português (BR)",
+	"portugues": "Português (BR)",
+	"português": "Português (BR)",
+	"português (br)": "Português (BR)",
+	"portugues (br)": "Português (BR)",
+	"es": "Español",
+	"es-es": "Español",
+	"es-mx": "Español",
+	"spanish": "Español",
+	"espanol": "Español",
+	"español": "Español",
+	"fr": "Français",
+	"fr-fr": "Français",
+	"french": "Français",
+	"francais": "Français",
+	"français": "Français",
+	"de": "Deutsch",
+	"de-de": "Deutsch",
+	"german": "Deutsch",
+	"deutsch": "Deutsch",
+	"it": "Italian",
+	"it-it": "Italian",
+	"italian": "Italian",
+	"italiano": "Italian",
+	"ja": "日本語",
+	"jp": "日本語",
+	"japanese": "日本語",
+	"日本語": "日本語",
+	"ko": "Korean",
+	"kr": "Korean",
+	"korean": "Korean",
+	"zh": "Chinese",
+	"zh-cn": "Chinese",
+	"zh-tw": "Chinese",
+	"chinese": "Chinese",
+}
 
 
 static func _web_set(key: String, value: String) -> bool:
@@ -90,6 +141,64 @@ static func language() -> String:
 static func save_language(language: String) -> void:
 	var lang := language.strip_edges()
 	set_value(LANGUAGE_KEY, lang if not lang.is_empty() else "English")
+
+
+## Decode one application/x-www-form-urlencoded token: '+' is a space, then percent-decoding.
+static func decode_query_value(raw: String) -> String:
+	return raw.replace("+", " ").uri_decode()
+
+
+## Map a URL or typed language onto a preset name, or a trimmed custom value (max 64).
+static func normalize_language(value: String) -> String:
+	var text := value.strip_edges()
+	if text.is_empty():
+		return ""
+	var key := text.to_lower().replace("_", "-")
+	if LANGUAGE_ALIASES.has(key):
+		return str(LANGUAGE_ALIASES[key])
+	for preset in PRESET_LANGUAGES:
+		if str(preset).to_lower() == text.to_lower():
+			return str(preset)
+	if text.length() > MAX_LANGUAGE_LENGTH:
+		text = text.substr(0, MAX_LANGUAGE_LENGTH).strip_edges()
+	return text
+
+
+## Language in a query such as "?lang=pt-BR" or "?language=French".
+## `lang` wins when both are present and `lang` is non-empty. Empty when neither is set.
+static func language_from_search(search: String) -> String:
+	var lang_value := ""
+	var language_value := ""
+	var saw_lang := false
+	var saw_language := false
+	var q := search.strip_edges()
+	if q.begins_with("?"):
+		q = q.substr(1)
+	if q.is_empty():
+		return ""
+	for part in q.split("&", false):
+		if part.is_empty():
+			continue
+		var kv := part.split("=", true, 1)
+		var key := decode_query_value(kv[0]).strip_edges()
+		var value := decode_query_value(kv[1] if kv.size() == 2 else "").strip_edges()
+		if key == LANG_PARAM and not saw_lang:
+			saw_lang = true
+			lang_value = value
+		elif key == LANGUAGE_PARAM and not saw_language:
+			saw_language = true
+			language_value = value
+	var raw := lang_value if not lang_value.is_empty() else language_value
+	return normalize_language(raw)
+
+
+## Save `?lang=` / `?language=` when present. Returns the saved language, or "" when absent.
+static func apply_language_from_search(search: String) -> String:
+	var lang := language_from_search(search)
+	if lang.is_empty():
+		return ""
+	save_language(lang)
+	return lang
 
 
 static func identity_payload() -> Dictionary:
