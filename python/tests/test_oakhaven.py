@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 
 from core.api.behaviors_validation import validate_behaviors_dict
+from core.api.hotkeys import DEFAULT_SLOTS, apply_starter_chants
 from core.api.level_validation import validate_level_structure
 from core.api.models import LevelApplyRequest
 from core.engine.tick_chain import live_clock, realm_max_ticks
@@ -185,7 +186,10 @@ def test_every_scene_validates_and_keeps_town_rules(level_repo: LevelRepository)
         assert "can be used in combat" in data["Behaviors"]["Healing"]
         assert data["Objects"][PLAYER]["state"] == PLAYER_STATE
         assert "ClassPick" not in data["Behaviors"]
-        assert "StarterChants" not in data
+        if name == CAMP:
+            assert "StarterChants" in data
+        else:
+            assert "StarterChants" not in data
         opening = f"{data.get('InitialMessage', '')}\n{data.get('PlayerInstructions', '')}".lower()
         assert "elementalist" not in opening
         assert "magic" not in opening
@@ -327,6 +331,8 @@ def test_held_batch_fixes_and_true_rumors(level_repo: LevelRepository):
     assert wolves["Objects"]["GauntWolf"]["state"].startswith("Gaunt Wolf, health 6/6")
     camp = levels[CAMP]
     assert "Tinker Vex" in camp["Objects"]["TinkerVex"]["state"]
+    assert "magic lesson 20 gold" in camp["Objects"]["TinkerVex"]["state"]
+    assert "MagicLesson" in camp["Behaviors"]
     ruins = levels[RUINS]
     assert "health 12/12" in ruins["Objects"]["StoneSentinel"]["state"]
     cache = ruins["Objects"]["StoneCache"]
@@ -354,6 +360,43 @@ def test_npc_sprite_descriptions_reflect_sex(level_repo: LevelRepository):
     for (scene, name), sex in expected.items():
         desc = levels[scene]["Objects"][name]["sprite_description"].lower()
         assert sex in desc, (scene, name, desc)
+
+
+GUST_SLAM = (
+    "I weave Earth and Air. The stone beneath me stands firm as I draw breath from the air. "
+    "Drive my foe back with a gale as heavy as rock and earth! Gust Slam!"
+)
+
+
+def test_camp_starter_chants_wait_for_awakened_elementalist(level_repo: LevelRepository):
+    camp = level_repo.get_level(CAMP)
+    assert list(camp["StarterChants"]) == ["Awakened Elementalist"]
+    assert camp["StarterChants"]["Awakened Elementalist"][0]["name"] == "Gust Slam"
+    assert camp["StarterChants"]["Awakened Elementalist"][0]["text"] == GUST_SLAM
+
+    member = {}
+    entry = {"hotkey_defaults": list(DEFAULT_SLOTS)}
+    member["hotkeys"] = list(DEFAULT_SLOTS)
+    assert apply_starter_chants(
+        member,
+        entry,
+        "Healthy traveler (health 20/20); Class: Elementalist; RigidBody; ControlledBy: Player",
+        camp,
+    ) is False
+    assert member["hotkeys"] == DEFAULT_SLOTS
+    assert member["hotkeys"][0] == ""
+
+    member = {}
+    entry = {"hotkey_defaults": list(DEFAULT_SLOTS)}
+    member["hotkeys"] = list(DEFAULT_SLOTS)
+    assert apply_starter_chants(
+        member,
+        entry,
+        "Healthy traveler (health 20/20); Class: Awakened Elementalist; RigidBody; ControlledBy: Player",
+        camp,
+    ) is True
+    assert member["hotkeys"][0] == GUST_SLAM
+    assert member["hotkeys"][1:] == DEFAULT_SLOTS[1:]
 
 
 def test_templates_keep_knowledge_isolation_and_match():
