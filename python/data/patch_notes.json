@@ -5,6 +5,7 @@
 			"version": "0.5.6",
 			"date": "2026-12-26",
 			"items": [
+				"The Chess border wall sprite description now specifies completely gray slate stone.",
 				"Full-bleed (fill_cell) tiles now use a terrain-tile sprite prompt that keeps each tile's described material, color, and surface texture while avoiding busy repeating patterns.",
 				"The scene editor now sends each object's fill_cell setting when it looks up or fetches sprites, so it shows the same full-bleed tile sprites as the game.",
 				"Speculative ticks are off by default (TICK_SPECULATE or a scene's TickSpeculate true turns them back on), saving Cerebras quota.",

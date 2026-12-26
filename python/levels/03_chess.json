@@ -492,7 +492,7 @@
       "in_grid": true,
       "fill_cell": true,
       "state": "impenetrable border",
-      "sprite_description": "Solid flat top-down slate stone wall tile."
+      "sprite_description": "Solid flat top-down completely gray slate stone wall tile."
     },
     "LightSquare": {
       "z_index": 10,
