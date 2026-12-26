@@ -41,6 +41,9 @@ A level is one JSON room. An LLM game engine reads it every turn and updates the
 - Exits: an exit is an object on the Grid plus a rule (often "Exit") naming the destination level by its exact name in quotes and the condition, e.g. "WestExit leads back to 'one_tool_medusa' and is not blocked." The same rule lists what carries over on a transition, typically PlayerBody, Inventory, and any allies or items the next room needs.
 - Endings (optional): a rule that lists a realm's numbered, named endings. The last Player View names the ending reached, such as "Ending 1: The Quiet Thief", or "Ending ???: <short fitting name>" for one not listed. A clever plan the realm did not foresee gets a fair chance.
 - InitialMessage: what the player reads on arrival (at most 2048 characters). PlayerInstructions: short how-to-play hints. Entrypoint: true only for the first room of a dungeon, which is shown in the play picker.
+- LLM (optional): this scene's simulator model, as {"provider", "model", "reasoning_effort"}. Omit the block to use the server default. LLM.provider is one of anthropic, xai, mercury, openrouter, celeris, cerebras. The main picks are Cerebras model inkling-2-small with reasoning_effort low or medium.
+- TickArrival (optional): the arrival-call model after a room transition. Same fields as LLM, plus thinking on or off. TickArrival.provider is one of celeris, openrouter, cerebras. The same Cerebras inkling-2-small low and medium picks are the main options. Omit the block to use the server default.
+- TickSpeculate (optional): true or false. When true, the next tick is computed during the reaction window; when false, it is not. Omit or null to use the server default.
 - Players type actions in plain English. A good room has a clear goal, more than one way through (fighting, talking, clever use of objects), and fair consequences."""
 
 PATCH_GUIDE = f"""PATCH FORMAT
@@ -51,7 +54,7 @@ PATCH_GUIDE = f"""PATCH FORMAT
 - {{"op": "remove_object", "name": "Name"}} also removes it from every cell.
 - {{"op": "set_cell", "x": 3, "y": 4, "value": "Floor;Lantern"}} replaces the whole cell string.
 - {{"op": "resize_grid", "rows": 12, "cols": 12, "fill": "Floor"}}
-- {{"op": "set_field", "field": "InitialMessage", "value": "..."}}; field is InitialMessage, PlayerInstructions or Entrypoint (true or false).
+- {{"op": "set_field", "field": "InitialMessage", "value": "..."}}; field is InitialMessage, PlayerInstructions, Entrypoint (true or false), LLM, TickArrival or TickSpeculate. For LLM and TickArrival, value is an object with provider, model and reasoning_effort (TickArrival may also set thinking to on or off), or null to clear the override and use the server default. For TickSpeculate, value is true or false, or null to use the server default. Main options: {{"provider": "cerebras", "model": "inkling-2-small", "reasoning_effort": "low"}} and the same with "medium".
 Add an object with set_object before placing it with set_cell. To move something, clear it from its old cell and add it to the new one. Keep the other names in a cell you change (usually "Floor"). At most {MAX_PATCH_OPS_PER_REPLY} ops."""
 
 DUNGEON_GUIDE = f"""DUNGEON EDITS

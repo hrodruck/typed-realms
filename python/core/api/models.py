@@ -171,6 +171,11 @@ class LevelSnapshotResponse(BaseModel):
     # Hotkey-slot override (see core.api.hotkeys).
     StarterChants: Optional[Dict[str, Any]] = None
     Hotkeys: Optional[List[str]] = None
+    # Per-scene simulator and arrival-model overrides (see core.llm.scene_config).
+    LLM: Optional[Dict[str, Any]] = None
+    TickArrival: Optional[Dict[str, Any]] = None
+    # Per-scene speculation override. Omit or null to use TICK_SPECULATE.
+    TickSpeculate: Optional[Any] = None
     # Live edit: send base_id back with level/apply mode "live" (see core.api.live_edit).
     base_id: Optional[str] = None
     edit_version: Optional[int] = None
@@ -204,6 +209,11 @@ class LevelApplyRequest(BaseModel):
     # Hotkey-slot override (see core.api.hotkeys).
     StarterChants: Optional[Dict[str, Any]] = None
     Hotkeys: Optional[List[str]] = None
+    # Per-scene simulator and arrival-model overrides (see core.llm.scene_config).
+    LLM: Optional[Dict[str, Any]] = None
+    TickArrival: Optional[Dict[str, Any]] = None
+    # Per-scene speculation override. Omit or null to use TICK_SPECULATE.
+    TickSpeculate: Optional[Any] = None
     # "live": merge the edit into the running room (needs base_id from level-snapshot).
     # "replace": the old behavior, the edited level replaces the room.
     mode: Literal["replace", "live"] = "replace"

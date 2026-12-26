@@ -67,6 +67,20 @@ var _original_rule_names: Array = []
 
 var _web_upload_cb: JavaScriptObject
 
+## Scene-tab model overrides, built in code under the message fields.
+var llm_preset: OptionButton
+var llm_custom: VBoxContainer
+var llm_provider: OptionButton
+var llm_model: LineEdit
+var llm_effort: OptionButton
+var arrival_preset: OptionButton
+var arrival_custom: VBoxContainer
+var arrival_provider: OptionButton
+var arrival_model: LineEdit
+var arrival_effort: OptionButton
+var arrival_thinking: OptionButton
+var tick_speculate: OptionButton
+
 # Version history UI, built in code under the library section (no scene changes).
 var _version_list: ItemList
 var _restore_version_button: Button
@@ -99,6 +113,8 @@ const PLAIN_WORDS_BANNER := "Describe anything in plain words. The game will try
 const TAB_HELP := {
 	Tab.LEVELS: [
 		"This scene: give it a name, tick Entrypoint if it is the first scene of a realm, and write what the player reads on arrival.",
+		"Simulator and arrival models: leave Server default, or pick Cerebras inkling-2-small at low or medium effort. Custom opens the other providers.",
+		"Tick speculation: leave Server default, or turn computing the next tick during the reaction window On or Off for this scene.",
 		"Load Current takes the scene you are playing; Load Template starts from the standard rules.",
 		"Save (bottom) stores the scene in your library and applies it to the scene you are playing.",
 		"Your library (further down) keeps every saved scene with its last 30 versions. Import or download whole realms there.",
@@ -283,6 +299,7 @@ func _clear_all_sections() -> void:
 	player_instructions_edit.text = ""
 	sprite_style_edit.text = ""
 	entrypoint_check.set_pressed_no_signal(false)
+	_reset_scene_models()
 	_untouched = {}
 	_original_rule_names = []
 	_clear_grid()
@@ -713,6 +730,7 @@ func _assemble_level_dict() -> Dictionary:
 	var style_text := sprite_style_edit.text.strip_edges()
 	if not style_text.is_empty():
 		assembled["SpriteStyle"] = style_text
+	_write_scene_models(assembled)
 	return assembled
 
 
@@ -728,6 +746,7 @@ func _populate_from_level(data: Dictionary) -> void:
 	player_instructions_edit.text = str(data.get("PlayerInstructions", ""))
 	sprite_style_edit.text = str(data.get("SpriteStyle", ""))
 	entrypoint_check.set_pressed_no_signal(bool(data.get("Entrypoint", false)))
+	_populate_scene_models(data)
 	if str(data.get("level_name", "")).is_empty() and not _level_name.is_empty():
 		data["level_name"] = _level_name
 	_populate_grid(data.get("Grid", []))
@@ -1242,6 +1261,7 @@ func _build_tabs() -> void:
 		if n:
 			_reparent(n, levels)
 	_reparent(content.get_node("MessagesSection"), levels)
+	_build_scene_model_ui(levels)
 	var gap := Control.new()
 	gap.custom_minimum_size = Vector2(0, 28)
 	levels.add_child(gap)
@@ -1261,6 +1281,283 @@ func _reparent(node: Node, new_parent: Node, index := -1) -> void:
 	new_parent.add_child(node)
 	if index >= 0:
 		new_parent.move_child(node, index)
+
+
+func _model_label(text: String, tooltip: String = "") -> Label:
+	var label := Label.new()
+	label.text = text
+	if not tooltip.is_empty():
+		label.tooltip_text = tooltip
+		label.mouse_filter = Control.MOUSE_FILTER_STOP
+	return label
+
+
+func _fill_choice(opt: OptionButton, items: Array, values: Array) -> void:
+	opt.clear()
+	for i in items.size():
+		opt.add_item(str(items[i]))
+		opt.set_item_metadata(i, values[i] if i < values.size() else str(items[i]))
+
+
+func _select_choice(opt: OptionButton, value: String) -> void:
+	if opt == null:
+		return
+	for i in opt.item_count:
+		if str(opt.get_item_metadata(i)) == value:
+			opt.select(i)
+			return
+	opt.select(0)
+
+
+func _choice_value(opt: OptionButton) -> String:
+	if opt == null or opt.selected < 0:
+		return ""
+	return str(opt.get_item_metadata(opt.selected))
+
+
+func _build_custom_model_box(providers: Array) -> Dictionary:
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 4)
+	box.visible = false
+	var provider := OptionButton.new()
+	var provider_labels: Array = ["Server default"]
+	var provider_values: Array = [""]
+	for name in providers:
+		provider_labels.append(str(name))
+		provider_values.append(str(name))
+	_fill_choice(provider, provider_labels, provider_values)
+	var model := LineEdit.new()
+	model.placeholder_text = "Model name (optional)"
+	var effort := OptionButton.new()
+	var effort_labels: Array = ["Server default"]
+	var effort_values: Array = [""]
+	for name in LevelData.SCENE_EFFORTS:
+		effort_labels.append(str(name))
+		effort_values.append(str(name))
+	_fill_choice(effort, effort_labels, effort_values)
+	box.add_child(_model_label("Provider"))
+	box.add_child(provider)
+	box.add_child(_model_label("Model"))
+	box.add_child(model)
+	box.add_child(_model_label("Reasoning effort"))
+	box.add_child(effort)
+	return {"box": box, "provider": provider, "model": model, "effort": effort}
+
+
+func _build_scene_model_ui(parent: VBoxContainer) -> void:
+	var section := VBoxContainer.new()
+	section.name = "SceneModelsSection"
+	section.add_theme_constant_override("separation", 6)
+	parent.add_child(section)
+
+	section.add_child(_model_label(
+		"Simulator model",
+		"Which model runs this scene's turns. Server default uses the host setting."
+	))
+	llm_preset = OptionButton.new()
+	llm_preset.name = "LlmPreset"
+	_fill_choice(
+		llm_preset,
+		[
+			"Server default",
+			"Cerebras inkling-2-small (low)",
+			"Cerebras inkling-2-small (medium)",
+			"Custom",
+		],
+		[
+			LevelData.PRESET_DEFAULT,
+			LevelData.PRESET_CEREBRAS_LOW,
+			LevelData.PRESET_CEREBRAS_MEDIUM,
+			LevelData.PRESET_CUSTOM,
+		]
+	)
+	llm_preset.item_selected.connect(func(_i: int) -> void: _sync_scene_model_custom())
+	section.add_child(llm_preset)
+	var llm_bits := _build_custom_model_box(LevelData.LLM_PROVIDERS)
+	llm_custom = llm_bits["box"]
+	llm_custom.name = "LlmCustom"
+	llm_provider = llm_bits["provider"]
+	llm_model = llm_bits["model"]
+	llm_effort = llm_bits["effort"]
+	section.add_child(llm_custom)
+
+	section.add_child(_model_label(
+		"Arrival model",
+		"Which model writes the arrival text after a room change. Server default uses the host setting."
+	))
+	arrival_preset = OptionButton.new()
+	arrival_preset.name = "ArrivalPreset"
+	_fill_choice(
+		arrival_preset,
+		[
+			"Server default",
+			"Cerebras inkling-2-small (low)",
+			"Cerebras inkling-2-small (medium)",
+			"Custom",
+		],
+		[
+			LevelData.PRESET_DEFAULT,
+			LevelData.PRESET_CEREBRAS_LOW,
+			LevelData.PRESET_CEREBRAS_MEDIUM,
+			LevelData.PRESET_CUSTOM,
+		]
+	)
+	arrival_preset.item_selected.connect(func(_i: int) -> void: _sync_scene_model_custom())
+	section.add_child(arrival_preset)
+	var arrival_bits := _build_custom_model_box(LevelData.TICK_ARRIVAL_PROVIDERS)
+	arrival_custom = arrival_bits["box"]
+	arrival_custom.name = "ArrivalCustom"
+	arrival_provider = arrival_bits["provider"]
+	arrival_model = arrival_bits["model"]
+	arrival_effort = arrival_bits["effort"]
+	section.add_child(arrival_custom)
+
+	section.add_child(_model_label(
+		"Arrival thinking",
+		"Whether the arrival call thinks before answering. Server default uses the host setting."
+	))
+	arrival_thinking = OptionButton.new()
+	arrival_thinking.name = "ArrivalThinking"
+	_fill_choice(arrival_thinking, ["Server default", "On", "Off"], ["", "on", "off"])
+	section.add_child(arrival_thinking)
+
+	section.add_child(_model_label(
+		"Tick speculation",
+		"Whether this scene computes the next tick during the reaction window. Server default uses the host setting."
+	))
+	tick_speculate = OptionButton.new()
+	tick_speculate.name = "TickSpeculate"
+	_fill_choice(tick_speculate, ["Server default", "On", "Off"], ["", "on", "off"])
+	section.add_child(tick_speculate)
+	_reset_scene_models()
+
+
+func _sync_scene_model_custom() -> void:
+	if llm_custom:
+		llm_custom.visible = _choice_value(llm_preset) == LevelData.PRESET_CUSTOM
+	if arrival_custom:
+		arrival_custom.visible = _choice_value(arrival_preset) == LevelData.PRESET_CUSTOM
+
+
+func _refill_provider_choice(opt: OptionButton, providers: Array) -> void:
+	if opt == null:
+		return
+	var labels: Array = ["Server default"]
+	var values: Array = [""]
+	for name in providers:
+		labels.append(str(name))
+		values.append(str(name))
+	_fill_choice(opt, labels, values)
+
+
+func _refill_effort_choice(opt: OptionButton) -> void:
+	if opt == null:
+		return
+	var labels: Array = ["Server default"]
+	var values: Array = [""]
+	for name in LevelData.SCENE_EFFORTS:
+		labels.append(str(name))
+		values.append(str(name))
+	_fill_choice(opt, labels, values)
+
+
+func _ensure_choice(opt: OptionButton, value: String) -> void:
+	if opt == null or value.is_empty():
+		return
+	for i in opt.item_count:
+		if str(opt.get_item_metadata(i)) == value:
+			return
+	opt.add_item(value)
+	opt.set_item_metadata(opt.item_count - 1, value)
+
+
+func _reset_scene_models() -> void:
+	_select_choice(llm_preset, LevelData.PRESET_DEFAULT)
+	_select_choice(arrival_preset, LevelData.PRESET_DEFAULT)
+	_refill_provider_choice(llm_provider, LevelData.LLM_PROVIDERS)
+	_refill_provider_choice(arrival_provider, LevelData.TICK_ARRIVAL_PROVIDERS)
+	_refill_effort_choice(llm_effort)
+	_refill_effort_choice(arrival_effort)
+	_select_choice(arrival_thinking, "")
+	_select_choice(tick_speculate, "")
+	if llm_model:
+		llm_model.text = ""
+	if arrival_model:
+		arrival_model.text = ""
+	_sync_scene_model_custom()
+
+
+func _populate_one_scene_model(preset: OptionButton, provider: OptionButton, model: LineEdit, effort: OptionButton, block: Dictionary) -> void:
+	var kind := LevelData.scene_model_preset(block)
+	_select_choice(preset, kind)
+	var wanted_provider := str(block.get("provider", ""))
+	_ensure_choice(provider, wanted_provider)
+	_select_choice(provider, wanted_provider)
+	if model:
+		model.text = str(block.get("model", ""))
+	var wanted_effort := str(block.get("reasoning_effort", ""))
+	_ensure_choice(effort, wanted_effort)
+	_select_choice(effort, wanted_effort)
+
+
+func _populate_scene_models(data: Dictionary) -> void:
+	if llm_preset == null:
+		return
+	_populate_one_scene_model(
+		llm_preset, llm_provider, llm_model, llm_effort, LevelData.scene_model_block(data, "LLM")
+	)
+	var arrival := LevelData.scene_model_block(data, "TickArrival")
+	_populate_one_scene_model(
+		arrival_preset, arrival_provider, arrival_model, arrival_effort, arrival
+	)
+	_select_choice(arrival_thinking, str(arrival.get("thinking", "")))
+	_select_choice(tick_speculate, LevelData.tick_speculate_choice(data))
+	_sync_scene_model_custom()
+
+
+func _block_from_preset(preset: OptionButton, provider: OptionButton, model: LineEdit, effort: OptionButton, thinking: String = "") -> Dictionary:
+	var kind := _choice_value(preset)
+	if kind == LevelData.PRESET_CEREBRAS_LOW:
+		return LevelData.cerebras_preset_block("low", thinking)
+	if kind == LevelData.PRESET_CEREBRAS_MEDIUM:
+		return LevelData.cerebras_preset_block("medium", thinking)
+	if kind == LevelData.PRESET_CUSTOM:
+		if thinking.is_empty():
+			return LevelData.compact_llm_block(
+				_choice_value(provider), model.text if model else "", _choice_value(effort)
+			)
+		return LevelData.compact_tick_arrival_block(
+			_choice_value(provider), model.text if model else "", _choice_value(effort), thinking
+		)
+	if thinking == "on" or thinking == "off":
+		return {"thinking": thinking}
+	return {}
+
+
+func _write_scene_models(assembled: Dictionary) -> void:
+	if llm_preset == null:
+		return
+	assembled.erase("LLM")
+	assembled.erase("llm")
+	assembled.erase("TickArrival")
+	assembled.erase("tickArrival")
+	assembled.erase("tick_arrival")
+	assembled.erase("TickSpeculate")
+	assembled.erase("tickSpeculate")
+	assembled.erase("tick_speculate")
+	var llm := _block_from_preset(llm_preset, llm_provider, llm_model, llm_effort)
+	if not llm.is_empty():
+		assembled["LLM"] = llm
+	var arrival := _block_from_preset(
+		arrival_preset, arrival_provider, arrival_model, arrival_effort, _choice_value(arrival_thinking)
+	)
+	if not arrival.is_empty():
+		assembled["TickArrival"] = arrival
+	var speculate := _choice_value(tick_speculate)
+	if speculate == "on":
+		assembled["TickSpeculate"] = true
+	elif speculate == "off":
+		assembled["TickSpeculate"] = false
 
 
 func _section_heading(text: String) -> Label:

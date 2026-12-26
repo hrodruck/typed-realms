@@ -124,13 +124,13 @@ def pinned_names(objects: Mapping[str, Any]) -> set[str]:
     return {name for name, obj in (objects or {}).items() if pick_paths_for(obj) is not None}
 
 
-def _save_pick(object_name: str, description: str, img) -> str:
+def _save_pick(object_name: str, description: str, img, fill_cell: bool = False) -> str:
     from core.sprites.sprite_manager import SpriteManager  # Pillow helpers live there
 
     sprite_id = "pick_" + secrets.token_hex(8)
     low, high, meta = _pick_paths(sprite_id)
     low.parent.mkdir(parents=True, exist_ok=True)
-    processed = SpriteManager._process_image(img)
+    processed = SpriteManager._process_image(img, fill_cell=fill_cell)
     for path, size in ((low, 64), (high, 256)):
         tmp = path.with_suffix(".tmp.png")
         SpriteManager._force_resize(processed.copy(), size).save(tmp, "PNG")
@@ -148,11 +148,13 @@ def _b64(path: Path) -> str:
     return base64.b64encode(path.read_bytes()).decode("ascii")
 
 
-def _cached_paths(mgr, object_name: str, description: str) -> Optional[tuple[Path, Path]]:
+def _cached_paths(
+    mgr, object_name: str, description: str, fill_cell: bool = False
+) -> Optional[tuple[Path, Path]]:
     """Existing sprite for this exact wording (no judge call, no generation), or None."""
     if mgr is None or not description.strip():
         return None
-    key = mgr._get_cache_key(object_name, description.strip())
+    key = mgr._get_cache_key(object_name, description.strip(), fill_cell=fill_cell)
     hit = mgr._catalog.lookup(key, description.strip(), mgr._real_files)
     if hit is None or hit.future is not None:
         return None
@@ -201,6 +203,7 @@ async def preview_sprite(
     quota: DailyQuota,
     cost_usd: float | None = None,
     existing_only: bool = False,
+    fill_cell: bool = False,
 ) -> PreviewResult:
     """Show the sprite for this description. Without `regenerate`, an existing pick or cached
     sprite is returned for free and a new image is drawn only when none exists. With
@@ -213,7 +216,7 @@ async def preview_sprite(
         pick = pick_paths_for({"sprite_id": current_sprite_id, "sprite_description": desc})
         if pick is not None:
             return PreviewResult(current_sprite_id, _b64(pick[1]), _b64(pick[0]), "pick", quota.status())
-        cached = _cached_paths(mgr, object_name, desc)
+        cached = _cached_paths(mgr, object_name, desc, fill_cell=fill_cell)
         if cached is not None:
             return PreviewResult("", _b64(cached[1]), _b64(cached[0]), "cache", quota.status())
     if existing_only:
@@ -224,17 +227,17 @@ async def preview_sprite(
         raise PreviewBudgetExhausted(status)
     if mgr is None:
         raise PreviewUnavailable("Sprite generation is not configured on the server.")
-    result = await mgr._call_imagine(desc)
+    result = await mgr._call_imagine(desc, fill_cell=fill_cell)
     img = getattr(result, "image", result)
     if img is None:
         if getattr(result, "rejected", False):
             raise PreviewUnavailable("The image service refused this wording. Try describing it differently.")
         raise PreviewUnavailable("The image service did not return a picture. Try again in a moment.")
     status = quota.record_cost(image_cost_from_env() if cost_usd is None else cost_usd)
-    sprite_id = _save_pick(object_name, desc, img)
+    sprite_id = _save_pick(object_name, desc, img, fill_cell=fill_cell)
     low, high, _ = _pick_paths(sprite_id)
     try:
-        await mgr.register_sprite(object_name, desc, low, high)
+        await mgr.register_sprite(object_name, desc, low, high, fill_cell=fill_cell)
     except Exception as e:  # sharing is a bonus; the designer still gets the pick
         print(f"[SpritePreview] could not share {object_name}'s pick: {e}")
     return PreviewResult(sprite_id, _b64(high), _b64(low), "generated", status)
@@ -254,7 +257,8 @@ def cached_thumbnails(mgr, objects: Mapping[str, Any]) -> dict[str, dict[str, st
         desc = str(obj.get("sprite_description", "") or "")
         if len(desc) > MAX_DESCRIPTION_CHARS:
             continue
-        cached = _cached_paths(mgr, str(name), desc)
+        from core.sprites.sprite_manager import read_fill_cell
+        cached = _cached_paths(mgr, str(name), desc, fill_cell=read_fill_cell(obj))
         if cached is not None:
             out[name] = {"thumb_png_b64": _b64(cached[0]), "source": "cache"}
     return out

@@ -340,6 +340,8 @@ def test_system_prompt_covers_scope_and_format():
     for op in ("set_behavior", "remove_behavior", "set_object", "remove_object", "set_cell", "resize_grid", "set_field"):
         assert op in sp
     assert "z_index" in sp and "PlayerBody" in sp
+    assert "inkling-2-small" in sp and "TickArrival" in sp and "TickSpeculate" in sp
+    assert "cerebras" in sp and "reasoning_effort" in sp
 
 
 # ---------------- endpoint ----------------

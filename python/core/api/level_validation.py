@@ -8,6 +8,8 @@ from __future__ import annotations
 
 from typing import Mapping
 
+from core.llm.scene_config import SceneLLMConfigError, validate_scene_llm_blocks
+
 from .behaviors_validation import BehaviorsValidationError, validate_behaviors_dict
 from .models import LevelApplyRequest
 
@@ -97,4 +99,15 @@ def validate_level_structure(
     try:
         validate_behaviors_dict(body.Behaviors or {}, unchanged_from=unchanged_rules_from)
     except BehaviorsValidationError as e:
+        raise LevelStructureError(str(e)) from e
+
+    try:
+        validate_scene_llm_blocks(
+            {
+                "LLM": body.LLM,
+                "TickArrival": body.TickArrival,
+                "TickSpeculate": body.TickSpeculate,
+            }
+        )
+    except SceneLLMConfigError as e:
         raise LevelStructureError(str(e)) from e

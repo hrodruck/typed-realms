@@ -10,9 +10,11 @@ from .xai_client import XAIClient
 from .usage import LLMResult, LLMUsage
 from .factory import (
     HEADLESS_DEFAULT_PROVIDER,
+    SUPPORTED_LLM_PROVIDERS,
     create_llm_client,
     llm_key_env_for_provider,
     llm_provider,
+    provider_of_client,
 )
 
 __all__ = [
@@ -26,7 +28,9 @@ __all__ = [
     "LLMResult",
     "LLMUsage",
     "HEADLESS_DEFAULT_PROVIDER",
+    "SUPPORTED_LLM_PROVIDERS",
     "create_llm_client",
     "llm_key_env_for_provider",
     "llm_provider",
+    "provider_of_client",
 ]

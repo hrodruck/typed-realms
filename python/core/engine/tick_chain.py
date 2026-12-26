@@ -25,7 +25,7 @@ import re
 import time
 from datetime import datetime, timezone
 from dataclasses import dataclass, field
-from typing import Any, Callable, Optional
+from typing import Any, Callable, Mapping, Optional
 
 from ..llm.base import BaseLLMClient
 
@@ -207,8 +207,18 @@ def background_enabled() -> bool:
     return os.getenv("TICK_BACKGROUND", "").strip().lower() not in ("off", "false", "0", "no")
 
 
-def speculation_enabled() -> bool:
-    """Compute the next chain tick during the reaction window (TICK_SPECULATE, default on)."""
+def speculation_enabled(level: Optional[Mapping[str, Any]] = None) -> bool:
+    """Compute the next chain tick during the reaction window (TICK_SPECULATE, default on).
+
+    A scene's TickSpeculate boolean overrides the env var. Omitted or null falls
+    back to TICK_SPECULATE.
+    """
+    if level is not None:
+        from ..llm.scene_config import runtime_scene_tick_speculate
+
+        override = runtime_scene_tick_speculate(level)
+        if override is not None:
+            return override
     return os.getenv("TICK_SPECULATE", "").strip().lower() not in ("off", "false", "0", "no")
 
 
@@ -343,15 +353,44 @@ def _role_setting(role: str, key: str) -> str:
     return os.getenv(f"TICK_{role}_{key}", "").strip() or ROLE_DEFAULTS[role][key]
 
 
-def _build_role_client(role: str) -> BaseLLMClient:
-    provider = _role_setting(role, "PROVIDER").lower()
-    model = _role_setting(role, "MODEL")
-    effort = _role_setting(role, "REASONING_EFFORT")
+TICK_ROLE_PROVIDERS = frozenset({"celeris", "openrouter", "cerebras"})
+
+
+def _override_str(overrides: Optional[dict[str, Any]], key: str) -> str:
+    if not overrides:
+        return ""
+    value = overrides.get(key)
+    if value is None:
+        return ""
+    return str(value).strip()
+
+
+def _thinking_from_override(raw: Any) -> Optional[bool]:
+    if raw is None:
+        return None
+    if isinstance(raw, bool):
+        return raw
+    text = str(raw).strip().lower()
+    if not text:
+        return None
+    return text not in ("off", "false", "0", "no")
+
+
+def _build_role_client(role: str, overrides: Optional[dict[str, Any]] = None) -> BaseLLMClient:
+    provider = (_override_str(overrides, "provider") or _role_setting(role, "PROVIDER")).lower()
+    model = _override_str(overrides, "model") or _role_setting(role, "MODEL")
+    effort = _override_str(overrides, "reasoning_effort") or _role_setting(role, "REASONING_EFFORT")
+    thinking_override = _thinking_from_override(
+        None if not overrides else overrides.get("thinking")
+    )
     if provider == "celeris":
         from ..llm.celeris_client import CelerisClient, api_url_for_model
 
         client = CelerisClient(api_url=api_url_for_model(model), default_model=model)
-        client.thinking = _role_setting(role, "THINKING").lower() not in ("off", "false", "0", "no")
+        if thinking_override is None:
+            client.thinking = _role_setting(role, "THINKING").lower() not in ("off", "false", "0", "no")
+        else:
+            client.thinking = thinking_override
         client.reasoning_effort = effort.lower() if effort.lower() in ("low", "medium", "xhigh") else "low"
         return client
     if provider == "openrouter":
@@ -365,8 +404,12 @@ def _build_role_client(role: str) -> BaseLLMClient:
 
         # Role MODEL/REASONING_EFFORT defaults are Celeris-oriented; unset tick vars
         # fall through to CEREBRAS_MODEL / CEREBRAS_REASONING_EFFORT.
-        tick_model = os.getenv(f"TICK_{role}_MODEL", "").strip() or None
-        tick_effort = os.getenv(f"TICK_{role}_REASONING_EFFORT", "").strip() or None
+        tick_model = _override_str(overrides, "model") or os.getenv(f"TICK_{role}_MODEL", "").strip() or None
+        tick_effort = (
+            _override_str(overrides, "reasoning_effort")
+            or os.getenv(f"TICK_{role}_REASONING_EFFORT", "").strip()
+            or None
+        )
         return CerebrasClient(default_model=tick_model, reasoning_effort=tick_effort)
     raise ValueError(f"Unsupported TICK_{role}_PROVIDER: {provider}")
 
@@ -378,7 +421,8 @@ def create_tick_router() -> TickRouter:
     return TickRouter(_build_role_client("ROUTER"), _build_role_client("SOLVER"))
 
 
-def create_arrival_client() -> BaseLLMClient:
+def create_arrival_client(overrides: Optional[dict[str, Any]] = None) -> BaseLLMClient:
     """The arrival-call model from TICK_ARRIVAL_* env (default: Celeris Magnus, thinking on,
-    effort low). Raises ValueError when its API key is missing."""
-    return _build_role_client("ARRIVAL")
+    effort low). Optional ``overrides`` (provider, model, reasoning_effort, thinking) win
+    over the matching env vars. Raises ValueError when its API key is missing."""
+    return _build_role_client("ARRIVAL", overrides)

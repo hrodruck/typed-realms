@@ -57,6 +57,31 @@ def _played(base):
     return live
 
 
+def test_scene_llm_and_tick_arrival_follow_the_editor():
+    base = _room()
+    edited = copy.deepcopy(base)
+    edited["LLM"] = {"provider": "cerebras", "model": "inkling-2-small", "reasoning_effort": "low"}
+    edited["TickArrival"] = {
+        "provider": "cerebras", "model": "inkling-2-small",
+        "reasoning_effort": "medium", "thinking": "on",
+    }
+    edited["TickSpeculate"] = False
+    patch = compute_live_patch(base, edited, _live_from(base), _room())
+    assert patch.template["LLM"]["reasoning_effort"] == "low"
+    assert patch.template["TickArrival"]["thinking"] == "on"
+    assert patch.template["TickSpeculate"] is False
+    assert "changed LLM" in patch.applied and "changed TickArrival" in patch.applied
+    assert "changed TickSpeculate" in patch.applied
+
+    cleared = copy.deepcopy(edited)
+    cleared.pop("LLM")
+    cleared.pop("TickArrival")
+    cleared.pop("TickSpeculate")
+    undo = compute_live_patch(edited, cleared, _live_from(edited), edited)
+    assert "LLM" not in undo.template and "TickArrival" not in undo.template
+    assert "TickSpeculate" not in undo.template
+
+
 def test_untouched_play_changes_survive_and_touched_field_wins():
     base = _room()
     edited = copy.deepcopy(base)

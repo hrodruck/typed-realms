@@ -162,7 +162,12 @@ async def _cleanup_inactive_sessions_once() -> int:
         try:
             orch: TurnOrchestrator = entry.get("orchestrator")
             llm = getattr(orch, "llm_client", None) if orch else None
-            if llm is not None and hasattr(llm, "close"):
+            if orch is not None and hasattr(orch, "close_llm_clients"):
+                try:
+                    await asyncio.wait_for(orch.close_llm_clients(), timeout=2.0)
+                except Exception:
+                    pass
+            elif llm is not None and hasattr(llm, "close"):
                 # Best-effort async close (don't block cleanup loop)
                 try:
                     await asyncio.wait_for(llm.close(), timeout=2.0)
@@ -898,7 +903,15 @@ async def close_session(
             session_id, event="leave", turn=int(entry.get("turn", 0)), entry=entry, member="Player"
         )
         _mp_reset(session_id, entry)
-    closed = _sessions.pop(session_id, None) is not None
+    closed_entry = _sessions.pop(session_id, None)
+    closed = closed_entry is not None
+    if closed_entry is not None:
+        orch = closed_entry.get("orchestrator")
+        if orch is not None and hasattr(orch, "close_llm_clients"):
+            try:
+                await asyncio.wait_for(orch.close_llm_clients(), timeout=2.0)
+            except Exception:
+                pass
     _cancel_speculation(session_id)
     _forget_background_chain(session_id)
     _narration_feeds.pop(session_id, None)
@@ -1188,7 +1201,12 @@ async def _play_tick_inner(
             entry["window_opened_at"] = next_opened_at
             entry["sp_deadline"] = next_opened_at + state.reaction_window_ms / 1000.0
             # No speculation after a level transition: the arrival just changed the room.
-            if speculate and not use_mock and tick_speculation_enabled() and not result.get("new_level"):
+            if (
+                speculate
+                and not use_mock
+                and tick_speculation_enabled(level)
+                and not result.get("new_level")
+            ):
                 _start_speculation(session_id, orchestrator, next_actions)
     if not chain:
         entry["window_opened_at"] = time.time()
@@ -1354,7 +1372,8 @@ def _cancel_speculation(session_id: str) -> None:
 
 def _start_speculation(session_id: str, orchestrator: TurnOrchestrator, command: str) -> None:
     """Precompute the next tick with the same models a played tick would use (the router
-    and solver, or the main model when TICK_ROUTER=off). TICK_SPECULATE is the only switch."""
+    and solver, or the main model when TICK_ROUTER=off). TICK_SPECULATE is the env switch;
+    a scene TickSpeculate boolean overrides it."""
     router = _get_tick_router()
     if router is None and orchestrator.llm_client is None:
         return  # no model to precompute with
@@ -3491,6 +3510,8 @@ class SpritePreviewRequest(BaseModel):
     existing_only: bool = False
     # Scene SpriteStyle. Used only when this call draws a new image; not part of the cache key.
     sprite_style: str = Field(default="", max_length=256)
+    # True when the object is a full-bleed tile: dedicated prompt, cache suffix, no chroma key.
+    fill_cell: bool = False
 
 
 class CachedSpritesRequest(BaseModel):
@@ -3557,6 +3578,7 @@ async def sprite_preview_endpoint(
             current_sprite_id=body.sprite_id,
             quota=quota,
             existing_only=body.existing_only and not body.regenerate,
+            fill_cell=body.fill_cell,
         )
     except sprite_preview.PreviewBudgetExhausted as e:
         _log(429, error="quota_exhausted")
@@ -3647,6 +3669,9 @@ async def get_sprite_image(
     if not desc or not str(desc).strip():
         raise HTTPException(status_code=404, detail=f"No sprite description for '{object_name}'")
 
+    from core.sprites.sprite_manager import read_fill_cell
+    fill_cell = read_fill_cell(obj_data)
+
     # The designer picked this sprite in the editor and its description still matches.
     pick = sprite_preview.pick_paths_for(obj_data)
     if pick is not None:
@@ -3673,7 +3698,7 @@ async def get_sprite_image(
                 desc = obj_data.get("sprite_description", "") or desc
             else:
                 desc = getattr(obj_data, "sprite_description", "") or desc
-            png_bytes = await mgr.get_bytes(object_name, str(desc), size=size)
+            png_bytes = await mgr.get_bytes(object_name, str(desc), size=size, fill_cell=fill_cell)
         finally:
             reset_sprite_style(style_token)
             reset_sprite_session(session_token)
