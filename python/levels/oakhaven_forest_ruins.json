@@ -6,7 +6,7 @@
   "LLM": {
     "provider": "cerebras",
     "model": "inkling-2-small",
-    "reasoning_effort": "low"
+    "reasoning_effort": "medium"
   },
   "InitialMessage": "Overgrown waystone ruins rise from the moss. Crumbled pillars ring a carved altar, and a moss-crowned stone sentinel stands watch. Trails leave the ruins on several sides.",
   "PlayerInstructions": "This realm does not wait for you. After your first command the world acts every few seconds, whether you type or not.\nExplore on foot. You can move up to 3 tiles or do one thing per tick: talk, trade, fight, or Interact with something beside you. Click a tile to put its coordinates in your command, like \"move to 3,5\". Walk onto a trail exit to leave this stretch of woods. The deep forest shifts: a trail may lead to another hollow or back toward town.",

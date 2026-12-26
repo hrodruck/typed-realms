@@ -6,7 +6,7 @@
   "LLM": {
     "provider": "cerebras",
     "model": "inkling-2-small",
-    "reasoning_effort": "low"
+    "reasoning_effort": "medium"
   },
   "InitialMessage": "A rocky pine clearing holds deep clawed tracks, a still stag remnant, and a dropped traveler satchel. An alpha timber wolf and a gaunt wolf prowl between the stones. Trails leave the clearing on every side.",
   "PlayerInstructions": "This realm does not wait for you. After your first command the world acts every few seconds, whether you type or not.\nExplore on foot. You can move up to 3 tiles or do one thing per tick: talk, trade, fight, or Interact with something beside you. Click a tile to put its coordinates in your command, like \"move to 3,5\". Walk onto a trail exit to leave this stretch of woods. The deep forest shifts: a trail may lead to another hollow or back toward town.",
