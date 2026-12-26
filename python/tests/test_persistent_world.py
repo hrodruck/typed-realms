@@ -1038,3 +1038,102 @@ async def test_live_scene_edit_locks_room_and_protects_co_occupant_bodies(monkey
         idle_b = (await client.get(f"/sessions/{sid_b}/state")).json()
         assert idle_b["edit_version"] == version_before + 1
         assert idle_b["objects"][name]["state"] == "edited live"
+
+
+@pytest.mark.asyncio
+async def test_rename_then_join_does_not_give_two_players_the_same_body(monkeypatch):
+    monkeypatch.setenv("IMG_API_KEY", "test-key")
+    import core.main as main_module
+
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        a = await client.post("/sessions", json={"player_token": "race-a", "display_name": "Player 1"})
+        sid_a = a.json()["session_id"]
+        started_a = await client.post(
+            f"/sessions/{sid_a}/start?use_mock=true&starting_level=10_oakhaven_square",
+            json={"player_token": "race-a", "display_name": "Player 1"},
+        )
+        assert started_a.status_code == 200, started_a.text
+        renamed = await client.post(f"/sessions/{sid_a}/name", json={"name": "Player 001"})
+        assert renamed.status_code == 200, renamed.text
+        pending = main_module._sessions[sid_a]["members"][0].get("rename") or {}
+        assert pending.get("body") == "Player_001"
+
+        b = await client.post("/sessions", json={"player_token": "race-b", "display_name": "Player 001"})
+        sid_b = b.json()["session_id"]
+        started_b = await client.post(
+            f"/sessions/{sid_b}/start?use_mock=true&starting_level=10_oakhaven_square",
+            json={"player_token": "race-b", "display_name": "Player 001"},
+        )
+        assert started_b.status_code == 200, started_b.text
+        body_a = main_module._sessions[sid_a]["members"][0]["body"]
+        body_b = main_module._sessions[sid_b]["members"][0]["body"]
+        assert body_a != body_b
+        assert body_b != "Player_001"
+        room = pw.room_entry_for(sid_a)
+        assert body_b in room["session"].current_objects
+
+        await client.post(f"/sessions/{sid_a}/command?use_mock=true", json={"command": "wait"})
+        ticked = await client.post(f"/sessions/{sid_b}/command?use_mock=true", json={"command": "wait"})
+        assert ticked.status_code == 200, ticked.text
+        members = main_module._all_room_members(main_module._sessions[sid_a], sid_a)
+        tracked = [m["body"] for m in members]
+        assert len(set(tracked)) == 2, tracked
+        inventories = [m["inventory"] for m in members]
+        assert len(set(inventories)) == 2, inventories
+        section = room["session"].multiplayer_section or ""
+        assert f"controls {tracked[0]}" in section and f"controls {tracked[1]}" in section
+
+        renamed_again = await client.post(f"/sessions/{sid_a}/name", json={"name": "Player 002"})
+        assert renamed_again.status_code == 200, renamed_again.text
+        names = sorted(m["name"] for m in renamed_again.json()["members"])
+        assert names == ["Player 001", "Player 002"]
+        bodies = [m["body"] for m in main_module._all_room_members(main_module._sessions[sid_a], sid_a)]
+        assert len(set(bodies)) == 2, bodies
+
+
+@pytest.mark.asyncio
+async def test_back_to_back_persistent_renames_reserve_distinct_bodies(monkeypatch):
+    monkeypatch.setenv("IMG_API_KEY", "test-key")
+    import core.main as main_module
+
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        sid_a, sid_b, _, _ = await _start_pair(client, "ren-a", "Ann", "ren-b", "Ben")
+        first = await client.post(f"/sessions/{sid_a}/name", json={"name": "Player 001"})
+        second = await client.post(f"/sessions/{sid_b}/name", json={"name": "Player_001"})
+        assert first.status_code == 200 and second.status_code == 200
+        pending = [
+            (main_module._sessions[sid_a]["members"][0].get("rename") or {}).get("body"),
+            (main_module._sessions[sid_b]["members"][0].get("rename") or {}).get("body"),
+        ]
+        assert pending[0] and pending[1] and pending[0] != pending[1]
+        room = pw.room_entry_for(sid_a)
+        note_bodies = [n.get("body") for n in room.get("open_notes") or [] if n.get("kind") == "rename"]
+        assert len(note_bodies) == 2 and note_bodies[0] != note_bodies[1]
+
+
+@pytest.mark.asyncio
+async def test_persistent_rename_stays_pending_across_a_tick_that_did_not_rename(monkeypatch):
+    monkeypatch.setenv("IMG_API_KEY", "test-key")
+    import core.main as main_module
+
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        sid_a, sid_b, _, _ = await _start_pair(client, "pend-a", "Ada", "pend-b", "Bea")
+        renamed = await client.post(f"/sessions/{sid_a}/name", json={"name": "Mira"})
+        assert renamed.status_code == 200, renamed.text
+        member = main_module._sessions[sid_a]["members"][0]
+        assert member.get("rename", {}).get("body") == "Mira"
+        await client.post(f"/sessions/{sid_a}/command?use_mock=true", json={"command": "wait"})
+        await client.post(f"/sessions/{sid_b}/command?use_mock=true", json={"command": "wait"})
+        assert member.get("rename", {}).get("body") == "Mira"
+        room = pw.room_entry_for(sid_a)
+        room["session"].current_objects["Mira"] = {
+            "state": "traveler; ControlledBy: Mira", "in_grid": True, "z_index": 500,
+        }
+        room["session"].current_objects["Mira_Inventory"] = {
+            "state": "[]", "in_grid": False, "z_index": 0,
+        }
+        main_module._mp_adopt_renames(main_module._sessions[sid_a])
+        assert member["body"] == "Mira" and member["inventory"] == "Mira_Inventory"

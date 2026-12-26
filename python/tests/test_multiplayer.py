@@ -496,6 +496,14 @@ def test_body_names_follow_the_player_and_stay_unique():
     mp.ensure_members(entry)
     m = mp.add_member(entry, "Wall", {"Wall", "Floor"})
     assert m["body"] == "Wall_2" and m["inventory"] == "Wall_2_Inventory"
+    pending = {"members": [
+        {"member_id": "h", "name": "Ann-1", "body": "PlayerBody", "inventory": "Inventory",
+         "host": True, "rename": {"body": "Ann1", "inventory": "Ann1_Inventory"}},
+    ]}
+    guest = mp.add_member(pending, "Ann1", {"PlayerBody", "Inventory"})
+    assert guest["body"] != "Ann1"
+    reserved = mp.reserved_object_names(set(), pending["members"], [{"body": "Cy", "inventory": "Cy_Inventory"}])
+    assert "Ann1" in reserved and "Cy" in reserved
 
 
 @pytest.mark.asyncio
@@ -998,3 +1006,56 @@ async def test_coming_back_after_everybody_was_gone_gets_the_catch_up_note():
             "No player was in this room for about 3 minutes.")
         await client.get(f"/sessions/{sid}/state", headers=host)
         assert len(session.prompt_notes) == 1
+
+
+@pytest.mark.asyncio
+async def test_rename_stays_pending_until_the_model_creates_the_new_body():
+    async with _client() as client:
+        sid, host = await _started(client)
+        guest, _ = await _joined(client, sid)
+        _give_body(sid, "Bo")
+        _give_body(sid, "Bo_Inventory")
+        entry = main_module._sessions[sid]
+        await client.post(f"/sessions/{sid}/name", json={"name": "Cy"}, headers=guest)
+        guest_member = next(m for m in entry["members"] if not m["host"])
+        await _cmd(client, sid, host, "look")
+        await _cmd(client, sid, guest, "look")  # mock tick does not rename the body
+        assert guest_member.get("rename") == {"body": "Cy", "inventory": "Cy_Inventory"}
+        assert guest_member["body"] == "Bo"
+        _give_body(sid, "Cy")
+        _give_body(sid, "Cy_Inventory")
+        main_module._mp_adopt_renames(entry)
+        assert guest_member["body"] == "Cy" and guest_member["inventory"] == "Cy_Inventory"
+        assert "rename" not in guest_member
+
+
+@pytest.mark.asyncio
+async def test_back_to_back_renames_do_not_promise_the_same_body():
+    async with _client() as client:
+        sid, host = await _started(client)
+        guest, _ = await _joined(client, sid)
+        session = main_module._sessions[sid]["orchestrator"].session
+        session.current_objects["Bo"] = {"state": "a; ControlledBy: Bo", "in_grid": True}
+        session.current_objects["Bo_Inventory"] = {"state": "[]", "in_grid": False}
+        await client.post(f"/sessions/{sid}/name", json={"name": "Player 001"}, headers=host)
+        renamed = await client.post(f"/sessions/{sid}/name", json={"name": "Player_001"}, headers=guest)
+        assert renamed.status_code == 200, renamed.text
+        members = main_module._sessions[sid]["members"]
+        bodies = [m["rename"]["body"] for m in members]
+        assert bodies[0] != bodies[1]
+        assert "Player_001" in bodies
+
+
+@pytest.mark.asyncio
+async def test_host_rename_reserves_the_body_before_the_model_creates_it():
+    async with _client() as client:
+        sid, host = await _started(client)
+        guest, _ = await _joined(client, sid, name="Bo")
+        session = main_module._sessions[sid]["orchestrator"].session
+        session.current_objects["Bo"] = {"state": "a; ControlledBy: Bo", "in_grid": True}
+        await client.post(f"/sessions/{sid}/name", json={"name": "Ann-1"}, headers=host)
+        host_member = main_module._sessions[sid]["members"][0]
+        assert host_member["rename"]["body"] == "Ann1"
+        reserved = main_module._mp_reserved_names(main_module._sessions[sid], sid)
+        assert "Ann1" in reserved
+        assert mp.body_name_for("Ann1", reserved) != "Ann1"

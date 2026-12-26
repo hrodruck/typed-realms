@@ -479,7 +479,9 @@ def join_room(
     host = members[0]
     display_name = identity.get("display_name") or host.get("name") or "Player"
     host["name"] = display_name
-    body, inventory = unique_body_name(session, display_name, members)
+    body, inventory = unique_body_name(
+        session, display_name, members, notes=room.get("open_notes") or []
+    )
     # First body in an empty room may keep a readable starter name.
     if not occupants_now and "Player_1" not in (session.current_objects or {}):
         body, inventory = "Player_1", "Inventory"

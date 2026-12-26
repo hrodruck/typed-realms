@@ -76,7 +76,34 @@ def body_name_for(name: str, taken: Any = ()) -> str:
     return out
 
 
-def add_member(entry: Dict[str, Any], name: Any, taken_objects: Any = ()) -> Dict[str, Any]:
+def reserved_object_names(
+    objects: Any = (),
+    members: Any = (),
+    notes: Any = (),
+    extra: Any = (),
+    *,
+    skip_member: Optional[Dict[str, Any]] = None,
+) -> set:
+    """Object keys already used or promised: live objects, member bodies, pending renames, open notes."""
+    used = set(objects or ()) | set(extra or ())
+    skip_id = (skip_member or {}).get("member_id")
+    for m in members or ():
+        used.update(x for x in (m.get("body"), m.get("inventory")) if x)
+        if skip_member is not None and (m is skip_member or (skip_id and m.get("member_id") == skip_id)):
+            continue  # this player's own pending rename target is free to reuse or replace
+        rename = m.get("rename") or {}
+        used.update(x for x in (rename.get("body"), rename.get("inventory")) if x)
+    for note in notes or ():
+        if skip_id and note.get("member_id") == skip_id:
+            continue
+        used.update(x for x in (note.get("body"), note.get("inventory")) if x)
+        used.update(x for x in (note.get("keys") or []) if x)
+    used.discard("")
+    used.discard(None)
+    return used
+
+
+def add_member(entry: Dict[str, Any], name: Any, taken_objects: Any = (), notes: Any = ()) -> Dict[str, Any]:
     members = ensure_members(entry)
     if len(members) >= MAX_MEMBERS:
         raise MembersFull(f"This session already has {len(members)} players.")
@@ -85,7 +112,7 @@ def add_member(entry: Dict[str, Any], name: Any, taken_objects: Any = ()) -> Dic
     nice = clean_name(name, f"Player {index + 1}")
     if nice in taken:
         nice = f"{nice} {index + 1}"[:NAME_MAX]
-    used = set(taken_objects or ()) | {m.get("body") for m in members} | {m.get("inventory") for m in members}
+    used = reserved_object_names(taken_objects, members, notes)
     body = body_name_for(nice, used)
     inventory = body_name_for(f"{body}_Inventory", used | {body})
     member = {"member_id": new_member_id(), "name": nice, "body": body,
