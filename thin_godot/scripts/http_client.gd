@@ -152,6 +152,11 @@ var _tools_http_busy := false
 var _game_queue: Array = []  # {type, method, endpoint, body}
 var _current_game_item: Dictionary = {}
 var _resume_pending_id := ""
+## Switching persistent characters from Multiplayer settings: keep the live session until /start succeeds.
+var resume_switch_in_progress := false
+var _resume_switch_old_session := ""
+var _resume_switch_old_member := ""
+var _resume_switch_code := ""
 var _game_retry_attempt := 0
 var _tools_queue: Array = []  # debug log and level editor reads; not blocked by a turn
 
@@ -250,6 +255,48 @@ func create_and_start_session(starting_level: String = "") -> void:
 	_enqueue_game_request("create", HTTPClient.METHOD_POST, "/sessions", session_create_body())
 
 
+## Try another persistent resume code without dropping the current session or prefs until /start succeeds.
+func switch_persistent_resume(starting_level: String, code: String) -> void:
+	close_socket()
+	_run_ended = false
+	_resume_pending_id = ""
+	resume_switch_in_progress = true
+	_resume_switch_old_session = session_id if not session_id.is_empty() else saved_session_id()
+	_resume_switch_old_member = member_id
+	_resume_switch_code = code.strip_edges().to_upper()
+	_pending_starting_level = starting_level.strip_edges()
+	var body := session_create_body()
+	body["resume_code"] = _resume_switch_code
+	_enqueue_game_request("create", HTTPClient.METHOD_POST, "/sessions", body)
+
+
+func _resume_switch_failed(message: String) -> void:
+	var failed_id := session_id
+	session_id = _resume_switch_old_session
+	member_id = _resume_switch_old_member
+	resume_switch_in_progress = false
+	_resume_switch_code = ""
+	_resume_switch_old_session = ""
+	_resume_switch_old_member = ""
+	if not failed_id.is_empty() and failed_id != session_id:
+		_close_on_server(failed_id)
+	_update_heartbeat()
+	ensure_socket()
+	error_occurred.emit(message)
+
+
+func _resume_switch_succeeded() -> void:
+	var old_id := _resume_switch_old_session
+	resume_switch_in_progress = false
+	_resume_switch_code = ""
+	_resume_switch_old_session = ""
+	_resume_switch_old_member = ""
+	save_session_id(session_id)
+	save_member_id(member_id)
+	if not old_id.is_empty() and old_id != session_id:
+		_close_on_server(old_id)
+
+
 ## Web: snapshot playtest query tags, lock_level, share level, and language once.
 ## Join-link handling later replaces the URL with the bare path, so a later read would miss them.
 func _cache_page_query() -> void:
@@ -277,7 +324,10 @@ func session_create_body() -> Dictionary:
 
 
 func session_start_body() -> Dictionary:
-	return PlayerPrefs.identity_payload()
+	var body := PlayerPrefs.identity_payload()
+	if resume_switch_in_progress and not _resume_switch_code.is_empty():
+		body["resume_code"] = _resume_switch_code
+	return body
 
 
 func save_language(language: String) -> void:
@@ -727,6 +777,10 @@ func _on_game_request_failed(err: Error) -> void:
 	var req_type := _pending_request_type
 	_pending_request_type = ""
 	_finish_game_request(req_type)
+	var failed := "Game request failed: server channel busy. Try again." if err == ERR_BUSY else ("Game request failed: " + str(err))
+	if resume_switch_in_progress:
+		_resume_switch_failed(failed)
+		return
 	if err == ERR_BUSY:
 		error_occurred.emit("Game request failed: server channel busy. Try again.")
 	else:
@@ -894,6 +948,9 @@ func _on_request_completed(result: int, response_code: int, headers: PackedStrin
 		_pending_request_type = ""
 		_finish_game_request(req_type)
 		_log_failure(req_type, result, response_code, "")
+		if resume_switch_in_progress:
+			_resume_switch_failed(friendly_transport_error(result))
+			return
 		error_occurred.emit(friendly_transport_error(result))
 		return
 
@@ -910,7 +967,11 @@ func _on_request_completed(result: int, response_code: int, headers: PackedStrin
 		_pending_request_type = ""
 		_finish_game_request(req_type)
 		_log_failure(req_type, result, response_code, text)
-		error_occurred.emit(friendly_http_error(response_code, "The server's answer could not be read.") if response_code >= 400 else "The server's answer could not be read. Try again.")
+		var unread := friendly_http_error(response_code, "The server's answer could not be read.") if response_code >= 400 else "The server's answer could not be read. Try again."
+		if resume_switch_in_progress:
+			_resume_switch_failed(unread)
+			return
+		error_occurred.emit(unread)
 		return
 
 	if req_type == "join":
@@ -938,8 +999,9 @@ func _on_request_completed(result: int, response_code: int, headers: PackedStrin
 	if req_type == "create" and json is Dictionary and json.has("session_id"):
 		session_id = json["session_id"]
 		member_id = str(json.get("member_id", ""))
-		save_session_id(session_id)
-		save_member_id(member_id)
+		if not resume_switch_in_progress:
+			save_session_id(session_id)
+			save_member_id(member_id)
 		_update_heartbeat()
 		_pending_request_type = ""
 		_game_http_busy = false
@@ -969,7 +1031,11 @@ func _on_request_completed(result: int, response_code: int, headers: PackedStrin
 		_pending_request_type = ""
 		_finish_game_request("levels_sync")
 		if response_code != 200 and response_code != 404:
-			error_occurred.emit("Failed to sync level library (HTTP %d)." % response_code)
+			var sync_detail := "Failed to sync level library (HTTP %d)." % response_code
+			if resume_switch_in_progress:
+				_resume_switch_failed(sync_detail)
+				return
+			error_occurred.emit(sync_detail)
 			return
 		# 404 = legacy backend without /levels/sync — continue to /start.
 		var start_path := "/sessions/%s/start" % session_id
@@ -1011,7 +1077,11 @@ func _on_request_completed(result: int, response_code: int, headers: PackedStrin
 		var detail := ""
 		if json is Dictionary and response_code < 500 and response_code != 429:
 			detail = str(json.get("detail", json.get("error", "")))
-		error_occurred.emit(detail if not detail.is_empty() else friendly_http_error(response_code, "The request failed."))
+		var message := detail if not detail.is_empty() else friendly_http_error(response_code, "The request failed.")
+		if resume_switch_in_progress:
+			_resume_switch_failed(message)
+			return
+		error_occurred.emit(message)
 		return
 
 	if json is Dictionary:
@@ -1024,6 +1094,8 @@ func _on_request_completed(result: int, response_code: int, headers: PackedStrin
 			PlayerPrefs.save_resume_code(str(json.get("resume_code")))
 		if json.has("language") and str(json.get("language", "")).strip_edges() != "":
 			PlayerPrefs.save_language(str(json.get("language")))
+		if resume_switch_in_progress:
+			_resume_switch_succeeded()
 		state_received.emit(json)
 	elif json is Dictionary:
 		_update_run_ended_from_state(json)

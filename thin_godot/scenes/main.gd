@@ -848,6 +848,16 @@ func _on_recompute() -> void:
 
 
 func _on_error(message: String) -> void:
+	if _resume_switch_pending:
+		_resume_switch_pending = false
+		if _invite_resume_error:
+			_invite_resume_error.text = message
+			_invite_resume_error.visible = true
+		if _invite_dialog:
+			_invite_dialog.popup_centered()
+		status_label.text = message
+		push_error(message)
+		return
 	if _chain_in_flight or not _chain_pending_text.is_empty():
 		_hold_chain("stop")
 	_chain_token += 1
@@ -1229,6 +1239,17 @@ func _on_state_received(state: Dictionary) -> void:
 	var resume := str(state.get("resume_code", "")).strip_edges()
 	if not resume.is_empty() and status_label and not thinking_label.visible:
 		status_label.tooltip_text = "Resume code: " + resume
+	if _resume_switch_pending and not resume.is_empty():
+		_resume_switch_pending = false
+		PlayerPrefs.save_resume_code(resume)
+		_sync_resume_query(resume)
+		if _invite_dialog:
+			_invite_dialog.hide()
+		if _invite_resume_error:
+			_invite_resume_error.visible = false
+			_invite_resume_error.text = ""
+		_current_state = {}
+		_mp_last = {}
 	if debug_screen and debug_screen.has_method("refresh_if_open"):
 		debug_screen.refresh_if_open()
 	var was_multiplayer := _multiplayer
@@ -2015,6 +2036,8 @@ var _invite_resume_switch_hint: Label
 var _invite_resume_switch_row: HBoxContainer
 var _invite_resume_edit: LineEdit
 var _invite_resume_apply: Button
+var _invite_resume_error: Label
+var _resume_switch_pending := false
 var _join_dialog: ConfirmationDialog
 var _join_name_edit: LineEdit
 var _join_session_id := ""
@@ -2141,6 +2164,11 @@ func _setup_multiplayer() -> void:
 	_invite_resume_switch_row.add_child(_invite_resume_apply)
 	_invite_resume_switch_row.visible = false
 	_invite_box.add_child(_invite_resume_switch_row)
+	_invite_resume_error = Label.new()
+	_invite_resume_error.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_invite_resume_error.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_invite_resume_error.visible = false
+	_invite_box.add_child(_invite_resume_error)
 	var members_gap := Control.new()
 	members_gap.custom_minimum_size = Vector2(0, 6)
 	_invite_box.add_child(members_gap)
@@ -2242,6 +2270,9 @@ func _open_invite_dialog() -> void:
 			_invite_resume_switch_row.visible = true
 		if _invite_resume_edit and _invite_resume_edit.text.strip_edges().is_empty():
 			_invite_resume_edit.text = ""
+		if _invite_resume_error and not _resume_switch_pending:
+			_invite_resume_error.visible = false
+			_invite_resume_error.text = ""
 	else:
 		_invite_link_edit.text = MP.join_link(_page_url(), _backend.session_id)
 		if _invite_intro_label:
@@ -2254,6 +2285,8 @@ func _open_invite_dialog() -> void:
 			_invite_resume_switch_hint.visible = false
 		if _invite_resume_switch_row:
 			_invite_resume_switch_row.visible = false
+		if _invite_resume_error:
+			_invite_resume_error.visible = false
 	_invite_link_label.text = _invite_link_edit.text
 	_fit_invite_box()
 	if _invite_name_edit.text.strip_edges().is_empty():
@@ -2270,7 +2303,7 @@ func _fit_invite_box() -> void:
 	if _invite_box:
 		_invite_box.custom_minimum_size = Vector2(w, 0)
 	# Autowrap labels need a width or they can report a huge minimum height.
-	for lab in [_invite_intro_label, _invite_resume_hint, _invite_resume_switch_hint, _invite_members_label]:
+	for lab in [_invite_intro_label, _invite_resume_hint, _invite_resume_switch_hint, _invite_resume_error, _invite_members_label]:
 		if lab:
 			lab.custom_minimum_size.x = w
 	for lab in [_invite_link_label, _invite_resume_label]:
@@ -2298,19 +2331,63 @@ func _apply_resume_code() -> void:
 	if code.is_empty():
 		status_label.text = "Enter a resume code first."
 		return
-	PlayerPrefs.save_resume_code(code)
-	if _invite_dialog:
-		_invite_dialog.hide()
+	if _invite_resume_error:
+		_invite_resume_error.visible = false
+		_invite_resume_error.text = ""
 	var level := str(_current_state.get("level_name", "")).strip_edges()
 	if level.is_empty():
 		level = str(_current_state.get("persistent_world", "")).strip_edges()
 	if level.is_empty():
 		level = _share_level if not _share_level.is_empty() else _lock_level
 	if level.is_empty():
-		status_label.text = "Resume code saved. Start the realm again to load that character."
+		status_label.text = "Start the realm first, then switch resume code."
 		return
+	_resume_switch_pending = true
 	status_label.text = "Loading that character..."
-	_start_session_at(level)
+	if _backend and _backend.has_method("switch_persistent_resume"):
+		_backend.switch_persistent_resume(level, code)
+	else:
+		PlayerPrefs.save_resume_code(code)
+		if _invite_dialog:
+			_invite_dialog.hide()
+		_start_session_at(level)
+
+
+func _resume_query_from_search(search: String) -> String:
+	return PlayerPrefs.resume_from_search(search)
+
+
+func _search_with_resume(search: String, code: String) -> String:
+	var q := search.strip_edges()
+	if q.begins_with("?"):
+		q = q.substr(1)
+	var parts: PackedStringArray = []
+	var found := false
+	if not q.is_empty():
+		for part in q.split("&", false):
+			if part.is_empty():
+				continue
+			var kv := part.split("=", true, 1)
+			var key := PlayerPrefs.decode_query_value(kv[0]).strip_edges()
+			if key == "resume":
+				found = true
+				if not code.is_empty():
+					parts.append("resume=" + code.uri_encode())
+			else:
+				parts.append(part)
+	if not found and not code.is_empty():
+		parts.append("resume=" + code.uri_encode())
+	if parts.is_empty():
+		return ""
+	return "?" + "&".join(parts)
+
+
+func _sync_resume_query(code: String) -> void:
+	if not OS.has_feature("web"):
+		return
+	var next := _search_with_resume(_page_search(), code.strip_edges().to_upper())
+	var path_js := "window.location.pathname + " + JSON.stringify(next)
+	JavaScriptBridge.eval("history.replaceState(null, '', %s)" % path_js, true)
 
 
 func _refresh_invite_members() -> void:
