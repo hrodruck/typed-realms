@@ -407,7 +407,6 @@ def test_runtime_engine_does_not_import_dag_compiler():
     for rel in ("main.py", "engine/orchestrator.py", "engine/session.py", "engine/__init__.py"):
         text = (engine_root / rel).read_text(encoding="utf-8")
         assert "dag_compiler" not in text
-        assert "behavior_dag" not in text
 
 
 def test_behaviors_sha256_is_order_independent():

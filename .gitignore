@@ -113,6 +113,9 @@ python/data/*.tmp/
 # Python-owned sprite / image cache (description-hashed permanent PNGs, large over time, never committed)
 python/sprites/
 
+# Local compile caches (prompt-as-code analysis, Behavior DAG artifacts)
+python/.cache/
+
 # Extra reinforcement for Python bytecode (some were accidentally committed earlier)
 __pycache__/
 *.pyc

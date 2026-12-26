@@ -19,6 +19,7 @@ from ..prompt_as_code import build_turn_prompt as build_turn_prompt_pac
 from ..prompt_as_code import enabled as prompt_as_code_enabled
 from ..prompts import build_turn_prompt_v2
 from ..prompts.prompt_builder import build_arrival_prompt
+from ..behavior_dag import enabled as behavior_dag_enabled
 from .tick_chain import recompute_enabled
 
 
@@ -250,6 +251,8 @@ class GameSession:
 
         for key, rule in self.persistent_player_behaviors.items():
             self.current_behaviors[key] = rule
+        if self.current_level_name:
+            self._schedule_behavior_dag(self.current_level_name, trigger="persist")
 
     # ------------------------------------------------------------------
     # Multi-room persistence (return visits preserve room state)
@@ -463,7 +466,15 @@ class GameSession:
         if prompt_as_code_enabled():
             prompt = build_turn_prompt_pac(level_data, player_input, chain=chain)
         else:
-            prompt = build_turn_prompt_v2(level_data, player_input, chain=chain)
+            plan = getattr(self, "_behavior_dag_plan", None)
+            if behavior_dag_enabled() and plan is not None and not plan.fallback:
+                prompt = build_turn_prompt_v2(
+                    level_data, player_input, chain=chain,
+                    prefix_behaviors=plan.prefix,
+                    suffix_behaviors=plan.suffix or None,
+                )
+            else:
+                prompt = build_turn_prompt_v2(level_data, player_input, chain=chain)
         return self._order_for_cache(prompt)
 
     def _order_for_cache(self, prompt: str) -> str:
@@ -601,6 +612,11 @@ class GameSession:
             self._prompt_contracts = copy.deepcopy(patch.program["RuleContracts"])
         if self.current_level_name:
             self.register_level(self.current_level_name, patch.template, trigger="live_edit")
+            self._schedule_behavior_dag(
+                self.current_level_name,
+                {"Behaviors": self.current_behaviors, "Objects": self.current_objects},
+                trigger="live_edit",
+            )
         if note:
             self.designer_note = note
 
@@ -629,6 +645,30 @@ class GameSession:
             schedule_level_analysis(level_name, payload, trigger=trigger)
         except Exception as exc:
             print(f"GameSession: rule analysis was not scheduled: {exc}")
+        dag_payload = dict(payload)
+        dag_payload.setdefault("Behaviors", self.current_behaviors)
+        dag_payload.setdefault("Objects", self.current_objects)
+        self._schedule_behavior_dag(level_name, dag_payload, trigger=trigger)
+
+    def _schedule_behavior_dag(
+        self,
+        level_name: Optional[str],
+        level: Optional[Dict[str, Any]] = None,
+        *,
+        trigger: str = "load",
+    ) -> None:
+        """Background Behavior DAG compile. No-op unless BEHAVIOR_DAG=on."""
+        if not behavior_dag_enabled() or not level_name:
+            return
+        payload = level if level is not None else {
+            "Behaviors": self.current_behaviors,
+            "Objects": self.current_objects,
+        }
+        try:
+            from ..behavior_dag.compile import schedule_compile
+            schedule_compile(level_name, payload, trigger=trigger)
+        except Exception as exc:
+            print(f"GameSession: behavior DAG compile was not scheduled: {exc}")
 
     def get_behaviors_snapshot(self) -> Dict[str, Any]:
         """Return current + initial behaviors and level name for the cheat-mode API."""
