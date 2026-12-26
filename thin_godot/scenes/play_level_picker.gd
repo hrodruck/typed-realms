@@ -233,6 +233,10 @@ func _build_start_view() -> void:
 	resume_code_edit = LineEdit.new()
 	resume_code_edit.name = "ResumeCodeEdit"
 	resume_code_edit.placeholder_text = "Resume code (optional)"
+	if _backend and "page_resume" in _backend:
+		var url_resume := str(_backend.page_resume).strip_edges()
+		if not url_resume.is_empty():
+			PlayerPrefs.save_resume_code(url_resume)
 	resume_code_edit.text = PlayerPrefs.resume_code()
 	resume_code_edit.text_submitted.connect(func(_t: String) -> void: _save_resume_code())
 	resume_code_edit.focus_exited.connect(_save_resume_code)

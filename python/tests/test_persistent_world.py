@@ -259,3 +259,196 @@ async def test_join_rejected_for_persistent_oakhaven_but_works_for_standard_sess
         assert joined.status_code == 200, joined.text
         assert joined.json()["name"] == "Bo"
         assert joined.json()["state"]["multiplayer"] is True
+
+
+def _player_bodies(objects: dict) -> list[str]:
+    from core.domain.players import player_body_keys
+
+    return player_body_keys(objects or {}, on_grid_only=False)
+
+
+@pytest.mark.asyncio
+async def test_persistent_command_tick_moves_room_and_persists(monkeypatch):
+    """A real /command tick (not pw.move_player) must apply after_tick and SQLite."""
+    monkeypatch.setenv("IMG_API_KEY", "test-key")
+    store = get_world_store()
+
+    original = TurnOrchestrator._get_mock_turn_response
+
+    def market_exit(self, player_input: str) -> str:
+        text = original(self, player_input)
+        return text.replace("treasure_dungeon_level_2", "oakhaven_market")
+
+    monkeypatch.setattr(TurnOrchestrator, "_get_mock_turn_response", market_exit)
+
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        created = await client.post(
+            "/sessions",
+            json={"player_token": "tick-tok", "language": "English", "display_name": "Tick"},
+        )
+        assert created.status_code == 200
+        sid = created.json()["session_id"]
+        started = await client.post(
+            f"/sessions/{sid}/start?use_mock=true&starting_level=10_oakhaven_square",
+            json={"player_token": "tick-tok", "language": "English", "display_name": "Tick"},
+        )
+        assert started.status_code == 200
+        assert started.json()["level_name"] == "10_oakhaven_square"
+
+        turned = await client.post(
+            f"/sessions/{sid}/command?use_mock=true",
+            json={"command": "walk to the west exit"},
+        )
+        assert turned.status_code == 200, turned.text
+        body = turned.json()
+        assert body["level_name"] == "oakhaven_market"
+        assert pw.player_meta(sid)["room_id"] == "oakhaven_market"
+
+        saved = store.get_player("tick-tok")
+        assert saved is not None
+        assert saved["current_room"] == "oakhaven_market"
+        room = store.get_room("oakhaven", "oakhaven_market")
+        assert room is not None
+        square = store.get_room("oakhaven", "10_oakhaven_square")
+        assert square is not None
+        history = square.get("history") or []
+        assert history, "the leaving room should record the turn in SQLite"
+
+
+@pytest.mark.asyncio
+async def test_persistent_snapshot_reload_strips_ghost_bodies(monkeypatch):
+    monkeypatch.setenv("IMG_API_KEY", "test-key")
+    store = get_world_store()
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        created = await client.post("/sessions", json={"player_token": "ghost-a", "display_name": "Ada"})
+        sid = created.json()["session_id"]
+        started = await client.post(
+            f"/sessions/{sid}/start?use_mock=true&starting_level=10_oakhaven_square",
+            json={"player_token": "ghost-a", "display_name": "Ada"},
+        )
+        assert started.status_code == 200
+        assert _player_bodies(started.json()["objects"])
+
+        pw.reset_runtime()
+
+        again = await client.post("/sessions", json={"player_token": "ghost-b", "display_name": "Bea"})
+        sid2 = again.json()["session_id"]
+        restarted = await client.post(
+            f"/sessions/{sid2}/start?use_mock=true&starting_level=10_oakhaven_square",
+            json={"player_token": "ghost-b", "display_name": "Bea"},
+        )
+        assert restarted.status_code == 200
+        bodies = _player_bodies(restarted.json()["objects"])
+        assert len(bodies) == 1, bodies
+        room = pw.room_entry_for(sid2)
+        assert room is not None
+        live_bodies = _player_bodies(room["session"].current_objects)
+        assert live_bodies == bodies
+
+
+@pytest.mark.asyncio
+async def test_same_token_second_session_evicts_the_first(monkeypatch):
+    monkeypatch.setenv("IMG_API_KEY", "test-key")
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        first = await client.post("/sessions", json={"player_token": "dup-tok", "display_name": "Dup"})
+        sid1 = first.json()["session_id"]
+        started = await client.post(
+            f"/sessions/{sid1}/start?use_mock=true&starting_level=10_oakhaven_square",
+            json={"player_token": "dup-tok", "display_name": "Dup"},
+        )
+        assert started.status_code == 200
+        resume = started.json()["resume_code"]
+
+        second = await client.post(
+            "/sessions",
+            json={"player_token": "dup-tok", "resume_code": resume, "display_name": "Dup"},
+        )
+        sid2 = second.json()["session_id"]
+        resumed = await client.post(
+            f"/sessions/{sid2}/start?use_mock=true&starting_level=10_oakhaven_square",
+            json={"player_token": "dup-tok", "resume_code": resume, "display_name": "Dup"},
+        )
+        assert resumed.status_code == 200
+        bodies = _player_bodies(resumed.json()["objects"])
+        assert len(bodies) == 1, bodies
+        assert pw.player_meta(sid1) is None
+        assert pw.player_meta(sid2) is not None
+        gone = await client.get(f"/sessions/{sid1}/state")
+        assert gone.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_expired_persistent_session_leaves_room_and_keeps_shared_llm(monkeypatch):
+    monkeypatch.setenv("IMG_API_KEY", "test-key")
+    monkeypatch.setenv("SESSION_TTL_SECONDS", "1")
+    import core.main as main_module
+
+    closed = {"n": 0}
+
+    class FakeLLM:
+        async def close(self):
+            closed["n"] += 1
+
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        a = await client.post("/sessions", json={"player_token": "ttl-a", "display_name": "Ann"})
+        b = await client.post("/sessions", json={"player_token": "ttl-b", "display_name": "Ben"})
+        sid_a, sid_b = a.json()["session_id"], b.json()["session_id"]
+        assert (await client.post(
+            f"/sessions/{sid_a}/start?use_mock=true&starting_level=10_oakhaven_square",
+            json={"player_token": "ttl-a", "display_name": "Ann"},
+        )).status_code == 200
+        started_b = await client.post(
+            f"/sessions/{sid_b}/start?use_mock=true&starting_level=10_oakhaven_square",
+            json={"player_token": "ttl-b", "display_name": "Ben"},
+        )
+        assert started_b.status_code == 200
+        room = pw.room_entry_for(sid_b)
+        assert room is not None
+        room["orchestrator"].llm_client = FakeLLM()
+        main_module._sessions[sid_a]["orchestrator"] = room["orchestrator"]
+        main_module._sessions[sid_a]["last_activity"] = 0
+        main_module._sessions[sid_b]["last_activity"] = 10**12
+
+        expired = await main_module._cleanup_inactive_sessions_once()
+        assert expired >= 1
+        assert sid_a not in main_module._sessions
+        assert pw.player_meta(sid_a) is None
+        assert sid_b in pw.occupants(pw.player_meta(sid_b)["room_session_id"])
+        live = pw.room_entry_for(sid_b)
+        assert live is not None
+        bodies = _player_bodies(live["session"].current_objects)
+        controllers = [
+            str((live["session"].current_objects.get(body) or {}).get("state", ""))
+            for body in bodies
+        ]
+        assert any("Ben" in text for text in controllers)
+        assert not any("Ann" in text for text in controllers)
+        assert closed["n"] == 0
+        still = await client.get(f"/sessions/{sid_b}/state")
+        assert still.status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_persistent_occupants_are_listed_for_broadcast(monkeypatch):
+    monkeypatch.setenv("IMG_API_KEY", "test-key")
+    import core.main as main_module
+
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        a = await client.post("/sessions", json={"player_token": "ws-a", "display_name": "Ann"})
+        b = await client.post("/sessions", json={"player_token": "ws-b", "display_name": "Ben"})
+        sid_a, sid_b = a.json()["session_id"], b.json()["session_id"]
+        assert (await client.post(
+            f"/sessions/{sid_a}/start?use_mock=true&starting_level=10_oakhaven_square",
+            json={"player_token": "ws-a", "display_name": "Ann"},
+        )).status_code == 200
+        assert (await client.post(
+            f"/sessions/{sid_b}/start?use_mock=true&starting_level=10_oakhaven_square",
+            json={"player_token": "ws-b", "display_name": "Ben"},
+        )).status_code == 200
+        occupants = set(main_module._persistent_occupant_sessions(sid_a))
+        assert sid_a in occupants and sid_b in occupants

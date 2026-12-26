@@ -107,6 +107,7 @@ func _ready() -> void:
 	_lock_level = str(_backend.lock_level) if _backend else ""
 	_share_level = str(_backend.share_level) if _backend and "share_level" in _backend else MP.level_id_from_search(_page_search())
 	_apply_url_language()
+	_apply_url_resume()
 
 	_game_ui_nodes = [
 		grid_panel,
@@ -263,6 +264,17 @@ func _apply_url_language() -> void:
 		lang = PlayerPrefs.language_from_search(_page_search())
 	if not lang.is_empty():
 		PlayerPrefs.save_language(lang)
+
+
+## Apply ?resume= before a locked or shared realm auto-starts, including incognito tabs.
+func _apply_url_resume() -> void:
+	var code := ""
+	if _backend and "page_resume" in _backend:
+		code = str(_backend.page_resume).strip_edges()
+	if code.is_empty():
+		code = PlayerPrefs.resume_from_search(_page_search())
+	if not code.is_empty():
+		PlayerPrefs.save_resume_code(code)
 
 
 func _page_join_id() -> String:
@@ -1999,6 +2011,10 @@ var _invite_resume_hint: Label
 var _invite_resume_row: HBoxContainer
 var _invite_resume_label: Label
 var _invite_resume_copy: Button
+var _invite_resume_switch_hint: Label
+var _invite_resume_switch_row: HBoxContainer
+var _invite_resume_edit: LineEdit
+var _invite_resume_apply: Button
 var _join_dialog: ConfirmationDialog
 var _join_name_edit: LineEdit
 var _join_session_id := ""
@@ -2106,6 +2122,25 @@ func _setup_multiplayer() -> void:
 	_invite_resume_row.add_child(_invite_resume_copy)
 	_invite_resume_row.visible = false
 	_invite_box.add_child(_invite_resume_row)
+	_invite_resume_switch_hint = Label.new()
+	_invite_resume_switch_hint.text = "Switch character / Enter resume code"
+	_invite_resume_switch_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_invite_resume_switch_hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_invite_resume_switch_hint.visible = false
+	_invite_box.add_child(_invite_resume_switch_hint)
+	_invite_resume_switch_row = HBoxContainer.new()
+	_invite_resume_switch_row.add_theme_constant_override("separation", 10)
+	_invite_resume_edit = LineEdit.new()
+	_invite_resume_edit.placeholder_text = "Resume code"
+	_invite_resume_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_invite_resume_edit.text_submitted.connect(func(_t: String) -> void: _apply_resume_code())
+	_invite_resume_switch_row.add_child(_invite_resume_edit)
+	_invite_resume_apply = Button.new()
+	_invite_resume_apply.text = "Apply"
+	_invite_resume_apply.pressed.connect(_apply_resume_code)
+	_invite_resume_switch_row.add_child(_invite_resume_apply)
+	_invite_resume_switch_row.visible = false
+	_invite_box.add_child(_invite_resume_switch_row)
 	var members_gap := Control.new()
 	members_gap.custom_minimum_size = Vector2(0, 6)
 	_invite_box.add_child(members_gap)
@@ -2201,6 +2236,12 @@ func _open_invite_dialog() -> void:
 			_invite_resume_row.visible = show_resume
 		if _invite_resume_label:
 			_invite_resume_label.text = resume if show_resume else ""
+		if _invite_resume_switch_hint:
+			_invite_resume_switch_hint.visible = true
+		if _invite_resume_switch_row:
+			_invite_resume_switch_row.visible = true
+		if _invite_resume_edit and _invite_resume_edit.text.strip_edges().is_empty():
+			_invite_resume_edit.text = ""
 	else:
 		_invite_link_edit.text = MP.join_link(_page_url(), _backend.session_id)
 		if _invite_intro_label:
@@ -2209,6 +2250,10 @@ func _open_invite_dialog() -> void:
 			_invite_resume_hint.visible = false
 		if _invite_resume_row:
 			_invite_resume_row.visible = false
+		if _invite_resume_switch_hint:
+			_invite_resume_switch_hint.visible = false
+		if _invite_resume_switch_row:
+			_invite_resume_switch_row.visible = false
 	_invite_link_label.text = _invite_link_edit.text
 	_fit_invite_box()
 	if _invite_name_edit.text.strip_edges().is_empty():
@@ -2225,7 +2270,7 @@ func _fit_invite_box() -> void:
 	if _invite_box:
 		_invite_box.custom_minimum_size = Vector2(w, 0)
 	# Autowrap labels need a width or they can report a huge minimum height.
-	for lab in [_invite_intro_label, _invite_resume_hint, _invite_members_label]:
+	for lab in [_invite_intro_label, _invite_resume_hint, _invite_resume_switch_hint, _invite_members_label]:
 		if lab:
 			lab.custom_minimum_size.x = w
 	for lab in [_invite_link_label, _invite_resume_label]:
@@ -2244,6 +2289,28 @@ func _copy_resume_code() -> void:
 		return
 	DisplayServer.clipboard_set(resume)
 	status_label.text = "Resume code copied."
+
+
+func _apply_resume_code() -> void:
+	if _invite_resume_edit == null:
+		return
+	var code := _invite_resume_edit.text.strip_edges().to_upper()
+	if code.is_empty():
+		status_label.text = "Enter a resume code first."
+		return
+	PlayerPrefs.save_resume_code(code)
+	if _invite_dialog:
+		_invite_dialog.hide()
+	var level := str(_current_state.get("level_name", "")).strip_edges()
+	if level.is_empty():
+		level = str(_current_state.get("persistent_world", "")).strip_edges()
+	if level.is_empty():
+		level = _share_level if not _share_level.is_empty() else _lock_level
+	if level.is_empty():
+		status_label.text = "Resume code saved. Start the realm again to load that character."
+		return
+	status_label.text = "Loading that character..."
+	_start_session_at(level)
 
 
 func _refresh_invite_members() -> void:

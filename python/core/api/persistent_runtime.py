@@ -24,6 +24,7 @@ from core.api.persistent_world import (
     should_reset_room,
     snapshot_room,
     spawn_player_in_room,
+    strip_unoccupied_player_bodies,
     trusted_builtin_level,
     trusted_persistent_world_config,
     unique_body_name,
@@ -65,6 +66,30 @@ def room_entry_for(session_id: str) -> Optional[Dict[str, Any]]:
 
 def occupants(room_sid: str) -> List[str]:
     return list(_OCCUPANTS.get(room_sid) or [])
+
+
+def live_sessions_for_identity(*, player_token: str = "", resume_code: str = "") -> List[str]:
+    """Player session ids currently bound to this token or resume code."""
+    token = (player_token or "").strip()
+    code = (resume_code or "").strip().upper()
+    found: List[str] = []
+    for sid, meta in _PLAYERS.items():
+        if token and str(meta.get("player_token") or "") == token:
+            found.append(sid)
+        elif code and str(meta.get("resume_code") or "").upper() == code:
+            found.append(sid)
+    return found
+
+
+def occupant_bodies(room_sid: str, body_for_session: Optional[Callable[[str], str]] = None) -> set:
+    keep = set()
+    for sid in occupants(room_sid):
+        body = ""
+        if body_for_session is not None:
+            body = str(body_for_session(sid) or "")
+        if body:
+            keep.add(body)
+    return keep
 
 
 def _store(store: Optional[WorldStore] = None) -> WorldStore:
@@ -186,6 +211,8 @@ def ensure_room(
         entry["room_history"] = list(saved.get("history") or [])
         trusted = trusted_builtin_level(repo, room_id) or {}
         session._registered_levels[room_id] = {k: copy.deepcopy(v) for k, v in trusted.items() if k != "PersistentWorld"}
+        # Snapshots keep bodies from the previous process; live occupants re-spawn on join.
+        strip_unoccupied_player_bodies(session, occupant_bodies(room_sid))
     else:
         if not _load_trusted_room(session, repo, room_id):
             session.load_level(room_id, trigger="persistent")
