@@ -54,7 +54,7 @@ TOWN_PEACE = (
 )
 TRADING = (
     "Merchants and craftspeople trade goods or services for gold according to their state "
-    "and stock. Haggling uses a check (target 12) for a modest discount on success or a "
+    "and stock. Haggling uses a Moderate check for a modest discount on success or a "
     "firmer refusal on failure."
 )
 LLM = {"provider": "cerebras", "model": "inkling-2-small", "reasoning_effort": "low"}
@@ -181,7 +181,9 @@ def test_every_scene_validates_and_keeps_town_rules(level_repo: LevelRepository)
         assert data["TickSpeculate"] is False
         assert "worn or improvised blades" in data["Behaviors"]["Combat"]
         assert "Light, 1-2: unarmed blows, kicks, worn or improvised blades, small thrown objects" in data["Behaviors"]["Combat"]
-        assert "Easy 5+, Moderate 10+, Hard 15+, Extreme 18+" in data["Behaviors"]["RandomSystem"]
+        assert "Easy 5-8, Moderate 9-12, Hard 13-16, Extreme 17-19" in data["Behaviors"]["RandomSystem"]
+        assert "1 always fails, 20 always succeeds" in data["Behaviors"]["RandomSystem"]
+        assert "Combat attacks use Combat's hit targets instead." in data["Behaviors"]["RandomSystem"]
         assert "Modest, +3-4" in data["Behaviors"]["Healing"]
         assert "can be used in combat" in data["Behaviors"]["Healing"]
         assert data["Objects"][PLAYER]["state"] == PLAYER_STATE
@@ -236,6 +238,10 @@ def test_every_scene_validates_and_keeps_town_rules(level_repo: LevelRepository)
             for bucket, dest in FOREST_BUCKETS[name].items():
                 assert bucket in paths and dest in paths, (name, bucket, dest)
             assert WHEREABOUTS in paths
+            assert "return to Oakhaven or head back to town" in paths
+            assert "100% of the time" in paths
+            assert "skip the d20 roll" in paths
+            assert "explore deeper without heading back to town keeps the random RandomData d20 roll" in paths
     town_styles = { _levels(level_repo)[n]["SpriteStyle"] for n in TOWN }
     assert len(town_styles) == 1
     style = next(iter(town_styles)).lower()
@@ -329,17 +335,45 @@ def test_held_batch_fixes_and_true_rumors(level_repo: LevelRepository):
     wolves = levels[WOLVES]
     assert wolves["Objects"]["AlphaWolf"]["state"].startswith("Alpha Timber Wolf, health 9/9")
     assert wolves["Objects"]["GauntWolf"]["state"].startswith("Gaunt Wolf, health 6/6")
+    gaunt = wolves["Objects"]["GauntWolf"]["state"]
+    assert "Light (1-2)" in gaunt
+    assert "AlphaWolf drops below half health" in gaunt
+    assert "dried meat" in wolves["Objects"]["TravelerSatchel"]["state"]
+    assert "Minor, +2 health, out of combat" in wolves["Objects"]["TravelerSatchel"]["state"]
+    assert "does not stop bleeding" in wolves["Behaviors"]["Healing"]
     camp = levels[CAMP]
     assert "Tinker Vex" in camp["Objects"]["TinkerVex"]["state"]
     assert "magic lesson 20 gold" in camp["Objects"]["TinkerVex"]["state"]
+    assert "dried meat 2 gold" in camp["Objects"]["TinkerVex"]["state"]
+    assert "Minor, +2 health, out of combat" in camp["Objects"]["TinkerVex"]["state"]
     assert "MagicLesson" in camp["Behaviors"]
     ruins = levels[RUINS]
     assert "health 12/12" in ruins["Objects"]["StoneSentinel"]["state"]
     cache = ruins["Objects"]["StoneCache"]
     altar = ruins["Objects"]["WaystoneAltar"]
     assert cache["z_index"] > altar["z_index"]
+    assert "4-5 gold" in cache["state"]
+    assert "healing herb" in cache["state"]
+    assert "fresh forest moss" not in cache["state"]
+    assert "Modest, +3-4 health" in cache["state"]
+    assert "does not unlock StoneCache" in ruins["Objects"]["StoneSentinel"]["state"]
+    assert "does not unlock StoneCache" in ruins["Behaviors"]["WaystoneRite"]
+    assert "4-5 gold" in ruins["Behaviors"]["WaystoneRite"]
+    assert "fresh forest moss" not in ruins["Behaviors"]["WaystoneRite"]
     ambush = levels[AMBUSH]
     assert "5 gold" in ambush["Objects"]["BanditLeader"]["state"]
+    lookout = ambush["Objects"]["BanditLookout"]["state"]
+    assert "Light (1-2)" in lookout
+    assert "BanditLeader drops below half health" in lookout
+    assert "12-15 gold" in ambush["Objects"]["TollStump"]["state"]
+    tavern = levels[TAVERN]
+    pell = tavern["Objects"]["Innkeeper"]["state"]
+    assert "Modest, +3-4 health" in pell
+    assert "eaten on the spot" in pell
+    assert "full recovery to max health 20/20" in pell
+    iven = tavern["Objects"]["Caretaker"]["state"]
+    assert "Minor, +2 health" in iven
+    assert "once per return from the wilds" in iven
 
 
 def test_npc_sprite_descriptions_reflect_sex(level_repo: LevelRepository):
@@ -407,5 +441,6 @@ def test_templates_keep_knowledge_isolation_and_match():
     assert ISOLATION in behaviors["OtherCharacters"]
     assert "Healing" in behaviors
     assert "can be used in combat" in behaviors["Healing"]
-    assert "Easy 5+, Moderate 10+, Hard 15+, Extreme 18+" in behaviors["RandomSystem"]
+    assert "Easy 5-8, Moderate 9-12, Hard 13-16, Extreme 17-19" in behaviors["RandomSystem"]
+    assert "Combat attacks use Combat's hit targets instead." in behaviors["RandomSystem"]
     assert "Light, 1-2:" in behaviors["Combat"]
