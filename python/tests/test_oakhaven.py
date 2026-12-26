@@ -166,6 +166,9 @@ def test_every_scene_validates_and_keeps_town_rules(level_repo: LevelRepository)
         expected_llm = LLM_FOREST if name in FORESTS else LLM
         expected_effort = "medium" if name in FORESTS else "low"
         assert data["LLM"] == expected_llm
+        assert data["TickSpeculate"] is False
+        assert "worn or improvised blades" in data["Behaviors"]["Combat"]
+        assert "Light, 1: unarmed blows, kicks, small thrown objects (pebble, cup), worn or improvised blades." in data["Behaviors"]["Combat"]
         parsed = parse_scene_llm(data)
         assert parsed is not None
         assert (parsed.provider, parsed.model, parsed.reasoning_effort) == (
@@ -269,6 +272,10 @@ def test_held_batch_fixes_and_true_rumors(level_repo: LevelRepository):
     herbalist = levels[MARKET]["Objects"]["Herbalist"]["state"]
     assert "fresh forest moss" in herbalist
     assert "8 gold" in herbalist
+    harl = levels[MARKET]["Objects"]["Blacksmith"]["state"]
+    assert "iron dagger" in harl and "short sword" in harl
+    combat = levels[MARKET]["Behaviors"]["Combat"]
+    assert "Medium, 2-3: one-handed weapons and natural weapons (sword, dagger, club, bite, claw)." in combat
 
     gate = levels[GATE]
     guard = gate["Objects"]["TownGuard"]["state"]
@@ -278,6 +285,9 @@ def test_held_batch_fixes_and_true_rumors(level_repo: LevelRepository):
     assert "10_oakhaven_square" in gate["Behaviors"]["TownExits"]
 
     whereabouts = levels[WHEREABOUTS]
+    grass = whereabouts["Objects"]["Grass"]["sprite_description"]
+    assert "full-bleed" in grass and "floor" in grass
+    assert "flat even tones" not in grass and "evenly lit" not in grass
     assert "WolfTracks" in whereabouts["Objects"]
     paths = whereabouts["Behaviors"]["ForestPaths"]
     for bucket, dest in FOREST_BUCKETS[WHEREABOUTS].items():

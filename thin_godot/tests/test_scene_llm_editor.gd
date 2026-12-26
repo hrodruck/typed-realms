@@ -69,12 +69,32 @@ func _test_helpers() -> void:
 	_check(merged.get("TickArrival", {}).get("thinking", "") == "off", "grid-only save keeps TickArrival thinking")
 	var cleared := LevelData.merge_parts(merged, _plain(), LevelData.PART_BEHAVIORS)
 	_check(not cleared.has("LLM") and not cleared.has("TickArrival"), "partial save can clear model overrides")
+	_check(LevelData.tick_speculate_choice(_plain()) == "", "omitted TickSpeculate is server default")
+	_check(LevelData.tick_speculate_choice({"TickSpeculate": false}) == "off", "false TickSpeculate is off")
+	_check(LevelData.tick_speculate_choice({"TickSpeculate": true}) == "on", "true TickSpeculate is on")
+	var speculate_merged := LevelData.merge_parts(
+		_plain(),
+		{"level_name": "room", "Entrypoint": false, "TickSpeculate": false,
+			"Grid": [["Floor"]], "Objects": _plain()["Objects"], "Behaviors": _plain()["Behaviors"],
+			"InitialMessage": "hi", "PlayerInstructions": "hint"},
+		LevelData.PART_GRID
+	)
+	_check(speculate_merged.get("TickSpeculate", true) == false, "grid-only save keeps TickSpeculate off")
+	var speculate_cleared := LevelData.merge_parts(speculate_merged, _plain(), LevelData.PART_BEHAVIORS)
+	_check(not speculate_cleared.has("TickSpeculate"), "partial save can clear TickSpeculate")
+	var bad_speculate := _plain()
+	bad_speculate["TickSpeculate"] = "maybe"
+	_check(not LevelData.validate_scene_models(bad_speculate).get("ok", true), "bad TickSpeculate is refused")
 	var with_models := _plain()
 	with_models["LLM"] = low
 	if Screen:
 		var summary: String = Screen.level_summary(_plain())
 		_check(summary.contains("Simulator: server default") and summary.contains("Arrival: server default"), "assistant summary shows defaults")
+		_check(summary.contains("Speculate: server default"), "assistant summary shows default speculation")
 		_check(Screen.level_summary(with_models).contains("inkling-2-small"), "assistant summary shows the scene model")
+		var with_off := _plain()
+		with_off["TickSpeculate"] = false
+		_check(Screen.level_summary(with_off).contains("Speculate: off"), "assistant summary shows speculation off")
 	var rows := LevelDiff.diff(_plain(), with_models)
 	var items: Array = []
 	for r in rows:
@@ -96,25 +116,30 @@ func _test_editor_round_trip() -> void:
 	_check(levels_page.find_child("LlmPreset", true, false) != null, "Scenes tab has the simulator preset")
 	_check(levels_page.find_child("ArrivalPreset", true, false) != null, "Scenes tab has the arrival preset")
 	_check(levels_page.find_child("ArrivalThinking", true, false) != null, "Scenes tab has arrival thinking")
+	_check(levels_page.find_child("TickSpeculate", true, false) != null, "Scenes tab has tick speculation")
 
 	editor._populate_from_level(_plain())
 	var plain_saved: Dictionary = editor._assemble_level_dict()
 	_check(not plain_saved.has("_error"), "plain assemble succeeds")
 	_check(not plain_saved.has("LLM") and not plain_saved.has("TickArrival"), "server default omits empty model blocks")
+	_check(not plain_saved.has("TickSpeculate"), "server default omits TickSpeculate")
 
 	editor._select_choice(editor.llm_preset, LevelData.PRESET_CEREBRAS_LOW)
 	editor._select_choice(editor.arrival_preset, LevelData.PRESET_CEREBRAS_MEDIUM)
 	editor._select_choice(editor.arrival_thinking, "on")
+	editor._select_choice(editor.tick_speculate, "off")
 	editor._sync_scene_model_custom()
 	var preset_saved: Dictionary = editor._assemble_level_dict()
 	_check(preset_saved.get("LLM", {}) == LevelData.cerebras_preset_block("low"), "low preset writes Cerebras inkling-2-small")
 	_check(preset_saved.get("TickArrival", {}).get("reasoning_effort", "") == "medium", "arrival medium preset writes effort")
 	_check(preset_saved.get("TickArrival", {}).get("thinking", "") == "on", "arrival thinking on is stored")
+	_check(preset_saved.get("TickSpeculate", true) == false, "tick speculation off is stored")
 
 	editor._populate_from_level(preset_saved)
 	_check(editor._choice_value(editor.llm_preset) == LevelData.PRESET_CEREBRAS_LOW, "reload selects the low preset")
 	_check(editor._choice_value(editor.arrival_preset) == LevelData.PRESET_CEREBRAS_MEDIUM, "reload selects the medium preset")
 	_check(editor._choice_value(editor.arrival_thinking) == "on", "reload keeps thinking on")
+	_check(editor._choice_value(editor.tick_speculate) == "off", "reload keeps speculation off")
 
 	editor._select_choice(editor.llm_preset, LevelData.PRESET_CUSTOM)
 	editor._sync_scene_model_custom()
@@ -134,8 +159,10 @@ func _test_editor_round_trip() -> void:
 	editor._select_choice(editor.llm_preset, LevelData.PRESET_DEFAULT)
 	editor._select_choice(editor.arrival_preset, LevelData.PRESET_DEFAULT)
 	editor._select_choice(editor.arrival_thinking, "")
+	editor._select_choice(editor.tick_speculate, "")
 	var cleared: Dictionary = editor._assemble_level_dict()
 	_check(not cleared.has("LLM") and not cleared.has("TickArrival"), "choosing server default omits the blocks")
+	_check(not cleared.has("TickSpeculate"), "choosing server default omits TickSpeculate")
 
 	var pascal := _plain()
 	pascal["LLM"] = {"Provider": "cerebras", "Model": "inkling-2-small", "ReasoningEffort": "medium"}

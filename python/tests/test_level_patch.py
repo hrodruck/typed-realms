@@ -166,6 +166,22 @@ def test_set_field_llm_and_tick_arrival_round_trip_and_clear():
     assert "LLM" not in cleared and "TickArrival" not in cleared
 
 
+def test_set_field_tick_speculate_round_trip_and_clear():
+    level = _level()
+    patched = apply_level_patch(level, {"ops": [
+        {"op": "set_field", "field": "TickSpeculate", "value": False},
+    ]})
+    assert patched["TickSpeculate"] is False
+    cleared = apply_level_patch(patched, {"ops": [
+        {"op": "set_field", "field": "TickSpeculate", "value": None},
+    ]})
+    assert "TickSpeculate" not in cleared
+    with pytest.raises(LevelPatchError, match="true or false"):
+        apply_level_patch(_level(), {"ops": [
+            {"op": "set_field", "field": "TickSpeculate", "value": "maybe"},
+        ]})
+
+
 def test_set_field_llm_rejects_unsupported_provider():
     with pytest.raises(LevelPatchError, match="not supported"):
         apply_level_patch(_level(), {"ops": [

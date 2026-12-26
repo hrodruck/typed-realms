@@ -7,12 +7,16 @@ calls are also kept in debug_calls and returned with that player's turn (see pla
 """
 
 from typing import Dict, Any, Callable, List, Optional
+import asyncio
 import copy
 import inspect
 import json
+import random
 import re
 import time
 from datetime import datetime, timezone
+
+import httpx
 
 from .session import GameSession
 from ..domain.players import level_body_key, player_body_keys
@@ -25,6 +29,7 @@ from ..prompts.prompt_builder import ARRIVAL_RETRY_NOTE, ROUTER_INSTRUCTION, bui
 from ..llm import BaseLLMClient, create_llm_client, llm_provider, provider_of_client
 from ..llm.mercury_client import SafetyGuardrailError
 from ..llm.scene_config import runtime_scene_llm, runtime_scene_tick_arrival
+from ..llm.streaming import RETRY_AFTER_CAP_SECONDS, parse_retry_after_seconds
 from ..logging import log_llm_interaction
 
 SAFETY_PLAYER_VIEW = (
@@ -39,6 +44,25 @@ PARSE_FAILED_PLAYER_VIEW = (
 # Godot's narrative panel is a RichTextLabel with a whitelist of [b]/[i]/[u]/[color]
 # only, so [hr] would show as literal text. U+2500 is in the UI font's Symbols 2 fallback.
 LEVEL_INTRO_RULE = "─" * 28
+
+# Arrival retries after a failed call wait at least this long, plus jitter.
+ARRIVAL_RETRY_BACKOFF_SECONDS = 0.8
+ARRIVAL_RETRY_JITTER_SECONDS = 0.2
+
+
+async def _arrival_retry_sleep(exc: BaseException) -> None:
+    """Wait before the second arrival attempt after the first call raised."""
+    delay = ARRIVAL_RETRY_BACKOFF_SECONDS
+    if (
+        isinstance(exc, httpx.HTTPStatusError)
+        and exc.response is not None
+        and exc.response.status_code == 429
+    ):
+        retry_after = parse_retry_after_seconds(exc.response.headers)
+        if retry_after is not None:
+            delay = max(delay, retry_after)
+    delay = min(max(0.0, delay), RETRY_AFTER_CAP_SECONDS)
+    await asyncio.sleep(delay + random.uniform(0.0, ARRIVAL_RETRY_JITTER_SECONDS))
 
 
 def join_arrival_view(departing_view: str, arrival_view: str) -> str:
@@ -953,10 +977,13 @@ class TurnOrchestrator:
         )
 
         prompt, text, problem, attempts = base_prompt, "", "", 0
+        last_exc: Optional[BaseException] = None
         t0 = time.perf_counter()
         for attempt in (1, 2):
             attempts = attempt
             if attempt == 2:
+                if last_exc is not None:
+                    await _arrival_retry_sleep(last_exc)
                 prompt = base_prompt + ARRIVAL_RETRY_NOTE.format(problem=problem)
             if use_mock:
                 text = self._get_mock_arrival_response(intro)
@@ -983,7 +1010,9 @@ class TurnOrchestrator:
                         kind="arrival", started_at=call_started, latency_ms=call_ms,
                     )
                     text, problem = "", f"the call failed ({e})"
+                    last_exc = e
                     continue
+                last_exc = None
             if not re.search(r"###\s*Player View", text or "", re.IGNORECASE):
                 problem = "it could not be read (no ### Player View section)"
                 continue

@@ -79,6 +79,7 @@ var arrival_provider: OptionButton
 var arrival_model: LineEdit
 var arrival_effort: OptionButton
 var arrival_thinking: OptionButton
+var tick_speculate: OptionButton
 
 # Version history UI, built in code under the library section (no scene changes).
 var _version_list: ItemList
@@ -113,6 +114,7 @@ const TAB_HELP := {
 	Tab.LEVELS: [
 		"This scene: give it a name, tick Entrypoint if it is the first scene of a realm, and write what the player reads on arrival.",
 		"Simulator and arrival models: leave Server default, or pick Cerebras inkling-2-small at low or medium effort. Custom opens the other providers.",
+		"Tick speculation: leave Server default, or turn computing the next tick during the reaction window On or Off for this scene.",
 		"Load Current takes the scene you are playing; Load Template starts from the standard rules.",
 		"Save (bottom) stores the scene in your library and applies it to the scene you are playing.",
 		"Your library (further down) keeps every saved scene with its last 30 versions. Import or download whole realms there.",
@@ -1418,6 +1420,15 @@ func _build_scene_model_ui(parent: VBoxContainer) -> void:
 	arrival_thinking.name = "ArrivalThinking"
 	_fill_choice(arrival_thinking, ["Server default", "On", "Off"], ["", "on", "off"])
 	section.add_child(arrival_thinking)
+
+	section.add_child(_model_label(
+		"Tick speculation",
+		"Whether this scene computes the next tick during the reaction window. Server default uses the host setting."
+	))
+	tick_speculate = OptionButton.new()
+	tick_speculate.name = "TickSpeculate"
+	_fill_choice(tick_speculate, ["Server default", "On", "Off"], ["", "on", "off"])
+	section.add_child(tick_speculate)
 	_reset_scene_models()
 
 
@@ -1468,6 +1479,7 @@ func _reset_scene_models() -> void:
 	_refill_effort_choice(llm_effort)
 	_refill_effort_choice(arrival_effort)
 	_select_choice(arrival_thinking, "")
+	_select_choice(tick_speculate, "")
 	if llm_model:
 		llm_model.text = ""
 	if arrival_model:
@@ -1499,6 +1511,7 @@ func _populate_scene_models(data: Dictionary) -> void:
 		arrival_preset, arrival_provider, arrival_model, arrival_effort, arrival
 	)
 	_select_choice(arrival_thinking, str(arrival.get("thinking", "")))
+	_select_choice(tick_speculate, LevelData.tick_speculate_choice(data))
 	_sync_scene_model_custom()
 
 
@@ -1529,6 +1542,9 @@ func _write_scene_models(assembled: Dictionary) -> void:
 	assembled.erase("TickArrival")
 	assembled.erase("tickArrival")
 	assembled.erase("tick_arrival")
+	assembled.erase("TickSpeculate")
+	assembled.erase("tickSpeculate")
+	assembled.erase("tick_speculate")
 	var llm := _block_from_preset(llm_preset, llm_provider, llm_model, llm_effort)
 	if not llm.is_empty():
 		assembled["LLM"] = llm
@@ -1537,6 +1553,11 @@ func _write_scene_models(assembled: Dictionary) -> void:
 	)
 	if not arrival.is_empty():
 		assembled["TickArrival"] = arrival
+	var speculate := _choice_value(tick_speculate)
+	if speculate == "on":
+		assembled["TickSpeculate"] = true
+	elif speculate == "off":
+		assembled["TickSpeculate"] = false
 
 
 func _section_heading(text: String) -> Label:

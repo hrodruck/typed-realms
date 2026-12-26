@@ -49,6 +49,7 @@ PATCHABLE_FIELDS = (
     "Entrypoint",
     "LLM",
     "TickArrival",
+    "TickSpeculate",
 )
 
 DEFAULT_REJECTION_REASON = "Proposed behaviors were rejected by content safety review."
@@ -209,6 +210,18 @@ def _op_set_field(level: Dict[str, Any], op: Dict[str, Any], index: int) -> None
             level.pop(field, None)
         else:
             level[field] = block
+        return
+    if field == "TickSpeculate":
+        from core.llm.scene_config import SceneLLMConfigError, canonical_tick_speculate
+
+        try:
+            flag = canonical_tick_speculate(value)
+        except SceneLLMConfigError as e:
+            raise _fail(index, "set_field", str(e)) from e
+        if flag is None:
+            level.pop(field, None)
+        else:
+            level[field] = flag
         return
     if not isinstance(value, str):
         raise _fail(index, "set_field", f"{field} 'value' must be a string.")

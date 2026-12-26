@@ -106,6 +106,7 @@ def validate_level_structure(
             {
                 "LLM": body.LLM,
                 "TickArrival": body.TickArrival,
+                "TickSpeculate": body.TickSpeculate,
             }
         )
     except SceneLLMConfigError as e:

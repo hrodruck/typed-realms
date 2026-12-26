@@ -110,6 +110,7 @@ func _test_pure() -> void:
 	_check(summary.contains("Objects (3): Floor (stone), Rat (hungry), Wall (solid)"), "summary objects: " + summary)
 	_check(summary.contains("Behaviors (2): Combat, Rats"), "summary behaviors")
 	_check(summary.contains("Simulator: server default") and summary.contains("Arrival: server default"), "summary shows default models")
+	_check(summary.contains("Speculate: server default"), "summary shows default speculation")
 	level["LLM"] = {"provider": "cerebras", "model": "inkling-2-small", "reasoning_effort": "low"}
 	_check(Screen.level_summary(level).contains("inkling-2-small"), "summary shows the scene simulator")
 	var pic: String = Screen.grid_overview(level)
