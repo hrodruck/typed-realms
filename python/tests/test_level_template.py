@@ -41,6 +41,14 @@ def test_split_objects_rule_names_per_tile_object():
 
 def test_editor_template_matches_server_template():
     assert _load(EDITOR_TEMPLATE) == _load(PY_TEMPLATE)
+    assert PY_TEMPLATE.read_text(encoding="utf-8") == EDITOR_TEMPLATE.read_text(encoding="utf-8")
+
+
+def test_template_random_system_uses_dc_ranges():
+    rule = _load(PY_TEMPLATE)["Behaviors"]["RandomSystem"]
+    assert "Easy 5-8, Moderate 9-12, Hard 13-16, Extreme 17-19" in rule
+    assert "1 always fails, 20 always succeeds" in rule
+    assert "Combat attacks use Combat's hit targets instead." in rule
 
 
 def test_talking_door_sample_is_defined_but_not_placed():
