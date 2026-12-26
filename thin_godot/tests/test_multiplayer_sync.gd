@@ -26,6 +26,10 @@ func _initialize() -> void:
 	_check(MP.join_id_from_search("?join=<script>alert(1)</script>") == "", "malformed join id ignored")
 	_check(MP.join_link("https://rodmel.me/godot-dev/index.html?join=old#top", SID) == "https://rodmel.me/godot-dev/index.html?join=" + SID, "link drops the old query and fragment")
 	_check(MP.join_link("https://rodmel.me/godot-dev/", SID) == "https://rodmel.me/godot-dev/?join=" + SID, "link from the page address")
+	_check(MP.level_id_from_search("?level=10_oakhaven_square") == "10_oakhaven_square", "level id read from ?level=")
+	_check(MP.level_id_from_search("?join=" + SID + "&level=10_oakhaven_square") == "10_oakhaven_square", "level id among other params")
+	_check(MP.realm_share_link("https://rodmel.me/godot-dev/index.html?join=old#top", "10_oakhaven_square") == "https://rodmel.me/godot-dev/index.html?level=10_oakhaven_square", "realm link drops join and fragment")
+	_check(MP.persistent_entry_level("oakhaven", "oakhaven_market") == "10_oakhaven_square", "oakhaven share uses the square entry")
 
 	# Polling never applies an older or equal state
 	var shown := {"world_version": 5}

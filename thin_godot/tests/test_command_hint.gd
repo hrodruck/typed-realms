@@ -1,7 +1,7 @@
 extends SceneTree
 
 ## Headless test: the command box suggestion and what an empty Enter sends, in single-player and
-## multiplayer; the guest's Play together dialog and Save name.
+## multiplayer; the guest's Multiplayer settings dialog and Save name.
 ##   godot --headless --path thin_godot --script res://tests/test_command_hint.gd
 
 var _failures := 0
@@ -89,14 +89,16 @@ func _initialize() -> void:
 	main._submit_command()
 	_check(fake.sent == ["I wait"], "multiplayer empty Enter sends I wait: %s" % [fake.sent])
 
-	# A guest opens Play together and saves a name.
-	_check(main.play_together_button != null, "the Play together button exists")
+	# A guest opens Multiplayer settings and saves a name.
+	_check(main.play_together_button != null, "the Multiplayer settings button exists")
+	_check(main.play_together_button.text == "Multiplayer settings", "the button is labeled Multiplayer settings")
 	main._mp_my_name = "Bo"
 	main._mp_invited = false
 	main._invite_name_edit.text = ""
 	main._open_invite_dialog()
 	await process_frame
-	_check(main._invite_dialog.visible, "the guest can open Play together")
+	_check(main._invite_dialog.visible, "the guest can open Multiplayer settings")
+	_check(main._invite_dialog.title == "Multiplayer settings", "the dialog title is Multiplayer settings")
 	_check(main._invite_name_edit.text == "Bo", "the dialog shows the guest's own name: " + main._invite_name_edit.text)
 	main._invite_name_edit.text = "Cy"
 	for b in main._invite_dialog.find_children("*", "Button", true, false):

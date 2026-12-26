@@ -461,6 +461,22 @@ async def _persist_session(session_id: str) -> None:
             pass
 
 
+PERSISTENT_JOIN_DISABLED_DETAIL = (
+    "This realm is a shared persistent world. Open the realm directly instead of using a join link."
+)
+
+
+def _is_persistent_shared_room(entry: Dict[str, Any] | None) -> bool:
+    """True when this session is a persistent shared-world player or room."""
+    if not entry:
+        return False
+    if entry.get("persistent"):
+        return True
+    orchestrator = entry.get("orchestrator")
+    session = getattr(orchestrator, "session", None) if orchestrator is not None else entry.get("session")
+    return bool(getattr(session, "persistent_shared_room", False))
+
+
 def _find_session(session_id: str) -> Dict[str, Any] | None:
     """The live entry, or one rebuilt from the store (after a restart or deploy), or None."""
     entry = _sessions.get(session_id)
@@ -3455,6 +3471,8 @@ async def join_session(
         entry = _find_session(session_id)
         if entry is None:
             raise HTTPException(status_code=404, detail="That game is not running anymore. Ask for a new link.")
+        if _is_persistent_shared_room(entry):
+            raise HTTPException(status_code=409, detail=PERSISTENT_JOIN_DISABLED_DETAIL)
         if entry.get("run_ended"):
             raise HTTPException(status_code=409, detail="That run has ended. Ask for a new link.")
         back = _mp_reclaimable(session_id, entry, body)
