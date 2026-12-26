@@ -235,6 +235,39 @@ def suggestion_for(member: Dict[str, Any], next_actions: str) -> str:
     return ""
 
 
+def next_actions_name_a_player(next_actions: str, names: List[str]) -> bool:
+    """True when any line of Next Actions is a "Name: steps" line for one of these players."""
+    for name in names:
+        if suggestion_for({"name": name}, next_actions):
+            return True
+    return False
+
+
+def suggestion_with_fallback(
+    member: Dict[str, Any],
+    next_actions: str,
+    *,
+    player_names: List[str],
+    allow_unprefixed: bool,
+) -> str:
+    """This player's suggestion from Next Actions.
+
+    Named "Name: steps" lines win. An unprefixed line is used only when allowed (a lone
+    persistent occupant, or the player who just acted) and no listed player is named, so
+    another player's named line is never shown.
+    """
+    named = suggestion_for(member, next_actions)
+    if named:
+        return named
+    text = str(next_actions or "").strip()
+    if not text or not allow_unprefixed:
+        return ""
+    names = [str(n or "").strip() for n in player_names if str(n or "").strip()]
+    if next_actions_name_a_player(text, names):
+        return ""
+    return text
+
+
 def leave_note(name: str, body: str = "", inventory: str = "") -> str:
     return f"{name} has left. Mention it and remove their body."
 

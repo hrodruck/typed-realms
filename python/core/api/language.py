@@ -472,6 +472,8 @@ async def translate_render_fields(
     objects: Dict[str, Any],
     language: str,
     level_name: str = "",
+    suggestion: str = "",
+    pending_actions: str = "",
     store: Optional[WorldStore] = None,
     translator: Optional[TranslateFn] = None,
     batch_translator: Optional[BatchTranslateFn] = None,
@@ -483,6 +485,8 @@ async def translate_render_fields(
             "narrative": narrative,
             "player_instructions": player_instructions,
             "sprite_view": source,
+            "suggestion": suggestion,
+            "pending_actions": pending_actions,
             "language": lang,
         }
     db = store or get_world_store()
@@ -498,6 +502,12 @@ async def translate_render_fields(
             player_instructions,
         )
         items.append((instructions_key, player_instructions))
+    suggestion_key = translation_cache_key(suggestion) if suggestion else ""
+    if suggestion:
+        items.append((suggestion_key, suggestion))
+    pending_key = translation_cache_key(pending_actions) if pending_actions else ""
+    if pending_actions:
+        items.append((pending_key, pending_actions))
     items.extend(_sprite_view_batch_items(source))
     translated = await translate_batch(
         items,
@@ -512,10 +522,14 @@ async def translate_render_fields(
         if player_instructions
         else player_instructions
     )
+    suggestion_out = translated.get(suggestion_key, suggestion) if suggestion else suggestion
+    pending_out = translated.get(pending_key, pending_actions) if pending_actions else pending_actions
     return {
         "narrative": narrative_out,
         "player_instructions": instructions_out,
         "sprite_view": _sprite_view_from_translations(source, translated),
+        "suggestion": suggestion_out,
+        "pending_actions": pending_out,
         "language": lang,
     }
 

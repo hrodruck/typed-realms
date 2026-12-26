@@ -301,6 +301,10 @@ def bind_player_session(player_entry: Dict[str, Any], room_entry: Dict[str, Any]
     player_entry["last_narrative"] = room_entry.get("last_narrative", "")
     player_entry["chain_pending"] = room_entry.get("chain_pending", "")
     player_entry["chain_tick"] = room_entry.get("chain_tick", 0)
+    if "last_reaction_window_ms" in room_entry:
+        player_entry["last_reaction_window_ms"] = int(room_entry.get("last_reaction_window_ms", 0) or 0)
+    if room_entry.get("last_actor_sid"):
+        player_entry["last_actor_sid"] = room_entry.get("last_actor_sid")
 
 
 def next_default_display_name(world_id: str, store: Optional[WorldStore] = None) -> str:
@@ -526,6 +530,11 @@ def after_tick(
         room["room_history"] = append_history(room.get("room_history"), command, player_view)
         room["turn"] = int(room.get("turn", 0)) + 1
         room["last_narrative"] = player_view
+        # Occupant sessions rebind from the room on every request, so the chain lives here.
+        room["chain_pending"] = player_entry.get("chain_pending", "") or ""
+        room["chain_tick"] = int(player_entry.get("chain_tick", 0) or 0)
+        room["last_reaction_window_ms"] = int(player_entry.get("last_reaction_window_ms", 0) or 0)
+        room["last_actor_sid"] = player_session_id
     session: GameSession = player_entry["session"]
     pending = dict(getattr(session, "pending_shared_transition", None) or {})
     session.pending_shared_transition = {}
