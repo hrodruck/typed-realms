@@ -455,6 +455,24 @@ def _turn_lock(session_id: str) -> asyncio.Lock:
     return _turn_locks.setdefault(session_id, asyncio.Lock())
 
 
+def _persistent_room_lock_id(session_id: str) -> str:
+    """Persistent ticks share the room session lock so two occupants cannot interleave."""
+    meta = pw.player_meta(session_id)
+    if not meta:
+        entry = _sessions.get(session_id) or {}
+        meta = entry.get("persistent") or {}
+    room_sid = str((meta or {}).get("room_session_id") or "")
+    return room_sid or session_id
+
+
+def _entry_world_version(entry: Dict[str, Any]) -> int:
+    """Persistent occupants share one world-wide version; other sessions keep their own."""
+    local = int(entry.get("world_version", 0) or 0)
+    if entry.get("persistent"):
+        return max(local, pw.world_version())
+    return local
+
+
 async def _persist_session(session_id: str) -> None:
     """Save a live session. Encoded on the event loop, written in a thread. Never raises."""
     entry = _sessions.get(session_id)
@@ -926,14 +944,39 @@ async def _start_persistent_world(
     if not cfg:
         raise HTTPException(status_code=400, detail="That scene is not a persistent world.")
     world_id = cfg["world"]
+    resume_code = str(identity_src.get("resume_code") or entry.get("resume_code") or "").strip().upper()
+    if resume_code and get_world_store().get_player_by_resume_code(resume_code) is None:
+        raise HTTPException(status_code=404, detail="Resume code not found")
     identity = pw.resolve_identity(
         player_token=str(identity_src.get("player_token") or entry.get("player_token") or ""),
-        resume_code=str(identity_src.get("resume_code") or entry.get("resume_code") or ""),
+        resume_code=resume_code,
         language=str(identity_src.get("language") or entry.get("language") or "English"),
-        display_name=str(identity_src.get("display_name") or identity_src.get("name") or ""),
+        display_name=str(identity_src.get("display_name") or ""),
         world_id=world_id,
     )
     room_id = pw.starting_room_for(identity, chosen_level, repo, world_id)
+    room_sid = pw.room_session_id(world_id, room_id)
+    async with _turn_lock(room_sid):
+        return await _start_persistent_world_locked(
+            session_id,
+            entry,
+            world_id=world_id,
+            room_id=room_id,
+            identity=identity,
+            use_mock=use_mock,
+        )
+
+
+async def _start_persistent_world_locked(
+    session_id: str,
+    entry: Dict[str, Any],
+    *,
+    world_id: str,
+    room_id: str,
+    identity: Dict[str, Any],
+    use_mock: bool,
+) -> RenderState:
+    repo = _get_repo()
     await _evict_duplicate_persistent_sessions(
         session_id,
         player_token=str(identity.get("player_token") or ""),
@@ -1013,14 +1056,20 @@ async def start_session(
         raise HTTPException(status_code=403, detail="Only the host can start a new run.")
     if name:
         member["name"] = mp.clean_name(name, member.get("name", mp.HOST_DEFAULT_NAME))
+    explicit_display = ""
+    if body is not None:
+        if body.display_name and str(body.display_name).strip():
+            explicit_display = str(body.display_name).strip()
+        elif body.name and str(body.name).strip():
+            explicit_display = str(body.name).strip()
+    if not explicit_display and name and str(name).strip():
+        explicit_display = str(name).strip()
     identity_src = {
         "player_token": (body.player_token if body and body.player_token else player_token) or entry.get("player_token"),
         "resume_code": (body.resume_code if body and body.resume_code else resume_code) or entry.get("resume_code"),
         "language": (body.language if body and body.language else language) or entry.get("language"),
-        "display_name": (body.display_name if body and body.display_name else None)
-        or (body.name if body and body.name else None)
-        or name
-        or member.get("name"),
+        # Do not fall back to the seat default "Player 1": that would overwrite a saved name on reload.
+        "display_name": explicit_display,
         "name": name,
     }
     if identity_src.get("language"):
@@ -1137,7 +1186,9 @@ async def close_session(
     remaining_occupants: List[str] = []
     persistent_close = bool(entry is not None and entry.get("persistent"))
     if persistent_close:
-        remaining_occupants = _leave_persistent_player(session_id, entry)
+        room_sid = _persistent_room_lock_id(session_id)
+        async with _turn_lock(room_sid):
+            remaining_occupants = _leave_persistent_player(session_id, entry)
     if entry is not None and mp.is_multiplayer(entry):
         member = mp.find_member(entry, x_member_id or None)
         if member is None:
@@ -2550,7 +2601,13 @@ def _mp_claim_bodies(entry: Dict[str, Any]) -> None:
     members = mp.ensure_members(entry)
     names = {str(m.get("name", "")).lower() for m in members}
     busy = {n.get("name") for n in entry.get("open_notes") or [] if n.get("kind") in ("join", "rename")}
+    persistent = bool(entry.get("persistent"))
     for m in members:
+        if persistent:
+            assigned = str(m.get("body") or "")
+            if assigned and assigned in objects:
+                m["body"] = assigned
+                continue
         key = mp.find_body(objects, m.get("name", ""))
         if key:
             m["body"] = key
@@ -2609,6 +2666,10 @@ def _after_tick_notes(entry: Dict[str, Any]) -> None:
     entry["open_notes"] = keep
     if not mp.is_multiplayer(entry):
         return
+    # Persistent rooms keep one session per player, so this seat's member list never
+    # includes co-occupants. leave_room / snapshot cleanup already drop departed bodies.
+    if entry.get("persistent"):
+        return
     members = mp.ensure_members(entry)
     names = {str(m.get("name", "")).lower() for m in members}
     owned = {m.get("body") for m in members} | {m.get("inventory") for m in members}
@@ -2632,6 +2693,10 @@ def _mp_body_in_room(entry: Dict[str, Any], member: Dict[str, Any], state: Rende
     if member.get("in_room"):
         return True
     objects = state.objects or {}
+    assigned = str(member.get("body") or "")
+    if entry.get("persistent") and assigned and assigned in objects:
+        member["in_room"] = True
+        return True
     key = mp.find_body(objects, member.get("name", ""))
     if key:
         member["body"] = key
@@ -2667,7 +2732,10 @@ def _mp_body_in_room(entry: Dict[str, Any], member: Dict[str, Any], state: Rende
 def _stamp_versions(state: RenderState, entry: Dict[str, Any],
                     member: Dict[str, Any] | None = None) -> RenderState:
     """Versions and the multiplayer fields every response carries."""
-    state.world_version = int(entry.get("world_version", 0))
+    version = _entry_world_version(entry)
+    if entry.get("persistent"):
+        entry["world_version"] = version
+    state.world_version = version
     state.edit_version = int(entry.get("edit_version", 0))
     members = mp.ensure_members(entry)
     state.members = mp.public_members(entry)
@@ -2701,6 +2769,9 @@ def _stamp_versions(state: RenderState, entry: Dict[str, Any],
 def _note_scene_edit(entry: Dict[str, Any], by: str = "", summary: str = "") -> None:
     """A scene edit: both versions go up, every stored base is stale, and recompute waits a tick."""
     entry["world_version"] = int(entry.get("world_version", 0)) + 1
+    if entry.get("persistent"):
+        pw.bump_world_version()
+        entry["world_version"] = _entry_world_version(entry)
     entry["edit_version"] = int(entry.get("edit_version", 0)) + 1
     entry["live_edit_bases"] = {}
     entry["recompute_blocked"] = True
@@ -2779,7 +2850,7 @@ async def _apply_live_edit(
         "applied": patch.applied,
         "conflicts": patch.conflicts,
         "edit_version": entry.get("edit_version", 0),
-        "world_version": entry.get("world_version", 0),
+        "world_version": _entry_world_version(entry),
         "last_edit": entry.get("last_edit"),
         "state": state.model_dump(),
     }
@@ -3411,7 +3482,9 @@ def _mp_deliver(session_id: str, entry: Dict[str, Any], state: RenderState, skip
 
 async def _mp_tick(session_id: str, requester: str | None, use_mock: bool, seq: int | None = None) -> RenderState | None:
     """One multiplayer tick: every member's pending command merged into one action text."""
-    async with _turn_lock(session_id):
+    persistent = bool(pw.player_meta(session_id) or (_sessions.get(session_id) or {}).get("persistent"))
+    lock_id = _persistent_room_lock_id(session_id) if persistent else session_id
+    async with _turn_lock(lock_id):
         entry = _find_session(session_id)
         if entry is None or _draining:
             return None
@@ -3519,7 +3592,7 @@ async def _mp_tick(session_id: str, requester: str | None, use_mock: bool, seq: 
 async def _mp_member_state(session_id: str, entry: Dict[str, Any], member: Dict[str, Any]) -> RenderState:
     """The current room for one member, with the ticks they have not seen yet (missed_ticks)."""
     _mp_prune(session_id, entry)
-    version = int(entry.get("world_version", 0))
+    version = _entry_world_version(entry)
     adopt = entry.get("adopted_world_version") != version
     current = await _current_render_state(session_id, entry, adopt=adopt)
     entry["adopted_world_version"] = version
@@ -3722,7 +3795,14 @@ async def rename_member(
     if name != old and mp.is_multiplayer(entry):
         _mp_rename_note(entry, member, old, name)
     _mp_sync_party(entry)
-    _ws_push(session_id)
+    meta = entry.get("persistent")
+    if isinstance(meta, dict):
+        meta["display_name"] = name
+        pw.save_player_from_room(session_id, entry)
+        pw.bump_world_version()
+        _ws_push_persistent(session_id)
+    else:
+        _ws_push(session_id)
     return {"name": name, "members": mp.public_members(entry)}
 
 

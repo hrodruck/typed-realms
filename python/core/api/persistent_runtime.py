@@ -40,13 +40,29 @@ _ROOM_ENTRIES: Dict[str, Dict[str, Any]] = {}
 _OCCUPANTS: Dict[str, List[str]] = {}
 # player session id -> persistent identity
 _PLAYERS: Dict[str, Dict[str, Any]] = {}
+# World-wide monotonic version so every occupant (and a player changing rooms) sees a
+# strictly newer world_version than the last state their client applied.
+_WORLD_VERSION = 0
 
 
 def reset_runtime() -> None:
+    global _WORLD_VERSION
     _ROOM_SIDS.clear()
     _ROOM_ENTRIES.clear()
     _OCCUPANTS.clear()
     _PLAYERS.clear()
+    _WORLD_VERSION = 0
+
+
+def world_version() -> int:
+    return int(_WORLD_VERSION)
+
+
+def bump_world_version() -> int:
+    """Advance the shared persistent-world version after any room mutation."""
+    global _WORLD_VERSION
+    _WORLD_VERSION += 1
+    return _WORLD_VERSION
 
 
 def player_meta(session_id: str) -> Optional[Dict[str, Any]]:
@@ -267,6 +283,8 @@ def resolve_identity(
     if saved and saved.get("world_id") == world_id:
         if language:
             saved["language"] = normalize_language(language)
+        # Only an explicit client name replaces the saved one. A blank value (or a
+        # server-synthesized default the caller chose not to send) keeps the character.
         if display_name:
             saved["display_name"] = mp.clean_name(display_name, saved.get("display_name") or "Player")
         saved["last_seen"] = time.time()
@@ -277,7 +295,7 @@ def resolve_identity(
         "player_token": token,
         "resume_code": new_resume_code(world_id, db),
         "world_id": world_id,
-        "display_name": mp.clean_name(display_name, "Player"),
+        "display_name": mp.clean_name(display_name, "Player 1"),
         "language": normalize_language(language),
         "current_room": "",
         "body_state": "",
@@ -353,6 +371,7 @@ def join_room(
         occupants_now.append(player_session_id)
     save_player_from_room(player_session_id, player_entry, store=store)
     checkpoint_room(world_id, room_id, empty=False, store=store)
+    bump_world_version()
     return room
 
 
@@ -383,6 +402,7 @@ def leave_room(
         _OCCUPANTS.pop(room_sid, None)
     _PLAYERS.pop(player_session_id, None)
     player_entry.pop("persistent", None)
+    bump_world_version()
 
 
 def move_player(
@@ -447,6 +467,7 @@ def after_tick(
     session.pending_shared_transition = {}
     save_player_from_room(player_session_id, player_entry, store=store)
     checkpoint_room(meta["world_id"], meta["room_id"], empty=False, store=store)
+    bump_world_version()
     dest = str(pending.get("new_level") or "").strip()
     if dest:
         return move_player(
