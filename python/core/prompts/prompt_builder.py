@@ -196,7 +196,9 @@ def build_arrival_prompt(level_data: dict, carried_message: str, persistency_key
             "which take precedence over the opening text. The previous room's message is newer than this "
             "room's saved state; trust it. Apply whatever the Rules say happens on arrival or from this "
             "event. In Player View, describe what happens in this room in your own words; the opening text "
-            "is only a source of facts. Leave NewLevel empty. Do NOT show the carried context to the player."
+            "is only a source of facts. If the reaction sends an object or NPC through an exit or carries a "
+            "signal onward, report it in Transitions; otherwise leave Transitions as []. Do NOT show the "
+            "carried context to the player."
         )
     else:
         arrival_rule = (
@@ -235,15 +237,15 @@ Return a JSON object:
   "HasWon": bool,
   "HasLost": bool,
   "EndedPlayers": [] or body keys whose run ended this tick,
-  "Transitions": [ {"NewLevel": "", "PersistencyKeys": [], "MessageToNewLevel": ""}, ... ]
+  "Transitions": [ {"TargetLevel": "", "PersistencyKeys": [], "MessageToNewLevel": ""}, ... ]
 }
 - `HasEnded` is true only if every remaining player's run in this room ended; `HasWon`/`HasLost` can only be true when `HasEnded` is true.
 - `EndedPlayers` lists this room's actual body keys whose run ended this tick. Use `[]` when nobody's run ended.
 - `Transitions` is `[]` when nothing leaves this room and no cross-room signal is sent this tick.
 - Add one entry for each player who leaves, even when several leave for the same room.
 - Add one entry when a non-player object or NPC leaves through an exit. Its `PersistencyKeys` lists that object's keys and anything it carries, with no player body.
-- Add one entry with empty `PersistencyKeys` and a filled `MessageToNewLevel` to send a cross-room signal to another room.
-- In each entry, `NewLevel` is the exact stem of the destination room.
+- Add one entry with empty PersistencyKeys and a filled MessageToNewLevel when an event in this room would be noticed in an adjacent room through an exit (such as a loud sound, visible smoke or light, or a tremor), without sending an object.
+- In each entry, `TargetLevel` is the exact stem of the destination room.
 - Each player entry's `PersistencyKeys` holds only that player's body key, that player's Inventory key (even if empty), and what that player carries (allies, carried instances, ongoing effects, and the governing Rules key for any carried item or mechanic).
 - Always fill each entry's `MessageToNewLevel`: for a player, name which `PersistencyKeys` entry is that player (this room's actual body key) and describe how they left in this room's terms, including the exit used; for a non-player exit or a signal, describe what left or what happened in this room's terms. Do not say where they stand in the next room.
 - In `Grid Delta`, move each leaving player or object to or next to the exit they crossed.

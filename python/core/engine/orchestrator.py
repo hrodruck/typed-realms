@@ -713,7 +713,7 @@ class TurnOrchestrator:
                 self.session.save_current_room_state()
                 pending: List[Dict[str, Any]] = []
                 source = transitions or ([{
-                    "new_level": processed["new_level"],
+                    "target_level": processed["new_level"],
                     "persistency_keys": processed.get("persistency_keys", []),
                     "message_to_new_level": processed.get("message_to_new_level", ""),
                 }] if processed["new_level"] else [])
@@ -721,7 +721,7 @@ class TurnOrchestrator:
                     persist_keys = list(item.get("persistency_keys") or [])
                     data, behaviors = self.session.extract_persistent_payload(persist_keys)
                     pending.append({
-                        "new_level": item.get("new_level") or "",
+                        "target_level": item.get("target_level") or "",
                         "persistency_keys": persist_keys,
                         "message_to_new_level": item.get("message_to_new_level") or "",
                         "persistent_player_data": data,
@@ -1342,7 +1342,14 @@ You arrive in a mysterious fountain room.
             bodies = player_body_keys(self.session.current_objects or {}, on_grid_only=False)
             if bodies:
                 body = bodies[0]
-                inventory = "Inventory" if body == "Player_1" else f"{body}_Inventory"
+                named_inv = f"{body}_Inventory"
+                objects = self.session.current_objects or {}
+                if named_inv in objects:
+                    inventory = named_inv
+                elif body == "Player_1" and "Inventory" in objects:
+                    inventory = "Inventory"
+                else:
+                    inventory = named_inv
         keys = [body, inventory]
         inv_state = self.session.current_states.get(inventory, "")
         if not inv_state:
@@ -1404,6 +1411,22 @@ You collapse, dead.
             # Include leaving deltas so that when applied before save, the leaving room
             # has the player positioned at the exit used (for correct re-entry later).
             persist_keys = json.dumps(self._mock_persistency_keys())
+            persistent = bool(getattr(self.session, "persistent_shared_room", False))
+            if persistent:
+                ending = f"""{{
+  "HasEnded": false,
+  "HasWon": false,
+  "HasLost": false,
+  "EndedPlayers": [],
+  "Transitions": [{{"TargetLevel": "treasure_dungeon_level_2", "PersistencyKeys": {persist_keys}, "MessageToNewLevel": "You escaped the fountain room. The player is still healthy. Player key is PlayerBody."}}]
+}}"""
+            else:
+                ending = f"""{{
+  "HasEnded": false,
+  "NewLevel": "treasure_dungeon_level_2",
+  "PersistencyKeys": {persist_keys},
+  "MessageToNewLevel": "You escaped the fountain room. The player is still healthy. Player key is PlayerBody."
+}}"""
             return f"""
 <response>
 ### Player View
@@ -1426,12 +1449,7 @@ You step through the dark exit. The world shifts.
 }}
 
 ### Ending Status
-{{
-  "HasEnded": false,
-  "NewLevel": "treasure_dungeon_level_2",
-  "PersistencyKeys": {persist_keys},
-  "MessageToNewLevel": "You escaped the fountain room. The player is still healthy. Player key is PlayerBody."
-}}
+{ending}
 </response>
 """
 

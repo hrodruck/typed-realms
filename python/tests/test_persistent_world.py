@@ -162,6 +162,32 @@ def test_first_join_places_arriver_and_transition_does_not_preplace():
     assert not body_on_grid(market["session"].current_grid, arriver)
 
 
+def test_empty_room_join_keeps_display_name_body_key():
+    repo = LevelRepository("levels")
+    store = get_world_store()
+    entry = {
+        "session": GameSession(repo),
+        "orchestrator": None,
+        "members": [{"member_id": "m", "name": "Mira", "body": "Player_1", "inventory": "Inventory", "host": True}],
+    }
+    pw.join_room(
+        player_session_id="mira",
+        player_entry=entry,
+        world_id="oakhaven",
+        room_id="10_oakhaven_square",
+        identity=pw.resolve_identity(player_token="mira-empty", display_name="Mira", world_id="oakhaven", store=store),
+        repo=repo,
+        make_entry=_make_entry,
+        store=store,
+    )
+    assert entry["members"][0]["body"] == "Mira"
+    assert entry["members"][0]["inventory"] == "Mira_Inventory"
+    objects = pw.room_entry_for("mira")["session"].current_objects
+    assert "Mira" in objects
+    assert "Mira_Inventory" in objects
+    assert "Player_1" not in objects
+
+
 @pytest.mark.asyncio
 async def test_custom_level_persistent_world_stays_isolated(monkeypatch):
     monkeypatch.setenv("IMG_API_KEY", "test-key")
@@ -1227,7 +1253,8 @@ def test_new_persistent_character_gets_entrypoint_starter_inventory():
         make_entry=_make_entry,
         store=store,
     )
-    inv = pw.room_entry_for("kit")["session"].current_objects["Inventory"]["state"]
+    inv_key = entry["members"][0]["inventory"]
+    inv = pw.room_entry_for("kit")["session"].current_objects[inv_key]["state"]
     assert "15 gold" in inv and "worn dagger" in inv
     saved = store.get_player("kit-tok")
     assert saved is not None
@@ -1256,7 +1283,8 @@ def test_returning_empty_inventory_is_not_refilled():
         make_entry=_make_entry,
         store=store,
     )
-    inv = pw.room_entry_for("broke")["session"].current_objects["Inventory"]["state"]
+    inv_key = entry["members"][0]["inventory"]
+    inv = pw.room_entry_for("broke")["session"].current_objects[inv_key]["state"]
     assert inv == "[]"
     saved = store.get_player("broke-tok")
     assert saved["inventory"] == []
@@ -1291,7 +1319,7 @@ async def test_persistent_transition_keeps_debug_and_runs_shared_arrival(monkeyp
         "<response>\n### Player View\nYou take the west road.\n\n"
         "### Optional Object Updates\n{}\n\n### Grid Delta\n{}\n\n"
         "### Ending Status\n"
-        '{"HasEnded": false, "HasWon": false, "HasLost": false, "Transitions": [{"NewLevel": "oakhaven_market", '
+        '{"HasEnded": false, "HasWon": false, "HasLost": false, "Transitions": [{"TargetLevel": "oakhaven_market", '
         '"PersistencyKeys": ["Player_1", "Inventory"], '
         '"MessageToNewLevel": "Player_1 left through WestExit."}]}\n'
         "### Next Actions\n\n### Reaction Window\n20\n</response>"
@@ -1320,6 +1348,9 @@ async def test_persistent_transition_keeps_debug_and_runs_shared_arrival(monkeyp
             json={"player_token": "arr-guest", "display_name": "Guest"},
         )
         assert started_h.status_code == 200 and started_g.status_code == 200
+        host_body = main_module._sessions[sid_h]["members"][0]["body"]
+        host_inv = main_module._sessions[sid_h]["members"][0]["inventory"]
+        leave = leave.replace("Player_1", host_body).replace("Inventory", host_inv)
         # Guest walks to the market first and stays there.
         guest_room = pw.room_entry_for(sid_g)
         pw.move_player(
@@ -1549,7 +1580,7 @@ def test_independent_transitions_different_exits_and_shoved_player():
     bob_body = bob["members"][0]["body"]
     room["session"].pending_shared_transitions = [
         {
-            "new_level": "oakhaven_market",
+            "target_level": "oakhaven_market",
             "persistency_keys": [alice_body, alice["members"][0]["inventory"]],
             "message_to_new_level": f"{alice_body} left through WestExit.",
             "persistent_player_data": {
@@ -1560,7 +1591,7 @@ def test_independent_transitions_different_exits_and_shoved_player():
             "persistent_player_behaviors": {},
         },
         {
-            "new_level": "oakhaven_gate",
+            "target_level": "oakhaven_gate",
             "persistency_keys": [bob_body, bob["members"][0]["inventory"]],
             "message_to_new_level": f"{bob_body} was pushed through NorthExit.",
             "persistent_player_data": {
@@ -1621,14 +1652,14 @@ def test_same_exit_moves_each_player_without_copying_stayers():
     keys_b = [bob["members"][0]["body"], bob["members"][0]["inventory"]]
     room["session"].pending_shared_transitions = [
         {
-            "new_level": "oakhaven_market",
+            "target_level": "oakhaven_market",
             "persistency_keys": keys_a,
             "message_to_new_level": f"{keys_a[0]} left through WestExit.",
             "persistent_player_data": {k: copy.deepcopy(room["session"].current_objects[k]) for k in keys_a},
             "persistent_player_behaviors": {},
         },
         {
-            "new_level": "oakhaven_market",
+            "target_level": "oakhaven_market",
             "persistency_keys": keys_b,
             "message_to_new_level": f"{keys_b[0]} left through WestExit.",
             "persistent_player_data": {k: copy.deepcopy(room["session"].current_objects[k]) for k in keys_b},
@@ -1970,7 +2001,7 @@ async def test_transition_arrival_debug_reaches_mover_on_command_and_clock(monke
             square = pw.room_entry_for(guest)
             leave = _pw_reply(
                 "You leave west.",
-                '[{"NewLevel": "oakhaven_market", "PersistencyKeys": ["%s"], "MessageToNewLevel": "left west"}]' % body,
+                '[{"TargetLevel": "oakhaven_market", "PersistencyKeys": ["%s"], "MessageToNewLevel": "left west"}]' % body,
             )
             square["orchestrator"].llm_client = _PwClient([leave])
             if mode == "command":
@@ -2033,14 +2064,14 @@ def test_carry_transition_matching_ignores_join_and_key_order():
     solo_keys = [inv_005, body_005]
     room["session"].pending_shared_transitions = [
         {
-            "new_level": "oakhaven_market",
+            "target_level": "oakhaven_market",
             "persistency_keys": carry_keys,
             "message_to_new_level": f"{body_004} carried {body_005} through WestExit.",
             "persistent_player_data": _payload_for(room["session"], carry_keys),
             "persistent_player_behaviors": {},
         },
         {
-            "new_level": "oakhaven_market",
+            "target_level": "oakhaven_market",
             "persistency_keys": solo_keys,
             "message_to_new_level": f"{body_005} left through WestExit.",
             "persistent_player_data": _payload_for(room["session"], solo_keys),
@@ -2075,7 +2106,7 @@ def test_combined_group_exit_moves_every_listed_player():
     ]
     room["session"].pending_shared_transitions = [
         {
-            "new_level": "oakhaven_gate",
+            "target_level": "oakhaven_gate",
             "persistency_keys": keys,
             "message_to_new_level": "Alice and Bob left through NorthExit.",
             "persistent_player_data": _payload_for(room["session"], keys),
@@ -2124,14 +2155,14 @@ def test_npc_transition_moves_object_into_empty_and_occupied_rooms():
     assert "TownElder" in square["session"].current_objects
     square["session"].pending_shared_transitions = [
         {
-            "new_level": "oakhaven_tavern",
+            "target_level": "oakhaven_tavern",
             "persistency_keys": ["TownElder"],
             "message_to_new_level": "TownElder fled through EastExit.",
             "persistent_player_data": _payload_for(square["session"], ["TownElder"]),
             "persistent_player_behaviors": {},
         },
         {
-            "new_level": "no_such_room",
+            "target_level": "no_such_room",
             "persistency_keys": ["Bench"],
             "message_to_new_level": "A bench slides away.",
             "persistent_player_data": _payload_for(square["session"], ["Bench"]),
@@ -2171,7 +2202,7 @@ def test_npc_transition_moves_object_into_empty_and_occupied_rooms():
     square["session"].current_objects["TownElder"] = copy.deepcopy(tavern["session"].current_objects["TownElder"])
     square["session"].pending_shared_transitions = [
         {
-            "new_level": "oakhaven_market",
+            "target_level": "oakhaven_market",
             "persistency_keys": ["TownElder"],
             "message_to_new_level": "TownElder fled through WestExit.",
             "persistent_player_data": _payload_for(square["session"], ["TownElder"]),
@@ -2258,7 +2289,7 @@ async def test_npc_arrival_event_tick_runs_in_occupied_room(monkeypatch):
         square = pw.room_entry_for(host)
         leave = _pw_reply(
             "The elder hurries east.",
-            '[{"NewLevel": "oakhaven_tavern", "PersistencyKeys": ["TownElder"], '
+            '[{"TargetLevel": "oakhaven_tavern", "PersistencyKeys": ["TownElder"], '
             '"MessageToNewLevel": "TownElder fled through EastExit."}]',
         )
         square["orchestrator"].llm_client = _PwClient([leave])
@@ -2289,7 +2320,7 @@ async def test_pure_signal_wakes_empty_room_and_returns_npc(monkeypatch):
         square = pw.room_entry_for(host)
         leave = _pw_reply(
             "A shout rings east.",
-            '[{"NewLevel": "oakhaven_tavern", "PersistencyKeys": [], '
+            '[{"TargetLevel": "oakhaven_tavern", "PersistencyKeys": [], '
             '"MessageToNewLevel": "A shout carries from the square."}]',
         )
         square["orchestrator"].llm_client = _PwClient([leave])
@@ -2303,7 +2334,7 @@ async def test_pure_signal_wakes_empty_room_and_returns_npc(monkeypatch):
                 '"sprite_description": "older woman town elder"}}'
             )
             transitions = (
-                '[{"NewLevel": "10_oakhaven_square", "PersistencyKeys": ["TownElder"], '
+                '[{"TargetLevel": "10_oakhaven_square", "PersistencyKeys": ["TownElder"], '
                 '"MessageToNewLevel": "TownElder ran back through WestExit."}]'
             )
             return _event_reply("The shout startles someone in the tavern.", updates=updates, transitions=transitions)
@@ -2339,7 +2370,7 @@ async def test_wake_on_event_stops_after_two_hops(monkeypatch):
         square = pw.room_entry_for(host)
         leave = _pw_reply(
             "A signal races east.",
-            '[{"NewLevel": "oakhaven_tavern", "PersistencyKeys": [], '
+            '[{"TargetLevel": "oakhaven_tavern", "PersistencyKeys": [], '
             '"MessageToNewLevel": "A signal races to the tavern."}]',
         )
         square["orchestrator"].llm_client = _PwClient([leave])
@@ -2351,14 +2382,14 @@ async def test_wake_on_event_stops_after_two_hops(monkeypatch):
                 '"sprite_description": "older woman town elder"}}'
             )
             transitions = (
-                '[{"NewLevel": "oakhaven_market", "PersistencyKeys": ["TownElder"], '
+                '[{"TargetLevel": "oakhaven_market", "PersistencyKeys": ["TownElder"], '
                 '"MessageToNewLevel": "TownElder fled through a side lane."}]'
             )
             return _event_reply("The tavern empties toward the market.", updates=updates, transitions=transitions)
 
         def market_event(prompt):
             transitions = (
-                '[{"NewLevel": "oakhaven_gate", "PersistencyKeys": ["TownElder"], '
+                '[{"TargetLevel": "oakhaven_gate", "PersistencyKeys": ["TownElder"], '
                 '"MessageToNewLevel": "TownElder fled toward the gate."}]'
             )
             market = pw.live_room_entry(pw.room_session_id("oakhaven", "oakhaven_market"))

@@ -298,14 +298,14 @@ Ann leaves west; Bo is shoved east.
   "HasLost": false,
   "EndedPlayers": [],
   "Transitions": [
-    {"NewLevel": "oakhaven_market.json", "PersistencyKeys": ["Player_1", "Inventory"], "MessageToNewLevel": "Player_1 left through WestExit."},
-    {"NewLevel": "oakhaven_gate", "PersistencyKeys": ["Bo", "Bo_Inventory"], "MessageToNewLevel": "Bo was pushed through NorthExit."}
+    {"TargetLevel": "oakhaven_market.json", "PersistencyKeys": ["Player_1", "Inventory"], "MessageToNewLevel": "Player_1 left through WestExit."},
+    {"TargetLevel": "oakhaven_gate", "PersistencyKeys": ["Bo", "Bo_Inventory"], "MessageToNewLevel": "Bo was pushed through NorthExit."}
   ]
 }
 </response>
 """
     processed = parser.process_response_data({}, parser.parse_response_sections(response))
-    assert [t["new_level"] for t in processed["transitions"]] == ["oakhaven_market", "oakhaven_gate"]
+    assert [t["target_level"] for t in processed["transitions"]] == ["oakhaven_market", "oakhaven_gate"]
     assert processed["transitions"][1]["persistency_keys"] == ["Bo", "Bo_Inventory"]
     assert processed["ended_players"] == []
     assert processed["new_level"] == "oakhaven_market"

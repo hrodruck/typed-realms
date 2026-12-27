@@ -595,14 +595,8 @@ def join_room(
     body, inventory = unique_body_name(
         session, display_name, other_members, notes=room.get("open_notes") or []
     )
-    # First body in an empty room may keep a readable starter name.
-    if not occupants_now and "Player_1" not in (session.current_objects or {}):
-        body, inventory = "Player_1", "Inventory"
-        host["body"] = body
-        host["inventory"] = inventory
-    else:
-        host["body"] = body
-        host["inventory"] = inventory
+    host["body"] = body
+    host["inventory"] = inventory
 
     owned_bodies = {
         str((_PLAYERS.get(sid) or {}).get("body") or "")
@@ -789,7 +783,7 @@ def pending_shared_transitions(session: GameSession) -> List[Dict[str, Any]]:
 def destination_rooms_for_pending(session: GameSession) -> List[str]:
     dests: List[str] = []
     for item in pending_shared_transitions(session):
-        dest = GameSession.normalize_level_stem(str(item.get("new_level") or ""))
+        dest = GameSession.normalize_level_stem(str(item.get("target_level") or ""))
         if dest and dest not in dests:
             dests.append(dest)
     return dests
@@ -839,7 +833,7 @@ def _assign_player_transitions(
     assignments: List[Tuple[Dict[str, Any], str, Dict[str, Any]]] = []
     remaining: List[Tuple[int, Dict[str, Any]]] = []
     for idx, item in enumerate(pending):
-        dest = str(item.get("new_level") or "").strip()
+        dest = str(item.get("target_level") or "").strip()
         if not dest:
             continue
         keys = list(item.get("persistency_keys") or [])
@@ -863,7 +857,7 @@ def _assign_player_transitions(
         assignments.append((item, sid, other))
 
     for item in pending:
-        dest = str(item.get("new_level") or "").strip()
+        dest = str(item.get("target_level") or "").strip()
         if not dest:
             continue
         keys = list(item.get("persistency_keys") or [])
@@ -1028,9 +1022,9 @@ def route_world_transitions(
     for idx, item in enumerate(pending or []):
         if idx in skipped:
             continue
-        dest = valid_world_destination(repo, world_id, str(item.get("new_level") or ""))
+        dest = valid_world_destination(repo, world_id, str(item.get("target_level") or ""))
         if not dest:
-            raw = str(item.get("new_level") or "").strip()
+            raw = str(item.get("target_level") or "").strip()
             if raw:
                 print(f"[persistent] unknown destination {raw!r} in world {world_id}; world event skipped")
             continue
@@ -1134,7 +1128,7 @@ def after_tick(
     moved: List[Dict[str, Any]] = []
     live_occupants = list(original_occupants)
     for item, sid, other in assignments:
-        dest = str(item.get("new_level") or "").strip()
+        dest = str(item.get("target_level") or "").strip()
         member = (mp.ensure_members(other) or [{}])[0]
         old_body = str(member.get("body") or "")
         old_inventory = str(member.get("inventory") or "")

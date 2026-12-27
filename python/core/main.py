@@ -2518,7 +2518,7 @@ def _pending_from_event_transitions(session: GameSession, transitions: List[Dict
         persist_keys = list(item.get("persistency_keys") or [])
         data, behaviors = session.extract_persistent_payload(persist_keys)
         pending.append({
-            "new_level": item.get("new_level") or "",
+            "target_level": item.get("target_level") or "",
             "persistency_keys": persist_keys,
             "message_to_new_level": item.get("message_to_new_level") or "",
             "persistent_player_data": data,

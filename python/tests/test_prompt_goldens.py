@@ -173,11 +173,12 @@ def test_persistent_turn_prompt_asks_for_independent_transitions():
     }
     with patch("core.prompts.prompt_builder.generate_random_array", return_value=[1] * 10):
         prompt = build_turn_prompt_v2(level_data, "move west", persistent=True)
-    assert '"Transitions": [ {"NewLevel": "", "PersistencyKeys": [], "MessageToNewLevel": ""}, ... ]' in prompt
+    assert '"Transitions": [ {"TargetLevel": "", "PersistencyKeys": [], "MessageToNewLevel": ""}, ... ]' in prompt
+    assert "`TargetLevel` is the exact stem of the destination room." in prompt
     assert "`Transitions` is `[]` when nothing leaves this room and no cross-room signal is sent this tick." in prompt
     assert "Add one entry for each player who leaves, even when several leave for the same room." in prompt
     assert "Add one entry when a non-player object or NPC leaves through an exit." in prompt
-    assert "Add one entry with empty `PersistencyKeys` and a filled `MessageToNewLevel` to send a cross-room signal to another room." in prompt
+    assert "Add one entry with empty PersistencyKeys and a filled MessageToNewLevel when an event in this room would be noticed in an adjacent room through an exit" in prompt
     assert "Players with no entry stay in this room." in prompt
     assert '"EndedPlayers": [] or body keys whose run ended this tick' in prompt
     assert "When `NewLevel` is empty, `PersistencyKeys` is `[]`" not in prompt
@@ -224,3 +225,5 @@ def test_event_arrival_prompt_does_not_assume_a_player_arrived():
     assert "This came from '10_oakhaven_square'." in prompt
     assert "If nothing physical arrived, apply the carried message to this room." in signal
     assert "Carried over (PersistencyKeys): none." in signal
+    assert "Leave NewLevel empty." not in prompt
+    assert "If the reaction sends an object or NPC through an exit or carries a signal onward, report it in Transitions; otherwise leave Transitions as []." in prompt
