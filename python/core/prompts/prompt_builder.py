@@ -142,6 +142,7 @@ def build_arrival_prompt(level_data: dict, carried_message: str, persistency_key
     """
     prompt = build_turn_prompt_v2(
         level_data, ARRIVAL_COMMAND, chain=False, reasoning=None, reaction_window=True,
+        persistent=bool(level_data.get("persistent_shared_room")),
     )
     visit = "a return visit: the room is as they left it" if revisit else "their first visit"
     keys = ", ".join(str(k) for k in persistency_keys) or "none"
@@ -183,9 +184,52 @@ This turn is the player's arrival from another room ({visit}), not an action. {c
 """
 
 
+def _ending_status_block(persistent: bool) -> str:
+    """Ending Status JSON and rules. Persistent rooms report independent Transitions."""
+    if persistent:
+        return """### Ending Status
+Return a JSON object:
+{
+  "HasEnded": bool,
+  "HasWon": bool,
+  "HasLost": bool,
+  "EndedPlayers": [] or body keys whose run ended this tick,
+  "Transitions": [ {"NewLevel": "", "PersistencyKeys": [], "MessageToNewLevel": ""}, ... ]
+}
+- `HasEnded` is true only if every remaining player's run in this room ended; `HasWon`/`HasLost` can only be true when `HasEnded` is true.
+- `EndedPlayers` lists this room's actual body keys whose run ended this tick. Use `[]` when nobody's run ended.
+- `Transitions` is `[]` when no player leaves this room this tick.
+- Add one entry for each player who leaves, even when several leave for the same room.
+- In each entry, `NewLevel` is the exact stem of the room that player enters.
+- Each entry's `PersistencyKeys` holds only that player's body key, that player's Inventory key (even if empty), and what that player carries (allies, carried instances, ongoing effects, and the governing Rules key for any carried item or mechanic).
+- Always fill each entry's `MessageToNewLevel`: name which `PersistencyKeys` entry is that player (this room's actual body key) and describe how they left in this room's terms, including the exit used. Do not say where they stand in the next room.
+- In `Grid Delta`, move each leaving player's object to or next to the exit they crossed.
+- Players with no entry stay in this room.
+- `PersistencyKeys` may only use `Rules` keys and `Object Names` in Data."""
+    return """### Ending Status
+Return a JSON object:
+{
+  "HasEnded": bool,
+  "HasWon": bool,
+  "HasLost": bool,
+  "NewLevel": "" or exact level stem (no .json), e.g. "level_goblin_v2",
+  "PersistencyKeys": ["PlayerBody", "Inventory", ...] or [],
+  "MessageToNewLevel": string
+}
+- `HasEnded` is true only if the whole game ended (not a level transition); `HasWon`/`HasLost` can only be true when `HasEnded` is true.
+- When `NewLevel` is empty, `PersistencyKeys` is `[]` and `MessageToNewLevel` is `""`.
+- When `NewLevel` is non-empty:
+  - Always fill `MessageToNewLevel`. Name which `PersistencyKeys` entry is the player (this level's actual body key).
+  - Always include that body key and that player's Inventory key, even if `Inventory.state` is empty.
+  - Also include allied creatures, carried instances, ongoing effects, and the governing Rules key for any carried item or mechanic.
+  - `PersistencyKeys` may only use `Rules` keys and `Object Names` in Data.
+  - Describe how the player left in this room's terms, including the exit used. Do not say where they stand in the next room.
+  - Departure state: in `Grid Delta`, remove the player's object from its old cell and place it at or adjacent to the exit tile; include the player's actual object key (`z_index`, `state`, `sprite_description`) in `Optional Object Updates` so this room's saved state reflects the exit if the player returns."""
+
+
 def build_turn_prompt_v2(
     level_data: dict, player_input: str, chain: bool = False, reasoning: Optional[bool] = None,
-    reaction_window: Optional[bool] = None,
+    reaction_window: Optional[bool] = None, persistent: Optional[bool] = None,
 ) -> str:
     """
     V2 VERSION: For levels using Objects + Grid format.
@@ -214,6 +258,9 @@ def build_turn_prompt_v2(
         reasoning = reasoning_section_enabled(chain)
     if reaction_window is None:
         reaction_window = chain
+    if persistent is None:
+        persistent = bool(level_data.get("persistent_shared_room"))
+    ending_status = _ending_status_block(bool(persistent))
     # Mode-specific parts (reasoning, tick-chain rules, Next Actions, Reaction Window) go after
     # RandomData, so tick and arrival prompts share one prefix through the static rules and Data.
     mode_tail = (REASONING_SECTIONS if reasoning else NO_REASONING_RULE)
@@ -260,25 +307,7 @@ Example:
   "7,8": "Wall"
 }}
 
-### Ending Status
-Return a JSON object:
-{{
-  "HasEnded": bool,
-  "HasWon": bool,
-  "HasLost": bool,
-  "NewLevel": "" or exact level stem (no .json), e.g. "level_goblin_v2",
-  "PersistencyKeys": ["PlayerBody", "Inventory", ...] or [],
-  "MessageToNewLevel": string
-}}
-- `HasEnded` is true only if the whole game ended (not a level transition); `HasWon`/`HasLost` can only be true when `HasEnded` is true.
-- When `NewLevel` is empty, `PersistencyKeys` is `[]` and `MessageToNewLevel` is `""`.
-- When `NewLevel` is non-empty:
-  - Always fill `MessageToNewLevel`. Name which `PersistencyKeys` entry is the player (this level's actual body key).
-  - Always include that body key and that player's Inventory key, even if `Inventory.state` is empty.
-  - Also include allied creatures, carried instances, ongoing effects, and the governing Rules key for any carried item or mechanic.
-  - `PersistencyKeys` may only use `Rules` keys and `Object Names` in Data.
-  - Describe how the player left in this room's terms, including the exit used. Do not say where they stand in the next room.
-  - Departure state: in `Grid Delta`, remove the player's object from its old cell and place it at or adjacent to the exit tile; include the player's actual object key (`z_index`, `state`, `sprite_description`) in `Optional Object Updates` so this room's saved state reflects the exit if the player returns.
+{ending_status}
 </response>
 
 A player can take an open or unlocked exit from the exit tile itself or from any Chebyshev-adjacent tile (distance <= 1, including diagonals).

@@ -310,6 +310,15 @@ class ResponseParser:
             new_level = new_level.replace(".json", "").replace(".JSON", "").strip()
         persistency_keys = ending.get("PersistencyKeys", []) or []
         message_to_new_level = strip_markup(ending.get("MessageToNewLevel", "") or "")
+        transitions = self._normalize_transitions(ending, new_level, persistency_keys, message_to_new_level)
+        if not new_level and transitions:
+            new_level = str(transitions[0].get("new_level") or "")
+            persistency_keys = list(transitions[0].get("persistency_keys") or [])
+            message_to_new_level = str(transitions[0].get("message_to_new_level") or "")
+        ended_players = ending.get("EndedPlayers", ending.get("ended_players", [])) or []
+        if not isinstance(ended_players, list):
+            ended_players = []
+        ended_players = [str(k) for k in ended_players if isinstance(k, str) and k]
 
         return {
             "current_grid": grid,
@@ -322,6 +331,8 @@ class ResponseParser:
             "new_level": new_level,
             "persistency_keys": persistency_keys,
             "message_to_new_level": message_to_new_level,
+            "transitions": transitions,
+            "ended_players": ended_players,
             "raw_reasoning": sections.get("raw_reasoning", ""),
             "removed_objects": removed,
         }
@@ -356,6 +367,46 @@ class ResponseParser:
             cleaned = cleaned[tagged.start(1) :]
 
         return cleaned.strip()
+
+    def _normalize_level_stem(self, value: Any) -> str:
+        text = str(value or "").replace(".json", "").replace(".JSON", "").strip()
+        return text
+
+    def _normalize_transitions(
+        self,
+        ending: dict,
+        new_level: str,
+        persistency_keys: list,
+        message_to_new_level: str,
+    ) -> list:
+        """Transitions list from Ending Status. A lone NewLevel becomes one entry."""
+        raw = ending.get("Transitions", ending.get("transitions", None))
+        entries: list = []
+        if isinstance(raw, list):
+            for item in raw:
+                if not isinstance(item, dict):
+                    continue
+                dest = self._normalize_level_stem(item.get("NewLevel", item.get("new_level", "")))
+                if not dest:
+                    continue
+                keys = item.get("PersistencyKeys", item.get("persistency_keys", [])) or []
+                if not isinstance(keys, list):
+                    keys = []
+                msg = strip_markup(item.get("MessageToNewLevel", item.get("message_to_new_level", "")) or "")
+                entries.append({
+                    "new_level": dest,
+                    "persistency_keys": [k for k in keys if isinstance(k, str) and k],
+                    "message_to_new_level": msg,
+                })
+            return entries
+        if new_level:
+            keys = persistency_keys if isinstance(persistency_keys, list) else []
+            return [{
+                "new_level": new_level,
+                "persistency_keys": [k for k in keys if isinstance(k, str) and k],
+                "message_to_new_level": message_to_new_level,
+            }]
+        return []
 
     def _safe_parse_json_object(self, raw: str) -> dict:
         if not raw or not raw.strip():

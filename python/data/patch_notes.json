@@ -3,8 +3,12 @@
 	"entries": [
 		{
 			"version": "0.5.6",
-			"date": "2026-12-26",
+			"date": "2026-12-27",
 			"items": [
+				"In shared persistent worlds, each player can leave a room on their own: one person can take a different exit, or be pushed through one, while everyone else stays.",
+				"Joining or returning to a live persistent room lets the arrival model place your body, instead of the engine picking a tile.",
+				"A persistent character's run ends when the story reports that player as ended, not from a hidden health parse.",
+				"If you disconnect while others are still in a persistent room, the next turn is told you left so the scene can handle your body.",
 				"Shared persistent room changes leave spawn placement, doorway collisions, and occupant positions to the arrival model instead of placing the arriver in engine code.",
 				"Shared persistent worlds run an arrival turn when you change rooms, keep other players in place, and show that arrival in the Debug tab.",
 				"New persistent characters start with the realm's starter inventory, including gold, while returning players keep an empty pack if they spent it.",

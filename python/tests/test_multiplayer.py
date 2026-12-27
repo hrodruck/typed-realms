@@ -532,6 +532,15 @@ def test_turn_order_rule_and_stable_command_order():
                                   {"name": "Bo", "body": "Bo", "inventory": "Bo_Inventory"}])
     assert "use the first RandomData number to choose who acts first" in rules
     assert "Resolve each player's action fully before the next one." in rules
+    assert "both player bodies go to the next room together" in rules
+    persistent = mp.multiplayer_rules(
+        [{"name": "Ana", "body": "Player_1", "inventory": "Inventory"},
+         {"name": "Bo", "body": "Bo", "inventory": "Bo_Inventory"}],
+        persistent=True,
+    )
+    assert "both player bodies go to the next room together" not in persistent
+    assert "Report each leaving player as their own entry in `Transitions`" in persistent
+    assert "Players may leave for different rooms, or the same room, in the same tick." in persistent
     members = [{"member_id": "a", "name": "Ana", "body": "PlayerBody"}, {"member_id": "b", "name": "Bo", "body": "Bo"}]
     text = mp.merged_command(members, {"b": "jump", "a": "run"})
     assert text.splitlines() == ["Ana (PlayerBody): run", "Bo (Bo): jump"]

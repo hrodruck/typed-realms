@@ -311,17 +311,29 @@ def replaced_note(players: List[Dict[str, str]]) -> str:
     )
 
 
-def multiplayer_rules(players: List[Dict[str, str]]) -> str:
+def multiplayer_rules(players: List[Dict[str, str]], persistent: bool = False) -> str:
     """The engine's multiplayer prompt section, used only when more than one player is in the session."""
     who = "; ".join(f"{p['name']} controls {p['body']} (inventory {p['inventory']})" for p in players)
+    if persistent:
+        leave = (
+            "A player leaves when they cross an exit (voluntarily or pushed/moved across it). "
+            "Report each leaving player as their own entry in `Transitions`, carrying only that "
+            "player's body, inventory, and what they carry; every other player stays in this room. "
+            "Players may leave for different rooms, or the same room, in the same tick. "
+        )
+    else:
+        leave = (
+            "When one player takes an exit to another level, both player bodies go to the next room "
+            "together: put every player body and every player's inventory in PersistencyKeys and name "
+            "them in MessageToNewLevel. "
+        )
     return (
         f"Multiplayer: {len(players)} players share this world. {who}. Each line of the Command "
         "starts with the acting player's name and body; a player controls only their own body, and a "
         "line that says wait means that body holds still. Player View describes what happens to every "
-        "player in the third person, naming each player by name (for example \u201cAna opens the chest; Bo waits by the door\u201d), never as \u201cyou\u201d. Show players by their names only, never by body or object names such as PlayerBody: the health line lists each player by name (for example \u201cHealth: Ana 20/20, Bo 10/10\u201d), and each inventory line uses the player's name (for example \u201cAna's inventory now has: pebble\u201d), never \u201cyour\u201d. When one player "
-        "takes an exit to another level, both player bodies go to the next room together: put every "
-        "player body and every player's inventory in PersistencyKeys and name them in MessageToNewLevel. "
-        "When several players act in the same tick, use the first RandomData number to choose who acts "
+        "player in the third person, naming each player by name (for example \u201cAna opens the chest; Bo waits by the door\u201d), never as \u201cyou\u201d. Show players by their names only, never by body or object names such as PlayerBody: the health line lists each player by name (for example \u201cHealth: Ana 20/20, Bo 10/10\u201d), and each inventory line uses the player's name (for example \u201cAna's inventory now has: pebble\u201d), never \u201cyour\u201d. "
+        + leave
+        + "When several players act in the same tick, use the first RandomData number to choose who acts "
         "first: divide it by the number of players and take the remainder, where 0 is the first player "
         "listed under Command, 1 the second, and so on. The other players follow in listed order. "
         "Resolve each player's action fully before the next one. Under Next Actions, write each "

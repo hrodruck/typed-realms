@@ -197,85 +197,13 @@ def body_tile(grid: List[List[Any]], body: str) -> Optional[Tuple[int, int]]:
     return None
 
 
-def _floor_like(names: List[str]) -> bool:
-    return any(
-        "floor" in n.lower() or "cobble" in n.lower() or "grass" in n.lower() or "road" in n.lower()
-        for n in names
-    )
-
-
-def find_open_tile(
-    session: GameSession,
-    *,
-    ignore_body: str = "",
-    near: Optional[Tuple[int, int]] = None,
-) -> Optional[Tuple[int, int]]:
-    """A walkable tile with no other player body or solid object. Prefer cells near spawn."""
-    objects = session.current_objects or {}
-    occupied_bodies = set(player_body_keys(objects, on_grid_only=True))
-    if ignore_body:
-        occupied_bodies.discard(ignore_body)
-    grid = session.current_grid or []
-    spawn = near if near is not None else getattr(session, "persistent_spawn_tile", None)
-    candidates: List[Tuple[int, int, int, int]] = []
-    fallback: Optional[Tuple[int, int]] = None
-    for y, row in enumerate(grid):
-        if not isinstance(row, list):
-            continue
-        for x, cell in enumerate(row):
-            names = cell_names(cell)
-            if not names:
-                continue
-            if any(n in occupied_bodies for n in names):
-                continue
-            blocked = False
-            for n in names:
-                obj = objects.get(n) if isinstance(objects.get(n), dict) else {}
-                state = str((obj or {}).get("state") or "").lower()
-                if "rigidbody" in state.replace(" ", "") and n not in occupied_bodies:
-                    blocked = True
-                    break
-                if n.lower() in ("wall", "townwall", "palisade"):
-                    blocked = True
-                    break
-            if blocked:
-                continue
-            floor = 0 if _floor_like(names) else 1
-            if spawn is not None:
-                dist = abs(y - int(spawn[0])) + abs(x - int(spawn[1]))
-            else:
-                dist = y * 1000 + x
-            candidates.append((floor, dist, y, x))
-            if fallback is None:
-                fallback = (y, x)
-    if candidates:
-        candidates.sort()
-        return (candidates[0][2], candidates[0][3])
-    return fallback
-
-
-def place_body(session: GameSession, body: str, tile: Optional[Tuple[int, int]] = None) -> None:
+def place_body_on_authored_tile(session: GameSession, body: str, tile: Tuple[int, int]) -> None:
+    """Put `body` on the authored template tile. No passability or collision search."""
     session.current_grid = remove_body_from_grid(session.current_grid, body)
-    spot = tile or find_open_tile(session, ignore_body=body)
-    if spot is None:
-        return
-    y, x = spot
+    y, x = int(tile[0]), int(tile[1])
     if y < 0 or y >= len(session.current_grid) or x < 0 or x >= len(session.current_grid[y]):
         return
-    # Never stack onto another live player body; pick a different open cell instead.
-    others = set(player_body_keys(session.current_objects or {}, on_grid_only=True))
-    others.discard(body)
     names = cell_names(session.current_grid[y][x])
-    if any(n in others for n in names):
-        spot = find_open_tile(session, ignore_body=body)
-        if spot is None:
-            return
-        y, x = spot
-        if y < 0 or y >= len(session.current_grid) or x < 0 or x >= len(session.current_grid[y]):
-            return
-        names = cell_names(session.current_grid[y][x])
-        if any(n in others for n in names):
-            return
     if body not in names:
         names.append(body)
     session.current_grid[y][x] = ";".join(names)
@@ -390,9 +318,8 @@ def spawn_player_in_room(
 ) -> None:
     """Put this player's body and inventory into the live room.
 
-    First-ever world joins (and later resumes) place the body on an open tile.
-    Persistent room transitions merge the body and inventory into objects/states
-    and leave grid placement to the arrival model.
+    Grid placement is left to the arrival model, except a first occupant of a
+    brand-new empty room may keep the authored template Player_1 tile.
     """
     template = template or session.current_level_template() or {}
     tmpl_objects = template.get("Objects") or {}
@@ -400,9 +327,9 @@ def spawn_player_in_room(
     start_body = tmpl_objects.get(start_body_key) if isinstance(tmpl_objects.get(start_body_key), dict) else {}
     start_inv = tmpl_objects.get("Inventory") if isinstance(tmpl_objects.get("Inventory"), dict) else {}
 
-    state = body_state or str((start_body or {}).get("state") or "Healthy traveler (health 20/20); RigidBody")
+    state = body_state or str((start_body or {}).get("state") or "")
     state = mp.with_controller(mp.without_controller(state), display_name)
-    look = sprite_description or str((start_body or {}).get("sprite_description") or "traveler")
+    look = sprite_description or str((start_body or {}).get("sprite_description") or "")
     session.current_objects[body] = {
         "z_index": int((start_body or {}).get("z_index") or 500),
         "in_grid": True,
@@ -429,10 +356,11 @@ def spawn_player_in_room(
 
     # Fresh rooms already drop the template starter in ensure_room. Never delete another
     # live player's body here: Browser 1 stays Player_1 when Browser 2 joins.
+    session.current_grid = remove_body_from_grid(session.current_grid, body)
     if place:
-        place_body(session, body)
-    else:
-        session.current_grid = remove_body_from_grid(session.current_grid, body)
+        spawn = getattr(session, "persistent_spawn_tile", None)
+        if isinstance(spawn, tuple) and len(spawn) == 2:
+            place_body_on_authored_tile(session, body, spawn)
 
 
 def unique_body_name(

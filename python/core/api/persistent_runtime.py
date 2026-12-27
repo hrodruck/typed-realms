@@ -17,6 +17,7 @@ from core.api.persistent_world import (
     body_tile,
     entrypoint_inventory_state,
     extract_player_from_room,
+    inventory_key_for_body,
     new_player_token,
     new_resume_code,
     player_record,
@@ -329,6 +330,7 @@ def ensure_room(
         # Snapshots keep bodies from the previous process; live occupants re-spawn on join.
         strip_unoccupied_player_bodies(session, occupant_bodies(room_sid))
         tmpl = trusted
+        entry["fresh_empty"] = False
     else:
         if not _load_trusted_room(session, repo, room_id):
             session.load_level(room_id, trigger="persistent")
@@ -342,6 +344,7 @@ def ensure_room(
         starter = level_body_key(tmpl.get("Objects") or {})
         if starter:
             remove_player_from_room(session, starter, "Inventory")
+        entry["fresh_empty"] = True
     starter_key = ""
     try:
         from core.domain.players import level_body_key as _level_body_key
@@ -494,18 +497,64 @@ def join_room(
         host["body"] = body
         host["inventory"] = inventory
 
-    spawn_player_in_room(
-        session,
-        display_name=display_name,
-        body=host["body"],
-        inventory=host["inventory"],
-        body_state=identity.get("body_state") or "",
-        sprite_description=identity.get("sprite_description") or "",
-        inventory_state=identity.get("inventory"),
-        template=trusted_builtin_level(repo, room_id),
-        starter_inventory=entrypoint_inventory_state(repo, world_id),
-        place=place_on_grid,
+    owned_bodies = {
+        str((_PLAYERS.get(sid) or {}).get("body") or "")
+        for sid in occupants_now
+    }
+    owned_bodies.discard("")
+    leftover = mp.find_body(session.current_objects or {}, display_name)
+    if leftover and leftover in owned_bodies:
+        leftover = ""
+    if leftover:
+        host["body"] = leftover
+        inv = inventory_key_for_body(leftover)
+        if inv not in (session.current_objects or {}) and f"{leftover}_Inventory" in (session.current_objects or {}):
+            inv = f"{leftover}_Inventory"
+        host["inventory"] = inv
+        leave_text = mp.leave_note(display_name)
+        room["open_notes"] = [
+            n for n in (room.get("open_notes") or [])
+            if not (n.get("kind") == "leave" and (n.get("name") == display_name or leftover in (n.get("keys") or [])))
+        ]
+        session.prompt_notes = [n for n in (session.prompt_notes or []) if n != leave_text]
+
+    first_fresh = (
+        not occupants_now
+        and bool(room.get("fresh_empty"))
+        and place_on_grid
+        and not leftover
     )
+    if not leftover:
+        spawn_player_in_room(
+            session,
+            display_name=display_name,
+            body=host["body"],
+            inventory=host["inventory"],
+            body_state=identity.get("body_state") or "",
+            sprite_description=identity.get("sprite_description") or "",
+            inventory_state=identity.get("inventory"),
+            template=trusted_builtin_level(repo, room_id),
+            starter_inventory=entrypoint_inventory_state(repo, world_id),
+            place=first_fresh,
+        )
+    if first_fresh:
+        room["fresh_empty"] = False
+    player_entry["pending_join_arrival"] = (not first_fresh and place_on_grid and not leftover)
+    if player_entry["pending_join_arrival"]:
+        returning = bool(identity.get("current_room") or identity.get("body_state"))
+        player_entry["pending_arrival"] = {
+            "previous_level_id": "",
+            "persistency_keys": [host["body"], host["inventory"]],
+            "message_to_new_level": (
+                f"{host['body']} returns where they left off."
+                if returning
+                else f"{host['body']} enters the town."
+            ),
+            "dest": room_id,
+            "join": True,
+        }
+    else:
+        player_entry.pop("pending_arrival", None)
     if identity.get("hotkeys"):
         host["hotkeys"] = list(identity["hotkeys"])
 
@@ -517,6 +566,8 @@ def join_room(
         "room_session_id": room_sid,
         "language": normalize_language(identity.get("language")),
         "display_name": display_name,
+        "body": host.get("body") or "",
+        "inventory": host.get("inventory") or "",
     }
     bind_player_session(player_entry, room, meta)
     _PLAYERS[player_session_id] = meta
@@ -534,6 +585,7 @@ def leave_room(
     *,
     store: Optional[WorldStore] = None,
     hibernate: bool = True,
+    remove_body: bool = True,
 ) -> None:
     meta = player_entry.get("persistent") or _PLAYERS.get(player_session_id)
     if not meta:
@@ -541,9 +593,30 @@ def leave_room(
     save_player_from_room(player_session_id, player_entry, store=store)
     session: GameSession = player_entry["session"]
     member = mp.ensure_members(player_entry)[0]
-    remove_player_from_room(session, member.get("body") or "", member.get("inventory") or "")
     room_sid = meta.get("room_session_id") or ""
     occ = _OCCUPANTS.get(room_sid) or []
+    remaining = [sid for sid in occ if sid != player_session_id]
+    # Disconnect/quit while others remain: the model removes the body on the next tick.
+    keep_for_model = (not remove_body) and bool(remaining)
+    if keep_for_model:
+        room = _ROOM_ENTRIES.get(room_sid) or {}
+        name = str(member.get("name") or meta.get("display_name") or "Player")
+        keys = [k for k in (member.get("body"), member.get("inventory")) if k]
+        text = mp.leave_note(name)
+        notes = room.setdefault("open_notes", [])
+        notes.append({
+            "kind": "leave",
+            "text": text,
+            "tries": 0,
+            "name": name,
+            "keys": keys,
+            "member_id": member.get("member_id"),
+        })
+        prompt_notes = getattr(session, "prompt_notes", None)
+        if isinstance(prompt_notes, list) and text not in prompt_notes:
+            prompt_notes.append(text)
+    else:
+        remove_player_from_room(session, member.get("body") or "", member.get("inventory") or "")
     if player_session_id in occ:
         occ.remove(player_session_id)
     world_id, room_id = meta["world_id"], meta["room_id"]
@@ -575,11 +648,12 @@ def move_player(
     dest = GameSession.normalize_level_stem(dest_room)
     dest_cfg = trusted_persistent_world_config(repo, dest)
     if not dest_cfg or dest_cfg.get("world") != world_id:
-        dest = resolve_resume_room("", world_id, lambda n: trusted_builtin_level(repo, n), fallback=ENTRY_FALLBACK_ROOM)
+        print(f"[persistent] unknown destination {dest!r} in world {world_id}; player stays in {meta.get('room_id')}")
+        return ""
 
     save_player_from_room(player_session_id, player_entry, store=store)
     identity = _store(store).get_player(meta["player_token"]) or {}
-    leave_room(player_session_id, player_entry, store=store, hibernate=True)
+    leave_room(player_session_id, player_entry, store=store, hibernate=True, remove_body=True)
     # leave_room clears persistent meta; restore identity for the destination join.
     player_entry["members"] = player_entry.get("members") or mp.ensure_members(player_entry)
     join_room(
@@ -596,6 +670,57 @@ def move_player(
     return dest
 
 
+def pending_shared_transitions(session: GameSession) -> List[Dict[str, Any]]:
+    items = getattr(session, "pending_shared_transitions", None)
+    if isinstance(items, list):
+        return [dict(item) for item in items if isinstance(item, dict)]
+    return []
+
+
+def destination_rooms_for_pending(session: GameSession) -> List[str]:
+    dests: List[str] = []
+    for item in pending_shared_transitions(session):
+        dest = GameSession.normalize_level_stem(str(item.get("new_level") or ""))
+        if dest and dest not in dests:
+            dests.append(dest)
+    return dests
+
+
+def _match_leaving_player(
+    occupants: List[Tuple[str, Dict[str, Any]]],
+    keys: List[Any],
+    claimed: set,
+) -> Optional[Tuple[str, Dict[str, Any]]]:
+    """The live occupant whose body key appears in this transition's PersistencyKeys."""
+    keyset = {k for k in keys if isinstance(k, str) and k}
+    for sid, other in occupants:
+        if sid in claimed:
+            continue
+        member = (mp.ensure_members(other) or [{}])[0]
+        body = str(member.get("body") or "")
+        if body and body in keyset:
+            return sid, other
+    return None
+
+
+def _filter_unmoved_occupants(
+    keys: List[str],
+    data: Dict[str, Any],
+    occupants: List[Tuple[str, Dict[str, Any]]],
+    leaving_sid: str,
+) -> Tuple[List[str], Dict[str, Any]]:
+    """Drop other live occupants' bodies and inventories from a carried payload."""
+    blocked = set()
+    for sid, other in occupants:
+        if sid == leaving_sid:
+            continue
+        member = (mp.ensure_members(other) or [{}])[0]
+        blocked.update(k for k in (member.get("body"), member.get("inventory")) if k)
+    kept_keys = [k for k in keys if k not in blocked]
+    kept_data = {k: v for k, v in (data or {}).items() if k not in blocked}
+    return kept_keys, kept_data
+
+
 def after_tick(
     player_session_id: str,
     player_entry: Dict[str, Any],
@@ -605,11 +730,15 @@ def after_tick(
     repo: Any,
     make_entry: Callable[[str], Dict[str, Any]],
     store: Optional[WorldStore] = None,
-) -> Optional[str]:
-    """Checkpoint the room and move this player if the tick set NewLevel. Returns dest or None."""
+    session_lookup: Optional[Callable[[str], Optional[Dict[str, Any]]]] = None,
+) -> List[Dict[str, Any]]:
+    """Checkpoint the room and move each leaving player named in Transitions.
+
+    Returns one record per successful move: session_id, dest, previous.
+    """
     meta = player_entry.get("persistent") or _PLAYERS.get(player_session_id)
     if not meta:
-        return None
+        return []
     room_sid = meta["room_session_id"]
     room = _ROOM_ENTRIES.get(room_sid)
     if room is not None:
@@ -618,52 +747,79 @@ def after_tick(
             room["last_narrative"] = player_view
         room["last_actor_sid"] = player_session_id
     session: GameSession = player_entry["session"]
-    pending = dict(getattr(session, "pending_shared_transition", None) or {})
-    session.pending_shared_transition = {}
-    member = (mp.ensure_members(player_entry) or [{}])[0]
-    old_body = str(member.get("body") or "")
-    old_inventory = str(member.get("inventory") or "")
-    save_player_from_room(player_session_id, player_entry, store=store)
+    pending = pending_shared_transitions(session)
+    session.pending_shared_transitions = []
+    lookup = session_lookup or (lambda sid: player_entry if sid == player_session_id else None)
+    occupants = occupant_entries(room_sid, lookup)
+    if not occupants:
+        occupants = [(player_session_id, player_entry)]
+    for sid, other in occupants:
+        save_player_from_room(sid, other, store=store)
     checkpoint_room(meta["world_id"], meta["room_id"], empty=False, store=store)
     bump_world_version()
-    dest = str(pending.get("new_level") or "").strip()
-    if dest:
-        previous = str(meta.get("room_id") or session.current_level_name or "")
-        moved = move_player(
-            player_session_id=player_session_id,
-            player_entry=player_entry,
+    previous = str(meta.get("room_id") or session.current_level_name or "")
+    claimed: set = set()
+    moved: List[Dict[str, Any]] = []
+    live_occupants = list(occupants)
+    for item in pending:
+        dest = str(item.get("new_level") or "").strip()
+        if not dest:
+            continue
+        keys = list(item.get("persistency_keys") or [])
+        matched = _match_leaving_player(live_occupants, keys, claimed)
+        if matched is None:
+            print(f"[persistent] transition to {dest!r} matched no leaving player; skipped")
+            continue
+        sid, other = matched
+        claimed.add(sid)
+        member = (mp.ensure_members(other) or [{}])[0]
+        old_body = str(member.get("body") or "")
+        old_inventory = str(member.get("inventory") or "")
+        keys, carried = _filter_unmoved_occupants(
+            [k for k in keys if isinstance(k, str) and k],
+            dict(item.get("persistent_player_data") or {}),
+            live_occupants,
+            sid,
+        )
+        moved_to = move_player(
+            player_session_id=sid,
+            player_entry=other,
             dest_room=dest,
             repo=repo,
             make_entry=make_entry,
             store=store,
         )
-        new_member = (mp.ensure_members(player_entry) or [{}])[0]
+        if not moved_to:
+            claimed.discard(sid)
+            continue
+        new_member = (mp.ensure_members(other) or [{}])[0]
         new_body = str(new_member.get("body") or "")
         new_inventory = str(new_member.get("inventory") or "")
-        keys = _remap_persistency_keys(
-            list(pending.get("persistency_keys") or []),
+        remapped = _remap_persistency_keys(
+            keys,
             old_body=old_body,
             old_inventory=old_inventory,
             new_body=new_body,
             new_inventory=new_inventory,
         )
         _merge_carried_into_destination(
-            player_entry["session"],
-            pending.get("persistent_player_data") or {},
-            pending.get("persistent_player_behaviors") or {},
+            other["session"],
+            carried,
+            item.get("persistent_player_behaviors") or {},
             old_body=old_body,
             old_inventory=old_inventory,
             new_body=new_body,
             new_inventory=new_inventory,
         )
-        player_entry["pending_arrival"] = {
+        other["pending_arrival"] = {
             "previous_level_id": previous,
-            "persistency_keys": keys,
-            "message_to_new_level": str(pending.get("message_to_new_level") or ""),
-            "dest": moved,
+            "persistency_keys": remapped,
+            "message_to_new_level": str(item.get("message_to_new_level") or ""),
+            "dest": moved_to,
         }
-        return moved
-    return None
+        moved.append({"session_id": sid, "dest": moved_to, "previous": previous})
+        live_occupants = [(s, e) for s, e in live_occupants if s != sid]
+    return moved
 
 
 def _remap_persistency_keys(

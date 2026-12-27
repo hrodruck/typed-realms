@@ -383,7 +383,7 @@ async def test_transition_keeps_the_departing_window_when_arrival_leaves_it_empt
 
 def _shared_arrival_session(orch):
     """A live shared room with Guest already on the grid and Host waiting off-grid."""
-    from core.api.persistent_world import body_tile, place_body, remove_body_from_grid
+    from core.api.persistent_world import body_tile, cell_names, remove_body_from_grid
 
     session = orch.session
     session.load_level("oakhaven_market", trigger="persistent")
@@ -409,7 +409,11 @@ def _shared_arrival_session(orch):
     session.current_states["Guest"] = objects["Guest"]["state"]
     objects["Guest_Inventory"] = {"z_index": 0, "in_grid": False, "state": "[]", "sprite_description": ""}
     session.current_states["Guest_Inventory"] = "[]"
-    place_body(session, "Guest")
+    session.current_grid = remove_body_from_grid(session.current_grid, "Guest")
+    names = cell_names(session.current_grid[1][1])
+    if "Guest" not in names:
+        names.append("Guest")
+    session.current_grid[1][1] = ";".join(names)
     objects["Host"] = {
         "z_index": 500, "in_grid": True,
         "state": "Healthy traveler (health 20/20); RigidBody; ControlledBy: Host",
@@ -436,11 +440,11 @@ def _shared_reply(view: str, delta: str) -> str:
 @pytest.mark.asyncio
 async def test_shared_arrive_applies_model_delta_without_restoring_occupants(orch, monkeypatch):
     import core.engine.orchestrator as orch_module
-    from core.api.persistent_world import body_tile, find_open_tile
+    from core.api.persistent_world import body_tile
 
     guest_tile = _shared_arrival_session(orch)
-    dest = find_open_tile(orch.session, ignore_body="Guest")
-    assert dest is not None and dest != guest_tile
+    dest = (2, 2) if guest_tile != (2, 2) else (3, 3)
+    assert dest != guest_tile
     gy, gx = guest_tile
     dy, dx = dest
     guest_cell = orch.session.current_grid[gy][gx]
@@ -470,11 +474,11 @@ async def test_shared_arrive_applies_model_delta_without_restoring_occupants(orc
 @pytest.mark.asyncio
 async def test_shared_arrive_retries_when_carried_in_grid_left_off_grid(orch, monkeypatch):
     import core.engine.orchestrator as orch_module
-    from core.api.persistent_world import body_on_grid, body_tile, find_open_tile
+    from core.api.persistent_world import body_on_grid, body_tile
 
     guest_tile = _shared_arrival_session(orch)
-    host_tile = find_open_tile(orch.session, ignore_body="Guest")
-    assert host_tile is not None
+    host_tile = (2, 2) if guest_tile != (2, 2) else (3, 3)
+    assert host_tile != guest_tile
     hy, hx = host_tile
     host_cell = orch.session.current_grid[hy][hx]
     host_names = [p for p in str(host_cell).split(";") if p.strip()] + ["Host"]
