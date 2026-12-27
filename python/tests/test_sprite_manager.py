@@ -791,14 +791,14 @@ async def test_fill_cell_uses_seamless_prompt_and_distinct_cache_key(tmp_path, m
     prompt = seen["prompt"]
     lowered = prompt.lower()
     assert "isolated sprite" not in lowered
-    assert "centered" not in lowered
+    assert "with no centered object or patch" in lowered
     assert "three-quarter" not in lowered
     assert "#ff00ff" not in lowered
     assert "magenta" not in lowered
-    assert "top-down 2d game terrain tile" in lowered
+    assert "seamless top-down 2d game background texture tile" in lowered
     assert "from edge to edge" in lowered
-    assert "material and color faithfully" in lowered
-    assert "uniform" not in lowered
+    assert "show only the single described material in its true color" in lowered
+    assert "uniform, even, shadowless lighting across the entire frame" in lowered
     assert "full-bleed" not in lowered
     assert "tile seamlessly" not in lowered
     assert prompt.endswith('Core concept is: "short green town grass"')

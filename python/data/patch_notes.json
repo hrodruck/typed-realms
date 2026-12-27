@@ -5,6 +5,7 @@
 			"version": "0.5.6",
 			"date": "2026-12-27",
 			"items": [
+				"Calmed full-cell terrain tile sprites for cleaner foreground readability.",
 				"In shared persistent worlds, each player can leave a room on their own: one person can take a different exit, or be pushed through one, while everyone else stays.",
 				"Joining or returning to a live persistent room lets the arrival model place your body, instead of the engine picking a tile.",
 				"A persistent character's run ends when the story reports that player as ended, not from a hidden health parse.",

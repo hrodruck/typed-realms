@@ -795,14 +795,13 @@ class SpriteManager:
         style_clause = f" Scene style: {style}." if style else ""
         if fill_cell:
             prompt = (
-                "Generate a top-down 2D game terrain tile of the concept filling the entire square frame from edge to edge, "
-                "with no border, no padding, no visible sides, and no perspective. "
-                "Depict the concept's described material and color faithfully with clear, recognizable surface texture, kept simple and cohesive with matching edges so adjacent tiles blend smoothly without busy clutter. "
-                "Crisp fantasy illustration style, sharp lines. "
-                "Straightforward depiction of the concept. "
+                "Seamless top-down 2D game background texture tile filling 100% of the square frame uniformly from edge to edge, "
+                "with no centered object or patch, no border, no margin, no visible sides, and no perspective. "
+                "Show only the single described material in its true color with broad, understated, low-contrast surface texture "
+                "and uniform, even, shadowless lighting across the entire frame so adjacent tiles blend invisibly and foreground characters and items stand out clearly on top. "
+                "Avoid tiny high-contrast repeating clutter, harsh dark lines, or unrequested elements. "
+                "Soft painterly fantasy game art, clean and calm when tiled and downscaled to 64x64. "
                 "Mild, family-friendly depiction. "
-                "Explicitly designed to look clean and readable when downscaled to 64×64. "
-                "There should be NO TEXT in the generated image. "
                 f'Core concept is: "{clean}"'
                 f"{style_clause}"
             )
