@@ -123,6 +123,8 @@ Before answering, decide: resolve this tick yourself, or escalate it to a better
 # the player. Same format as a normal turn, plus the carried context from the previous room.
 ARRIVAL_COMMAND = "(none: the player just arrived in this room; see ARRIVAL below)"
 
+EVENT_ARRIVAL_COMMAND = "(none: something arrived in this room from elsewhere; see ARRIVAL below)"
+
 ARRIVAL_RETRY_NOTE = (
     "\nYour previous answer could not be used: {problem}. Answer again in the exact format above, "
     "with every carried object that is in_grid placed on the Grid.\n"
@@ -132,28 +134,43 @@ ARRIVAL_RETRY_NOTE = (
 def build_arrival_prompt(level_data: dict, carried_message: str, persistency_keys: list,
                          initial_message: str, revisit: bool,
                          previous_level_id: Optional[str] = None,
-                         shared_room: bool = False) -> str:
+                         shared_room: bool = False,
+                         event: bool = False) -> str:
     """Turn prompt for the destination room (saved state or template, carried data merged in)
     with the previous room's MessageToNewLevel and the room's opening text appended.
 
     previous_level_id is the level the player just left. When it is unknown, the ARRIVAL
     section does not say where they came from.
     shared_room asks for a Grid Delta so other occupants already in the room stay put.
+    event=True is a non-player arrival or a pure cross-room signal.
     """
+    command = EVENT_ARRIVAL_COMMAND if event else ARRIVAL_COMMAND
     prompt = build_turn_prompt_v2(
-        level_data, ARRIVAL_COMMAND, chain=False, reasoning=None, reaction_window=True,
+        level_data, command, chain=False, reasoning=None, reaction_window=True,
         persistent=bool(level_data.get("persistent_shared_room")),
     )
     visit = "a return visit: the room is as they left it" if revisit else "their first visit"
     keys = ", ".join(str(k) for k in persistency_keys) or "none"
     origin = (previous_level_id or "").strip()
     came_from = ""
-    if origin:
+    if origin and event:
+        came_from = (
+            f"This came from '{origin}'. "
+            f"Place anything that arrived at the exit that leads back to '{origin}'. "
+        )
+    elif origin:
         came_from = (
             f"The player came from '{origin}'. "
             f"Place the player at the exit that leads back to '{origin}'. "
         )
-    if shared_room:
+    if shared_room and event:
+        grid_rule = (
+            "On this turn return ### Grid Delta for only the cells that change. Anything that arrived is "
+            "not yet on the Grid: place what belongs on the Grid. If the doorway or arrival tile is occupied, "
+            "place the arriver on a nearby open tile. Do not move, remove, rewrite, or relocate any player "
+            "already in this room; leave those players on their current tiles. Do not return a Full Grid."
+        )
+    elif shared_room:
         grid_rule = (
             "On this turn return ### Grid Delta for only the cells that change. The arriving player is "
             "not yet on the Grid: place them, and anything they brought that belongs on the Grid. If the "
@@ -169,6 +186,30 @@ def build_arrival_prompt(level_data: dict, carried_message: str, persistency_key
             "columns as the Grid above. Every cell is a string of object names joined by \";\", written out "
             "even when unchanged."
         )
+    if event:
+        arrival_rule = (
+            f"This turn is an arrival or cross-room event from another room ({visit}), not a player action. "
+            f"{came_from}Use the carried context to place anything that arrived and belongs on the Grid; "
+            "remove any other copy of those objects from the Grid. If nothing physical arrived, apply the "
+            "carried message to this room. Exit names, directions and coordinates in the carried context "
+            "describe the room it left, not this one. Describe exits and objects from their current states, "
+            "which take precedence over the opening text. The previous room's message is newer than this "
+            "room's saved state; trust it. Apply whatever the Rules say happens on arrival or from this "
+            "event. In Player View, describe what happens in this room in your own words; the opening text "
+            "is only a source of facts. Leave NewLevel empty. Do NOT show the carried context to the player."
+        )
+    else:
+        arrival_rule = (
+            f"This turn is the player's arrival from another room ({visit}), not an action. {came_from}"
+            "Use the carried context to place the player, and anything they brought that belongs on the Grid, "
+            "where they enter; remove any other copy of them from the Grid. Exit names, directions and "
+            "coordinates in the carried context and the player's state describe the room they left, not this "
+            "one. Describe exits and objects from their current states, which take precedence over the opening "
+            "text. The previous room's message is newer than this room's saved state; trust it. Apply whatever "
+            "the Rules say happens on arrival. In Player View, describe the arrival in your own words, "
+            "continuing from how the player left; the opening text is only a source of facts. Leave NewLevel "
+            "empty. Do NOT show the carried context to the player."
+        )
     return prompt + f"""
 ### CARRIED CONTEXT FROM PREVIOUS LEVEL:
 {carried_message or "(none)"}
@@ -178,7 +219,7 @@ Carried over (PersistencyKeys): {keys}. Their objects and rules are already in t
 {initial_message or "(none)"}
 
 ### ARRIVAL
-This turn is the player's arrival from another room ({visit}), not an action. {came_from}Use the carried context to place the player, and anything they brought that belongs on the Grid, where they enter; remove any other copy of them from the Grid. Exit names, directions and coordinates in the carried context and the player's state describe the room they left, not this one. Describe exits and objects from their current states, which take precedence over the opening text. The previous room's message is newer than this room's saved state; trust it. Apply whatever the Rules say happens on arrival. In Player View, describe the arrival in your own words, continuing from how the player left; the opening text is only a source of facts. Leave NewLevel empty. Do NOT show the carried context to the player.
+{arrival_rule}
 
 {grid_rule}
 """
@@ -198,12 +239,14 @@ Return a JSON object:
 }
 - `HasEnded` is true only if every remaining player's run in this room ended; `HasWon`/`HasLost` can only be true when `HasEnded` is true.
 - `EndedPlayers` lists this room's actual body keys whose run ended this tick. Use `[]` when nobody's run ended.
-- `Transitions` is `[]` when no player leaves this room this tick.
+- `Transitions` is `[]` when nothing leaves this room and no cross-room signal is sent this tick.
 - Add one entry for each player who leaves, even when several leave for the same room.
-- In each entry, `NewLevel` is the exact stem of the room that player enters.
-- Each entry's `PersistencyKeys` holds only that player's body key, that player's Inventory key (even if empty), and what that player carries (allies, carried instances, ongoing effects, and the governing Rules key for any carried item or mechanic).
-- Always fill each entry's `MessageToNewLevel`: name which `PersistencyKeys` entry is that player (this room's actual body key) and describe how they left in this room's terms, including the exit used. Do not say where they stand in the next room.
-- In `Grid Delta`, move each leaving player's object to or next to the exit they crossed.
+- Add one entry when a non-player object or NPC leaves through an exit. Its `PersistencyKeys` lists that object's keys and anything it carries, with no player body.
+- Add one entry with empty `PersistencyKeys` and a filled `MessageToNewLevel` to send a cross-room signal to another room.
+- In each entry, `NewLevel` is the exact stem of the destination room.
+- Each player entry's `PersistencyKeys` holds only that player's body key, that player's Inventory key (even if empty), and what that player carries (allies, carried instances, ongoing effects, and the governing Rules key for any carried item or mechanic).
+- Always fill each entry's `MessageToNewLevel`: for a player, name which `PersistencyKeys` entry is that player (this room's actual body key) and describe how they left in this room's terms, including the exit used; for a non-player exit or a signal, describe what left or what happened in this room's terms. Do not say where they stand in the next room.
+- In `Grid Delta`, move each leaving player or object to or next to the exit they crossed.
 - Players with no entry stay in this room.
 - `PersistencyKeys` may only use `Rules` keys and `Object Names` in Data."""
     return """### Ending Status

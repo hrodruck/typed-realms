@@ -1984,3 +1984,401 @@ async def test_transition_arrival_debug_reaches_mover_on_command_and_clock(monke
             assert main_module._sessions[guest]["members"][0]["body"] == body, mode
             seen = _pw_kinds(state) + _pw_missed_kinds(state)
             assert "arrival" in seen, (mode, seen)
+
+
+def _payload_for(session, keys):
+    return {k: copy.deepcopy(session.current_objects[k]) for k in keys if k in session.current_objects}
+
+
+def test_carry_transition_matching_ignores_join_and_key_order():
+    repo = LevelRepository("levels")
+    store = get_world_store()
+    first = {
+        "session": GameSession(repo),
+        "orchestrator": None,
+        "members": [{"member_id": "b", "name": "Player 005", "body": "Player_1", "inventory": "Inventory", "host": True}],
+    }
+    second = {
+        "session": GameSession(repo),
+        "orchestrator": None,
+        "members": [{"member_id": "a", "name": "Player 004", "body": "Player_1", "inventory": "Inventory", "host": True}],
+    }
+    pw.join_room(
+        player_session_id="p005",
+        player_entry=first,
+        world_id="oakhaven",
+        room_id="10_oakhaven_square",
+        identity=pw.resolve_identity(player_token="carry-005", display_name="Player 005", world_id="oakhaven", store=store),
+        repo=repo,
+        make_entry=_make_entry,
+        store=store,
+    )
+    pw.join_room(
+        player_session_id="p004",
+        player_entry=second,
+        world_id="oakhaven",
+        room_id="10_oakhaven_square",
+        identity=pw.resolve_identity(player_token="carry-004", display_name="Player 004", world_id="oakhaven", store=store),
+        repo=repo,
+        make_entry=_make_entry,
+        store=store,
+    )
+    sessions = {"p005": first, "p004": second}
+    room = pw.room_entry_for("p004")
+    body_004 = second["members"][0]["body"]
+    inv_004 = second["members"][0]["inventory"]
+    body_005 = first["members"][0]["body"]
+    inv_005 = first["members"][0]["inventory"]
+    carry_keys = [body_004, inv_004, body_005, inv_005]
+    solo_keys = [inv_005, body_005]
+    room["session"].pending_shared_transitions = [
+        {
+            "new_level": "oakhaven_market",
+            "persistency_keys": carry_keys,
+            "message_to_new_level": f"{body_004} carried {body_005} through WestExit.",
+            "persistent_player_data": _payload_for(room["session"], carry_keys),
+            "persistent_player_behaviors": {},
+        },
+        {
+            "new_level": "oakhaven_market",
+            "persistency_keys": solo_keys,
+            "message_to_new_level": f"{body_005} left through WestExit.",
+            "persistent_player_data": _payload_for(room["session"], solo_keys),
+            "persistent_player_behaviors": {},
+        },
+    ]
+    moved = pw.after_tick(
+        "p004",
+        second,
+        command="carry west",
+        player_view="Player 004 carries Player 005 west.",
+        repo=repo,
+        make_entry=_make_entry,
+        store=store,
+        session_lookup=sessions.get,
+    )
+    dests = {item["session_id"]: item["dest"] for item in moved}
+    assert dests == {"p004": "oakhaven_market", "p005": "oakhaven_market"}
+    assert pw.player_meta("p004")["room_id"] == "oakhaven_market"
+    assert pw.player_meta("p005")["room_id"] == "oakhaven_market"
+
+
+def test_combined_group_exit_moves_every_listed_player():
+    repo, store, alice, bob = _join_pair_for_transitions()
+    sessions = {"alice": alice, "bob": bob}
+    room = pw.room_entry_for("alice")
+    keys = [
+        bob["members"][0]["inventory"],
+        alice["members"][0]["body"],
+        bob["members"][0]["body"],
+        alice["members"][0]["inventory"],
+    ]
+    room["session"].pending_shared_transitions = [
+        {
+            "new_level": "oakhaven_gate",
+            "persistency_keys": keys,
+            "message_to_new_level": "Alice and Bob left through NorthExit.",
+            "persistent_player_data": _payload_for(room["session"], keys),
+            "persistent_player_behaviors": {},
+        },
+    ]
+    moved = pw.after_tick(
+        "alice",
+        alice,
+        command="both leave north",
+        player_view="Alice and Bob take the north road.",
+        repo=repo,
+        make_entry=_make_entry,
+        store=store,
+        session_lookup=sessions.get,
+    )
+    assert {item["session_id"] for item in moved} == {"alice", "bob"}
+    assert pw.player_meta("alice")["room_id"] == "oakhaven_gate"
+    assert pw.player_meta("bob")["room_id"] == "oakhaven_gate"
+
+
+def test_npc_transition_moves_object_into_empty_and_occupied_rooms():
+    repo = LevelRepository("levels")
+    store = get_world_store()
+    host = {
+        "session": GameSession(repo),
+        "orchestrator": None,
+        "members": [{"member_id": "h", "name": "Host", "body": "Player_1", "inventory": "Inventory", "host": True}],
+    }
+    guest = {
+        "session": GameSession(repo),
+        "orchestrator": None,
+        "members": [{"member_id": "g", "name": "Guest", "body": "Player_1", "inventory": "Inventory", "host": True}],
+    }
+    pw.join_room(
+        player_session_id="host-npc",
+        player_entry=host,
+        world_id="oakhaven",
+        room_id="10_oakhaven_square",
+        identity=pw.resolve_identity(player_token="npc-host", display_name="Host", world_id="oakhaven", store=store),
+        repo=repo,
+        make_entry=_make_entry,
+        store=store,
+    )
+    square = pw.room_entry_for("host-npc")
+    assert "TownElder" in square["session"].current_objects
+    square["session"].pending_shared_transitions = [
+        {
+            "new_level": "oakhaven_tavern",
+            "persistency_keys": ["TownElder"],
+            "message_to_new_level": "TownElder fled through EastExit.",
+            "persistent_player_data": _payload_for(square["session"], ["TownElder"]),
+            "persistent_player_behaviors": {},
+        },
+        {
+            "new_level": "no_such_room",
+            "persistency_keys": ["Bench"],
+            "message_to_new_level": "A bench slides away.",
+            "persistent_player_data": _payload_for(square["session"], ["Bench"]),
+            "persistent_player_behaviors": {},
+        },
+    ]
+    moved = pw.after_tick(
+        "host-npc",
+        host,
+        command="wait",
+        player_view="The elder hurries east.",
+        repo=repo,
+        make_entry=_make_entry,
+        store=store,
+        session_lookup={"host-npc": host}.get,
+    )
+    assert moved == []
+    assert "TownElder" not in square["session"].current_objects
+    tavern = pw.live_room_entry(pw.room_session_id("oakhaven", "oakhaven_tavern"))
+    assert tavern is not None
+    assert "TownElder" in tavern["session"].current_objects
+    assert "Bench" in square["session"].current_objects
+    events = host.get("pending_world_events") or []
+    assert events and events[0]["dest"] == "oakhaven_tavern"
+    assert events[0]["occupied"] is False
+
+    pw.join_room(
+        player_session_id="guest-npc",
+        player_entry=guest,
+        world_id="oakhaven",
+        room_id="oakhaven_market",
+        identity=pw.resolve_identity(player_token="npc-guest", display_name="Guest", world_id="oakhaven", store=store),
+        repo=repo,
+        make_entry=_make_entry,
+        store=store,
+    )
+    square["session"].current_objects["TownElder"] = copy.deepcopy(tavern["session"].current_objects["TownElder"])
+    square["session"].pending_shared_transitions = [
+        {
+            "new_level": "oakhaven_market",
+            "persistency_keys": ["TownElder"],
+            "message_to_new_level": "TownElder fled through WestExit.",
+            "persistent_player_data": _payload_for(square["session"], ["TownElder"]),
+            "persistent_player_behaviors": {},
+        },
+    ]
+    pw.after_tick(
+        "host-npc",
+        host,
+        command="wait",
+        player_view="The elder hurries west.",
+        repo=repo,
+        make_entry=_make_entry,
+        store=store,
+        session_lookup={"host-npc": host}.get,
+    )
+    market = pw.room_entry_for("guest-npc")
+    assert "TownElder" in market["session"].current_objects
+    assert "TownElder" not in square["session"].current_objects
+    occupied_events = host.get("pending_world_events") or []
+    assert occupied_events and occupied_events[0]["occupied"] is True
+
+
+def _event_reply(view, transitions="[]", updates="{}", delta="{}"):
+    return (
+        f"<response>\n### Player View\n{view}\n\n### Optional Object Updates\n{updates}\n\n"
+        f"### Grid Delta\n{delta}\n\n### Ending Status\n"
+        '{"HasEnded": false, "HasWon": false, "HasLost": false, '
+        f'"Transitions": {transitions}}}\n### Reaction Window\n20\n</response>'
+    )
+
+
+def _place_key_delta(session, key):
+    grid = session.current_grid or []
+    for y, row in enumerate(grid):
+        for x, cell in enumerate(row):
+            names = [p for p in str(cell).split(";") if p.strip()]
+            if key not in names:
+                names.append(key)
+                return json_delta(y, x, names)
+    return "{}"
+
+
+def json_delta(y, x, names):
+    import json as _json
+    return _json.dumps({f"{y},{x}": ";".join(names)})
+
+
+class _EventArrival(_PwClient):
+    def __init__(self, by_room):
+        super().__init__()
+        self.by_room = by_room
+
+    async def generate(self, prompt, model=None):
+        self.prompts.append(prompt)
+        if "Innkeeper Pell" in prompt:
+            room = "oakhaven_tavern"
+        elif "Blacksmith Forge" in prompt:
+            room = "oakhaven_market"
+        elif "Town Guard Bren" in prompt:
+            room = "oakhaven_gate"
+        else:
+            room = "10_oakhaven_square"
+        handler = self.by_room.get(room)
+        if handler is None:
+            return _event_reply("The room settles.")
+        return handler(prompt)
+
+
+@pytest.mark.asyncio
+async def test_npc_arrival_event_tick_runs_in_occupied_room(monkeypatch):
+    monkeypatch.setenv("IMG_API_KEY", "test-key")
+    main_module, _arrival = _pw_patch_models(monkeypatch)
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        host, _ = await _pw_start(client, "npc-occ-host", "Host")
+        guest, _ = await _pw_start(client, "npc-occ-guest", "Guest")
+        pw.move_player(
+            player_session_id=guest,
+            player_entry=main_module._sessions[guest],
+            dest_room="oakhaven_tavern",
+            repo=main_module._get_repo(),
+            make_entry=main_module._make_persistent_room_entry,
+        )
+        square = pw.room_entry_for(host)
+        leave = _pw_reply(
+            "The elder hurries east.",
+            '[{"NewLevel": "oakhaven_tavern", "PersistencyKeys": ["TownElder"], '
+            '"MessageToNewLevel": "TownElder fled through EastExit."}]',
+        )
+        square["orchestrator"].llm_client = _PwClient([leave])
+
+        def tavern_event(prompt):
+            tavern = pw.room_entry_for(guest)
+            return _event_reply("Mara hurries in from the square.", delta=_place_key_delta(tavern["session"], "TownElder"))
+
+        arrival = _EventArrival({"oakhaven_tavern": tavern_event})
+        monkeypatch.setattr(main_module, "_get_arrival_client", lambda: arrival)
+        turned = await client.post(f"/sessions/{host}/command", json={"command": "wait"})
+        assert turned.status_code == 200, turned.text
+        tavern = pw.room_entry_for(guest)
+        assert "TownElder" in tavern["session"].current_objects
+        assert "TownElder" not in pw.room_entry_for(host)["session"].current_objects
+        assert any("arrival or cross-room event" in prompt for prompt in arrival.prompts)
+        guest_state = (await client.get(f"/sessions/{guest}/state")).json()
+        assert "TownElder" in str(guest_state.get("objects") or guest_state)
+
+
+@pytest.mark.asyncio
+async def test_pure_signal_wakes_empty_room_and_returns_npc(monkeypatch):
+    monkeypatch.setenv("IMG_API_KEY", "test-key")
+    main_module, _arrival = _pw_patch_models(monkeypatch)
+    store = get_world_store()
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        host, _ = await _pw_start(client, "sig-host", "Host")
+        square = pw.room_entry_for(host)
+        leave = _pw_reply(
+            "A shout rings east.",
+            '[{"NewLevel": "oakhaven_tavern", "PersistencyKeys": [], '
+            '"MessageToNewLevel": "A shout carries from the square."}]',
+        )
+        square["orchestrator"].llm_client = _PwClient([leave])
+
+        def tavern_event(prompt):
+            assert "A shout carries from the square." in prompt
+            assert "the player's arrival" not in prompt
+            updates = (
+                '{"TownElder": {"z_index": 400, "in_grid": true, '
+                '"state": "Town Elder Mara, health 8/8; RigidBody", '
+                '"sprite_description": "older woman town elder"}}'
+            )
+            transitions = (
+                '[{"NewLevel": "10_oakhaven_square", "PersistencyKeys": ["TownElder"], '
+                '"MessageToNewLevel": "TownElder ran back through WestExit."}]'
+            )
+            return _event_reply("The shout startles someone in the tavern.", updates=updates, transitions=transitions)
+
+        def square_event(prompt):
+            room = pw.room_entry_for(host)
+            return _event_reply("Mara hurries back into the square.", delta=_place_key_delta(room["session"], "TownElder"))
+
+        arrival = _EventArrival({
+            "oakhaven_tavern": tavern_event,
+            "10_oakhaven_square": square_event,
+        })
+        monkeypatch.setattr(main_module, "_get_arrival_client", lambda: arrival)
+        turned = await client.post(f"/sessions/{host}/command", json={"command": "shout east"})
+        assert turned.status_code == 200, turned.text
+        square = pw.room_entry_for(host)
+        assert "TownElder" in square["session"].current_objects
+        saved = store.get_room("oakhaven", "oakhaven_tavern")
+        assert saved is not None
+        tavern_objects = (saved.get("level") or {}).get("Objects") or {}
+        assert "TownElder" not in tavern_objects
+        assert any("A shout carries from the square." in prompt for prompt in arrival.prompts)
+        assert any("TownElder ran back through WestExit." in prompt for prompt in arrival.prompts)
+
+
+@pytest.mark.asyncio
+async def test_wake_on_event_stops_after_two_hops(monkeypatch):
+    monkeypatch.setenv("IMG_API_KEY", "test-key")
+    main_module, _arrival = _pw_patch_models(monkeypatch)
+    store = get_world_store()
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        host, _ = await _pw_start(client, "hop-host", "Host")
+        square = pw.room_entry_for(host)
+        leave = _pw_reply(
+            "A signal races east.",
+            '[{"NewLevel": "oakhaven_tavern", "PersistencyKeys": [], '
+            '"MessageToNewLevel": "A signal races to the tavern."}]',
+        )
+        square["orchestrator"].llm_client = _PwClient([leave])
+
+        def tavern_event(prompt):
+            updates = (
+                '{"TownElder": {"z_index": 400, "in_grid": true, '
+                '"state": "Town Elder Mara, health 8/8; RigidBody", '
+                '"sprite_description": "older woman town elder"}}'
+            )
+            transitions = (
+                '[{"NewLevel": "oakhaven_market", "PersistencyKeys": ["TownElder"], '
+                '"MessageToNewLevel": "TownElder fled through a side lane."}]'
+            )
+            return _event_reply("The tavern empties toward the market.", updates=updates, transitions=transitions)
+
+        def market_event(prompt):
+            transitions = (
+                '[{"NewLevel": "oakhaven_gate", "PersistencyKeys": ["TownElder"], '
+                '"MessageToNewLevel": "TownElder fled toward the gate."}]'
+            )
+            market = pw.live_room_entry(pw.room_session_id("oakhaven", "oakhaven_market"))
+            delta = _place_key_delta(market["session"], "TownElder") if market else "{}"
+            return _event_reply("The elder reaches the market and keeps going.", transitions=transitions, delta=delta)
+
+        arrival = _EventArrival({
+            "oakhaven_tavern": tavern_event,
+            "oakhaven_market": market_event,
+        })
+        monkeypatch.setattr(main_module, "_get_arrival_client", lambda: arrival)
+        turned = await client.post(f"/sessions/{host}/command", json={"command": "signal east"})
+        assert turned.status_code == 200, turned.text
+        market = store.get_room("oakhaven", "oakhaven_market")
+        assert market is not None
+        market_objects = (market.get("level") or {}).get("Objects") or {}
+        assert "TownElder" in market_objects
+        gate_live = pw.live_room_entry(pw.room_session_id("oakhaven", "oakhaven_gate"))
+        gate_saved = store.get_room("oakhaven", "oakhaven_gate")
+        gate_objects = ((gate_saved or {}).get("level") or {}).get("Objects") or {}
+        assert gate_live is None
+        assert "TownElder" not in gate_objects
+        assert not any("Town Guard Bren" in prompt for prompt in arrival.prompts)

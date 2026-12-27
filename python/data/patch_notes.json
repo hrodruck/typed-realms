@@ -5,6 +5,7 @@
 			"version": "0.5.6",
 			"date": "2026-12-27",
 			"items": [
+				"Shared persistent worlds now carry players independently of join order, let NPCs and objects leave through exits, send cross-room signals, and wake empty rooms for those events with a two-hop limit.",
 				"Fixed shared-world room changes: a player keeps their own body name when entering an occupied room, and arrival ticks now show up in the Debug viewer after joining, returning, or changing rooms.",
 				"In a shared persistent world, each display name can be used by only one player, ignoring capitalization. Joining or renaming to a taken name is refused so you can pick another.",
 				"Updated Oakhaven Road, House, and Tavern sprite descriptions, and forest ambush bandits now intercept and attack travelers who try to slip past without paying the toll.",

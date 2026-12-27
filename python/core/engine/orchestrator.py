@@ -998,7 +998,8 @@ class TurnOrchestrator:
                       use_mock: bool = False,
                       on_narration: Optional[Callable[[str], Any]] = None,
                       previous_level_id: Optional[str] = None,
-                      shared_room: bool = False) -> Dict[str, Any]:
+                      shared_room: bool = False,
+                      event: bool = False) -> Dict[str, Any]:
         """The arrival call: the destination room (saved or template, carried data merged in),
         the MessageToNewLevel and PersistencyKeys, and the room's opening text go to the model,
         which answers as a normal turn (placing the player, applying arrival rules, adapting the
@@ -1019,12 +1020,12 @@ class TurnOrchestrator:
         full_grid = (not use_mock and not prompt_as_code_enabled() and not shared_room)
         level_data = s._build_level_data_for_prompt()
         carried = processed.get("message_to_new_level", "")
-        if prompt_as_code_enabled():
+        if prompt_as_code_enabled() and not event:
             base_prompt = build_arrival_prompt_pac(level_data, carried, keys, intro, revisit)
         else:
             base_prompt = build_arrival_prompt(
                 level_data, carried, keys, intro, revisit, previous_level_id=previous_level_id,
-                shared_room=shared_room,
+                shared_room=shared_room, event=event,
             )
         if getattr(s, "multiplayer_section", ""):
             base_prompt += "\n\n" + s.multiplayer_section + "\n"
@@ -1108,6 +1109,7 @@ class TurnOrchestrator:
                 "response": text, "latency_ms": round((time.perf_counter() - t0) * 1000, 2),
                 # None when the arrival left ### Reaction Window empty; the caller keeps the departing tick.
                 "reaction_window_ms": sections.get("reaction_window_ms"),
+                "transitions": list(arrived.get("transitions") or []),
             }
 
         print(f"Orchestrator: arrival in {level} failed after {attempts} attempt(s): {problem}")
@@ -1117,6 +1119,7 @@ class TurnOrchestrator:
             "level": level, "model": model, "ok": False, "attempts": attempts,
             "error": problem, "response": text or "",
             "latency_ms": round((time.perf_counter() - t0) * 1000, 2),
+            "transitions": [],
         }
 
     def _consume_notes(self, prompt: str) -> None:

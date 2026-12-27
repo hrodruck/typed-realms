@@ -795,21 +795,82 @@ def destination_rooms_for_pending(session: GameSession) -> List[str]:
     return dests
 
 
-def _match_leaving_player(
+MAX_EVENT_HOPS = 2
+
+
+def _player_keys_of(occupants: List[Tuple[str, Dict[str, Any]]]) -> set:
+    keys = set()
+    for _sid, other in occupants:
+        member = (mp.ensure_members(other) or [{}])[0]
+        keys.update(k for k in (member.get("body"), member.get("inventory")) if k)
+    return keys
+
+
+def _matching_unclaimed_players(
     occupants: List[Tuple[str, Dict[str, Any]]],
     keys: List[Any],
     claimed: set,
-) -> Optional[Tuple[str, Dict[str, Any]]]:
-    """The live occupant whose body key appears in this transition's PersistencyKeys."""
+) -> List[Tuple[str, Dict[str, Any]]]:
+    """Live unclaimed occupants whose body key appears in this transition's PersistencyKeys."""
     keyset = {k for k in keys if isinstance(k, str) and k}
+    matches: List[Tuple[str, Dict[str, Any]]] = []
     for sid, other in occupants:
         if sid in claimed:
             continue
         member = (mp.ensure_members(other) or [{}])[0]
         body = str(member.get("body") or "")
         if body and body in keyset:
-            return sid, other
-    return None
+            matches.append((sid, other))
+    return matches
+
+
+def _assign_player_transitions(
+    occupants: List[Tuple[str, Dict[str, Any]]],
+    pending: List[Dict[str, Any]],
+) -> List[Tuple[Dict[str, Any], str, Dict[str, Any]]]:
+    """Assign Transitions to leaving players independently of join order and key order.
+
+    Entries with fewer matching unclaimed occupants are assigned first, so a
+    1-player entry is not swallowed by an earlier combined carry entry. Any
+    player body still listed after that pass (a single group-exit entry) also
+    leaves with that entry.
+    """
+    claimed: set = set()
+    assignments: List[Tuple[Dict[str, Any], str, Dict[str, Any]]] = []
+    remaining: List[Tuple[int, Dict[str, Any]]] = []
+    for idx, item in enumerate(pending):
+        dest = str(item.get("new_level") or "").strip()
+        if not dest:
+            continue
+        keys = list(item.get("persistency_keys") or [])
+        if _matching_unclaimed_players(occupants, keys, set()):
+            remaining.append((idx, item))
+
+    while remaining:
+        scored: List[Tuple[int, int, Dict[str, Any], List[Tuple[str, Dict[str, Any]]]]] = []
+        for idx, item in remaining:
+            keys = list(item.get("persistency_keys") or [])
+            matches = _matching_unclaimed_players(occupants, keys, claimed)
+            if matches:
+                scored.append((len(matches), idx, item, matches))
+        if not scored:
+            break
+        scored.sort(key=lambda row: (row[0], row[1]))
+        _count, idx, item, matches = scored[0]
+        remaining = [(i, it) for i, it in remaining if i != idx]
+        sid, other = matches[0]
+        claimed.add(sid)
+        assignments.append((item, sid, other))
+
+    for item in pending:
+        dest = str(item.get("new_level") or "").strip()
+        if not dest:
+            continue
+        keys = list(item.get("persistency_keys") or [])
+        for sid, other in _matching_unclaimed_players(occupants, keys, claimed):
+            claimed.add(sid)
+            assignments.append((item, sid, other))
+    return assignments
 
 
 def _filter_unmoved_occupants(
@@ -818,16 +879,200 @@ def _filter_unmoved_occupants(
     occupants: List[Tuple[str, Dict[str, Any]]],
     leaving_sid: str,
 ) -> Tuple[List[str], Dict[str, Any]]:
-    """Drop other live occupants' bodies and inventories from a carried payload."""
+    """Drop other occupants' bodies and inventories from a carried payload."""
     blocked = set()
+    leaving_keys = set()
     for sid, other in occupants:
-        if sid == leaving_sid:
-            continue
         member = (mp.ensure_members(other) or [{}])[0]
-        blocked.update(k for k in (member.get("body"), member.get("inventory")) if k)
+        own = {k for k in (member.get("body"), member.get("inventory")) if k}
+        if sid == leaving_sid:
+            leaving_keys = own
+            continue
+        blocked.update(own)
+    blocked -= leaving_keys
     kept_keys = [k for k in keys if k not in blocked]
     kept_data = {k: v for k, v in (data or {}).items() if k not in blocked}
     return kept_keys, kept_data
+
+
+def valid_world_destination(repo: Any, world_id: str, dest_room: str) -> str:
+    """Normalized destination stem when it belongs to this persistent world, else ''."""
+    dest = GameSession.normalize_level_stem(dest_room)
+    if not dest:
+        return ""
+    dest_cfg = trusted_persistent_world_config(repo, dest)
+    if not dest_cfg or dest_cfg.get("world") != world_id:
+        return ""
+    return dest
+
+
+def unique_world_object_key(session: GameSession, key: str) -> str:
+    """Keep `key` when it is free in the destination; otherwise suffix until unique."""
+    name = str(key or "").strip()
+    if not name:
+        return ""
+    objects = session.current_objects or {}
+    if name not in objects:
+        return name
+    n = 2
+    while f"{name}_{n}" in objects:
+        n += 1
+    return f"{name}_{n}"
+
+
+def _remove_world_object(session: GameSession, key: str) -> None:
+    if not key:
+        return
+    session.current_grid = remove_body_from_grid(session.current_grid, key)
+    if key in (session.current_objects or {}):
+        session.current_objects.pop(key, None)
+        session.current_states.pop(key, None)
+
+
+def transfer_world_objects(
+    source: GameSession,
+    dest: GameSession,
+    keys: List[Any],
+    data: Dict[str, Any],
+    behaviors: Dict[str, Any],
+    *,
+    blocked_keys: Optional[set] = None,
+) -> List[str]:
+    """Move non-player objects from source to dest, keeping destination keys unique.
+
+    Placement stays with the destination event tick: transferred in_grid objects
+    are merged off the destination Grid.
+    """
+    blocked = set(blocked_keys or [])
+    remap: Dict[str, str] = {}
+    carried_keys: List[str] = []
+    for raw in keys or []:
+        if not isinstance(raw, str) or not raw or raw in blocked:
+            continue
+        if raw not in carried_keys:
+            carried_keys.append(raw)
+        is_object = raw in (source.current_objects or {}) or raw in (data or {})
+        if not is_object:
+            continue
+        dest_key = unique_world_object_key(dest, raw)
+        remap[raw] = dest_key
+
+    remapped_data: Dict[str, Any] = {}
+    for key, payload in (data or {}).items():
+        src_key = str(key)
+        if src_key in blocked:
+            continue
+        dest_key = remap.get(src_key, src_key)
+        remapped_data[dest_key] = copy.deepcopy(payload)
+    remapped_behaviors: Dict[str, Any] = {}
+    for key, rule in (behaviors or {}).items():
+        src_key = str(key)
+        dest_key = remap.get(src_key, src_key)
+        remapped_behaviors[dest_key] = copy.deepcopy(rule)
+
+    dest.persistent_player_data = remapped_data
+    dest.persistent_player_behaviors = remapped_behaviors
+    dest.apply_persistent_data()
+    remapped_keys: List[str] = []
+    for key in carried_keys:
+        dest_key = remap.get(key, key)
+        if dest_key not in remapped_keys:
+            remapped_keys.append(dest_key)
+        if dest_key in (dest.current_objects or {}):
+            dest.current_grid = remove_body_from_grid(dest.current_grid, dest_key)
+    for src_key in remap:
+        _remove_world_object(source, src_key)
+    return remapped_keys
+
+
+def hibernate_empty_room(
+    world_id: str,
+    room_id: str,
+    *,
+    store: Optional[WorldStore] = None,
+) -> None:
+    """Checkpoint and drop a live room that has no occupants."""
+    sid = _ROOM_SIDS.get((world_id, room_id))
+    if not sid or _OCCUPANTS.get(sid):
+        return
+    checkpoint_room(world_id, room_id, empty=True, store=store)
+    _ROOM_ENTRIES.pop(sid, None)
+    _ROOM_SIDS.pop((world_id, room_id), None)
+    _OCCUPANTS.pop(sid, None)
+
+
+def route_world_transitions(
+    *,
+    world_id: str,
+    source_room: str,
+    source_session: GameSession,
+    pending: List[Dict[str, Any]],
+    hop: int,
+    repo: Any,
+    make_entry: Callable[[str], Dict[str, Any]],
+    store: Optional[WorldStore] = None,
+    blocked_keys: Optional[set] = None,
+    skip_items: Optional[set] = None,
+) -> List[Dict[str, Any]]:
+    """Transfer NPC/object exits and deliver pure cross-room signals.
+
+    `hop` is the hop of the destination that will process each event. Events
+    beyond MAX_EVENT_HOPS are ignored. Unknown destinations are skipped.
+    """
+    if hop > MAX_EVENT_HOPS:
+        return []
+    blocked = set(blocked_keys or [])
+    skipped = skip_items or set()
+    events: List[Dict[str, Any]] = []
+    previous = GameSession.normalize_level_stem(source_room)
+    for idx, item in enumerate(pending or []):
+        if idx in skipped:
+            continue
+        dest = valid_world_destination(repo, world_id, str(item.get("new_level") or ""))
+        if not dest:
+            raw = str(item.get("new_level") or "").strip()
+            if raw:
+                print(f"[persistent] unknown destination {raw!r} in world {world_id}; world event skipped")
+            continue
+        keys = [k for k in (item.get("persistency_keys") or []) if isinstance(k, str) and k]
+        message = str(item.get("message_to_new_level") or "")
+        player_hit = any(k in blocked for k in keys)
+        if player_hit:
+            continue
+        if not keys and not message:
+            continue
+        dest_entry = ensure_room(
+            world_id=world_id,
+            room_id=dest,
+            repo=repo,
+            make_entry=make_entry,
+            store=store,
+        )
+        remapped = list(keys)
+        if keys:
+            remapped = transfer_world_objects(
+                source_session,
+                dest_entry["session"],
+                keys,
+                dict(item.get("persistent_player_data") or {}),
+                dict(item.get("persistent_player_behaviors") or {}),
+                blocked_keys=blocked,
+            )
+        occupied = bool(_OCCUPANTS.get(room_session_id(world_id, dest)))
+        checkpoint_room(world_id, dest, empty=not occupied, store=store)
+        events.append({
+            "dest": dest,
+            "previous": previous,
+            "persistency_keys": remapped,
+            "message_to_new_level": message,
+            "hop": hop,
+            "occupied": occupied,
+            "world_id": world_id,
+        })
+    if events:
+        checkpoint_room(world_id, previous, empty=not bool(_OCCUPANTS.get(room_session_id(world_id, previous))), store=store)
+        bump_world_version()
+    return events
 
 
 def after_tick(
@@ -844,9 +1089,12 @@ def after_tick(
     """Checkpoint the room and move each leaving player named in Transitions.
 
     Returns one record per successful move: session_id, dest, previous.
+    Non-player exits and cross-room signals are stored on the requesting
+    player entry as `pending_world_events` for the API to resolve.
     """
     meta = player_entry.get("persistent") or _PLAYERS.get(player_session_id)
     if not meta:
+        player_entry["pending_world_events"] = []
         return []
     room_sid = meta["room_session_id"]
     room = _ROOM_ENTRIES.get(room_sid)
@@ -862,32 +1110,38 @@ def after_tick(
     occupants = occupant_entries(room_sid, lookup)
     if not occupants:
         occupants = [(player_session_id, player_entry)]
+    original_occupants = list(occupants)
     for sid, other in occupants:
         save_player_from_room(sid, other, store=store)
     checkpoint_room(meta["world_id"], meta["room_id"], empty=False, store=store)
     bump_world_version()
     previous = str(meta.get("room_id") or session.current_level_name or "")
-    claimed: set = set()
+    assignments = _assign_player_transitions(original_occupants, pending)
+    assigned_ids = {id(item) for item, _sid, _other in assignments}
+    world_events = route_world_transitions(
+        world_id=meta["world_id"],
+        source_room=previous,
+        source_session=session,
+        pending=pending,
+        hop=1,
+        repo=repo,
+        make_entry=make_entry,
+        store=store,
+        blocked_keys=_player_keys_of(original_occupants),
+        skip_items={idx for idx, item in enumerate(pending) if id(item) in assigned_ids},
+    )
+    player_entry["pending_world_events"] = world_events
     moved: List[Dict[str, Any]] = []
-    live_occupants = list(occupants)
-    for item in pending:
+    live_occupants = list(original_occupants)
+    for item, sid, other in assignments:
         dest = str(item.get("new_level") or "").strip()
-        if not dest:
-            continue
-        keys = list(item.get("persistency_keys") or [])
-        matched = _match_leaving_player(live_occupants, keys, claimed)
-        if matched is None:
-            print(f"[persistent] transition to {dest!r} matched no leaving player; skipped")
-            continue
-        sid, other = matched
-        claimed.add(sid)
         member = (mp.ensure_members(other) or [{}])[0]
         old_body = str(member.get("body") or "")
         old_inventory = str(member.get("inventory") or "")
         keys, carried = _filter_unmoved_occupants(
-            [k for k in keys if isinstance(k, str) and k],
+            [k for k in (item.get("persistency_keys") or []) if isinstance(k, str) and k],
             dict(item.get("persistent_player_data") or {}),
-            live_occupants,
+            original_occupants,
             sid,
         )
         moved_to = move_player(
@@ -899,7 +1153,6 @@ def after_tick(
             store=store,
         )
         if not moved_to:
-            claimed.discard(sid)
             continue
         new_member = (mp.ensure_members(other) or [{}])[0]
         new_body = str(new_member.get("body") or "")
