@@ -291,7 +291,7 @@ def test_held_batch_fixes_and_true_rumors(level_repo: LevelRepository):
 
     tavern = levels[TAVERN]
     assert tavern["Objects"]["Tavern"]["sprite_description"] == (
-        "seamless top-down timber and plaster tavern wall"
+        "deep burgundy-brown scalloped wooden tavern roof shingles"
     )
     hedge = tavern["Objects"]["Hedge"]
     assert hedge.get("fill_cell") is not True
@@ -362,9 +362,9 @@ def test_held_batch_fixes_and_true_rumors(level_repo: LevelRepository):
     assert "fresh forest moss" not in ruins["Behaviors"]["WaystoneRite"]
     ambush = levels[AMBUSH]
     assert "5 gold" in ambush["Objects"]["BanditLeader"]["state"]
-    lookout = ambush["Objects"]["BanditLookout"]["state"]
-    assert "Light (1-2)" in lookout
-    assert "BanditLeader drops below half health" in lookout
+    bandits = ambush["Behaviors"]["Bandits"]
+    assert "Finn deals Light, 1-2" in bandits
+    assert "Finn flees or yields once Red Cap drops below half health" in bandits
     assert "12-15 gold" in ambush["Objects"]["TollStump"]["state"]
     tavern = levels[TAVERN]
     pell = tavern["Objects"]["Innkeeper"]["state"]

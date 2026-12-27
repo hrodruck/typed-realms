@@ -37,7 +37,7 @@
       "in_grid": true,
       "fill_cell": true,
       "state": "packed dirt and worn cobble road",
-      "sprite_description": "packed dirt and worn cobble road"
+      "sprite_description": "packed dirt and worn cobblestones"
     },
     "Grass": {
       "z_index": 10,
@@ -51,7 +51,7 @@
       "in_grid": true,
       "fill_cell": true,
       "state": "timber and plaster house wall; solid; RigidBody",
-      "sprite_description": "timber and plaster house wall"
+      "sprite_description": "weathered brown wooden shingle roof"
     },
     "Palisade": {
       "z_index": 200,
