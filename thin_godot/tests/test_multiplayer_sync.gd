@@ -83,6 +83,8 @@ func _initialize() -> void:
 	joining["objects"]["Bo"] = {}
 	_check(not MP.is_joining(joining), "joined once the body exists")
 	_check(MP.countdown_text(12000) == "The world moves in 12s. Send your move now (Enter on an empty box to wait).", "the countdown alone")
+	_check(MP.countdown_text(12000, false) == "The world moves in 12s. Send your move now (Enter on an empty box to wait).", "countdown with no queued next_action")
+	_check(MP.countdown_text(12000, true) == "The world moves in 12s. Press Enter to continue now, or type to change course.", "countdown with a queued next_action")
 	_check(MP.status_text(-1, false, PackedStringArray(), true) == "Joining... you'll appear on the next tick", "joining, no tick armed yet")
 	_check(MP.status_text(12000, false, PackedStringArray(), true) == "Joining... you'll appear when the world moves in 12s.", "joining shows the countdown once one is armed")
 	_check(MP.status_text(12000, false, PackedStringArray(["Ana"]), true) == "Waiting for Ana to move. The world moves in 12s.", "a joining player who sent sees who they wait for")
@@ -96,6 +98,7 @@ func _initialize() -> void:
 	_check(not MP.is_joining({"multiplayer": true, "members": [{"name": "A"}, {"name": "R"}], "you": {"name": "R", "body": "Rafa", "in_room": true}, "objects": {}}), "server says in room: not joining even if the name differs")
 	_check(MP.is_joining({"multiplayer": true, "members": [{"name": "A"}, {"name": "R"}], "you": {"name": "R", "body": "Rafa", "in_room": false}, "objects": {"Rafa": {}}}), "server says not in room yet")
 	_check(MP.countdown_text(-1) == "", "nothing to show")
+	_check(MP.countdown_text(-1, true) == "", "queued next_action still shows nothing without a countdown")
 
 	# Empty Enter sends the box's suggestion, never the opening instruction
 	var first := "Type any action (e.g., look around, open door, talk, hide...)"
@@ -109,12 +112,16 @@ func _initialize() -> void:
 	var none := PackedStringArray()
 	_check(MP.status_text(30000, true, none, false) == "The world is moving...", "a tick in flight: no countdown")
 	_check(MP.status_text(30000, false, none, false) == "The world moves in 30s. Send your move now (Enter on an empty box to wait).", "waiting for this player")
+	_check(MP.status_text(30000, false, none, false, false) == "The world moves in 30s. Send your move now (Enter on an empty box to wait).", "countdown, no queued next_action")
+	_check(MP.status_text(30000, false, none, false, true) == "The world moves in 30s. Press Enter to continue now, or type to change course.", "countdown, queued next_action")
 	_check(MP.status_text(4200, false, PackedStringArray(["Bo"]), false) == "Waiting for Bo to move. The world moves in 5s.", "sent, waiting on the others")
 	var st := {"members": [{"name": "Ana"}, {"name": "Bo"}], "pending": ["Ana"]}
 	_check(MP.waiting_names(st, "Ana") == PackedStringArray(["Bo"]) and MP.waiting_names(st, "Bo").is_empty(), "who is waited for")
 	_check(MP.notices(st, st, "Ana", 0).is_empty(), "waiting is not a separate notice")
 
 	_check(MP.status_text(-1, false, none, false) == "Send your move now (Enter on an empty box to wait).", "no tick armed: the plain request")
+	_check(MP.status_text(-1, false, none, false, false) == "Send your move now (Enter on an empty box to wait).", "idle, no queued next_action")
+	_check(MP.status_text(-1, false, none, false, true) == "Press Enter to continue now, or type to change course.", "idle, queued next_action")
 	_check(MP.status_text(-1, false, PackedStringArray(["Bo"]), false) == "Waiting for Bo to move.", "no tick armed, waiting on the others")
 	_check(MP.status_text(-1, true, none, false) == "The world is moving...", "a tick in flight wins")
 	var HC := load("res://scripts/http_client.gd")
