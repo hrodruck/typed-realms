@@ -360,6 +360,8 @@ def test_held_batch_fixes_and_true_rumors(level_repo: LevelRepository):
     assert "does not unlock StoneCache" in ruins["Behaviors"]["WaystoneRite"]
     assert "4-5 gold" in ruins["Behaviors"]["WaystoneRite"]
     assert "fresh forest moss" not in ruins["Behaviors"]["WaystoneRite"]
+    assert "always deal Medium damage (3-4)" in ruins["Behaviors"]["WaystoneRite"]
+    assert "always deal Medium damage" not in ruins["Objects"]["StoneSentinel"]["state"]
     ambush = levels[AMBUSH]
     assert "5 gold" in ambush["Objects"]["BanditLeader"]["state"]
     bandits = ambush["Behaviors"]["Bandits"]

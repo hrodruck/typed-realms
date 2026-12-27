@@ -42,6 +42,25 @@ def test_world_store_persists_player_and_resume_code(tmp_path):
     assert by_code["player_token"] == "tok-1"
     assert by_token["resume_code"] == code
     assert by_token["inventory"] == ["worn dagger"]
+    store.save_player({
+        "player_token": "tok-1",
+        "resume_code": code,
+        "world_id": "oakhaven",
+        "display_name": "Mira",
+        "language": "Español",
+        "current_room": "",
+        "body_state": "",
+        "sprite_description": "",
+        "inventory": None,
+        "hotkeys": [],
+        "hotkey_class": "",
+    })
+    reset = store.get_player("tok-1")
+    assert reset is not None
+    assert reset["resume_code"] == code
+    assert reset["current_room"] == ""
+    assert reset["body_state"] == ""
+    assert reset["inventory"] is None
     store.close()
 
     again = WorldStore(tmp_path / "worlds.db")
@@ -49,6 +68,8 @@ def test_world_store_persists_player_and_resume_code(tmp_path):
     assert restored is not None
     assert restored["display_name"] == "Mira"
     assert restored["language"] == "Español"
+    assert restored["inventory"] is None
+    assert restored["current_room"] == ""
     again.close()
 
 

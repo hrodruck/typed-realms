@@ -100,6 +100,7 @@ var _lock_level := ""
 var _share_level := ""
 # Optional ?world= shard for an isolated copy of a persistent realm.
 var _share_world := ""
+var _restart_persistent_entry := ""  # after a persistent-world death, Play again starts here
 
 func _ready() -> void:
 	# Center like the legacy client
@@ -390,6 +391,13 @@ func _on_restart_requested() -> void:
 	_clear_tile_selection()
 	if _backend.has_method("leave_session"):
 		_backend.leave_session()  # back to the main screen: the run is over
+	var fresh_entry := _restart_persistent_entry.strip_edges()
+	_restart_persistent_entry = ""
+	if not fresh_entry.is_empty():
+		# Persistent permadeath: start a new session at the world's entry room.
+		# Token and resume code stay; the server has already reset the dead character.
+		_start_session_at(fresh_entry)
+		return
 	_leave_run_to_start()
 
 
@@ -555,7 +563,9 @@ func _on_language_updated(state: Dictionary) -> void:
 		_apply_player_instructions(str(state.get("player_instructions", "")))
 	var narrative := str(state.get("narrative", "")).strip_edges()
 	if not narrative.is_empty() and narrative_panel:
-		if narrative_panel.has_method("set_text_instant"):
+		if narrative_panel.has_method("is_pinned") and narrative_panel.is_pinned():
+			pass
+		elif narrative_panel.has_method("set_text_instant"):
 			narrative_panel.set_text_instant(narrative)
 		else:
 			narrative_panel.text = narrative
@@ -1212,6 +1222,9 @@ func _on_narration_streamed(text: String) -> void:
 	if narrative_panel == null or text.is_empty():
 		return
 	_narration_streamed = true
+	if narrative_panel.has_method("show_live_text"):
+		narrative_panel.show_live_text(text)
+		return
 	narrative_panel.modulate = Color(1, 1, 1)
 	narrative_panel.set_text_instant(text)
 	if narrative_panel.has_method("show_newest"):
@@ -1223,9 +1236,11 @@ func _show_narrative(text: String, safety_note: bool) -> void:
 		return
 	var streamed := _narration_streamed
 	_narration_streamed = false
+	var pinned: bool = narrative_panel.has_method("is_pinned") and narrative_panel.is_pinned()
 	if streamed and not safety_note:
-		narrative_panel.modulate = Color(1, 1, 1)
-		narrative_panel.set_text_instant(text)  # already read as it streamed: no retyping
+		if not pinned:
+			narrative_panel.modulate = Color(1, 1, 1)
+			narrative_panel.set_text_instant(text)  # already read as it streamed: no retyping
 		if narrative_panel.has_method("record_player_view"):
 			narrative_panel.record_player_view(text)
 		return
@@ -1233,10 +1248,11 @@ func _show_narrative(text: String, safety_note: bool) -> void:
 		narrative_panel.modulate = Color(1.0, 0.72, 0.72)
 	else:
 		narrative_panel.modulate = Color(1, 1, 1)
-	if narrative_panel.has_method("update_narrative"):
-		narrative_panel.update_narrative(text)
-	else:
-		narrative_panel.text = text
+	if not pinned:
+		if narrative_panel.has_method("update_narrative"):
+			narrative_panel.update_narrative(text)
+		else:
+			narrative_panel.text = text
 	if narrative_panel.has_method("record_player_view"):
 		narrative_panel.record_player_view(text)
 
@@ -1315,8 +1331,18 @@ func _apply_state_received(state: Dictionary) -> void:
 
 	if state.get("has_ended") and (state.get("has_won") or state.get("has_lost")):
 		_clear_tile_selection()
+		_restart_persistent_entry = ""
+		if _is_persistent_world() and state.get("has_lost", false):
+			_restart_persistent_entry = MP.persistent_entry_level(
+				str(state.get("persistent_world", "")),
+				str(state.get("level_name", ""))
+			)
 		if intro_screen and intro_screen.has_method("show_outro"):
-			intro_screen.show_outro(state.get("has_won", false), state.get("narrative", ""))
+			intro_screen.show_outro(
+				state.get("has_won", false),
+				state.get("narrative", ""),
+				not _restart_persistent_entry.is_empty()
+			)
 		_hide_game_ui()
 		_refresh_status_from_state(state)
 		return

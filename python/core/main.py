@@ -688,7 +688,9 @@ def _ensure_persistent_bound(session_id: str, entry: Dict[str, Any]) -> bool:
     if not identity:
         return False
     world_id = str(meta.get("world_id") or identity.get("world_id") or "")
-    room_id = str(meta.get("room_id") or identity.get("current_room") or ENTRY_FALLBACK_ROOM)
+    room_id = str(meta.get("room_id") or identity.get("current_room") or "")
+    if not room_id:
+        room_id = pw.starting_room_for(identity, ENTRY_FALLBACK_ROOM, _get_repo(), world_id)
     if not world_id:
         return False
     try:
@@ -784,11 +786,24 @@ def _mark_persistent_deaths(entry: Dict[str, Any], result: Dict[str, Any], sessi
     if not occupants and session_id:
         occupants = [(session_id, entry)]
     ended_keys = {str(k) for k in (result.get("ended_players") or []) if k}
+    leaving_keys: set[str] = set()
+    for item in result.get("transitions") or []:
+        if not isinstance(item, dict):
+            continue
+        for key in item.get("persistency_keys") or []:
+            if key:
+                leaving_keys.add(str(key))
+        dest = str(item.get("target_level") or item.get("new_level") or "").strip()
+        if dest:
+            for key in item.get("PersistencyKeys") or []:
+                if key:
+                    leaving_keys.add(str(key))
     dead_sids: list[str] = []
     for sid, other in occupants:
         member = (mp.ensure_members(other) or [{}])[0]
         body = str(member.get("body") or "")
-        if body and body in ended_keys:
+        inventory = str(member.get("inventory") or "")
+        if body and body in ended_keys and body not in leaving_keys and inventory not in leaving_keys:
             dead_sids.append(sid)
     narrative = result.get("player_view", "") or ""
     for sid, other in occupants:
@@ -799,6 +814,10 @@ def _mark_persistent_deaths(entry: Dict[str, Any], result: Dict[str, Any], sessi
         other["run_lost"] = True if result.get("has_lost") or not result.get("has_won") else bool(result.get("has_lost", False))
         if narrative:
             other["last_narrative"] = narrative
+        if other.get("run_lost"):
+            meta = other.get("persistent") or pw.player_meta(sid) or {}
+            if meta:
+                pw.reset_lost_character(meta)
 
 
 def _apply_run_result(entry: Dict[str, Any], result: Dict[str, Any], session_id: str = "") -> None:

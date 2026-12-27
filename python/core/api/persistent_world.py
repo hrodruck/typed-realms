@@ -350,6 +350,18 @@ def entrypoint_inventory_state(repo: Any, world_id: str) -> str:
     return "[]"
 
 
+def world_entrypoint_room(repo: Any, world_id: str) -> str:
+    """This world's Entrypoint scene, else ENTRY_FALLBACK_ROOM."""
+    published = getattr(repo, "levels", None)
+    names = list(published) if isinstance(published, dict) else []
+    for name in names:
+        level = trusted_builtin_level(repo, name)
+        cfg = persistent_world_config(level)
+        if cfg and cfg.get("world") == realm_template_world(world_id) and isinstance(level, dict) and level.get("Entrypoint"):
+            return GameSession.normalize_level_stem(name)
+    return ENTRY_FALLBACK_ROOM
+
+
 def spawn_player_in_room(
     session: GameSession,
     *,
