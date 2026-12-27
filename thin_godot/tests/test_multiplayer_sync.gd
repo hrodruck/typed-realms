@@ -4,6 +4,7 @@ extends SceneTree
 ##   godot --headless --path thin_godot --script res://tests/test_multiplayer_sync.gd
 
 const MP := preload("res://scripts/multiplayer_sync.gd")
+const PlayerPrefs := preload("res://scripts/player_prefs.gd")
 const SID := "3f2b8c1e-9a4d-4e7f-8b21-0c5d6e7f8a90"
 
 var _failures := 0
@@ -30,6 +31,17 @@ func _initialize() -> void:
 	_check(MP.level_id_from_search("?join=" + SID + "&level=10_oakhaven_square") == "10_oakhaven_square", "level id among other params")
 	_check(MP.realm_share_link("https://rodmel.me/godot-dev/index.html?join=old#top", "10_oakhaven_square") == "https://rodmel.me/godot-dev/index.html?level=10_oakhaven_square", "realm link drops join and fragment")
 	_check(MP.persistent_entry_level("oakhaven", "oakhaven_market") == "10_oakhaven_square", "oakhaven share uses the square entry")
+	_check(MP.world_from_search("?world=a") == "a", "world shard read from ?world=")
+	_check(MP.world_from_search("?level=10_oakhaven_square&world=playtest_1") == "playtest_1", "world shard among other params")
+	_check(MP.world_from_search("?world=") == "", "empty ?world= is ignored")
+	_check(MP.world_from_search("?world=bad id!") == "badid", "world shard keeps only safe characters")
+	_check(MP.world_from_search("?lock_level=10_oakhaven_square") == "", "missing ?world= leaves the default realm")
+	_check(MP.realm_share_link("https://rodmel.me/godot-dev/index.html?world=old", "10_oakhaven_square", "a") == "https://rodmel.me/godot-dev/index.html?level=10_oakhaven_square&world=a", "realm link keeps ?world=")
+	_check(MP.persistent_entry_level("oakhaven__a", "oakhaven_market") == "10_oakhaven_square", "shard share still uses the oakhaven square entry")
+	_check(MP.share_world_param("", "oakhaven__b") == "b", "runtime shard id becomes the share ?world= value")
+	_check(PlayerPrefs.world_storage_suffix("") == "", "default oakhaven prefs keep the original keys")
+	_check(PlayerPrefs.world_storage_suffix("oakhaven") == "", "explicit oakhaven keeps the original keys")
+	_check(PlayerPrefs.world_storage_suffix("a") == "_a", "shard a stores a separate player token")
 
 	# Shared links can set the starting language with ?lang= (alias ?language=)
 	_check(MP.language_from_search("?lang=Portuguese") == "Português (BR)", "?lang=Portuguese maps to the Portuguese preset")

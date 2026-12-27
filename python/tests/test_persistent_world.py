@@ -11,6 +11,7 @@ import pytest
 from httpx import ASGITransport, AsyncClient
 
 from core.api import persistent_runtime as pw
+from core.api.persistent_world import resolve_world_id, room_session_id
 from core.engine import GameSession, TurnOrchestrator
 from core.levels import LevelRepository
 from core.main import app
@@ -2569,3 +2570,192 @@ async def test_player_join_cancels_empty_room_continuation(monkeypatch):
         assert tavern is not None
         leftover = pw._EMPTY_CONTINUE_TASKS.get(tavern_sid)
         assert leftover is None or leftover.done()
+
+
+def test_resolve_world_id_defaults_and_sanitizes():
+    assert resolve_world_id("oakhaven", None) == "oakhaven"
+    assert resolve_world_id("oakhaven", "") == "oakhaven"
+    assert resolve_world_id("oakhaven", "  ") == "oakhaven"
+    assert resolve_world_id("oakhaven", "oakhaven") == "oakhaven"
+    assert resolve_world_id("oakhaven", "a") == "oakhaven__a"
+    assert resolve_world_id("oakhaven", " b! ") == "oakhaven__b"
+    long_shard = "x" * 40
+    assert resolve_world_id("oakhaven", long_shard) == "oakhaven__" + ("x" * 32)
+
+
+def test_room_session_id_keeps_long_shards_distinct():
+    shard_a = resolve_world_id("oakhaven", "a" * 32)
+    shard_b = resolve_world_id("oakhaven", "b" * 32)
+    sid_a = room_session_id(shard_a, "10_oakhaven_square")
+    sid_b = room_session_id(shard_b, "10_oakhaven_square")
+    default_sid = room_session_id("oakhaven", "10_oakhaven_square")
+    assert sid_a != sid_b
+    assert sid_a != default_sid
+    assert shard_a in sid_a
+    assert shard_b in sid_b
+    assert default_sid == "pw-oakhaven-10_oakhaven_square"
+
+
+def test_world_shards_isolate_rooms_players_names_and_transitions():
+    repo = LevelRepository("levels")
+    store = get_world_store()
+    world_a = resolve_world_id("oakhaven", "a")
+    world_b = resolve_world_id("oakhaven", "b")
+
+    def entry(mid, name):
+        return {
+            "session": GameSession(repo),
+            "orchestrator": None,
+            "members": [{"member_id": mid, "name": name, "body": "Player_1", "inventory": "Inventory", "host": True}],
+        }
+
+    alice = entry("a", "Mira")
+    bob = entry("b", "Mira")
+    pw.join_room(
+        player_session_id="shard-a",
+        player_entry=alice,
+        world_id=world_a,
+        room_id="10_oakhaven_square",
+        identity=pw.resolve_identity(player_token="shard-a-tok", display_name="Mira", world_id=world_a, store=store),
+        repo=repo,
+        make_entry=_make_entry,
+        store=store,
+    )
+    pw.join_room(
+        player_session_id="shard-b",
+        player_entry=bob,
+        world_id=world_b,
+        room_id="10_oakhaven_square",
+        identity=pw.resolve_identity(player_token="shard-b-tok", display_name="Mira", world_id=world_b, store=store),
+        repo=repo,
+        make_entry=_make_entry,
+        store=store,
+    )
+    room_a = pw.room_entry_for("shard-a")
+    room_b = pw.room_entry_for("shard-b")
+    assert room_a is not room_b
+    assert "TownWell" in room_a["session"].current_objects
+    assert "TownWell" in room_b["session"].current_objects
+    inv_a = alice["members"][0]["inventory"]
+    inv_b = bob["members"][0]["inventory"]
+    assert "15 gold" in str(room_a["session"].current_objects[inv_a]["state"])
+    assert "15 gold" in str(room_b["session"].current_objects[inv_b]["state"])
+    dest = pw.move_player(
+        player_session_id="shard-a",
+        player_entry=alice,
+        dest_room="oakhaven_market",
+        repo=repo,
+        make_entry=_make_entry,
+        store=store,
+    )
+    assert dest == "oakhaven_market"
+    assert pw.player_meta("shard-a")["room_id"] == "oakhaven_market"
+    assert pw.player_meta("shard-b")["room_id"] == "10_oakhaven_square"
+    assert pw.player_meta("shard-a")["world_id"] == world_a
+    assert pw.player_meta("shard-b")["world_id"] == world_b
+    assert store.get_player("shard-a-tok")["world_id"] == world_a
+    assert store.get_player("shard-b-tok")["world_id"] == world_b
+    assert store.get_room(world_a, "oakhaven_market") is not None
+    assert store.get_room(world_b, "oakhaven_market") is None
+    assert store.list_players(world_a)[0]["display_name"] == "Mira"
+    assert store.list_players(world_b)[0]["display_name"] == "Mira"
+
+
+@pytest.mark.asyncio
+async def test_default_start_keeps_oakhaven_world_id(monkeypatch):
+    monkeypatch.setenv("IMG_API_KEY", "test-key")
+    store = get_world_store()
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        created = await client.post("/sessions", json={"player_token": "default-world-tok", "display_name": "Ada"})
+        sid = created.json()["session_id"]
+        started = await client.post(
+            f"/sessions/{sid}/start?use_mock=true&starting_level=10_oakhaven_square",
+            json={"player_token": "default-world-tok", "display_name": "Ada"},
+        )
+        assert started.status_code == 200, started.text
+        assert started.json().get("persistent_world") == "oakhaven"
+        saved = store.get_player("default-world-tok")
+        assert saved is not None
+        assert saved["world_id"] == "oakhaven"
+        assert store.get_room("oakhaven", "10_oakhaven_square") is not None
+
+
+@pytest.mark.asyncio
+async def test_http_world_shards_are_isolated_and_load_oakhaven(monkeypatch):
+    monkeypatch.setenv("IMG_API_KEY", "test-key")
+    store = get_world_store()
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        sid_a = (await client.post("/sessions", json={"player_token": "http-a", "display_name": "Mira", "world": "a"})).json()["session_id"]
+        start_a = await client.post(
+            f"/sessions/{sid_a}/start?use_mock=true&starting_level=10_oakhaven_square",
+            json={"player_token": "http-a", "display_name": "Mira", "world": "a"},
+        )
+        sid_b = (await client.post("/sessions", json={"player_token": "http-b", "display_name": "Mira", "world": "b"})).json()["session_id"]
+        start_b = await client.post(
+            f"/sessions/{sid_b}/start?use_mock=true&starting_level=10_oakhaven_square",
+            json={"player_token": "http-b", "display_name": "Mira", "world": "b"},
+        )
+        assert start_a.status_code == 200, start_a.text
+        assert start_b.status_code == 200, start_b.text
+        body_a = start_a.json()
+        body_b = start_b.json()
+        assert body_a.get("persistent_world") == "oakhaven__a"
+        assert body_b.get("persistent_world") == "oakhaven__b"
+        assert body_a["level_name"] == "10_oakhaven_square"
+        assert body_b["level_name"] == "10_oakhaven_square"
+        assert "TownWell" in body_a["objects"]
+        assert "TownWell" in body_b["objects"]
+        inv_a = next(k for k in body_a["objects"] if str(k).endswith("Inventory") or k == "Inventory")
+        inv_b = next(k for k in body_b["objects"] if str(k).endswith("Inventory") or k == "Inventory")
+        assert "15 gold" in str(body_a["objects"][inv_a].get("state", ""))
+        assert "15 gold" in str(body_b["objects"][inv_b].get("state", ""))
+        assert store.get_player("http-a")["world_id"] == "oakhaven__a"
+        assert store.get_player("http-b")["world_id"] == "oakhaven__b"
+        room_a = pw.room_entry_for(sid_a)
+        room_b = pw.room_entry_for(sid_b)
+        assert room_a is not room_b
+        names_a = [
+            str(obj.get("state", ""))
+            for obj in room_a["session"].current_objects.values()
+            if isinstance(obj, dict)
+        ]
+        names_b = [
+            str(obj.get("state", ""))
+            for obj in room_b["session"].current_objects.values()
+            if isinstance(obj, dict)
+        ]
+        assert any("ControlledBy: Mira" in text for text in names_a)
+        assert any("ControlledBy: Mira" in text for text in names_b)
+        assert pw.room_session_id("oakhaven__a", "10_oakhaven_square") != pw.room_session_id(
+            "oakhaven__b", "10_oakhaven_square"
+        )
+
+
+@pytest.mark.asyncio
+async def test_explicit_shard_does_not_reuse_default_oakhaven_token(monkeypatch):
+    monkeypatch.setenv("IMG_API_KEY", "test-key")
+    store = get_world_store()
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        sid = (await client.post("/sessions", json={"player_token": "shared-browser-tok", "display_name": "Ada"})).json()["session_id"]
+        started = await client.post(
+            f"/sessions/{sid}/start?use_mock=true&starting_level=10_oakhaven_square",
+            json={"player_token": "shared-browser-tok", "display_name": "Ada"},
+        )
+        assert started.status_code == 200, started.text
+        resume = started.json()["resume_code"]
+        shard_sid = (await client.post("/sessions", json={"player_token": "shared-browser-tok", "world": "b"})).json()["session_id"]
+        shard = await client.post(
+            f"/sessions/{shard_sid}/start?use_mock=true&starting_level=10_oakhaven_square",
+            json={"player_token": "shared-browser-tok", "resume_code": resume, "world": "b", "display_name": "Bea"},
+        )
+        assert shard.status_code == 200, shard.text
+        assert shard.json().get("persistent_world") == "oakhaven__b"
+        default_player = store.get_player("shared-browser-tok")
+        assert default_player is not None
+        assert default_player["world_id"] == "oakhaven"
+        assert default_player["resume_code"] == resume
+        shard_token = shard.json()["player_token"]
+        assert shard_token != "shared-browser-tok"
+        shard_player = store.get_player(shard_token)
+        assert shard_player is not None
+        assert shard_player["world_id"] == "oakhaven__b"

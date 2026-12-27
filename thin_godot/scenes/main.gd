@@ -98,6 +98,8 @@ var _narration_streamed := false  # this turn's narration was already shown as i
 var _lock_level := ""
 # Optional ?level= from a persistent-world share link: skip the picker and open that realm.
 var _share_level := ""
+# Optional ?world= shard for an isolated copy of a persistent realm.
+var _share_world := ""
 
 func _ready() -> void:
 	# Center like the legacy client
@@ -107,6 +109,10 @@ func _ready() -> void:
 	_backend = BackendClient  # Autoload singleton (see project.godot)
 	_lock_level = str(_backend.lock_level) if _backend else ""
 	_share_level = str(_backend.share_level) if _backend and "share_level" in _backend else MP.level_id_from_search(_page_search())
+	_share_world = str(_backend.page_world) if _backend and "page_world" in _backend else MP.world_from_search(_page_search())
+	if _share_world.is_empty():
+		_share_world = MP.world_from_search(_page_search())
+	PlayerPrefs.bind_world(_share_world)
 	_apply_url_language()
 	_apply_url_resume()
 
@@ -2269,6 +2275,15 @@ func _persistent_resume_code() -> String:
 	return PlayerPrefs.resume_code()
 
 
+func _persistent_share_world() -> String:
+	var page := _share_world.strip_edges()
+	if page.is_empty() and _backend and "page_world" in _backend:
+		page = str(_backend.page_world).strip_edges()
+	if page.is_empty():
+		page = MP.world_from_search(_page_search())
+	return MP.share_world_param(page, str(_current_state.get("persistent_world", "")))
+
+
 func _open_invite_dialog() -> void:
 	if _backend.session_id.is_empty() and not _is_persistent_world():
 		status_label.text = "Start a scene first, then open Multiplayer settings."
@@ -2282,7 +2297,7 @@ func _open_invite_dialog() -> void:
 		if current_level.is_empty():
 			current_level = _lock_level if not _lock_level.strip_edges().is_empty() else _share_level
 		var entry_level := MP.persistent_entry_level(world_id, current_level)
-		_invite_link_edit.text = MP.realm_share_link(_page_url(), entry_level)
+		_invite_link_edit.text = MP.realm_share_link(_page_url(), entry_level, _persistent_share_world())
 		if _invite_intro_label:
 			_invite_intro_label.text = "Send this realm link to a friend so they can join the shared world."
 		var resume := _persistent_resume_code()
@@ -2406,6 +2421,16 @@ func _search_with_resume(search: String, code: String) -> String:
 				parts.append(part)
 	if not found and not code.is_empty():
 		parts.append("resume=" + code.uri_encode())
+	var world := _persistent_share_world()
+	if not world.is_empty():
+		var has_world := false
+		for existing in parts:
+			var world_kv := existing.split("=", true, 1)
+			if PlayerPrefs.decode_query_value(world_kv[0]).strip_edges() == "world":
+				has_world = true
+				break
+		if not has_world:
+			parts.append("world=" + world.uri_encode())
 	if parts.is_empty():
 		return ""
 	return "?" + "&".join(parts)

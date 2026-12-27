@@ -41,6 +41,7 @@ class SessionCreateRequest(BaseModel):
     resume_code: Optional[str] = None
     language: Optional[str] = None
     display_name: Optional[str] = None
+    world: Optional[str] = None
 
 
 class SessionStartRequest(BaseModel):
@@ -50,6 +51,7 @@ class SessionStartRequest(BaseModel):
     language: Optional[str] = None
     display_name: Optional[str] = None
     name: Optional[str] = None
+    world: Optional[str] = None
 
 
 class LanguageUpdateRequest(BaseModel):
