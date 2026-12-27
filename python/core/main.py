@@ -132,6 +132,7 @@ _MOCK_MODE_WARNED = False
 # ------------------------------------------------------------------
 
 _CLEANUP_TASK: asyncio.Task | None = None
+_BACKUP_TASK: asyncio.Task | None = None
 
 
 def _get_session_ttl() -> float:
@@ -231,11 +232,36 @@ async def _session_cleanup_loop() -> None:
             await asyncio.sleep(5)
 
 
+async def _world_backup_loop() -> None:
+    """Daily persistent-world SQLite backup around 04:00, plus a startup catch-up."""
+    from core.persistence.world_store import (
+        backup_world_store_if_needed,
+        seconds_until_backup_hour,
+    )
+
+    try:
+        await asyncio.to_thread(backup_world_store_if_needed)
+    except asyncio.CancelledError:
+        raise
+    except Exception as exc:
+        print(f"[persistent] world DB backup failed: {exc!r}")
+    while True:
+        try:
+            await asyncio.sleep(seconds_until_backup_hour())
+            await asyncio.to_thread(lambda: backup_world_store_if_needed(force=True))
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            print(f"[persistent] world DB backup failed: {exc!r}")
+            await asyncio.sleep(60)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Start background cleanup task on app startup; cancel on shutdown."""
-    global _CLEANUP_TASK
+    global _CLEANUP_TASK, _BACKUP_TASK
     _CLEANUP_TASK = asyncio.create_task(_session_cleanup_loop())
+    _BACKUP_TASK = asyncio.create_task(_world_backup_loop())
     try:
         # One-time cache migrations (magenta fringe re-clean, then crop-to-fill); never blocks startup.
         from core.headless.paths import SPRITE_CACHE_DIR
@@ -264,6 +290,13 @@ async def lifespan(app: FastAPI):
             except asyncio.CancelledError:
                 pass
         _CLEANUP_TASK = None
+        if _BACKUP_TASK is not None:
+            _BACKUP_TASK.cancel()
+            try:
+                await _BACKUP_TASK
+            except asyncio.CancelledError:
+                pass
+        _BACKUP_TASK = None
 
 
 # ------------------------------------------------------------------
@@ -2476,6 +2509,130 @@ async def _maybe_finish_join_arrival(
     return finished
 
 
+def _pending_from_event_transitions(session: GameSession, transitions: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Extract carried payloads for Transitions emitted by an event tick."""
+    pending: List[Dict[str, Any]] = []
+    for item in transitions or []:
+        if not isinstance(item, dict):
+            continue
+        persist_keys = list(item.get("persistency_keys") or [])
+        data, behaviors = session.extract_persistent_payload(persist_keys)
+        pending.append({
+            "target_level": item.get("target_level") or "",
+            "persistency_keys": persist_keys,
+            "message_to_new_level": item.get("message_to_new_level") or "",
+            "persistent_player_data": data,
+            "persistent_player_behaviors": behaviors,
+        })
+    return pending
+
+
+async def _run_world_event_tick(
+    room: Dict[str, Any],
+    event: Dict[str, Any],
+    *,
+    use_mock: bool,
+) -> Dict[str, Any]:
+    """One arrival/event tick in the destination room. Placement stays with the model."""
+    orchestrator: TurnOrchestrator = room["orchestrator"]
+    orchestrator.arrival_client = _get_arrival_client()
+    processed = {
+        "persistency_keys": list(event.get("persistency_keys") or []),
+        "message_to_new_level": str(event.get("message_to_new_level") or ""),
+    }
+    revisit = int(room.get("turn", 0) or 0) > 0
+    arrival = await orchestrator._arrive(
+        processed,
+        revisit,
+        "",
+        use_mock=use_mock,
+        previous_level_id=str(event.get("previous") or "") or None,
+        shared_room=True,
+        event=True,
+    )
+    room["turn"] = int(room.get("turn", 0) or 0) + 1
+    view = str(arrival.get("player_view") or "")
+    if view:
+        room["last_narrative"] = view
+        room["room_history"] = pw.append_history(room.get("room_history"), "(event)", view)
+    return arrival
+
+
+async def _deliver_world_events(
+    events: List[Dict[str, Any]],
+    *,
+    use_mock: bool,
+    held_sids: set,
+) -> None:
+    """Resolve NPC arrivals and cross-room signals, waking empty rooms up to the hop cap."""
+    repo = _get_repo()
+    for event in events or []:
+        hop = int(event.get("hop") or 1)
+        if hop > pw.MAX_EVENT_HOPS:
+            continue
+        dest = str(event.get("dest") or "")
+        world_id = str(event.get("world_id") or "")
+        if not dest or not world_id:
+            continue
+        dest_sid = pw.room_session_id(world_id, dest)
+        lock = None
+        acquired = False
+        if dest_sid not in held_sids:
+            lock = _turn_lock(dest_sid)
+            await lock.acquire()
+            acquired = True
+            held_sids.add(dest_sid)
+        try:
+            room = pw.live_room_entry(dest_sid)
+            if room is None:
+                try:
+                    room = pw.ensure_room(
+                        world_id=world_id,
+                        room_id=dest,
+                        repo=repo,
+                        make_entry=_make_persistent_room_entry,
+                    )
+                except Exception as exc:
+                    print(f"[persistent] could not wake {dest!r}: {exc}")
+                    continue
+            arrival = await _run_world_event_tick(room, event, use_mock=use_mock)
+            occupants = pw.occupants(dest_sid)
+            if occupants:
+                pw.checkpoint_room(world_id, dest, empty=False)
+                pw.bump_world_version()
+                _ws_push_sessions(occupants)
+            if hop < pw.MAX_EVENT_HOPS:
+                pending = _pending_from_event_transitions(
+                    room["session"], list(arrival.get("transitions") or []),
+                )
+                blocked = set()
+                for sid in occupants:
+                    other = _sessions.get(sid)
+                    if other is None:
+                        continue
+                    member = (mp.ensure_members(other) or [{}])[0]
+                    blocked.update(k for k in (member.get("body"), member.get("inventory")) if k)
+                next_events = pw.route_world_transitions(
+                    world_id=world_id,
+                    source_room=dest,
+                    source_session=room["session"],
+                    pending=pending,
+                    hop=hop + 1,
+                    repo=repo,
+                    make_entry=_make_persistent_room_entry,
+                    blocked_keys=blocked,
+                )
+                await _deliver_world_events(next_events, use_mock=use_mock, held_sids=held_sids)
+            if not pw.occupants(dest_sid):
+                pw.hibernate_empty_room(world_id, dest)
+            elif not occupants:
+                pw.checkpoint_room(world_id, dest, empty=False)
+        finally:
+            if acquired and lock is not None:
+                held_sids.discard(dest_sid)
+                lock.release()
+
+
 async def _apply_persistent_tick_moves(
     session_id: str,
     entry: Dict[str, Any],
@@ -2523,6 +2680,10 @@ async def _apply_persistent_tick_moves(
             else:
                 box_member = (mp.ensure_members(other) or [{}])[0]
                 _mp_inbox.setdefault(sid, {}).setdefault(box_member.get("member_id"), []).append(finished)
+        events = list(entry.pop("pending_world_events", None) or [])
+        if events:
+            held = {held_lock, *[sid for sid in dest_sids if sid]}
+            await _deliver_world_events(events, use_mock=use_mock, held_sids=held)
         return requester_state
 
 

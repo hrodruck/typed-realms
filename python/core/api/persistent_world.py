@@ -270,12 +270,17 @@ def strip_unoccupied_player_bodies(session: GameSession, keep_bodies: Optional[s
         if body in keep:
             continue
         inv = inventory_key_for_body(body)
-        if inv not in (session.current_objects or {}):
+        alt = f"{body}_Inventory"
+        objects_now = session.current_objects or {}
+        if inv not in objects_now and alt in objects_now:
+            inv = alt
+        elif inv not in objects_now:
             inv = ""
         remove_player_from_room(session, body, inv)
         removed.append(body)
     leftover = session.current_objects or {}
     keep_inventories = {inventory_key_for_body(body) for body in keep}
+    keep_inventories.update(f"{body}_Inventory" for body in keep)
     for key in list(leftover):
         if key in keep_inventories:
             continue

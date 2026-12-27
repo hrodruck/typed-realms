@@ -312,7 +312,7 @@ class ResponseParser:
         message_to_new_level = strip_markup(ending.get("MessageToNewLevel", "") or "")
         transitions = self._normalize_transitions(ending, new_level, persistency_keys, message_to_new_level)
         if not new_level and transitions:
-            new_level = str(transitions[0].get("new_level") or "")
+            new_level = str(transitions[0].get("target_level") or transitions[0].get("new_level") or "")
             persistency_keys = list(transitions[0].get("persistency_keys") or [])
             message_to_new_level = str(transitions[0].get("message_to_new_level") or "")
         ended_players = ending.get("EndedPlayers", ending.get("ended_players", [])) or []
@@ -379,14 +379,17 @@ class ResponseParser:
         persistency_keys: list,
         message_to_new_level: str,
     ) -> list:
-        """Transitions list from Ending Status. A lone NewLevel becomes one entry."""
+        """Transitions list from Ending Status. Persistent entries use TargetLevel only.
+
+        A lone top-level NewLevel (solo / non-persistent) still becomes one entry.
+        """
         raw = ending.get("Transitions", ending.get("transitions", None))
         entries: list = []
         if isinstance(raw, list):
             for item in raw:
                 if not isinstance(item, dict):
                     continue
-                dest = self._normalize_level_stem(item.get("NewLevel", item.get("new_level", "")))
+                dest = self._normalize_level_stem(item.get("TargetLevel", item.get("target_level", "")))
                 if not dest:
                     continue
                 keys = item.get("PersistencyKeys", item.get("persistency_keys", [])) or []
@@ -394,7 +397,7 @@ class ResponseParser:
                     keys = []
                 msg = strip_markup(item.get("MessageToNewLevel", item.get("message_to_new_level", "")) or "")
                 entries.append({
-                    "new_level": dest,
+                    "target_level": dest,
                     "persistency_keys": [k for k in keys if isinstance(k, str) and k],
                     "message_to_new_level": msg,
                 })

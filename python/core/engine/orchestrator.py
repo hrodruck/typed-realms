@@ -713,7 +713,7 @@ class TurnOrchestrator:
                 self.session.save_current_room_state()
                 pending: List[Dict[str, Any]] = []
                 source = transitions or ([{
-                    "new_level": processed["new_level"],
+                    "target_level": processed["new_level"],
                     "persistency_keys": processed.get("persistency_keys", []),
                     "message_to_new_level": processed.get("message_to_new_level", ""),
                 }] if processed["new_level"] else [])
@@ -721,7 +721,7 @@ class TurnOrchestrator:
                     persist_keys = list(item.get("persistency_keys") or [])
                     data, behaviors = self.session.extract_persistent_payload(persist_keys)
                     pending.append({
-                        "new_level": item.get("new_level") or "",
+                        "target_level": item.get("target_level") or "",
                         "persistency_keys": persist_keys,
                         "message_to_new_level": item.get("message_to_new_level") or "",
                         "persistent_player_data": data,
@@ -998,7 +998,8 @@ class TurnOrchestrator:
                       use_mock: bool = False,
                       on_narration: Optional[Callable[[str], Any]] = None,
                       previous_level_id: Optional[str] = None,
-                      shared_room: bool = False) -> Dict[str, Any]:
+                      shared_room: bool = False,
+                      event: bool = False) -> Dict[str, Any]:
         """The arrival call: the destination room (saved or template, carried data merged in),
         the MessageToNewLevel and PersistencyKeys, and the room's opening text go to the model,
         which answers as a normal turn (placing the player, applying arrival rules, adapting the
@@ -1019,12 +1020,12 @@ class TurnOrchestrator:
         full_grid = (not use_mock and not prompt_as_code_enabled() and not shared_room)
         level_data = s._build_level_data_for_prompt()
         carried = processed.get("message_to_new_level", "")
-        if prompt_as_code_enabled():
+        if prompt_as_code_enabled() and not event:
             base_prompt = build_arrival_prompt_pac(level_data, carried, keys, intro, revisit)
         else:
             base_prompt = build_arrival_prompt(
                 level_data, carried, keys, intro, revisit, previous_level_id=previous_level_id,
-                shared_room=shared_room,
+                shared_room=shared_room, event=event,
             )
         if getattr(s, "multiplayer_section", ""):
             base_prompt += "\n\n" + s.multiplayer_section + "\n"
@@ -1108,6 +1109,7 @@ class TurnOrchestrator:
                 "response": text, "latency_ms": round((time.perf_counter() - t0) * 1000, 2),
                 # None when the arrival left ### Reaction Window empty; the caller keeps the departing tick.
                 "reaction_window_ms": sections.get("reaction_window_ms"),
+                "transitions": list(arrived.get("transitions") or []),
             }
 
         print(f"Orchestrator: arrival in {level} failed after {attempts} attempt(s): {problem}")
@@ -1117,6 +1119,7 @@ class TurnOrchestrator:
             "level": level, "model": model, "ok": False, "attempts": attempts,
             "error": problem, "response": text or "",
             "latency_ms": round((time.perf_counter() - t0) * 1000, 2),
+            "transitions": [],
         }
 
     def _consume_notes(self, prompt: str) -> None:
@@ -1339,7 +1342,14 @@ You arrive in a mysterious fountain room.
             bodies = player_body_keys(self.session.current_objects or {}, on_grid_only=False)
             if bodies:
                 body = bodies[0]
-                inventory = "Inventory" if body == "Player_1" else f"{body}_Inventory"
+                named_inv = f"{body}_Inventory"
+                objects = self.session.current_objects or {}
+                if named_inv in objects:
+                    inventory = named_inv
+                elif body == "Player_1" and "Inventory" in objects:
+                    inventory = "Inventory"
+                else:
+                    inventory = named_inv
         keys = [body, inventory]
         inv_state = self.session.current_states.get(inventory, "")
         if not inv_state:
@@ -1401,6 +1411,22 @@ You collapse, dead.
             # Include leaving deltas so that when applied before save, the leaving room
             # has the player positioned at the exit used (for correct re-entry later).
             persist_keys = json.dumps(self._mock_persistency_keys())
+            persistent = bool(getattr(self.session, "persistent_shared_room", False))
+            if persistent:
+                ending = f"""{{
+  "HasEnded": false,
+  "HasWon": false,
+  "HasLost": false,
+  "EndedPlayers": [],
+  "Transitions": [{{"TargetLevel": "treasure_dungeon_level_2", "PersistencyKeys": {persist_keys}, "MessageToNewLevel": "You escaped the fountain room. The player is still healthy. Player key is PlayerBody."}}]
+}}"""
+            else:
+                ending = f"""{{
+  "HasEnded": false,
+  "NewLevel": "treasure_dungeon_level_2",
+  "PersistencyKeys": {persist_keys},
+  "MessageToNewLevel": "You escaped the fountain room. The player is still healthy. Player key is PlayerBody."
+}}"""
             return f"""
 <response>
 ### Player View
@@ -1423,12 +1449,7 @@ You step through the dark exit. The world shifts.
 }}
 
 ### Ending Status
-{{
-  "HasEnded": false,
-  "NewLevel": "treasure_dungeon_level_2",
-  "PersistencyKeys": {persist_keys},
-  "MessageToNewLevel": "You escaped the fountain room. The player is still healthy. Player key is PlayerBody."
-}}
+{ending}
 </response>
 """
 
