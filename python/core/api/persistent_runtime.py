@@ -19,6 +19,7 @@ from core.api.persistent_world import (
     entrypoint_inventory_state,
     extract_player_from_room,
     inventory_key_for_body,
+    world_entrypoint_room,
     new_player_token,
     new_resume_code,
     player_record,
@@ -260,6 +261,10 @@ def save_player_from_room(
     meta = entry.get("persistent") or _PLAYERS.get(session_id)
     if not meta:
         return
+    if entry.get("run_ended") and entry.get("run_lost"):
+        # Permadeath: never write the dead body back over the reset character.
+        reset_lost_character(meta, store=store)
+        return
     session: GameSession = entry["session"]
     member = (mp.ensure_members(entry) or [{}])[0]
     extracted = extract_player_from_room(
@@ -284,6 +289,40 @@ def save_player_from_room(
         "language": record["language"],
         "room_id": record["current_room"],
     })
+
+
+def reset_lost_character(
+    meta: Dict[str, Any],
+    *,
+    store: Optional[WorldStore] = None,
+) -> None:
+    """Drop a dead persistent character so the next join starts fresh at the entry room.
+
+    Keeps player_token, resume_code, world_id, display name, and language so
+    ?world= shards and the player's identity stay intact.
+    """
+    token = str((meta or {}).get("player_token") or "").strip()
+    if not token:
+        return
+    db = _store(store)
+    saved = db.get_player(token) or {}
+    record = {
+        "player_token": token,
+        "resume_code": str(meta.get("resume_code") or saved.get("resume_code") or ""),
+        "world_id": str(meta.get("world_id") or saved.get("world_id") or ""),
+        "display_name": saved.get("display_name") or meta.get("display_name") or "",
+        "language": saved.get("language") or meta.get("language") or "English",
+        "current_room": ENTRY_FALLBACK_ROOM,
+        "body_state": "",
+        "sprite_description": "",
+        "inventory": None,
+        "hotkeys": [],
+        "hotkey_class": "",
+        "last_seen": time.time(),
+    }
+    if not record["resume_code"] or not record["world_id"]:
+        return
+    db.save_player(record)
 
 
 def _load_trusted_room(session: GameSession, repo: Any, room_id: str) -> bool:
@@ -637,6 +676,9 @@ def join_room(
     leftover = mp.find_body(session.current_objects or {}, display_name)
     if leftover and leftover in owned_bodies:
         leftover = ""
+    if leftover and not str(identity.get("body_state") or "").strip():
+        # A reset or new character must not reclaim a leftover corpse.
+        leftover = ""
     if leftover:
         host["body"] = leftover
         inv = inventory_key_for_body(leftover)
@@ -673,7 +715,7 @@ def join_room(
         room["fresh_empty"] = False
     player_entry["pending_join_arrival"] = (not first_fresh and place_on_grid and not leftover)
     if player_entry["pending_join_arrival"]:
-        returning = bool(identity.get("current_room") or identity.get("body_state"))
+        returning = bool(str(identity.get("body_state") or "").strip())
         player_entry["pending_arrival"] = {
             "previous_level_id": "",
             "persistency_keys": [host["body"], host["inventory"]],
@@ -1365,4 +1407,4 @@ def starting_room_for(identity: Dict[str, Any], requested: str, repo: Any, world
     requested_cfg = trusted_persistent_world_config(repo, requested)
     if requested_cfg and requested_cfg.get("world") == realm_template_world(world_id):
         return GameSession.normalize_level_stem(requested)
-    return ENTRY_FALLBACK_ROOM
+    return world_entrypoint_room(repo, world_id)
