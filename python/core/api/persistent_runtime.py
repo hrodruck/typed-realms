@@ -50,6 +50,8 @@ _ROOM_ENTRIES: Dict[str, Dict[str, Any]] = {}
 _OCCUPANTS: Dict[str, List[str]] = {}
 # player session id -> persistent identity
 _PLAYERS: Dict[str, Dict[str, Any]] = {}
+# player session id -> that player's live entry (holds their current member body/inventory)
+_PLAYER_ENTRIES: Dict[str, Dict[str, Any]] = {}
 # World-wide monotonic version so every occupant (and a player changing rooms) sees a
 # strictly newer world_version than the last state their client applied.
 _WORLD_VERSION = 0
@@ -80,6 +82,7 @@ def reset_runtime() -> None:
     _ROOM_ENTRIES.clear()
     _OCCUPANTS.clear()
     _PLAYERS.clear()
+    _PLAYER_ENTRIES.clear()
     _WORLD_VERSION = 0
     _WORLD_VERSION_READY = False
 
@@ -386,6 +389,10 @@ def bind_player_session(player_entry: Dict[str, Any], room_entry: Dict[str, Any]
     player_entry["session"] = room_entry["session"]
     player_entry["orchestrator"] = room_entry["orchestrator"]
     player_entry["persistent"] = meta
+    for sid, known in _PLAYERS.items():
+        if known is meta:
+            _PLAYER_ENTRIES[sid] = player_entry  # rebound entry after a restart
+            break
     player_entry["shared"] = True
     # Drop stale copies from older binds so /state cannot clobber the room mid-tick.
     for key in (
@@ -541,6 +548,17 @@ def resolve_identity(
     return record
 
 
+def _occupant_body_names(sid: str) -> Dict[str, Any]:
+    """Current body and inventory keys of a live occupant (falls back to its join-time meta)."""
+    other = _PLAYER_ENTRIES.get(sid)
+    if other is not None:
+        member = (mp.ensure_members(other) or [{}])[0]
+        if member.get("body") or member.get("inventory"):
+            return {"body": member.get("body") or "", "inventory": member.get("inventory") or ""}
+    meta = _PLAYERS.get(sid) or {}
+    return {"body": meta.get("body") or "", "inventory": meta.get("inventory") or ""}
+
+
 def join_room(
     *,
     player_session_id: str,
@@ -566,8 +584,16 @@ def join_room(
     host = members[0]
     display_name = identity.get("display_name") or host.get("name") or "Player"
     host["name"] = display_name
+    # Reserve only the destination room's OTHER occupants' bodies: this player's own
+    # members still carry the body key from the room they just left, which would
+    # otherwise collide with itself (Player_002 -> Player_002_2).
+    other_members = [
+        _occupant_body_names(sid)
+        for sid in occupants_now
+        if sid != player_session_id
+    ]
     body, inventory = unique_body_name(
-        session, display_name, members, notes=room.get("open_notes") or []
+        session, display_name, other_members, notes=room.get("open_notes") or []
     )
     # First body in an empty room may keep a readable starter name.
     if not occupants_now and "Player_1" not in (session.current_objects or {}):
@@ -652,6 +678,7 @@ def join_room(
     }
     bind_player_session(player_entry, room, meta)
     _PLAYERS[player_session_id] = meta
+    _PLAYER_ENTRIES[player_session_id] = player_entry
     if player_session_id not in occupants_now:
         occupants_now.append(player_session_id)
     save_player_from_room(player_session_id, player_entry, store=store)
@@ -708,6 +735,7 @@ def leave_room(
         _ROOM_SIDS.pop((world_id, room_id), None)
         _OCCUPANTS.pop(room_sid, None)
     _PLAYERS.pop(player_session_id, None)
+    _PLAYER_ENTRIES.pop(player_session_id, None)
     player_entry.pop("persistent", None)
     bump_world_version()
 

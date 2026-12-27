@@ -1266,7 +1266,12 @@ def test_returning_empty_inventory_is_not_refilled():
 async def test_persistent_transition_keeps_debug_and_runs_shared_arrival(monkeypatch):
     monkeypatch.setenv("IMG_API_KEY", "test-key")
     monkeypatch.delenv("PLAYER_DEBUG", raising=False)
+    monkeypatch.setenv("TICK_ROUTER", "off")
     import core.main as main_module
+    import core.engine.orchestrator as orch_module
+    # Scripted clients must answer: no per-scene model override.
+    monkeypatch.setattr(orch_module, "runtime_scene_llm", lambda level: None)
+    monkeypatch.setattr(orch_module, "runtime_scene_tick_arrival", lambda level: None)
     from core.api.persistent_world import body_tile
 
     class _Scripted:
@@ -1286,9 +1291,9 @@ async def test_persistent_transition_keeps_debug_and_runs_shared_arrival(monkeyp
         "<response>\n### Player View\nYou take the west road.\n\n"
         "### Optional Object Updates\n{}\n\n### Grid Delta\n{}\n\n"
         "### Ending Status\n"
-        '{"HasEnded": false, "HasWon": false, "HasLost": false, "NewLevel": "oakhaven_market", '
+        '{"HasEnded": false, "HasWon": false, "HasLost": false, "Transitions": [{"NewLevel": "oakhaven_market", '
         '"PersistencyKeys": ["Player_1", "Inventory"], '
-        '"MessageToNewLevel": "Player_1 left through WestExit."}\n'
+        '"MessageToNewLevel": "Player_1 left through WestExit."}]}\n'
         "### Next Actions\n\n### Reaction Window\n20\n</response>"
     )
     stay = (
@@ -1807,3 +1812,175 @@ def test_default_display_names_skip_taken_names_and_old_duplicate_dbs_still_open
             "display_name": "twin",
         })
     legacy.close()
+
+
+# --- Regression: transition body key and arrival debug delivery ---
+
+def _pw_reply(view, transitions="[]"):
+    return (
+        f"<response>\n### Player View\n{view}\n\n### Optional Object Updates\n{{}}\n\n### Grid Delta\n{{}}\n\n"
+        "### Ending Status\n{\"HasEnded\": false, \"HasWon\": false, \"HasLost\": false, "
+        f'"Transitions": {transitions}}}\n### Next Actions\n\n### Reaction Window\n20\n</response>'
+    )
+
+
+class _PwClient:
+    default_model = "scripted"
+
+    def __init__(self, replies=()):
+        self.replies = list(replies)
+        self.prompts = []
+
+    async def generate(self, prompt, model=None):
+        self.prompts.append(prompt)
+        return self.replies.pop(0) if self.replies else _pw_reply("ok")
+
+    async def close(self):
+        pass
+
+
+def _pw_patch_models(monkeypatch):
+    import core.main as main_module
+    import core.engine.orchestrator as orch_module
+
+    monkeypatch.setenv("TICK_ROUTER", "off")
+    monkeypatch.delenv("PLAYER_DEBUG", raising=False)
+    monkeypatch.setattr(orch_module, "runtime_scene_llm", lambda level: None)
+    monkeypatch.setattr(orch_module, "runtime_scene_tick_arrival", lambda level: None)
+    arrival = _PwClient()
+    monkeypatch.setattr(main_module, "_get_arrival_client", lambda: arrival)
+    return main_module, arrival
+
+
+def _pw_kinds(state):
+    return [c.get("kind") for c in (state.get("debug") or [])]
+
+
+def _pw_missed_kinds(state):
+    return [c.get("kind") for t in (state.get("missed_ticks") or []) for c in (t.get("debug") or [])]
+
+
+async def _pw_start(client, token, name, room="10_oakhaven_square"):
+    sid = (await client.post("/sessions", json={"player_token": token, "display_name": name})).json()["session_id"]
+    started = await client.post(
+        f"/sessions/{sid}/start?starting_level={room}", json={"player_token": token, "display_name": name},
+    )
+    assert started.status_code == 200, started.text
+    return sid, started.json()
+
+
+def test_transition_into_occupied_room_keeps_own_body_key():
+    repo = LevelRepository("levels")
+    store = get_world_store()
+
+    def entry(mid, name):
+        return {
+            "session": GameSession(repo),
+            "orchestrator": None,
+            "members": [{"member_id": mid, "name": name, "body": "Player_1", "inventory": "Inventory", "host": True}],
+        }
+
+    host, guest = entry("h", "Host"), entry("g", "Player 002")
+    common = dict(world_id="oakhaven", repo=repo, make_entry=_make_entry, store=store)
+    pw.join_room(player_session_id="host", player_entry=host, room_id="oakhaven_market",
+                 identity=pw.resolve_identity(player_token="bk-host", display_name="Host", world_id="oakhaven", store=store),
+                 **common)
+    pw.join_room(player_session_id="guest", player_entry=guest, room_id="10_oakhaven_square",
+                 identity=pw.resolve_identity(player_token="bk-guest", display_name="Player 002", world_id="oakhaven", store=store),
+                 **common)
+    guest_member = guest["members"][0]
+    guest_member["body"], guest_member["inventory"] = "Player_002", "Player_002_Inventory"
+    pw.move_player(player_session_id="guest", player_entry=guest, dest_room="oakhaven_market",
+                   repo=repo, make_entry=_make_entry, store=store)
+    assert pw.player_meta("guest")["room_id"] == "oakhaven_market"
+    assert guest["members"][0]["body"] == "Player_002"
+    assert guest["members"][0]["inventory"] == "Player_002_Inventory"
+    objects = pw.room_entry_for("guest")["session"].current_objects
+    assert "Player_002" in objects and "Player_002_2" not in objects
+
+
+def test_transition_body_key_still_avoids_other_occupants():
+    repo = LevelRepository("levels")
+    store = get_world_store()
+
+    def entry(mid, name):
+        return {
+            "session": GameSession(repo),
+            "orchestrator": None,
+            "members": [{"member_id": mid, "name": name, "body": "Player_1", "inventory": "Inventory", "host": True}],
+        }
+
+    host, guest = entry("h", "Host"), entry("g", "Player 002")
+    common = dict(world_id="oakhaven", repo=repo, make_entry=_make_entry, store=store)
+    pw.join_room(player_session_id="host", player_entry=host, room_id="oakhaven_market",
+                 identity=pw.resolve_identity(player_token="bk2-host", display_name="Host", world_id="oakhaven", store=store),
+                 **common)
+    host["members"][0]["body"] = "Player_002"  # destination occupant already holds that key
+    pw.join_room(player_session_id="guest", player_entry=guest, room_id="10_oakhaven_square",
+                 identity=pw.resolve_identity(player_token="bk2-guest", display_name="Player 002", world_id="oakhaven", store=store),
+                 **common)
+    guest["members"][0]["body"] = "Player_002"
+    pw.move_player(player_session_id="guest", player_entry=guest, dest_room="oakhaven_market",
+                   repo=repo, make_entry=_make_entry, store=store)
+    assert guest["members"][0]["body"] != "Player_002" or host["members"][0]["body"] != "Player_002"
+
+
+@pytest.mark.asyncio
+async def test_join_arrival_debug_reaches_player_on_start_and_state(monkeypatch):
+    main_module, arrival = _pw_patch_models(monkeypatch)
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        host, _ = await _pw_start(client, "jad-host", "Host")
+        guest, started = await _pw_start(client, "jad-guest", "Guest")
+        assert main_module._sessions[guest]["members"][0]["body"] != main_module._sessions[host]["members"][0]["body"]
+        assert "arrival" in _pw_kinds(started), _pw_kinds(started)
+
+        # Rejoin after a restart: join leaves the arrival pending until GET /state runs it.
+        entry = main_module._sessions[guest]
+        member = entry["members"][0]
+        entry["pending_join_arrival"] = True
+        entry["pending_arrival"] = {
+            "previous_level_id": "",
+            "persistency_keys": [member["body"], member["inventory"]],
+            "message_to_new_level": f"{member['body']} returns where they left off.",
+            "dest": "10_oakhaven_square",
+            "join": True,
+        }
+        before = len(arrival.prompts)
+        state = (await client.get(f"/sessions/{guest}/state")).json()
+        assert len(arrival.prompts) > before
+        assert "arrival" in _pw_kinds(state) + _pw_missed_kinds(state), state.get("debug")
+        assert not entry.get("pending_join_arrival")
+
+
+@pytest.mark.asyncio
+async def test_transition_arrival_debug_reaches_mover_on_command_and_clock(monkeypatch):
+    main_module, arrival = _pw_patch_models(monkeypatch)
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        for mode in ("command", "clock"):
+            host, _ = await _pw_start(client, f"tad-host-{mode}", f"Host {mode}")
+            guest, _ = await _pw_start(client, f"tad-guest-{mode}", f"Player 002 {mode}")
+            await client.get(f"/sessions/{guest}/state")
+            # Host waits in the market, so the guest arrives into an occupied room.
+            main_module_move = pw.move_player
+            main_module_move(
+                player_session_id=host, player_entry=main_module._sessions[host], dest_room="oakhaven_market",
+                repo=main_module._get_repo(), make_entry=main_module._make_persistent_room_entry,
+            )
+            body = main_module._sessions[guest]["members"][0]["body"]
+            square = pw.room_entry_for(guest)
+            leave = _pw_reply(
+                "You leave west.",
+                '[{"NewLevel": "oakhaven_market", "PersistencyKeys": ["%s"], "MessageToNewLevel": "left west"}]' % body,
+            )
+            square["orchestrator"].llm_client = _PwClient([leave])
+            if mode == "command":
+                state = (await client.post(f"/sessions/{guest}/command", json={"command": "go west"})).json()
+            else:
+                room = main_module._room_entry(main_module._sessions[guest], guest)
+                room["chain_pending"] = "wait"
+                await main_module._mp_tick(guest, None, False)
+                state = (await client.get(f"/sessions/{guest}/state")).json()
+            assert pw.player_meta(guest)["room_id"] == "oakhaven_market", mode
+            assert main_module._sessions[guest]["members"][0]["body"] == body, mode
+            seen = _pw_kinds(state) + _pw_missed_kinds(state)
+            assert "arrival" in seen, (mode, seen)

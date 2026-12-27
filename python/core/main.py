@@ -1187,6 +1187,7 @@ async def _start_persistent_world_locked(
         room["last_reaction_window_ms"] = window
         room["window_opened_at"] = time.time()
         room["live_opening_used"] = True
+    join_arrival_debug: List[Dict[str, Any]] = []
     entry["language"] = identity.get("language") or "English"
     entry["player_token"] = identity["player_token"]
     entry["resume_code"] = identity["resume_code"]
@@ -1205,6 +1206,7 @@ async def _start_persistent_world_locked(
         entry.pop("pending_join_arrival", None)
         room["last_narrative"] = finished.narrative or room.get("last_narrative") or ""
         pw.checkpoint_room(world_id, room_id)
+        join_arrival_debug = list(finished.debug or [])
     session_data = orchestrator.session.get_render_data()
     narrative = room.get("last_narrative") or orchestrator.session._level_initial_message or ""
     state = build_render_state(
@@ -1223,6 +1225,8 @@ async def _start_persistent_world_locked(
         window = int(room.get("last_reaction_window_ms", 0) or 0) or FIRST_LIVE_WINDOW_MS
         _mp_arm(session_id, window / 1000.0)
     member = mp.ensure_members(entry)[0]
+    if join_arrival_debug:
+        state.debug = list(state.debug or []) + join_arrival_debug
     stamped = _stamp_versions(state, entry, member)
     localized = await _apply_player_language(stamped, entry, member)
     meta = entry.get("persistent") or {}
@@ -2250,22 +2254,30 @@ async def get_state(
 
     entry = _sessions[session_id]
     entry["last_activity"] = time.time()
+    arrival_state: RenderState | None = None
     if entry.get("persistent") and entry.get("pending_join_arrival"):
         async with _turn_lock(_persistent_room_lock_id(session_id)):
             live = _find_session(session_id) or entry
             room = _room_entry(live, session_id) or live
-            await _maybe_finish_join_arrival(
+            arrival_state = await _maybe_finish_join_arrival(
                 session_id, live, use_mock=bool(live.get("use_mock") or room.get("use_mock")),
             )
             entry = live
     if mp.is_multiplayer(entry):
-        return await _mp_member_state(session_id, entry, _member_or_403(entry, x_member_id))
-    member = _member_or_403(entry, x_member_id)  # a guest who left (or timed out) is no longer a player
-    return await _apply_player_language(
-        _stamp_versions(await _current_render_state(session_id, entry), entry, member),
-        entry,
-        member,
-    )
+        state = await _mp_member_state(session_id, entry, _member_or_403(entry, x_member_id))
+    else:
+        member = _member_or_403(entry, x_member_id)  # a guest who left (or timed out) is no longer a player
+        state = await _apply_player_language(
+            _stamp_versions(await _current_render_state(session_id, entry), entry, member),
+            entry,
+            member,
+        )
+    if arrival_state is not None and arrival_state.debug:
+        # The arrival ran inside this request; hand its debug entries to this player.
+        state.debug = list(arrival_state.debug or []) + [
+            c for c in (state.debug or []) if c not in (arrival_state.debug or [])
+        ]
+    return state
 
 
 async def _current_render_state(session_id: str, entry: Dict[str, Any], adopt: bool = True) -> RenderState:
@@ -2445,17 +2457,23 @@ async def _finish_persistent_transition(
     return _keep_transition_payload(refreshed, state)
 
 
-async def _maybe_finish_join_arrival(session_id: str, entry: Dict[str, Any], *, use_mock: bool = False) -> None:
-    """Place a joining or returning player when join left them off the grid."""
+async def _maybe_finish_join_arrival(
+    session_id: str, entry: Dict[str, Any], *, use_mock: bool = False,
+) -> RenderState | None:
+    """Place a joining or returning player when join left them off the grid.
+
+    Returns the arrival state (with the arrival call's debug entries), or None if nothing ran.
+    """
     if not entry.get("pending_join_arrival") or not entry.get("pending_arrival"):
-        return
+        return None
     dest = str((entry.get("pending_arrival") or {}).get("dest") or "")
     if not dest:
         meta = entry.get("persistent") or {}
         dest = str(meta.get("room_id") or "")
     state = await _current_render_state(session_id, entry)
-    await _finish_persistent_transition(session_id, entry, state, dest, use_mock=use_mock)
+    finished = await _finish_persistent_transition(session_id, entry, state, dest, use_mock=use_mock)
     entry.pop("pending_join_arrival", None)
+    return finished
 
 
 async def _apply_persistent_tick_moves(
