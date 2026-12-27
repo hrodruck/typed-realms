@@ -136,6 +136,8 @@ var page_language: String = ""
 ## Optional ?resume= from the page query, cached before a locked/share auto-start.
 ## Persisted only after /start succeeds.
 var page_resume: String = ""
+## Optional ?world= shard for a persistent realm. Empty keeps the default oakhaven copy.
+var page_world: String = ""
 var _resume_fallback_attempted := false
 var _server_build := ""
 var _poll_http: HTTPRequest
@@ -312,6 +314,8 @@ func _cache_page_query() -> void:
 	share_level = ""
 	page_language = ""
 	page_resume = ""
+	page_world = ""
+	PlayerPrefs.bind_world("")
 	if not OS.has_feature("web"):
 		return
 	var search = JavaScriptBridge.eval("window.location.search", true)
@@ -321,6 +325,8 @@ func _cache_page_query() -> void:
 	share_level = MP.level_id_from_search(query)
 	page_language = PlayerPrefs.apply_language_from_search(query)
 	page_resume = PlayerPrefs.resume_from_search(query)
+	page_world = MP.world_from_search(query)
+	PlayerPrefs.bind_world(page_world)
 	_resume_fallback_attempted = false
 
 
@@ -332,6 +338,7 @@ func session_create_body() -> Dictionary:
 		body["resume_code"] = page_resume.strip_edges().to_upper()
 	elif _resume_fallback_attempted:
 		body["resume_code"] = ""
+	_attach_world(body)
 	return body
 
 
@@ -344,7 +351,23 @@ func session_start_body() -> Dictionary:
 	elif _resume_fallback_attempted:
 		# Bad URL/saved resume: rejoin with this browser's player_token only.
 		body["resume_code"] = ""
+	_attach_world(body)
 	return body
+
+
+func _attach_world(body: Dictionary) -> void:
+	var world := page_world.strip_edges()
+	if world.is_empty():
+		world = MP.world_from_search(_page_search_for_world())
+	if not world.is_empty():
+		body["world"] = world
+
+
+func _page_search_for_world() -> String:
+	if not OS.has_feature("web"):
+		return ""
+	var search = JavaScriptBridge.eval("window.location.search", true)
+	return "" if search == null else str(search)
 
 
 func _header_value(headers: PackedStringArray, name: String) -> String:
@@ -1173,6 +1196,8 @@ func _on_request_completed(result: int, response_code: int, headers: PackedStrin
 		DebugLog.take_from_state(json)  # this run's own model calls; kept in the browser
 	if json is Dictionary and (json.has("narrative") or json.has("grid")):
 		_update_run_ended_from_state(json)
+		if json.has("persistent_world") and str(json.get("persistent_world", "")).strip_edges() != "":
+			PlayerPrefs.bind_world(MP.share_world_param(page_world, str(json.get("persistent_world"))))
 		if json.has("player_token") and str(json.get("player_token", "")).strip_edges() != "":
 			PlayerPrefs.save_player_token(str(json.get("player_token")))
 		if json.has("resume_code") and str(json.get("resume_code", "")).strip_edges() != "":

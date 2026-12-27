@@ -6,6 +6,8 @@ extends RefCounted
 const PlayerPrefs := preload("res://scripts/player_prefs.gd")
 const JOIN_PARAM := "join"
 const LEVEL_PARAM := "level"
+const WORLD_PARAM := "world"
+const MAX_WORLD_LENGTH := 32
 ## Published entry scenes for persistent shared worlds. Share links open these, not a join id.
 const PERSISTENT_ENTRY_LEVELS := {
 	"oakhaven": "10_oakhaven_square",
@@ -49,6 +51,48 @@ static func language_from_search(search: String) -> String:
 	return PlayerPrefs.language_from_search(search)
 
 
+## Keep a ?world= shard id to letters, digits, underscore, and hyphen (max 32).
+static func sanitize_world_id(value: String) -> String:
+	var raw := value.strip_edges()
+	var out := ""
+	for i in raw.length():
+		var c := raw.unicode_at(i)
+		var ok := (c >= 48 and c <= 57) or (c >= 65 and c <= 90) or (c >= 97 and c <= 122) or c == 95 or c == 45
+		if ok:
+			out += raw.substr(i, 1)
+			if out.length() >= MAX_WORLD_LENGTH:
+				break
+	return out
+
+
+## Shard id in a query such as "?world=a" ("" when missing, blank, or only punctuation).
+static func world_from_search(search: String) -> String:
+	var q := search.strip_edges()
+	if q.begins_with("?"):
+		q = q.substr(1)
+	if q.is_empty():
+		return ""
+	for part in q.split("&", false):
+		if part.is_empty():
+			continue
+		var kv := part.split("=", true, 1)
+		if kv.size() >= 1 and kv[0].uri_decode().strip_edges() == WORLD_PARAM:
+			return sanitize_world_id((kv[1] if kv.size() == 2 else "").uri_decode())
+	return ""
+
+
+## The ?world= value to keep on share links: the page shard, else the shard inside a runtime id.
+static func share_world_param(page_world: String, runtime_world: String = "") -> String:
+	var page := sanitize_world_id(page_world)
+	if not page.is_empty():
+		return page
+	var runtime := runtime_world.strip_edges()
+	var sep := runtime.find("__")
+	if sep > 0:
+		return sanitize_world_id(runtime.substr(sep + 2))
+	return ""
+
+
 ## Level id in a query such as "?level=10_oakhaven_square" ("" when missing or blank).
 static func level_id_from_search(search: String) -> String:
 	var q := search.strip_edges()
@@ -70,16 +114,26 @@ static func persistent_entry_level(world_id: String, current_level: String) -> S
 	var world := world_id.strip_edges()
 	if PERSISTENT_ENTRY_LEVELS.has(world):
 		return str(PERSISTENT_ENTRY_LEVELS[world])
+	var sep := world.find("__")
+	if sep > 0:
+		var base := world.substr(0, sep)
+		if PERSISTENT_ENTRY_LEVELS.has(base):
+			return str(PERSISTENT_ENTRY_LEVELS[base])
 	return current_level.strip_edges()
 
 
 ## Realm share link: page address without query or fragment, plus ?level=<entry>. Never includes join=.
-static func realm_share_link(page_url: String, level_id: String) -> String:
+## When `world_id` is non-empty, the shard is kept as ?world=<id>.
+static func realm_share_link(page_url: String, level_id: String, world_id: String = "") -> String:
 	var base := page_url.split("#")[0].split("?")[0]
 	var level := level_id.strip_edges()
 	if level.is_empty():
 		return base
-	return "%s?%s=%s" % [base, LEVEL_PARAM, level.uri_encode()]
+	var link := "%s?%s=%s" % [base, LEVEL_PARAM, level.uri_encode()]
+	var world := sanitize_world_id(world_id)
+	if not world.is_empty():
+		link += "&%s=%s" % [WORLD_PARAM, world.uri_encode()]
+	return link
 
 
 static func is_multiplayer(state: Dictionary) -> bool:

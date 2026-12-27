@@ -19,6 +19,8 @@ HISTORY_WINDOW = 10
 DEFAULT_RESET_SECONDS = 900
 ENTRY_FALLBACK_ROOM = "10_oakhaven_square"
 MAX_ROOM_PLAYERS = int(os.getenv("PERSISTENT_WORLD_MAX_PLAYERS", "8"))
+MAX_REQUESTED_WORLD_CHARS = 32
+MAX_ROOM_SESSION_WORLD_CHARS = 64
 
 
 def persistent_world_config(level: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
@@ -115,8 +117,48 @@ def new_resume_code(world_id: str, store: Optional[WorldStore] = None) -> str:
     return f"{prefix}-{uuid.uuid4().hex[:4].upper()}"
 
 
+def sanitize_requested_world(requested_world: Optional[str]) -> str:
+    """Keep shard ids to letters, digits, underscore, and hyphen (max 32)."""
+    raw = "" if requested_world is None else str(requested_world)
+    return re.sub(r"[^A-Za-z0-9_-]", "", raw.strip())[:MAX_REQUESTED_WORLD_CHARS]
+
+
+def requested_world_explicit(requested_world: Optional[str]) -> bool:
+    """True when the client named a shard after sanitizing."""
+    return bool(sanitize_requested_world(requested_world))
+
+
+def resolve_world_id(base_world: str, requested_world: Optional[str]) -> str:
+    """Runtime world id for a realm template plus an optional ?world= shard.
+
+    Blank or missing requests keep `base_world` so existing oakhaven rows stay put.
+    A distinct shard becomes `{base_world}__{clean}` so two realms cannot collide.
+    """
+    base = str(base_world or "").strip()
+    clean = sanitize_requested_world(requested_world)
+    if not clean or clean == base:
+        return base
+    return f"{base}__{clean}"
+
+
+def realm_template_world(world_id: str) -> str:
+    """Published PersistentWorld.world name for a runtime world_id (`oakhaven__a` -> `oakhaven`)."""
+    wid = str(world_id or "").strip()
+    if "__" not in wid:
+        return wid
+    prefix = wid.split("__", 1)[0]
+    return prefix or wid
+
+
+def world_belongs_to_realm(world_id: str, base_world: str) -> bool:
+    """True when a saved runtime world_id is this realm's default or one of its shards."""
+    wid = str(world_id or "").strip()
+    base = str(base_world or "").strip()
+    return bool(base) and (wid == base or wid.startswith(f"{base}__"))
+
+
 def room_session_id(world_id: str, room_id: str) -> str:
-    safe_world = re.sub(r"[^A-Za-z0-9_-]", "", world_id)[:32]
+    safe_world = re.sub(r"[^A-Za-z0-9_-]", "", world_id)[:MAX_ROOM_SESSION_WORLD_CHARS]
     safe_room = re.sub(r"[^A-Za-z0-9_-]", "", room_id)[:32]
     return f"pw-{safe_world}-{safe_room}"
 
@@ -297,7 +339,7 @@ def entrypoint_inventory_state(repo: Any, world_id: str) -> str:
     for name in names:
         level = trusted_builtin_level(repo, name)
         cfg = persistent_world_config(level)
-        if cfg and cfg.get("world") == world_id and isinstance(level, dict) and level.get("Entrypoint"):
+        if cfg and cfg.get("world") == realm_template_world(world_id) and isinstance(level, dict) and level.get("Entrypoint"):
             inv = (level.get("Objects") or {}).get("Inventory")
             if isinstance(inv, dict) and inv.get("state"):
                 return str(inv.get("state"))
@@ -421,6 +463,6 @@ def resolve_resume_room(
     if room:
         level = repo_get(room)
         cfg = persistent_world_config(level)
-        if cfg and cfg.get("world") == world_id:
+        if cfg and cfg.get("world") == realm_template_world(world_id):
             return room
     return fallback

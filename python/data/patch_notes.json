@@ -5,6 +5,7 @@
 			"version": "0.5.6",
 			"date": "2026-12-27",
 			"items": [
+				"You can open isolated copies of a persistent world such as Oakhaven with ?world=, while the default realm stays the same for existing players.",
 				"Empty rooms woken by cross-room events now keep ticking every 3 seconds (up to 10 ticks) while an off-screen reaction is still in motion.",
 				"Oakhaven narration now always uses third-person player names instead of \"you\" or \"your\".",
 				"Oakhaven grass tiles no longer mention town in their sprite prompts, so they render as grass instead of tiny houses.",
