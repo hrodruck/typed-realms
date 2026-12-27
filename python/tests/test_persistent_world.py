@@ -2226,11 +2226,13 @@ def test_npc_transition_moves_object_into_empty_and_occupied_rooms():
     assert occupied_events and occupied_events[0]["occupied"] is True
 
 
-def _event_reply(view, transitions="[]", updates="{}", delta="{}"):
+def _event_reply(view, transitions="[]", updates="{}", delta="{}", continue_=False):
+    cont = "true" if continue_ else "false"
     return (
         f"<response>\n### Player View\n{view}\n\n### Optional Object Updates\n{updates}\n\n"
         f"### Grid Delta\n{delta}\n\n### Ending Status\n"
         '{"HasEnded": false, "HasWon": false, "HasLost": false, '
+        f'"Continue": {cont}, '
         f'"Transitions": {transitions}}}\n### Reaction Window\n20\n</response>'
     )
 
@@ -2413,3 +2415,157 @@ async def test_wake_on_event_stops_after_two_hops(monkeypatch):
         assert gate_live is None
         assert "TownElder" not in gate_objects
         assert not any("Town Guard Bren" in prompt for prompt in arrival.prompts)
+
+
+def _tavern_event_prompts(arrival):
+    return [prompt for prompt in arrival.prompts if "Innkeeper Pell" in prompt]
+
+
+async def _wake_empty_tavern(client, main_module, host, tavern_event, monkeypatch, command="shout east"):
+    square = pw.room_entry_for(host)
+    leave = _pw_reply(
+        "A shout rings east.",
+        '[{"TargetLevel": "oakhaven_tavern", "PersistencyKeys": [], '
+        '"MessageToNewLevel": "A shout carries from the square."}]',
+    )
+    square["orchestrator"].llm_client = _PwClient([leave])
+    arrival = _EventArrival({"oakhaven_tavern": tavern_event})
+    monkeypatch.setattr(main_module, "_get_arrival_client", lambda: arrival)
+    turned = await client.post(f"/sessions/{host}/command", json={"command": command})
+    assert turned.status_code == 200, turned.text
+    return arrival
+
+
+@pytest.mark.asyncio
+async def test_empty_room_continue_false_stops_after_one_tick(monkeypatch):
+    monkeypatch.setenv("IMG_API_KEY", "test-key")
+    monkeypatch.setattr(pw, "EMPTY_ROOM_CONTINUE_INTERVAL_S", 0)
+    main_module, _arrival = _pw_patch_models(monkeypatch)
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        host, _ = await _pw_start(client, "cont-false-host", "Host")
+        ticks = {"n": 0}
+
+        def tavern_event(prompt):
+            ticks["n"] += 1
+            return _event_reply("The tavern hears the shout and settles.", continue_=False)
+
+        arrival = await _wake_empty_tavern(client, main_module, host, tavern_event, monkeypatch)
+        await pw.wait_empty_room_continuations()
+        assert ticks["n"] == 1
+        assert len(_tavern_event_prompts(arrival)) == 1
+        assert pw.live_room_entry(pw.room_session_id("oakhaven", "oakhaven_tavern")) is None
+
+
+@pytest.mark.asyncio
+async def test_empty_room_continue_true_runs_until_false_and_emits_later_transition(monkeypatch):
+    monkeypatch.setenv("IMG_API_KEY", "test-key")
+    monkeypatch.setattr(pw, "EMPTY_ROOM_CONTINUE_INTERVAL_S", 0)
+    main_module, _arrival = _pw_patch_models(monkeypatch)
+    store = get_world_store()
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        host, _ = await _pw_start(client, "cont-true-host", "Host")
+        ticks = {"n": 0}
+
+        def tavern_event(prompt):
+            ticks["n"] += 1
+            if ticks["n"] < 3:
+                return _event_reply(
+                    f"The elder is still walking toward the west door ({ticks['n']}).",
+                    continue_=True,
+                )
+            transitions = (
+                '[{"TargetLevel": "10_oakhaven_square", "PersistencyKeys": ["TownElder"], '
+                '"MessageToNewLevel": "TownElder ran back through WestExit."}]'
+            )
+            updates = (
+                '{"TownElder": {"z_index": 400, "in_grid": true, '
+                '"state": "Town Elder Mara, health 8/8; RigidBody", '
+                '"sprite_description": "older woman town elder"}}'
+            )
+            return _event_reply(
+                "The elder reaches the west door and leaves.",
+                updates=updates,
+                transitions=transitions,
+                continue_=False,
+            )
+
+        def square_event(prompt):
+            room = pw.room_entry_for(host)
+            return _event_reply(
+                "Mara hurries back into the square.",
+                delta=_place_key_delta(room["session"], "TownElder"),
+            )
+
+        square = pw.room_entry_for(host)
+        leave = _pw_reply(
+            "A shout rings east.",
+            '[{"TargetLevel": "oakhaven_tavern", "PersistencyKeys": [], '
+            '"MessageToNewLevel": "A shout carries from the square."}]',
+        )
+        square["orchestrator"].llm_client = _PwClient([leave])
+        arrival = _EventArrival({
+            "oakhaven_tavern": tavern_event,
+            "10_oakhaven_square": square_event,
+        })
+        monkeypatch.setattr(main_module, "_get_arrival_client", lambda: arrival)
+        turned = await client.post(f"/sessions/{host}/command", json={"command": "shout east"})
+        assert turned.status_code == 200, turned.text
+        await pw.wait_empty_room_continuations()
+        assert ticks["n"] == 3
+        square = pw.room_entry_for(host)
+        assert "TownElder" in square["session"].current_objects
+        saved = store.get_room("oakhaven", "oakhaven_tavern")
+        tavern_objects = ((saved or {}).get("level") or {}).get("Objects") or {}
+        assert "TownElder" not in tavern_objects
+        assert any("TownElder ran back through WestExit." in prompt for prompt in arrival.prompts)
+
+
+@pytest.mark.asyncio
+async def test_empty_room_continue_caps_at_ten_ticks(monkeypatch):
+    monkeypatch.setenv("IMG_API_KEY", "test-key")
+    monkeypatch.setattr(pw, "EMPTY_ROOM_CONTINUE_INTERVAL_S", 0)
+    main_module, _arrival = _pw_patch_models(monkeypatch)
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        host, _ = await _pw_start(client, "cont-cap-host", "Host")
+        ticks = {"n": 0}
+
+        def tavern_event(prompt):
+            ticks["n"] += 1
+            return _event_reply("The reaction is still in motion.", continue_=True)
+
+        arrival = await _wake_empty_tavern(client, main_module, host, tavern_event, monkeypatch)
+        await pw.wait_empty_room_continuations()
+        assert ticks["n"] == 10
+        assert len(_tavern_event_prompts(arrival)) == 10
+        assert pw.live_room_entry(pw.room_session_id("oakhaven", "oakhaven_tavern")) is None
+
+
+@pytest.mark.asyncio
+async def test_player_join_cancels_empty_room_continuation(monkeypatch):
+    monkeypatch.setenv("IMG_API_KEY", "test-key")
+    # Keep the follow-up pending long enough that the wake request can finish first.
+    monkeypatch.setattr(pw, "EMPTY_ROOM_CONTINUE_INTERVAL_S", 30)
+    main_module, _arrival = _pw_patch_models(monkeypatch)
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        host, _ = await _pw_start(client, "cont-join-host", "Host")
+        ticks = {"n": 0}
+
+        def tavern_event(prompt):
+            if "arrival or cross-room event" not in prompt:
+                return _event_reply("A guest steps into the tavern.")
+            ticks["n"] += 1
+            return _event_reply("The elder is still walking toward the door.", continue_=True)
+
+        await _wake_empty_tavern(client, main_module, host, tavern_event, monkeypatch)
+        assert ticks["n"] == 1
+        tavern_sid = pw.room_session_id("oakhaven", "oakhaven_tavern")
+        pending = pw._EMPTY_CONTINUE_TASKS.get(tavern_sid)
+        assert pending is not None and not pending.done()
+        guest, _ = await _pw_start(client, "cont-join-guest", "Guest", room="oakhaven_tavern")
+        assert guest
+        await pw.wait_empty_room_continuations()
+        assert ticks["n"] == 1
+        tavern = pw.room_entry_for(guest)
+        assert tavern is not None
+        leftover = pw._EMPTY_CONTINUE_TASKS.get(tavern_sid)
+        assert leftover is None or leftover.done()

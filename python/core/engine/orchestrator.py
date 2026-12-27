@@ -1110,6 +1110,7 @@ class TurnOrchestrator:
                 # None when the arrival left ### Reaction Window empty; the caller keeps the departing tick.
                 "reaction_window_ms": sections.get("reaction_window_ms"),
                 "transitions": list(arrived.get("transitions") or []),
+                "continue": bool(arrived.get("continue")),
             }
 
         print(f"Orchestrator: arrival in {level} failed after {attempts} attempt(s): {problem}")
@@ -1120,6 +1121,7 @@ class TurnOrchestrator:
             "error": problem, "response": text or "",
             "latency_ms": round((time.perf_counter() - t0) * 1000, 2),
             "transitions": [],
+            "continue": False,
         }
 
     def _consume_notes(self, prompt: str) -> None:

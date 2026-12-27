@@ -319,6 +319,7 @@ class ResponseParser:
         if not isinstance(ended_players, list):
             ended_players = []
         ended_players = [str(k) for k in ended_players if isinstance(k, str) and k]
+        continue_flag = self._json_bool(ending.get("Continue", ending.get("continue", False)))
 
         return {
             "current_grid": grid,
@@ -333,6 +334,7 @@ class ResponseParser:
             "message_to_new_level": message_to_new_level,
             "transitions": transitions,
             "ended_players": ended_players,
+            "continue": continue_flag,
             "raw_reasoning": sections.get("raw_reasoning", ""),
             "removed_objects": removed,
         }
@@ -367,6 +369,12 @@ class ResponseParser:
             cleaned = cleaned[tagged.start(1) :]
 
         return cleaned.strip()
+
+    def _json_bool(self, value: Any, default: bool = False) -> bool:
+        """Accept a JSON boolean only; omitted or non-boolean values use default."""
+        if isinstance(value, bool):
+            return value
+        return default
 
     def _normalize_level_stem(self, value: Any) -> str:
         text = str(value or "").replace(".json", "").replace(".JSON", "").strip()

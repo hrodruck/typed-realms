@@ -197,8 +197,10 @@ def build_arrival_prompt(level_data: dict, carried_message: str, persistency_key
             "room's saved state; trust it. Apply whatever the Rules say happens on arrival or from this "
             "event. In Player View, describe what happens in this room in your own words; the opening text "
             "is only a source of facts. If the reaction sends an object or NPC through an exit or carries a "
-            "signal onward, report it in Transitions; otherwise leave Transitions as []. Do NOT show the "
-            "carried context to the player."
+            "signal onward, report it in Transitions; otherwise leave Transitions as []. "
+            "Set \"Continue\": true only while an off-screen reaction in this room is still in motion "
+            "(such as an NPC still walking toward an exit) and needs another tick; otherwise leave "
+            "\"Continue\": false. Do NOT show the carried context to the player."
         )
     else:
         arrival_rule = (

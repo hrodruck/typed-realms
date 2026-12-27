@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
 import copy
 import time
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple
 
 from core.api import hotkeys as hk
 from core.api import multiplayer as mp
@@ -56,6 +57,11 @@ _PLAYER_ENTRIES: Dict[str, Dict[str, Any]] = {}
 # strictly newer world_version than the last state their client applied.
 _WORLD_VERSION = 0
 _WORLD_VERSION_READY = False
+# Empty-room event wakes: one continuation loop per live room.
+EMPTY_ROOM_CONTINUE_INTERVAL_S = 3.0
+EMPTY_ROOM_CONTINUE_MAX_TICKS = 10
+_EMPTY_CONTINUE_GEN: Dict[str, int] = {}
+_EMPTY_CONTINUE_TASKS: Dict[str, asyncio.Task] = {}
 
 
 def _seed_world_version(store: Optional[WorldStore] = None) -> int:
@@ -78,6 +84,10 @@ def _seed_world_version(store: Optional[WorldStore] = None) -> int:
 
 def reset_runtime() -> None:
     global _WORLD_VERSION, _WORLD_VERSION_READY
+    for room_sid in list(_EMPTY_CONTINUE_TASKS):
+        cancel_empty_room_continuation(room_sid)
+    _EMPTY_CONTINUE_GEN.clear()
+    _EMPTY_CONTINUE_TASKS.clear()
     _ROOM_SIDS.clear()
     _ROOM_ENTRIES.clear()
     _OCCUPANTS.clear()
@@ -323,6 +333,7 @@ def ensure_room(
         return live
 
     if live is not None and reset:
+        stop_empty_room_continuation(sid)
         _ROOM_ENTRIES.pop(sid, None)
         _OCCUPANTS.pop(sid, None)
         db.delete_room(world_id, room_id)
@@ -578,6 +589,8 @@ def join_room(
     occupants_now = _OCCUPANTS.setdefault(room_sid, [])
     if player_session_id not in occupants_now and len(occupants_now) >= MAX_ROOM_PLAYERS:
         raise RuntimeError("This room is full.")
+    # A live player in the room ends any empty-room event continuation.
+    stop_empty_room_continuation(room_sid)
 
     session: GameSession = room["session"]
     members = mp.ensure_members(player_entry)
@@ -725,6 +738,7 @@ def leave_room(
     empty = not occ
     checkpoint_room(world_id, room_id, empty=empty, store=store)
     if empty and hibernate:
+        stop_empty_room_continuation(room_sid)
         _ROOM_ENTRIES.pop(room_sid, None)
         _ROOM_SIDS.pop((world_id, room_id), None)
         _OCCUPANTS.pop(room_sid, None)
@@ -989,6 +1003,7 @@ def hibernate_empty_room(
     sid = _ROOM_SIDS.get((world_id, room_id))
     if not sid or _OCCUPANTS.get(sid):
         return
+    stop_empty_room_continuation(sid)
     checkpoint_room(world_id, room_id, empty=True, store=store)
     _ROOM_ENTRIES.pop(sid, None)
     _ROOM_SIDS.pop((world_id, room_id), None)
@@ -1226,6 +1241,101 @@ def _merge_carried_into_destination(
     # Arrival places the arriver; keep that body off the destination grid until then.
     if new_body:
         session.current_grid = remove_body_from_grid(session.current_grid, new_body)
+
+
+def empty_room_continue_generation(room_sid: str) -> int:
+    return int(_EMPTY_CONTINUE_GEN.get(room_sid or "") or 0)
+
+
+def cancel_empty_room_continuation(room_sid: str) -> None:
+    """Cancel a pending follow-up tick for this room, if one is scheduled."""
+    sid = str(room_sid or "")
+    task = _EMPTY_CONTINUE_TASKS.pop(sid, None)
+    if task is not None and not task.done():
+        task.cancel()
+
+
+def stop_empty_room_continuation(room_sid: str) -> None:
+    """Drop any continuation loop for this room and invalidate in-flight follow-ups."""
+    sid = str(room_sid or "")
+    if not sid:
+        return
+    cancel_empty_room_continuation(sid)
+    _EMPTY_CONTINUE_GEN[sid] = empty_room_continue_generation(sid) + 1
+
+
+def begin_empty_room_wake(room_sid: str) -> int:
+    """Start a new empty-room wake, superseding any prior continuation for this room."""
+    stop_empty_room_continuation(room_sid)
+    return empty_room_continue_generation(room_sid)
+
+
+def empty_room_continuation_current(room_sid: str, generation: int) -> bool:
+    sid = str(room_sid or "")
+    if not sid or empty_room_continue_generation(sid) != int(generation):
+        return False
+    if occupants(sid) or live_room_entry(sid) is None:
+        return False
+    return True
+
+
+def empty_room_should_continue(
+    room_sid: str,
+    generation: int,
+    ticks_done: int,
+    continue_flag: bool,
+) -> bool:
+    if not continue_flag:
+        return False
+    if int(ticks_done) >= EMPTY_ROOM_CONTINUE_MAX_TICKS:
+        return False
+    return empty_room_continuation_current(room_sid, generation)
+
+
+def schedule_empty_room_continuation(
+    room_sid: str,
+    generation: int,
+    callback: Callable[[int], Awaitable[None]],
+    *,
+    delay: Optional[float] = None,
+) -> None:
+    """Run `callback` after the continuation interval if this wake is still current."""
+    sid = str(room_sid or "")
+    if not sid or not empty_room_continuation_current(sid, generation):
+        return
+    existing = _EMPTY_CONTINUE_TASKS.get(sid)
+    if existing is not None and existing is not asyncio.current_task() and not existing.done():
+        existing.cancel()
+    wait = EMPTY_ROOM_CONTINUE_INTERVAL_S if delay is None else float(delay)
+
+    async def _run() -> None:
+        try:
+            if wait > 0:
+                await asyncio.sleep(wait)
+            if not empty_room_continuation_current(sid, generation):
+                return
+            await callback(generation)
+        except asyncio.CancelledError:
+            return
+        finally:
+            current = _EMPTY_CONTINUE_TASKS.get(sid)
+            if current is asyncio.current_task():
+                _EMPTY_CONTINUE_TASKS.pop(sid, None)
+
+    _EMPTY_CONTINUE_TASKS[sid] = asyncio.create_task(_run())
+
+
+async def wait_empty_room_continuations(timeout: float = 5.0) -> None:
+    """Wait until every scheduled empty-room continuation has finished or been cancelled."""
+    deadline = time.monotonic() + max(0.0, float(timeout))
+    while True:
+        pending = [task for task in list(_EMPTY_CONTINUE_TASKS.values()) if task is not None and not task.done()]
+        if not pending:
+            return
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError("empty-room continuation did not finish")
+        await asyncio.wait(pending, timeout=remaining)
 
 
 def starting_room_for(identity: Dict[str, Any], requested: str, repo: Any, world_id: str) -> str:
