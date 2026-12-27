@@ -274,6 +274,41 @@ You descend into darkness.
     assert "PlayerBody" in processed["persistency_keys"]
     assert "GoldenShovel" in processed["persistency_keys"]
     assert "blessing" in processed["message_to_new_level"].lower()
+    assert processed["transitions"] == [{
+        "new_level": "treasure_dungeon_level_2",
+        "persistency_keys": ["PlayerBody", "GoldenShovel"],
+        "message_to_new_level": processed["message_to_new_level"],
+    }]
+
+
+def test_ending_status_transitions_list(parser: ResponseParser):
+    """Persistent rooms report each leaving player as their own Transitions entry."""
+    response = """
+<response>
+### Player View
+Ann leaves west; Bo is shoved east.
+
+### Optional Object Updates
+{}
+
+### Ending Status
+{
+  "HasEnded": false,
+  "HasWon": false,
+  "HasLost": false,
+  "EndedPlayers": [],
+  "Transitions": [
+    {"NewLevel": "oakhaven_market.json", "PersistencyKeys": ["Player_1", "Inventory"], "MessageToNewLevel": "Player_1 left through WestExit."},
+    {"NewLevel": "oakhaven_gate", "PersistencyKeys": ["Bo", "Bo_Inventory"], "MessageToNewLevel": "Bo was pushed through NorthExit."}
+  ]
+}
+</response>
+"""
+    processed = parser.process_response_data({}, parser.parse_response_sections(response))
+    assert [t["new_level"] for t in processed["transitions"]] == ["oakhaven_market", "oakhaven_gate"]
+    assert processed["transitions"][1]["persistency_keys"] == ["Bo", "Bo_Inventory"]
+    assert processed["ended_players"] == []
+    assert processed["new_level"] == "oakhaven_market"
 
 
 def test_json_cleaning_and_safe_parsers(parser: ResponseParser):

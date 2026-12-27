@@ -78,6 +78,8 @@ def test_turn_prompt_prefix_cache_layout():
     assert "You may only choose keys from this exact list:" not in north
     assert "Always include that body key and that player's Inventory key, even if `Inventory.state` is empty." in north
     assert "`PersistencyKeys` may only use `Rules` keys and `Object Names` in Data." in north
+    assert '"NewLevel": "" or exact level stem' in north
+    assert '"Transitions"' not in north
 
     data_idx = north.index("\nData:\n")
     rules_idx = north.index("- Rules:", data_idx)
@@ -160,6 +162,23 @@ def test_arrival_prompt_is_a_turn_prompt_with_carried_context():
     assert "Do not move, remove, rewrite, or relocate any other player already in this room" in shared
     assert "The arriving player is not yet on the Grid" in shared
     assert "If the doorway or arrival tile is occupied, place the arriver on a nearby open tile." in shared
+
+
+def test_persistent_turn_prompt_asks_for_independent_transitions():
+    level_data = {
+        "objects": {"Player_1": {"z_index": 500, "in_grid": True, "state": "traveler", "sprite_description": "traveler"}},
+        "grid": [["Floor"] * 10 for _ in range(10)],
+        "behaviors": {"Movement": "Move one tile."},
+        "persistent_shared_room": True,
+    }
+    with patch("core.prompts.prompt_builder.generate_random_array", return_value=[1] * 10):
+        prompt = build_turn_prompt_v2(level_data, "move west", persistent=True)
+    assert '"Transitions": [ {"NewLevel": "", "PersistencyKeys": [], "MessageToNewLevel": ""}, ... ]' in prompt
+    assert "`Transitions` is `[]` when no player leaves this room this tick." in prompt
+    assert "Add one entry for each player who leaves, even when several leave for the same room." in prompt
+    assert "Players with no entry stay in this room." in prompt
+    assert '"EndedPlayers": [] or body keys whose run ended this tick' in prompt
+    assert "When `NewLevel` is empty, `PersistencyKeys` is `[]`" not in prompt
 
 
 def test_arrival_prompt_follows_the_turn_reasoning_setting(monkeypatch):

@@ -586,7 +586,7 @@ def _leave_persistent_player(session_id: str, entry: Dict[str, Any]) -> List[str
     meta = entry.get("persistent") or pw.player_meta(session_id) or {}
     room_sid = str(meta.get("room_session_id") or "")
     try:
-        pw.leave_room(session_id, entry)
+        pw.leave_room(session_id, entry, remove_body=False)
     except Exception:
         pass
     return pw.occupants(room_sid) if room_sid else []
@@ -732,40 +732,19 @@ def _reset_run_flags(entry: Dict[str, Any]) -> None:
     entry["run_lost"] = False
 
 
-_HP_FRACTION_RE = re.compile(r"health\s*[:=]?\s*(\d+)\s*/\s*\d+", re.IGNORECASE)
-_HP_PAREN_RE = re.compile(r"\((\d+)\s*health\)", re.IGNORECASE)
-_HP_WORD_RE = re.compile(r"\b(\d+)\s*health\b", re.IGNORECASE)
-
-
-def _body_hit_points(state: Any) -> int | None:
-    text = str(state or "")
-    for pattern in (_HP_FRACTION_RE, _HP_PAREN_RE, _HP_WORD_RE):
-        match = pattern.search(text)
-        if match:
-            return int(match.group(1))
-    return None
-
-
 def _mark_persistent_deaths(entry: Dict[str, Any], result: Dict[str, Any], session_id: str = "") -> None:
-    """A body at 0 HP ends only that occupant's run. The room clock keeps going."""
-    room = _room_entry(entry, session_id) or entry
-    session = room["orchestrator"].session
-    objects = session.current_objects or {}
+    """EndedPlayers from the model ends only those occupants' runs. The room clock keeps going."""
     room_sid = _room_id(session_id, entry) if session_id else str((entry.get("persistent") or {}).get("room_session_id") or "")
     occupants = pw.occupant_entries(room_sid, _sessions.get) if room_sid else []
     if not occupants and session_id:
         occupants = [(session_id, entry)]
-    ended = bool(result.get("has_ended") and (result.get("has_won") or result.get("has_lost")))
+    ended_keys = {str(k) for k in (result.get("ended_players") or []) if k}
     dead_sids: list[str] = []
     for sid, other in occupants:
         member = (mp.ensure_members(other) or [{}])[0]
         body = str(member.get("body") or "")
-        obj = objects.get(body) if body else None
-        hp = _body_hit_points((obj or {}).get("state", "") if isinstance(obj, dict) else "")
-        if hp is not None and hp <= 0:
+        if body and body in ended_keys:
             dead_sids.append(sid)
-    if ended and not dead_sids and len(occupants) == 1:
-        dead_sids.append(occupants[0][0])
     narrative = result.get("player_view", "") or ""
     for sid, other in occupants:
         if sid not in dead_sids:
@@ -1169,7 +1148,7 @@ async def _start_persistent_world_locked(
         resume_code=str(identity.get("resume_code") or ""),
     )
     if entry.get("persistent"):
-        pw.leave_room(session_id, entry)
+        pw.leave_room(session_id, entry, remove_body=False)
     try:
         room = pw.join_room(
             player_session_id=session_id,
@@ -1185,6 +1164,8 @@ async def _start_persistent_world_locked(
     orchestrator: TurnOrchestrator = room["orchestrator"]
     orchestrator.session.hold_shared_transition = True
     orchestrator.session.persistent_shared_room = True
+    room["use_mock"] = bool(use_mock)
+    entry["use_mock"] = bool(use_mock)
     if int(room.get("turn", 0) or 0) <= 0:
         intro = orchestrator.session._level_initial_message or ""
         room["turn"] = 1
@@ -1200,6 +1181,20 @@ async def _start_persistent_world_locked(
     entry["player_token"] = identity["player_token"]
     entry["resume_code"] = identity["resume_code"]
     _mp_sync_party(entry)
+    if entry.get("pending_join_arrival") and entry.get("pending_arrival"):
+        arrival_state = build_render_state(
+            session_id=session_id,
+            turn_number=int(room.get("turn", 1) or 1),
+            session_data=orchestrator.session.get_render_data(),
+            narrative=room.get("last_narrative") or orchestrator.session._level_initial_message or "",
+        )
+        dest = str((entry.get("pending_arrival") or {}).get("dest") or room_id)
+        finished = await _finish_persistent_transition(
+            session_id, entry, arrival_state, dest, use_mock=use_mock,
+        )
+        entry.pop("pending_join_arrival", None)
+        room["last_narrative"] = finished.narrative or room.get("last_narrative") or ""
+        pw.checkpoint_room(world_id, room_id)
     session_data = orchestrator.session.get_render_data()
     narrative = room.get("last_narrative") or orchestrator.session._level_initial_message or ""
     state = build_render_state(
@@ -1464,25 +1459,11 @@ async def send_command(
                 return RenderState(**cached)
         state = _stamp_versions(await _play_command(session_id, entry, body, use_mock, arrived_at=arrived_at), entry)
         if entry.get("persistent"):
-            pending_dest = _peek_pending_dest(entry)
-            dest_sid = ""
-            if pending_dest:
-                meta = entry.get("persistent") or {}
-                dest_sid = pw.room_session_id(str(meta.get("world_id") or ""), pending_dest)
-            async with _lock_dest_room(session_id, dest_sid):
-                dest = pw.after_tick(
-                    session_id,
-                    entry,
-                    command=body.command,
-                    player_view=state.narrative or "",
-                    repo=_get_repo(),
-                    make_entry=_make_persistent_room_entry,
-                )
-                if dest:
-                    state = await _finish_persistent_transition(
-                        session_id, entry, state, dest, use_mock=use_mock,
-                    )
-                    state = _stamp_versions(state, entry, _member_or_403(entry, x_member_id))
+            state = await _apply_persistent_tick_moves(
+                session_id, entry, state,
+                command=body.command, use_mock=use_mock, held_lock=session_id,
+            )
+            state = _stamp_versions(state, entry, _member_or_403(entry, x_member_id))
         state = await _apply_player_language(state, entry, _member_or_403(entry, x_member_id))
         if body.request_id:
             entry["last_request_id"] = body.request_id
@@ -2259,6 +2240,14 @@ async def get_state(
 
     entry = _sessions[session_id]
     entry["last_activity"] = time.time()
+    if entry.get("persistent") and entry.get("pending_join_arrival"):
+        async with _turn_lock(_persistent_room_lock_id(session_id)):
+            live = _find_session(session_id) or entry
+            room = _room_entry(live, session_id) or live
+            await _maybe_finish_join_arrival(
+                session_id, live, use_mock=bool(live.get("use_mock") or room.get("use_mock")),
+            )
+            entry = live
     if mp.is_multiplayer(entry):
         return await _mp_member_state(session_id, entry, _member_or_403(entry, x_member_id))
     member = _member_or_403(entry, x_member_id)  # a guest who left (or timed out) is no longer a player
@@ -2323,11 +2312,17 @@ async def _current_render_state(session_id: str, entry: Dict[str, Any], adopt: b
     return state
 
 
-def _peek_pending_dest(entry: Dict[str, Any]) -> str:
+def _peek_pending_dests(entry: Dict[str, Any]) -> List[str]:
     orch = entry.get("orchestrator")
     session = getattr(orch, "session", None) or entry.get("session")
-    pending = getattr(session, "pending_shared_transition", None) or {}
-    return str(pending.get("new_level") or "").strip()
+    if session is None:
+        return []
+    return pw.destination_rooms_for_pending(session)
+
+
+def _peek_pending_dest(entry: Dict[str, Any]) -> str:
+    dests = _peek_pending_dests(entry)
+    return dests[0] if dests else ""
 
 
 def _keep_transition_payload(refreshed: RenderState, previous: RenderState) -> RenderState:
@@ -2343,34 +2338,43 @@ def _keep_transition_payload(refreshed: RenderState, previous: RenderState) -> R
 
 
 @asynccontextmanager
-async def _lock_dest_room(held_id: str, dest_sid: str):
-    """Hold the destination room lock without inverting the source-room lock order."""
-    if not dest_sid or dest_sid == held_id:
+async def _lock_dest_rooms(held_id: str, dest_sids: List[str]):
+    """Hold source and destination room locks in sorted order to prevent deadlocks."""
+    ids = sorted({held_id, *[sid for sid in dest_sids if sid]})
+    extra = [sid for sid in ids if sid != held_id]
+    if not extra:
         yield
         return
-    dest_lock = _turn_lock(dest_sid)
     held_lock = _turn_lock(held_id)
-    if dest_sid > held_id:
-        await dest_lock.acquire()
-        try:
-            yield
-        finally:
-            dest_lock.release()
-        return
-    held_lock.release()
-    dest_held = False
-    held_reacquired = False
+    acquired: List[Any] = []
+    released_held = False
     try:
-        await dest_lock.acquire()
-        dest_held = True
-        await held_lock.acquire()
-        held_reacquired = True
+        if ids[0] == held_id:
+            for sid in extra:
+                lock = _turn_lock(sid)
+                await lock.acquire()
+                acquired.append(lock)
+        else:
+            held_lock.release()
+            released_held = True
+            for sid in ids:
+                lock = _turn_lock(sid)
+                await lock.acquire()
+                if sid != held_id:
+                    acquired.append(lock)
         yield
     finally:
-        if dest_held:
-            dest_lock.release()
-        if not held_reacquired:
+        for lock in reversed(acquired):
+            lock.release()
+        if released_held and not held_lock.locked():
             await held_lock.acquire()
+
+
+@asynccontextmanager
+async def _lock_dest_room(held_id: str, dest_sid: str):
+    """Hold the destination room lock without inverting the source-room lock order."""
+    async with _lock_dest_rooms(held_id, [dest_sid] if dest_sid else []):
+        yield
 
 
 async def _run_persistent_arrival(
@@ -2429,6 +2433,69 @@ async def _finish_persistent_transition(
     state.new_level = dest
     refreshed = await _current_render_state(session_id, entry)
     return _keep_transition_payload(refreshed, state)
+
+
+async def _maybe_finish_join_arrival(session_id: str, entry: Dict[str, Any], *, use_mock: bool = False) -> None:
+    """Place a joining or returning player when join left them off the grid."""
+    if not entry.get("pending_join_arrival") or not entry.get("pending_arrival"):
+        return
+    dest = str((entry.get("pending_arrival") or {}).get("dest") or "")
+    if not dest:
+        meta = entry.get("persistent") or {}
+        dest = str(meta.get("room_id") or "")
+    state = await _current_render_state(session_id, entry)
+    await _finish_persistent_transition(session_id, entry, state, dest, use_mock=use_mock)
+    entry.pop("pending_join_arrival", None)
+
+
+async def _apply_persistent_tick_moves(
+    session_id: str,
+    entry: Dict[str, Any],
+    state: RenderState,
+    *,
+    command: str,
+    use_mock: bool,
+    held_lock: str,
+) -> RenderState:
+    """Move every leaving player named in Transitions, then arrive each of them."""
+    meta = entry.get("persistent") or {}
+    world_id = str(meta.get("world_id") or "")
+    dest_sids = [
+        pw.room_session_id(world_id, dest)
+        for dest in _peek_pending_dests(entry)
+        if dest
+    ]
+    async with _lock_dest_rooms(held_lock, dest_sids):
+        moved = pw.after_tick(
+            session_id,
+            entry,
+            command=command,
+            player_view=state.narrative or "",
+            repo=_get_repo(),
+            make_entry=_make_persistent_room_entry,
+            session_lookup=_sessions.get,
+        )
+        requester_state = state
+        for item in moved:
+            sid = str(item.get("session_id") or "")
+            dest = str(item.get("dest") or "")
+            other = _sessions.get(sid)
+            if other is None or not dest:
+                continue
+            other["world_version"] = int(other.get("world_version", 0) or 0) + 1
+            mover_state = requester_state if sid == session_id else await _current_render_state(sid, other)
+            if sid != session_id:
+                mover_state.debug = list(state.debug or [])
+                mover_state.narrative = state.narrative
+            finished = await _finish_persistent_transition(
+                sid, other, mover_state, dest, use_mock=use_mock,
+            )
+            if sid == session_id:
+                requester_state = finished
+            else:
+                box_member = (mp.ensure_members(other) or [{}])[0]
+                _mp_inbox.setdefault(sid, {}).setdefault(box_member.get("member_id"), []).append(finished)
+        return requester_state
 
 
 # ------------------------------------------------------------------
@@ -3540,7 +3607,9 @@ def _mp_sync_party(entry: Dict[str, Any]) -> None:
     multi = mp.is_multiplayer(entry) or len(members) > 1 or bool(entry.get("persistent") and len(members) > 1)
     if entry.get("persistent"):
         multi = len(members) > 1
-    session.multiplayer_section = mp.multiplayer_rules(mp.party(members)) if multi else ""
+    session.multiplayer_section = mp.multiplayer_rules(
+        mp.party(members), persistent=bool(entry.get("persistent") or entry.get("persistent_room")),
+    ) if multi else ""
 
 
 def _clock_key(session_id: str) -> Tuple[str, str]:
@@ -4175,24 +4244,10 @@ async def _mp_tick(session_id: str, requester: str | None, use_mock: bool, seq: 
                 meta = entry.get("persistent") or {}
                 old_room_sid = str(meta.get("room_session_id") or "")
                 old_occupants = pw.occupants(old_room_sid) if old_room_sid else []
-                pending_dest = _peek_pending_dest(entry)
-                dest_sid = ""
-                if pending_dest:
-                    dest_sid = pw.room_session_id(str(meta.get("world_id") or ""), pending_dest)
-                async with _lock_dest_room(lock_id, dest_sid):
-                    dest = pw.after_tick(
-                        session_id,
-                        entry,
-                        command=text,
-                        player_view=state.narrative or "",
-                        repo=_get_repo(),
-                        make_entry=_make_persistent_room_entry,
-                    )
-                    if dest:
-                        entry["world_version"] = int(entry.get("world_version", 0) or 0) + 1
-                        state = await _finish_persistent_transition(
-                            session_id, entry, state, dest, use_mock=use_mock,
-                        )
+                state = await _apply_persistent_tick_moves(
+                    session_id, entry, state,
+                    command=text, use_mock=use_mock, held_lock=lock_id,
+                )
             new_room = _clock_key(session_id)[1]
             if not entry.get("persistent"):
                 for m in members:

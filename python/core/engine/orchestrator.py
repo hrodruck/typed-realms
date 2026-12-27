@@ -682,6 +682,8 @@ class TurnOrchestrator:
             "has_won": processed.get("has_won", False),
             "has_lost": processed.get("has_lost", False),
             "new_level": processed["new_level"],
+            "transitions": processed.get("transitions") or [],
+            "ended_players": processed.get("ended_players") or [],
             "prompt_sent": prompt,
             "simulator_response": response_text,
             "game_llm_latency_ms": round(latency_ms, 2),
@@ -694,7 +696,8 @@ class TurnOrchestrator:
             # None: the tick set no window (the caller uses the cap). A number is milliseconds.
             result["reaction_window_ms"] = sections.get("reaction_window_ms")
 
-        if processed["new_level"] and not (
+        transitions = list(processed.get("transitions") or [])
+        if (processed["new_level"] or transitions) and not (
             processed.get("has_ended") and (processed.get("has_won") or processed.get("has_lost"))
         ):
             # Transition path:
@@ -702,21 +705,29 @@ class TurnOrchestrator:
             #   save the leaving room, then switch to target (rely on load_level for first-visit entry or saved state for returns),
             #   apply carried persist data.
             # - We still do not use the processed post-state as the live world for the *target* room.
-            # Shared persistent rooms keep this loop on the leaving room; the API moves only that player.
+            # Shared persistent rooms keep this loop on the leaving room; the API moves each leaving player.
             if getattr(self.session, "hold_shared_transition", False):
-                persist_keys = processed.get("persistency_keys", [])
                 self.session.current_objects = processed.get("current_objects", self.session.current_objects)
                 self.session.current_grid = processed.get("current_grid", self.session.current_grid)
                 self.session.current_states = processed.get("current_states", self.session.current_states)
                 self.session.save_current_room_state()
-                self.session.extract_persistent_data(persist_keys)
-                self.session.pending_shared_transition = {
+                pending: List[Dict[str, Any]] = []
+                source = transitions or ([{
                     "new_level": processed["new_level"],
-                    "persistency_keys": persist_keys,
+                    "persistency_keys": processed.get("persistency_keys", []),
                     "message_to_new_level": processed.get("message_to_new_level", ""),
-                    "persistent_player_data": copy.deepcopy(self.session.persistent_player_data),
-                    "persistent_player_behaviors": copy.deepcopy(self.session.persistent_player_behaviors),
-                }
+                }] if processed["new_level"] else [])
+                for item in source:
+                    persist_keys = list(item.get("persistency_keys") or [])
+                    data, behaviors = self.session.extract_persistent_payload(persist_keys)
+                    pending.append({
+                        "new_level": item.get("new_level") or "",
+                        "persistency_keys": persist_keys,
+                        "message_to_new_level": item.get("message_to_new_level") or "",
+                        "persistent_player_data": data,
+                        "persistent_player_behaviors": behaviors,
+                    })
+                self.session.pending_shared_transitions = pending
             else:
                 previous_level_id = self.session.current_level_name or None
                 revisit = self._handle_level_transition(processed)
@@ -1322,10 +1333,17 @@ You arrive in a mysterious fountain room.
 
     def _mock_persistency_keys(self) -> List[str]:
         """Build PersistencyKeys for mocked transitions (mirrors prompt contract)."""
-        keys = ["PlayerBody", "Inventory"]
-        inv_state = self.session.current_states.get("Inventory", "")
+        body = "PlayerBody"
+        inventory = "Inventory"
+        if getattr(self.session, "persistent_shared_room", False):
+            bodies = player_body_keys(self.session.current_objects or {}, on_grid_only=False)
+            if bodies:
+                body = bodies[0]
+                inventory = "Inventory" if body == "Player_1" else f"{body}_Inventory"
+        keys = [body, inventory]
+        inv_state = self.session.current_states.get(inventory, "")
         if not inv_state:
-            inv_obj = self.session.current_objects.get("Inventory", {})
+            inv_obj = self.session.current_objects.get(inventory, {})
             inv_state = inv_obj.get("state", "")
         try:
             items = json.loads(inv_state) if isinstance(inv_state, str) else (inv_state or [])

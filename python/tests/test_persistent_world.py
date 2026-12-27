@@ -473,7 +473,10 @@ async def test_expired_persistent_session_leaves_room_and_keeps_shared_llm(monke
             for body in bodies
         ]
         assert any("Ben" in text for text in controllers)
-        assert not any("Ann" in text for text in controllers)
+        assert any("Ann" in text for text in controllers)
+        notes = [n.get("text", "") for n in (live.get("open_notes") or [])]
+        notes.extend(live["session"].prompt_notes or [])
+        assert any("Ann has left" in str(text) for text in notes)
         assert closed["n"] == 0
         still = await client.get(f"/sessions/{sid_b}/state")
         assert still.status_code == 200
@@ -902,7 +905,10 @@ async def test_closed_tab_ws_leave_removes_ghost_body_and_notifies(monkeypatch):
         assert sid_b not in pw.occupants(pw.player_meta(sid_a)["room_session_id"])
         live = pw.room_entry_for(sid_a)
         assert live is not None
-        assert body_b not in live["session"].current_objects
+        assert body_b in live["session"].current_objects
+        notes = [n.get("text", "") for n in live.get("open_notes") or []]
+        notes.extend(live["session"].prompt_notes or [])
+        assert any("Ben has left" in str(text) for text in notes)
         remaining = (await client.get(f"/sessions/{sid_a}/state")).json()
         assert remaining["members"]
         assert all(m["name"] != "Ben" for m in remaining["members"])
@@ -1008,12 +1014,11 @@ async def test_persistent_death_ends_only_the_dead_body(monkeypatch):
                 "}\n\n"
                 "### Ending Status\n"
                 "{\n"
-                '  "HasEnded": true,\n'
+                '  "HasEnded": false,\n'
                 '  "HasWon": false,\n'
-                '  "HasLost": true,\n'
-                '  "NewLevel": "",\n'
-                '  "PersistencyKeys": [],\n'
-                '  "MessageToNewLevel": ""\n'
+                '  "HasLost": false,\n'
+                f'  "EndedPlayers": ["{body_b}"],\n'
+                '  "Transitions": []\n'
                 "}\n"
                 "</response>",
             )
@@ -1304,13 +1309,27 @@ async def test_persistent_transition_keeps_debug_and_runs_shared_arrival(monkeyp
         )
         market = pw.room_entry_for(sid_g)
         guest_body = main_module._sessions[sid_g]["members"][0]["body"]
-        from core.api.persistent_world import find_open_tile, place_body
+        from core.api.persistent_world import cell_names, remove_body_from_grid
+
+        def _put(session, body, tile):
+            session.current_grid = remove_body_from_grid(session.current_grid, body)
+            y, x = tile
+            names = cell_names(session.current_grid[y][x])
+            if body not in names:
+                names.append(body)
+            session.current_grid[y][x] = ";".join(names)
+
+        def _tile_other_than(session, skip):
+            for y, row in enumerate(session.current_grid or []):
+                for x, _cell in enumerate(row):
+                    if (y, x) != skip:
+                        return (y, x)
+            return (0, 0)
 
         # Guest already finished arriving in the market before Host walks over.
-        place_body(market["session"], guest_body)
-        guest_tile = body_tile(market["session"].current_grid, guest_body)
-        assert guest_tile is not None
-        host_tile = find_open_tile(market["session"], ignore_body=guest_body)
+        guest_tile = (1, 1)
+        _put(market["session"], guest_body, guest_tile)
+        host_tile = _tile_other_than(market["session"], guest_tile)
         assert host_tile is not None and host_tile != guest_tile
 
         class _ArriveBesideGuest(_Scripted):
@@ -1356,3 +1375,272 @@ async def test_persistent_transition_keeps_debug_and_runs_shared_arrival(monkeyp
         assert arrival.prompts and "WestExit" in arrival.prompts[0]
         assert "Do not return a Full Grid." in arrival.prompts[0]
         assert "The player came from '10_oakhaven_square'." in arrival.prompts[0]
+
+
+def test_engine_spawn_helpers_have_no_tile_heuristics():
+    import core.api.persistent_world as world
+
+    assert not hasattr(world, "find_open_tile")
+    assert not hasattr(world, "place_body")
+    assert not hasattr(world, "_floor_like")
+    source = open(world.__file__, encoding="utf-8").read()
+    for token in ("townwall", "palisade", "cobble", "Healthy traveler (health 20/20); RigidBody"):
+        assert token not in source
+
+
+def test_starter_body_falls_back_to_level_data_or_empty():
+    from core.api.persistent_world import spawn_player_in_room
+
+    repo = LevelRepository("levels")
+    session = GameSession(repo)
+    session.load_level("10_oakhaven_square", trigger="persistent")
+    spawn_player_in_room(
+        session,
+        display_name="Ned",
+        body="Ned",
+        inventory="Ned_Inventory",
+        body_state="",
+        sprite_description="",
+        template={"Objects": {}},
+        starter_inventory="[]",
+        place=False,
+    )
+    assert session.current_objects["Ned"]["state"] == "ControlledBy: Ned"
+    assert session.current_objects["Ned"]["sprite_description"] == ""
+    assert "Healthy traveler" not in session.current_objects["Ned"]["state"]
+    assert session.current_objects["Ned"]["sprite_description"] != "traveler"
+
+
+def test_unknown_transition_destination_keeps_player_in_room():
+    repo = LevelRepository("levels")
+    store = get_world_store()
+    entry = {
+        "session": GameSession(repo),
+        "orchestrator": None,
+        "members": [{"member_id": "u", "name": "Una", "body": "Player_1", "inventory": "Inventory", "host": True}],
+    }
+    pw.join_room(
+        player_session_id="una",
+        player_entry=entry,
+        world_id="oakhaven",
+        room_id="10_oakhaven_square",
+        identity=pw.resolve_identity(player_token="una-tok", display_name="Una", world_id="oakhaven", store=store),
+        repo=repo,
+        make_entry=_make_entry,
+        store=store,
+    )
+    dest = pw.move_player(
+        player_session_id="una",
+        player_entry=entry,
+        dest_room="not_a_real_room",
+        repo=repo,
+        make_entry=_make_entry,
+        store=store,
+    )
+    assert dest == ""
+    assert pw.player_meta("una")["room_id"] == "10_oakhaven_square"
+
+
+def test_second_join_leaves_body_off_grid_for_arrival():
+    from core.api.persistent_world import body_on_grid
+
+    repo = LevelRepository("levels")
+    store = get_world_store()
+    host = {
+        "session": GameSession(repo),
+        "orchestrator": None,
+        "members": [{"member_id": "h", "name": "Host", "body": "Player_1", "inventory": "Inventory", "host": True}],
+    }
+    guest = {
+        "session": GameSession(repo),
+        "orchestrator": None,
+        "members": [{"member_id": "g", "name": "Guest", "body": "Player_1", "inventory": "Inventory", "host": True}],
+    }
+    pw.join_room(
+        player_session_id="host",
+        player_entry=host,
+        world_id="oakhaven",
+        room_id="10_oakhaven_square",
+        identity=pw.resolve_identity(player_token="host-tok", display_name="Host", world_id="oakhaven", store=store),
+        repo=repo,
+        make_entry=_make_entry,
+        store=store,
+    )
+    pw.join_room(
+        player_session_id="guest",
+        player_entry=guest,
+        world_id="oakhaven",
+        room_id="10_oakhaven_square",
+        identity=pw.resolve_identity(player_token="guest-tok", display_name="Guest", world_id="oakhaven", store=store),
+        repo=repo,
+        make_entry=_make_entry,
+        store=store,
+    )
+    room = pw.room_entry_for("guest")
+    guest_body = guest["members"][0]["body"]
+    assert guest_body in room["session"].current_objects
+    assert not body_on_grid(room["session"].current_grid, guest_body)
+    assert guest.get("pending_join_arrival") is True
+
+
+def _join_pair_for_transitions():
+    repo = LevelRepository("levels")
+    store = get_world_store()
+    alice = {
+        "session": GameSession(repo),
+        "orchestrator": None,
+        "members": [{"member_id": "a", "name": "Alice", "body": "Player_1", "inventory": "Inventory", "host": True}],
+    }
+    bob = {
+        "session": GameSession(repo),
+        "orchestrator": None,
+        "members": [{"member_id": "b", "name": "Bob", "body": "Player_1", "inventory": "Inventory", "host": True}],
+    }
+    pw.join_room(
+        player_session_id="alice",
+        player_entry=alice,
+        world_id="oakhaven",
+        room_id="10_oakhaven_square",
+        identity=pw.resolve_identity(player_token="alice-tx", display_name="Alice", world_id="oakhaven", store=store),
+        repo=repo,
+        make_entry=_make_entry,
+        store=store,
+    )
+    pw.join_room(
+        player_session_id="bob",
+        player_entry=bob,
+        world_id="oakhaven",
+        room_id="10_oakhaven_square",
+        identity=pw.resolve_identity(player_token="bob-tx", display_name="Bob", world_id="oakhaven", store=store),
+        repo=repo,
+        make_entry=_make_entry,
+        store=store,
+    )
+    return repo, store, alice, bob
+
+
+def test_independent_transitions_different_exits_and_shoved_player():
+    repo, store, alice, bob = _join_pair_for_transitions()
+    sessions = {"alice": alice, "bob": bob}
+    room = pw.room_entry_for("alice")
+    alice_body = alice["members"][0]["body"]
+    bob_body = bob["members"][0]["body"]
+    room["session"].pending_shared_transitions = [
+        {
+            "new_level": "oakhaven_market",
+            "persistency_keys": [alice_body, alice["members"][0]["inventory"]],
+            "message_to_new_level": f"{alice_body} left through WestExit.",
+            "persistent_player_data": {
+                alice_body: copy.deepcopy(room["session"].current_objects[alice_body]),
+                alice["members"][0]["inventory"]: copy.deepcopy(room["session"].current_objects[alice["members"][0]["inventory"]]),
+                bob_body: copy.deepcopy(room["session"].current_objects[bob_body]),
+            },
+            "persistent_player_behaviors": {},
+        },
+        {
+            "new_level": "oakhaven_gate",
+            "persistency_keys": [bob_body, bob["members"][0]["inventory"]],
+            "message_to_new_level": f"{bob_body} was pushed through NorthExit.",
+            "persistent_player_data": {
+                bob_body: copy.deepcopy(room["session"].current_objects[bob_body]),
+                bob["members"][0]["inventory"]: copy.deepcopy(room["session"].current_objects[bob["members"][0]["inventory"]]),
+            },
+            "persistent_player_behaviors": {},
+        },
+    ]
+    moved = pw.after_tick(
+        "alice",
+        alice,
+        command="Alice (Player_1): go west",
+        player_view="Alice leaves west; Bob is shoved north.",
+        repo=repo,
+        make_entry=_make_entry,
+        store=store,
+        session_lookup=sessions.get,
+    )
+    dests = {item["session_id"]: item["dest"] for item in moved}
+    assert dests == {"alice": "oakhaven_market", "bob": "oakhaven_gate"}
+    assert pw.player_meta("alice")["room_id"] == "oakhaven_market"
+    assert pw.player_meta("bob")["room_id"] == "oakhaven_gate"
+    market_objs = pw.room_entry_for("alice")["session"].current_objects
+    gate_objs = pw.room_entry_for("bob")["session"].current_objects
+    market_controllers = [
+        str((obj or {}).get("state", "")) for obj in market_objs.values() if isinstance(obj, dict)
+    ]
+    gate_controllers = [
+        str((obj or {}).get("state", "")) for obj in gate_objs.values() if isinstance(obj, dict)
+    ]
+    assert any("ControlledBy: Alice" in text for text in market_controllers)
+    assert not any("ControlledBy: Bob" in text for text in market_controllers)
+    assert any("ControlledBy: Bob" in text for text in gate_controllers)
+    assert not any("ControlledBy: Alice" in text for text in gate_controllers)
+
+
+def test_same_exit_moves_each_player_without_copying_stayers():
+    repo, store, alice, bob = _join_pair_for_transitions()
+    cara = {
+        "session": GameSession(repo),
+        "orchestrator": None,
+        "members": [{"member_id": "c", "name": "Cara", "body": "Player_1", "inventory": "Inventory", "host": True}],
+    }
+    pw.join_room(
+        player_session_id="cara",
+        player_entry=cara,
+        world_id="oakhaven",
+        room_id="10_oakhaven_square",
+        identity=pw.resolve_identity(player_token="cara-tx", display_name="Cara", world_id="oakhaven", store=store),
+        repo=repo,
+        make_entry=_make_entry,
+        store=store,
+    )
+    sessions = {"alice": alice, "bob": bob, "cara": cara}
+    room = pw.room_entry_for("alice")
+    keys_a = [alice["members"][0]["body"], alice["members"][0]["inventory"]]
+    keys_b = [bob["members"][0]["body"], bob["members"][0]["inventory"]]
+    room["session"].pending_shared_transitions = [
+        {
+            "new_level": "oakhaven_market",
+            "persistency_keys": keys_a,
+            "message_to_new_level": f"{keys_a[0]} left through WestExit.",
+            "persistent_player_data": {k: copy.deepcopy(room["session"].current_objects[k]) for k in keys_a},
+            "persistent_player_behaviors": {},
+        },
+        {
+            "new_level": "oakhaven_market",
+            "persistency_keys": keys_b,
+            "message_to_new_level": f"{keys_b[0]} left through WestExit.",
+            "persistent_player_data": {k: copy.deepcopy(room["session"].current_objects[k]) for k in keys_b},
+            "persistent_player_behaviors": {},
+        },
+    ]
+    moved = pw.after_tick(
+        "alice",
+        alice,
+        command="both leave west",
+        player_view="Alice and Bob take the west road.",
+        repo=repo,
+        make_entry=_make_entry,
+        store=store,
+        session_lookup=sessions.get,
+    )
+    assert {item["session_id"] for item in moved} == {"alice", "bob"}
+    assert pw.player_meta("cara")["room_id"] == "10_oakhaven_square"
+    market = pw.room_entry_for("alice")
+    assert market is pw.room_entry_for("bob")
+    cara_body = cara["members"][0]["body"]
+    assert cara_body not in market["session"].current_objects
+    square = pw.room_entry_for("cara")
+    assert cara_body in square["session"].current_objects
+
+
+def test_disconnect_with_others_present_queues_leave_note_and_keeps_body():
+    repo, store, alice, bob = _join_pair_for_transitions()
+    bob_body = bob["members"][0]["body"]
+    pw.leave_room("bob", bob, store=store, remove_body=False)
+    room = pw.room_entry_for("alice")
+    assert bob_body in room["session"].current_objects
+    notes = [n.get("text", "") for n in room.get("open_notes") or []]
+    notes.extend(room["session"].prompt_notes or [])
+    assert any("Bob has left" in str(text) for text in notes)
+    assert pw.player_meta("bob") is None
+    assert "alice" in pw.occupants(pw.player_meta("alice")["room_session_id"])
