@@ -6,9 +6,10 @@
   "LLM": {
     "provider": "cerebras",
     "model": "inkling-2-small",
-    "reasoning_effort": "medium"
+    "reasoning_effort": "low"
   },
   "TickSpeculate": false,
+  "PersistentWorld": {"world": "oakhaven", "reset_after_empty_seconds": 900},
   "InitialMessage": "A warm campfire burns beside a tilted peddler cart. Tinker Vex talks quickly over the goods, and a sharp-eyed camp hound watches from the grass. Trails leave the roadside camp in several directions.",
   "PlayerInstructions": "This realm does not wait for you. After your first command the world acts every few seconds, whether you type or not.\nExplore on foot. You can move up to 3 tiles or do one thing per tick: talk, trade, fight, or Interact with something beside you. Click a tile to put its coordinates in your command, like \"move to 3,5\". Walk onto a trail exit to leave this stretch of woods. The deep forest shifts: a trail may lead to another hollow or back toward town.",
   "Objects": {
@@ -85,7 +86,7 @@
     "TinkerVex": {
       "z_index": 400,
       "in_grid": true,
-      "state": "Tinker Vex, health 8/8; RigidBody; fast-talking wandering peddler; trades lantern oil 3 gold, dried meat 2 gold (Minor, +2 health, out of combat; same healing as bandages, does not stop bleeding; can soothe or distract animals), rope coil 4 gold, lucky bone charm 5 gold, or a magic lesson 20 gold; swaps forest gossip; Remembers: nothing yet",
+      "state": "Tinker Vex, health 8/8; RigidBody; fast-talking wandering peddler; trades lantern oil 3 gold, dried meat 2 gold (Minor, +2 health, out of combat; same healing as bandages, does not stop bleeding; can soothe or distract animals), rope coil 4 gold, lucky bone charm 5 gold, or a magic lesson 20 gold; swaps forest gossip; rumors: The Catacombs is a deadly old vault that only Town Elder Mara knows how to reach, where the unprepared do not come back; Remembers: nothing yet",
       "sprite_description": "androgynous fast-talking peddler in a patched coat with many pockets"
     },
     "CampHound": {

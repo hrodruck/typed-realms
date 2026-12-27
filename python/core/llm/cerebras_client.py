@@ -13,6 +13,8 @@ Resilience: retries with backoff on transient errors, 5xx, and 429
 
 import asyncio
 import os
+from contextlib import contextmanager
+from contextvars import ContextVar
 import random
 from typing import Any, Optional
 
@@ -71,6 +73,44 @@ _DEFAULT_REASONING_EFFORT = "medium"
 # can take a while, so the read timeout covers the whole generation.
 _DEFAULT_TIMEOUT = 120.0
 _CONNECT_TIMEOUT = 10.0
+# Cerebras reserves input + max_completion_tokens (about 16K when unset) before a
+# request runs. 12288 covers the largest observed prod inkling-2-small completion
+# (7986, reasoning included) with headroom. Magic-chant medium turns have reached
+# 14842, so raise this (or set 0/none to omit it) if those realms are in play.
+_DEFAULT_MAX_COMPLETION_TOKENS = 12288
+_MAX_PROMPT_CACHE_KEY = 1024
+
+# Set per game call by the orchestrator (see prompt_cache_key_scope). A ContextVar
+# keeps concurrent sessions apart even when they share the router/arrival clients.
+_prompt_cache_key: ContextVar[str] = ContextVar("cerebras_prompt_cache_key", default="")
+
+
+@contextmanager
+def prompt_cache_key_scope(key: Optional[str]):
+    """Route the Cerebras calls made inside this block with prompt_cache_key=key."""
+    token = _prompt_cache_key.set((key or "").strip()[:_MAX_PROMPT_CACHE_KEY])
+    try:
+        yield
+    finally:
+        _prompt_cache_key.reset(token)
+
+
+def _read_max_completion_tokens(explicit: Optional[Any]) -> Optional[int]:
+    """Positive int to send; None omits the field (explicit 0 / "none")."""
+    raw = explicit if explicit is not None else os.getenv("CEREBRAS_MAX_COMPLETION_TOKENS", "")
+    if isinstance(raw, str):
+        raw = raw.strip()
+        if not raw:
+            return _DEFAULT_MAX_COMPLETION_TOKENS
+        if raw.lower() == "none":
+            return None
+    try:
+        value = int(raw)
+    except (TypeError, ValueError):
+        return _DEFAULT_MAX_COMPLETION_TOKENS
+    if value <= 0:
+        return None
+    return value
 
 
 def _read_reasoning_effort(raw: Optional[str]) -> str:
@@ -121,6 +161,8 @@ class CerebrasClient(BaseLLMClient):
         CEREBRAS_REASONING_EFFORT (none | minimal | low | medium | high | xhigh | max;
             default medium). Sent as reasoning_effort with no alias remapping.
         CEREBRAS_TIMEOUT (seconds to wait for the completion body; default 120)
+        CEREBRAS_MAX_COMPLETION_TOKENS (output cap, reasoning included; default 12288;
+            0 or none omits it and leaves Cerebras's own default)
     """
 
     provider = "cerebras"
@@ -132,6 +174,8 @@ class CerebrasClient(BaseLLMClient):
         default_model: Optional[str] = None,
         timeout: Optional[float] = None,
         reasoning_effort: Optional[str] = None,
+        max_completion_tokens: Optional[Any] = None,
+        prompt_cache_key: Optional[str] = None,
     ):
         env_url = os.getenv("CEREBRAS_API_URL", "").strip()
         self.api_url = api_url or env_url or _DEFAULT_API_URL
@@ -144,6 +188,8 @@ class CerebrasClient(BaseLLMClient):
             else os.getenv("CEREBRAS_REASONING_EFFORT")
         )
         self.reasoning_effort = _read_reasoning_effort(raw_effort)
+        self.max_completion_tokens = _read_max_completion_tokens(max_completion_tokens)
+        self.prompt_cache_key = (prompt_cache_key or "").strip()[:_MAX_PROMPT_CACHE_KEY]
 
         self.max_retries: int = int(os.getenv("CEREBRAS_MAX_RETRIES", "2"))
         self.retry_base: float = float(os.getenv("CEREBRAS_RETRY_BASE", "0.8"))
@@ -242,11 +288,17 @@ class CerebrasClient(BaseLLMClient):
         raise RuntimeError("LLM generate failed with no error captured")
 
     def _body(self, model: str, prompt: str) -> dict[str, Any]:
-        return {
+        body: dict[str, Any] = {
             "model": model,
             "messages": [{"role": "user", "content": prompt}],
             "reasoning_effort": self.reasoning_effort,
         }
+        if self.max_completion_tokens is not None:
+            body["max_completion_tokens"] = self.max_completion_tokens
+        cache_key = self.prompt_cache_key or _prompt_cache_key.get()
+        if cache_key:
+            body["prompt_cache_key"] = cache_key[:_MAX_PROMPT_CACHE_KEY]
+        return body
 
     async def generate_stream(
         self,

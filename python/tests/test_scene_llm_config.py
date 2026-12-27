@@ -208,6 +208,14 @@ def test_parse_scene_tick_speculate():
     assert runtime_scene_tick_speculate({"TickSpeculate": "maybe"}) is None
 
 
+def test_speculation_is_off_by_default(monkeypatch):
+    monkeypatch.delenv("TICK_SPECULATE", raising=False)
+    assert speculation_enabled() is False
+    assert speculation_enabled({}) is False
+    assert speculation_enabled({"TickSpeculate": None}) is False
+    assert speculation_enabled({"TickSpeculate": True}) is True
+
+
 def test_scene_tick_speculate_overrides_env(monkeypatch):
     monkeypatch.setenv("TICK_SPECULATE", "on")
     assert speculation_enabled() is True

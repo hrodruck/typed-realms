@@ -1,7 +1,7 @@
 extends SceneTree
 
 ## Headless test: the command box suggestion and what an empty Enter sends, in single-player and
-## multiplayer; the guest's Play together dialog and Save name.
+## multiplayer; the guest's Multiplayer settings dialog and Save name.
 ##   godot --headless --path thin_godot --script res://tests/test_command_hint.gd
 
 var _failures := 0
@@ -12,6 +12,35 @@ func _check(cond: bool, what: String) -> void:
 	if not cond:
 		_failures += 1
 		printerr("FAIL: " + what)
+
+
+func _dialog_has_label(dialog: Node, text: String) -> bool:
+	for n in dialog.find_children("*", "Label", true, false):
+		if (n as Label).text == text:
+			return true
+	return false
+
+
+func _invite_separator_index(main: Node) -> int:
+	var box: Node = main._invite_box
+	if box == null:
+		return -1
+	for i in box.get_child_count():
+		if box.get_child(i) is HSeparator:
+			return i
+	return -1
+
+
+func _invite_child_index(main: Node, node: Node) -> int:
+	var box: Node = main._invite_box
+	if box == null or node == null:
+		return -1
+	var cur: Node = node
+	while cur != null and cur.get_parent() != box:
+		cur = cur.get_parent()
+	if cur == null:
+		return -1
+	return cur.get_index()
 
 
 class FakeBackend extends Node:
@@ -89,14 +118,22 @@ func _initialize() -> void:
 	main._submit_command()
 	_check(fake.sent == ["I wait"], "multiplayer empty Enter sends I wait: %s" % [fake.sent])
 
-	# A guest opens Play together and saves a name.
-	_check(main.play_together_button != null, "the Play together button exists")
+	# A guest opens Multiplayer settings and saves a name.
+	_check(main.play_together_button != null, "the Multiplayer settings button exists")
+	_check(main.play_together_button.text == "Multiplayer settings", "the button is labeled Multiplayer settings")
 	main._mp_my_name = "Bo"
 	main._mp_invited = false
 	main._invite_name_edit.text = ""
 	main._open_invite_dialog()
 	await process_frame
-	_check(main._invite_dialog.visible, "the guest can open Play together")
+	_check(main._invite_dialog.visible, "the guest can open Multiplayer settings")
+	_check(main._invite_dialog.title == "Multiplayer settings", "the dialog title is Multiplayer settings")
+	_check(_dialog_has_label(main._invite_dialog, "Invite friends"), "the dialog has an Invite friends heading")
+	_check(_dialog_has_label(main._invite_dialog, "Your character"), "the dialog has a Your character heading")
+	_check(main._invite_intro_label.text.contains("Send this link to a friend"), "non-persistent helper text is about the invite link")
+	_check(not main._invite_resume_row.visible, "non-persistent worlds hide the resume code")
+	_check(_invite_child_index(main, main._invite_copy_button) < _invite_separator_index(main), "Copy link sits in the invite section above the separator")
+	_check(_invite_child_index(main, main._invite_name_edit) > _invite_separator_index(main), "the name editor sits in Your character below the separator")
 	_check(main._invite_name_edit.text == "Bo", "the dialog shows the guest's own name: " + main._invite_name_edit.text)
 	main._invite_name_edit.text = "Cy"
 	for b in main._invite_dialog.find_children("*", "Button", true, false):
@@ -105,6 +142,25 @@ func _initialize() -> void:
 	_check(fake.saved_names == ["Cy"], "Save name sends the guest's name: %s" % [fake.saved_names])
 	main._on_member_name_saved("Cy")  # what the backend signal calls
 	_check(main._mp_my_name == "Cy", "the saved name is kept")
+
+	# Persistent worlds keep the resume code with the player's own info, not next to the realm link.
+	main._on_state_received(_state({"turn_number": 6, "world_version": 7, "persistent_world": "oakhaven",
+		"resume_code": "OAK-TEST", "level_name": "10_oakhaven_square",
+		"objects": {"Floor": {}, "Bo": {"state": "warrior; ControlledBy: Cy"}}}))
+	main._open_invite_dialog()
+	await process_frame
+	_check(main._invite_intro_label.text == "Send this realm link to a friend so they can join the shared world.",
+		"persistent helper text is only about the realm link")
+	_check(main._invite_link_edit.text.contains("level=10_oakhaven_square"), "persistent share uses the realm link")
+	_check(not main._invite_link_edit.text.contains("join="), "persistent share link has no join id")
+	_check(main._invite_resume_hint.visible, "persistent worlds show the private resume-code hint")
+	_check(main._invite_resume_hint.text.contains("don't share"), "resume-code hint says the code is private")
+	_check(main._invite_resume_row.visible, "persistent worlds show the resume code")
+	_check(main._invite_resume_label.text == "OAK-TEST", "resume code is shown without looking like a share field: " + main._invite_resume_label.text)
+	_check(_invite_child_index(main, main._invite_copy_button) < _invite_separator_index(main), "the realm link stays in Invite friends")
+	_check(_invite_child_index(main, main._invite_resume_copy) > _invite_separator_index(main), "Copy code sits with Your character")
+	_check(_invite_child_index(main, main._invite_resume_copy) > _invite_child_index(main, main._invite_name_edit), "the resume code is grouped after the name editor")
+	_check(_invite_child_index(main, main._invite_members_label) > _invite_child_index(main, main._invite_resume_copy), "the players list sits after the personal resume code")
 
 	main.queue_free()
 	fake.queue_free()

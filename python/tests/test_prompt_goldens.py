@@ -76,10 +76,10 @@ def test_turn_prompt_prefix_cache_layout():
         south = build_turn_prompt_v2(level_data, "move south")
 
     assert "You may only choose keys from this exact list:" not in north
-    assert (
-        "You may only choose keys from the Rules keys and the Object Names listed in Data below."
-        in north
-    )
+    assert "Always include that body key and that player's Inventory key, even if `Inventory.state` is empty." in north
+    assert "`PersistencyKeys` may only use `Rules` keys and `Object Names` in Data." in north
+    assert '"NewLevel": "" or exact level stem' in north
+    assert '"Transitions"' not in north
 
     data_idx = north.index("\nData:\n")
     rules_idx = north.index("- Rules:", data_idx)
@@ -137,17 +137,48 @@ def test_arrival_prompt_is_a_turn_prompt_with_carried_context():
     assert "The player came from" not in prompt
     assert "The player came from '00_one_tool'." in placed
     assert "Place the player at the exit that leads back to '00_one_tool'." in placed
-    assert (
-        "Describe how the player left in this room's terms only. "
-        "Never say where they enter the next room."
-    ) in prompt
+    assert "When `NewLevel` is empty, `PersistencyKeys` is `[]` and `MessageToNewLevel` is `\"\"`." in prompt
+    assert "Always fill `MessageToNewLevel`." in prompt
+    assert "Always include that body key and that player's Inventory key, even if `Inventory.state` is empty." in prompt
+    assert "Describe how the player left in this room's terms, including the exit used." in prompt
+    assert "Do not say where they stand in the next room." in prompt
     for text in ("### Player View", "### Reaction Window", "### Grid Delta", "### Ending Status",
                  "### CARRIED CONTEXT FROM PREVIOUS LEVEL:\nPlayer is PlayerBody, left through the east door.",
                  "Carried over (PersistencyKeys): PlayerBody, Inventory.",
                  "### ROOM'S OPENING TEXT:\nA mosaic atrium.", "a return visit",
                  "describe the arrival in your own words, continuing from how the player left; the opening text is only a source of facts."):
         assert text in prompt
-    assert prompt.index("### Player View") < prompt.index("### Reaction Window") < prompt.index("### Optional Object Updates")
+    # Mode-specific sections (Reaction Window) now follow RandomData so tick and arrival share a prefix.
+    assert prompt.index("### Player View") < prompt.index("### Optional Object Updates") < prompt.index("- RandomData:")
+    assert prompt.index("- RandomData:") < prompt.rindex("### Reaction Window")
+    with patch("core.prompts.prompt_builder.generate_random_array", return_value=[1] * 10):
+        shared = build_arrival_prompt(
+            level_data, "Player is PlayerBody, left through the east door.",
+            ["PlayerBody", "Inventory"], "A mosaic atrium.", revisit=True,
+            previous_level_id="00_one_tool", shared_room=True,
+        )
+    assert "Do not return a Full Grid." in shared
+    assert "leave ### Grid Delta as {}" not in shared
+    assert "Do not move, remove, rewrite, or relocate any other player already in this room" in shared
+    assert "The arriving player is not yet on the Grid" in shared
+    assert "If the doorway or arrival tile is occupied, place the arriver on a nearby open tile." in shared
+
+
+def test_persistent_turn_prompt_asks_for_independent_transitions():
+    level_data = {
+        "objects": {"Player_1": {"z_index": 500, "in_grid": True, "state": "traveler", "sprite_description": "traveler"}},
+        "grid": [["Floor"] * 10 for _ in range(10)],
+        "behaviors": {"Movement": "Move one tile."},
+        "persistent_shared_room": True,
+    }
+    with patch("core.prompts.prompt_builder.generate_random_array", return_value=[1] * 10):
+        prompt = build_turn_prompt_v2(level_data, "move west", persistent=True)
+    assert '"Transitions": [ {"NewLevel": "", "PersistencyKeys": [], "MessageToNewLevel": ""}, ... ]' in prompt
+    assert "`Transitions` is `[]` when no player leaves this room this tick." in prompt
+    assert "Add one entry for each player who leaves, even when several leave for the same room." in prompt
+    assert "Players with no entry stay in this room." in prompt
+    assert '"EndedPlayers": [] or body keys whose run ended this tick' in prompt
+    assert "When `NewLevel` is empty, `PersistencyKeys` is `[]`" not in prompt
 
 
 def test_arrival_prompt_follows_the_turn_reasoning_setting(monkeypatch):

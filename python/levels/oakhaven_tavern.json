@@ -9,6 +9,7 @@
     "reasoning_effort": "low"
   },
   "TickSpeculate": false,
+  "PersistentWorld": {"world": "oakhaven"},
   "InitialMessage": "Tavern and Shrine Green lies east of the square. The tavern porch holds tables in the shade, and Innkeeper Pell watches the lane. A small Wayside Shrine stands on the green with Caretaker Iven nearby. The road west leads back to Oakhaven Square.",
   "PlayerInstructions": "This town does not wait for you. After your first command the world acts every few seconds, whether you type or not.\nExplore Oakhaven on foot. You can move up to 3 tiles or do one thing per tick: talk, trade, or Interact with something beside you. Click a tile to put its coordinates in your command, like \"move to 3,5\". Walk onto a road exit to visit the next district. Talk with townsfolk, read the notices, and trade with gold.",
   "Objects": {
@@ -36,7 +37,7 @@
       "in_grid": true,
       "fill_cell": true,
       "state": "packed dirt and worn cobble road",
-      "sprite_description": "packed dirt and worn cobble road"
+      "sprite_description": "packed dirt and worn cobblestones"
     },
     "Grass": {
       "z_index": 10,
@@ -50,7 +51,7 @@
       "in_grid": true,
       "fill_cell": true,
       "state": "timber and plaster house wall; solid; RigidBody",
-      "sprite_description": "timber and plaster house wall"
+      "sprite_description": "weathered brown wooden shingle roof"
     },
     "WestExit": {
       "z_index": 20,
@@ -64,7 +65,7 @@
       "in_grid": true,
       "fill_cell": true,
       "state": "timber tavern exterior with a painted mug sign; solid; RigidBody",
-      "sprite_description": "seamless top-down timber and plaster tavern wall"
+      "sprite_description": "deep burgundy-brown scalloped wooden tavern roof shingles"
     },
     "PorchTable": {
       "z_index": 95,
@@ -75,7 +76,7 @@
     "Innkeeper": {
       "z_index": 400,
       "in_grid": true,
-      "state": "Innkeeper Pell, health 9/9; RigidBody; warm, nosy, keeps a clean house; services: meal 2 gold (Modest, +3-4 health, eaten on the spot, non-portable; also clears hunger/fatigue), bed for the night 5 gold (full recovery to max health 20/20; clears non-permanent ailments such as bleeding, mild poison, daze/fatigue); rumors: the north gate watch has seen tracks beyond the palisade, and the herbalist wants fresh moss; Remembers: nothing yet",
+      "state": "Innkeeper Pell, health 9/9; RigidBody; warm, nosy, keeps a clean house; services: meal 2 gold (Modest, +3-4 health, eaten on the spot, non-portable; also clears hunger/fatigue), bed for the night 5 gold (full recovery to max health 20/20; clears non-permanent ailments such as bleeding, mild poison, daze/fatigue); rumors: the north gate watch has seen tracks beyond the palisade, the herbalist wants fresh moss, and a wandering tinker named Tinker Vex is camped in the deep forest, trading oddities and keeping deeper rumors for travelers who find them; Remembers: nothing yet",
       "sprite_description": "woman innkeeper in a cream shirt and brown vest holding a tankard"
     },
     "WaysideShrine": {

@@ -6,9 +6,10 @@
   "LLM": {
     "provider": "cerebras",
     "model": "inkling-2-small",
-    "reasoning_effort": "medium"
+    "reasoning_effort": "low"
   },
   "TickSpeculate": false,
+  "PersistentWorld": {"world": "oakhaven", "reset_after_empty_seconds": 900},
   "InitialMessage": "The trail pinches through a bramble ravine. Bandit Leader Red Cap and Lookout Finn block the way and demand a 5 gold road toll. Boulders and thorns leave little room to pass. Trail exits open at both ends of the ravine.",
   "PlayerInstructions": "This realm does not wait for you. After your first command the world acts every few seconds, whether you type or not.\nExplore on foot. You can move up to 3 tiles or do one thing per tick: talk, trade, fight, or Interact with something beside you. Click a tile to put its coordinates in your command, like \"move to 3,5\". Walk onto a trail exit to leave this stretch of woods. The deep forest shifts: a trail may lead to another hollow or back toward town.",
   "Objects": {
@@ -67,13 +68,13 @@
     "BanditLeader": {
       "z_index": 400,
       "in_grid": true,
-      "state": "Bandit Leader Red Cap, health 10/10; RigidBody; bold, greedy, theatrical; demands a 5 gold road toll; can be paid, haggled or bluffed with a social check, or fought; Remembers: nothing yet",
+      "state": "Bandit Leader Red Cap, health 10/10; RigidBody; bold, greedy, theatrical; demanding a 5 gold road toll; Remembers: nothing yet",
       "sprite_description": "androgynous bandit leader in a red cap and leather jerkin holding a club"
     },
     "BanditLookout": {
       "z_index": 400,
       "in_grid": true,
-      "state": "Bandit Lookout Finn, health 7/7; agile; RigidBody; nervous, sharp-eyed; backs Red Cap's 5 gold toll; can be paid, talked down, or fought; attacks with Light (1-2) damage; flees or yields once BanditLeader drops below half health; Remembers: nothing yet",
+      "state": "Bandit Lookout Finn, health 7/7; agile; RigidBody; nervous, sharp-eyed; backing Red Cap's 5 gold toll; Remembers: nothing yet",
       "sprite_description": "wiry man bandit lookout in a hooded cloak"
     },
     "TollStump": {
@@ -206,6 +207,7 @@
     ]
   ],
   "Behaviors": {
+    "Bandits": "Red Cap and Finn hold the trail for their 5 gold toll. Until a traveler pays, talks them down with a social check, or defeats them, both move to intercept anyone who tries to slip past or reach an exit, and attack if they keep pushing through (Red Cap deals Medium, 3-4; Finn deals Light, 1-2). Finn flees or yields once Red Cap drops below half health.",
     "ActionValidity": "Allow plausible actions in a fantasy dungeon given the visible properties of objects, entities and environment, even if they create new effects or change the grid; resolve them with the existing rules (RandomData, damage, state, Grid Delta, Optional Object Updates, Removal). Reject: physically impossible actions without the needed means (walking through walls, lifting a building, phasing through floors); actions contradicting an established rule; inventing undefined powers, creating items from nothing, or bypassing core mechanics without justification; exploits (infinite loops, duplication, breaking game state). Creative but grounded uses of the environment, carried items or objects (improvised tools, striking, pushing, prying), and novel interactions with substantial objects (damaging, moving, clogging, toppling) are allowed but hard and consequential: a 5-20 check, multiple actions or proper tools, and/or a side effect or partial result. Success must be earned; prefer an interesting partial outcome over total success or failure. On success, update grid and state; destroyed or altered objects follow Removal. When in doubt, disallow. A rejected action uses no roll. If every action in the command is rejected, nothing happens this tick: no creature or mob acts, nothing changes, no Tip line, and Player View only says why it can't be done, followed by the usual Health and inventory lines. This overrides rules that make others act every tick.",
     "OneAction": "Each tick the player gets one action: a Move of up to 3 Manhattan tiles, or one Interact such as talking, trading, a look or using an object. A queued Move names its destination tile, and each tick covers up to 3 tiles toward it.",
     "NoWaiting": "This realm does not wait for the player. A command that says the player made no new command this tick means they hesitated: they stand still, and the world goes on.",

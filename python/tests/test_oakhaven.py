@@ -291,7 +291,7 @@ def test_held_batch_fixes_and_true_rumors(level_repo: LevelRepository):
 
     tavern = levels[TAVERN]
     assert tavern["Objects"]["Tavern"]["sprite_description"] == (
-        "seamless top-down timber and plaster tavern wall"
+        "deep burgundy-brown scalloped wooden tavern roof shingles"
     )
     hedge = tavern["Objects"]["Hedge"]
     assert hedge.get("fill_cell") is not True
@@ -362,15 +362,36 @@ def test_held_batch_fixes_and_true_rumors(level_repo: LevelRepository):
     assert "fresh forest moss" not in ruins["Behaviors"]["WaystoneRite"]
     ambush = levels[AMBUSH]
     assert "5 gold" in ambush["Objects"]["BanditLeader"]["state"]
-    lookout = ambush["Objects"]["BanditLookout"]["state"]
-    assert "Light (1-2)" in lookout
-    assert "BanditLeader drops below half health" in lookout
+    bandits = ambush["Behaviors"]["Bandits"]
+    assert "Finn deals Light, 1-2" in bandits
+    assert "Finn flees or yields once Red Cap drops below half health" in bandits
     assert "12-15 gold" in ambush["Objects"]["TollStump"]["state"]
     tavern = levels[TAVERN]
     pell = tavern["Objects"]["Innkeeper"]["state"]
     assert "Modest, +3-4 health" in pell
     assert "eaten on the spot" in pell
     assert "full recovery to max health 20/20" in pell
+    assert "north gate watch has seen tracks beyond the palisade" in pell
+    assert "herbalist wants fresh moss" in pell
+    assert "wandering tinker" in pell
+    assert "Tinker Vex" in pell
+    assert "deep forest" in pell
+    assert "deeper rumors" in pell
+    assert "The Catacombs" not in pell
+    assert "Town Elder Mara" not in pell
+    vex = camp["Objects"]["TinkerVex"]["state"]
+    assert "The Catacombs" in vex
+    assert "Town Elder Mara" in vex
+    mara = square["Objects"]["TownElder"]["state"]
+    assert "The Catacombs" in mara
+    catacombs = square["Behaviors"]["CatacombsGate"]
+    assert "without naming The Catacombs" in catacombs
+    assert "dismissive" in catacombs
+    assert "kills the unprepared" in catacombs
+    assert "solid gear, healing, or the old craft" in catacombs
+    assert "do not end the run" in catacombs
+    assert "out-of-character" in catacombs
+    assert "cleared the current main storyline" in catacombs
     iven = tavern["Objects"]["Caretaker"]["state"]
     assert "Minor, +2 health" in iven
     assert "once per return from the wilds" in iven

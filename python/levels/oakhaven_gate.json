@@ -9,6 +9,7 @@
     "reasoning_effort": "low"
   },
   "TickSpeculate": false,
+  "PersistentWorld": {"world": "oakhaven"},
   "InitialMessage": "The North Gate and Watchpost sit behind a timber palisade. Town Guard Bren stands near the open Town Gate, with a Signpost and a training dummy by the watch. The road south leads back to Oakhaven Square. The north gate opens onto the city whereabouts beyond the palisade.",
   "PlayerInstructions": "This town does not wait for you. After your first command the world acts every few seconds, whether you type or not.\nExplore Oakhaven on foot. You can move up to 3 tiles or do one thing per tick: talk, trade, or Interact with something beside you. Click a tile to put its coordinates in your command, like \"move to 3,5\". Walk onto a road exit to visit the next district. Talk with townsfolk, read the notices, and trade with gold.",
   "Objects": {
@@ -36,7 +37,7 @@
       "in_grid": true,
       "fill_cell": true,
       "state": "packed dirt and worn cobble road",
-      "sprite_description": "packed dirt and worn cobble road"
+      "sprite_description": "packed dirt and worn cobblestones"
     },
     "Grass": {
       "z_index": 10,
@@ -50,7 +51,7 @@
       "in_grid": true,
       "fill_cell": true,
       "state": "timber and plaster house wall; solid; RigidBody",
-      "sprite_description": "timber and plaster house wall"
+      "sprite_description": "weathered brown wooden shingle roof"
     },
     "Palisade": {
       "z_index": 200,

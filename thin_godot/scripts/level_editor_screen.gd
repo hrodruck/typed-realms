@@ -2166,7 +2166,7 @@ func request_sprite(card: VBoxContainer, regenerate: bool) -> void:
 	card.set_meta("sprite_busy", true)
 	_refresh_sprite_row(card)
 	note.text = "Drawing a new version... (usually 10-30 seconds)" if regenerate else "Fetching the sprite... (a new drawing takes 10-30 seconds)"
-	_backend.request_sprite_preview(_card_name(card), desc, regenerate, str(extra.get("sprite_id", "")), false, sprite_style_edit.text.strip_edges())
+	_backend.request_sprite_preview(_card_name(card), desc, regenerate, str(extra.get("sprite_id", "")), false, sprite_style_edit.text.strip_edges(), _card_fill_cell(card))
 
 
 static func _image_from_b64(b64: String) -> Image:
@@ -2238,6 +2238,13 @@ func _on_cached_sprites_received(sprites: Dictionary) -> void:
 	sprite_thumbs_changed.emit()
 
 
+func _card_fill_cell(card: VBoxContainer) -> bool:
+	var fill_check: CheckBox = card.find_child("FillCellCheck", true, false)
+	if fill_check:
+		return fill_check.button_pressed
+	return GridRenderer.fills_cell(card.get_meta("extra_fields", {}))
+
+
 func _request_cached_sprites() -> void:
 	if _backend == null or not _backend.has_method("fetch_cached_sprites"):
 		return
@@ -2251,6 +2258,8 @@ func _request_cached_sprites() -> void:
 		var extra: Dictionary = card.get_meta("extra_fields", {})
 		if extra.has("sprite_id"):
 			entry["sprite_id"] = extra["sprite_id"]
+		# fill_cell sprites are cached separately (full-bleed tile), so send the card's current setting.
+		entry["fill_cell"] = _card_fill_cell(card)
 		objects[obj_name] = entry
 	if not objects.is_empty():
 		_backend.fetch_cached_sprites(objects)
@@ -2370,7 +2379,7 @@ func _show_big_sprite(card: VBoxContainer) -> void:
 	note.text = "Loading the full-size sprite…"
 	card.set_meta("big_pending", true)
 	var sid := str(versions[idx].get("sprite_id", "")) if idx >= 0 and idx < versions.size() else ""
-	_backend.request_sprite_preview(_card_name(card), desc, false, sid, true)
+	_backend.request_sprite_preview(_card_name(card), desc, false, sid, true, "", _card_fill_cell(card))
 
 
 func _update_big_sprite(card: VBoxContainer, note_text: String = "") -> void:

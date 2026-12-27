@@ -3,7 +3,13 @@ extends RefCounted
 ## Playing together: pure helpers for join links, which polled state to apply, and the short
 ## notices players see. No nodes or network here, so tests can call them headless.
 
+const PlayerPrefs := preload("res://scripts/player_prefs.gd")
 const JOIN_PARAM := "join"
+const LEVEL_PARAM := "level"
+## Published entry scenes for persistent shared worlds. Share links open these, not a join id.
+const PERSISTENT_ENTRY_LEVELS := {
+	"oakhaven": "10_oakhaven_square",
+}
 
 
 ## The session id in a page query such as "?join=<id>" ("" when there is none or it is malformed).
@@ -36,6 +42,44 @@ static func is_valid_session_id(id: String) -> bool:
 static func join_link(page_url: String, session_id: String) -> String:
 	var base := page_url.split("#")[0].split("?")[0]
 	return "%s?%s=%s" % [base, JOIN_PARAM, session_id]
+
+
+## Starting language from ?lang= (or ?language=). Empty when neither is set.
+static func language_from_search(search: String) -> String:
+	return PlayerPrefs.language_from_search(search)
+
+
+## Level id in a query such as "?level=10_oakhaven_square" ("" when missing or blank).
+static func level_id_from_search(search: String) -> String:
+	var q := search.strip_edges()
+	if q.begins_with("?"):
+		q = q.substr(1)
+	if q.is_empty():
+		return ""
+	for part in q.split("&", false):
+		if part.is_empty():
+			continue
+		var kv := part.split("=", true, 1)
+		if kv.size() >= 1 and kv[0].uri_decode().strip_edges() == LEVEL_PARAM:
+			return (kv[1] if kv.size() == 2 else "").uri_decode().strip_edges()
+	return ""
+
+
+## The entry scene a persistent world share link should open.
+static func persistent_entry_level(world_id: String, current_level: String) -> String:
+	var world := world_id.strip_edges()
+	if PERSISTENT_ENTRY_LEVELS.has(world):
+		return str(PERSISTENT_ENTRY_LEVELS[world])
+	return current_level.strip_edges()
+
+
+## Realm share link: page address without query or fragment, plus ?level=<entry>. Never includes join=.
+static func realm_share_link(page_url: String, level_id: String) -> String:
+	var base := page_url.split("#")[0].split("?")[0]
+	var level := level_id.strip_edges()
+	if level.is_empty():
+		return base
+	return "%s?%s=%s" % [base, LEVEL_PARAM, level.uri_encode()]
 
 
 static func is_multiplayer(state: Dictionary) -> bool:

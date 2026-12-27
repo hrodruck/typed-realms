@@ -11,6 +11,8 @@ extends Node
 ## - Emits clean RenderState dicts matching the contract in RENDER_STATE.md v0.9+.
 
 signal state_received(state: Dictionary)
+## Mid-game language change: translated instructions, Sprite View, and latest narration.
+signal language_updated(state: Dictionary)
 signal error_occurred(message: String)
 signal thinking_changed(is_thinking: bool)
 signal behaviors_received(data: Dictionary)
@@ -54,6 +56,10 @@ signal world_moving()
 ## Server push: the Player View of a tick another player triggered, as the model writes it.
 signal narration_pushed(text: String)
 signal session_gone(message: String)
+## Non-blocking notice, such as a bad ?resume= code that was cleared after /start failed.
+signal notice_occurred(message: String)
+## The server build header changed (a deploy). Open tabs must accept the next world_version.
+signal server_build_changed(build: String)
 signal member_name_saved(name: String)
 ## The server's copy of this seat's nine hotkey slots, after save_hotkeys.
 signal hotkeys_saved(slots: Array)
@@ -63,6 +69,8 @@ const DebugLog := preload("res://scripts/debug_log.gd")
 const PatchNotes := preload("res://scripts/patch_notes.gd")
 const PlaytestTags := preload("res://scripts/playtest_tags.gd")
 const LockLevel := preload("res://scripts/lock_level.gd")
+const PlayerPrefs := preload("res://scripts/player_prefs.gd")
+const MP := preload("res://scripts/multiplayer_sync.gd")
 const ASSISTANT_TIMEOUT_SEC := 120.0
 ## No request may wait forever: a game turn (narrator) gets 5 minutes, editor tools a minute.
 const GAME_TIMEOUT_SEC := 300.0
@@ -79,7 +87,7 @@ const DEV_SESSION_FILE := "user://session_dev.cfg"  # dev and prod share the ori
 ## In-game requests that are safe to resend: setup steps, state reads, and turns (sent with a
 ## request_id, so the server answers a resent turn from its saved result instead of playing it
 ## twice). Main screen requests (catalog, saved-run check, Continue) are never resent.
-const RETRYABLE_TYPES := ["create", "levels_sync", "start", "command", "state"]
+const RETRYABLE_TYPES := ["create", "levels_sync", "start", "command", "state", "language"]
 ## About three minutes in total: enough for a server restart during a deploy.
 const RETRY_MAX_ATTEMPTS := 20
 const RETRY_MAX_DELAY_SEC := 10.0
@@ -121,6 +129,15 @@ var playtest_tags: Dictionary = {}
 ## Optional ?lock_level= from the page query, cached before join-link handling strips it.
 ## Empty when absent: the realm picker stays the normal start screen.
 var lock_level: String = ""
+## Optional ?level= from a persistent-world share link, cached before join-link handling strips it.
+var share_level: String = ""
+## Optional ?lang= / ?language= from the page query, cached and saved before the start UI.
+var page_language: String = ""
+## Optional ?resume= from the page query, cached before a locked/share auto-start.
+## Persisted only after /start succeeds.
+var page_resume: String = ""
+var _resume_fallback_attempted := false
+var _server_build := ""
 var _poll_http: HTTPRequest
 var _poll_busy := false
 static var _session_file: String = SESSION_FILE
@@ -142,6 +159,11 @@ var _tools_http_busy := false
 var _game_queue: Array = []  # {type, method, endpoint, body}
 var _current_game_item: Dictionary = {}
 var _resume_pending_id := ""
+## Switching persistent characters from Multiplayer settings: keep the live session until /start succeeds.
+var resume_switch_in_progress := false
+var _resume_switch_old_session := ""
+var _resume_switch_old_member := ""
+var _resume_switch_code := ""
 var _game_retry_attempt := 0
 var _tools_queue: Array = []  # debug log and level editor reads; not blocked by a turn
 
@@ -240,22 +262,162 @@ func create_and_start_session(starting_level: String = "") -> void:
 	_enqueue_game_request("create", HTTPClient.METHOD_POST, "/sessions", session_create_body())
 
 
-## Web: snapshot playtest query tags and lock_level once. Join-link handling later
-## replaces the URL with the bare path, so a later read would miss them.
+## Try another persistent resume code without dropping the current session or prefs until /start succeeds.
+func switch_persistent_resume(starting_level: String, code: String) -> void:
+	close_socket()
+	_run_ended = false
+	_resume_pending_id = ""
+	resume_switch_in_progress = true
+	_resume_switch_old_session = session_id if not session_id.is_empty() else saved_session_id()
+	_resume_switch_old_member = member_id
+	_resume_switch_code = code.strip_edges().to_upper()
+	_pending_starting_level = starting_level.strip_edges()
+	var body := session_create_body()
+	body["resume_code"] = _resume_switch_code
+	_enqueue_game_request("create", HTTPClient.METHOD_POST, "/sessions", body)
+
+
+func _resume_switch_failed(message: String) -> void:
+	var failed_id := session_id
+	session_id = _resume_switch_old_session
+	member_id = _resume_switch_old_member
+	resume_switch_in_progress = false
+	_resume_switch_code = ""
+	_resume_switch_old_session = ""
+	_resume_switch_old_member = ""
+	if not failed_id.is_empty() and failed_id != session_id:
+		_close_on_server(failed_id)
+	_update_heartbeat()
+	ensure_socket()
+	error_occurred.emit(message)
+
+
+func _resume_switch_succeeded() -> void:
+	var old_id := _resume_switch_old_session
+	resume_switch_in_progress = false
+	_resume_switch_code = ""
+	_resume_switch_old_session = ""
+	_resume_switch_old_member = ""
+	save_session_id(session_id)
+	save_member_id(member_id)
+	if not old_id.is_empty() and old_id != session_id:
+		_close_on_server(old_id)
+
+
+## Web: snapshot playtest query tags, lock_level, share level, and language once.
+## Join-link handling later replaces the URL with the bare path, so a later read would miss them.
 func _cache_page_query() -> void:
 	playtest_tags = {}
 	lock_level = ""
+	share_level = ""
+	page_language = ""
+	page_resume = ""
 	if not OS.has_feature("web"):
 		return
 	var search = JavaScriptBridge.eval("window.location.search", true)
 	var query := "" if search == null else str(search)
 	playtest_tags = PlaytestTags.parse_query(query)
 	lock_level = LockLevel.from_search(query)
+	share_level = MP.level_id_from_search(query)
+	page_language = PlayerPrefs.apply_language_from_search(query)
+	page_resume = PlayerPrefs.resume_from_search(query)
+	_resume_fallback_attempted = false
 
 
-## JSON body for POST /sessions: cached playtest tags, or {} when none are present.
+## JSON body for POST /sessions: cached playtest tags plus player identity and language.
 func session_create_body() -> Dictionary:
-	return playtest_tags.duplicate()
+	var body := playtest_tags.duplicate()
+	body.merge(PlayerPrefs.identity_payload())
+	if not _resume_fallback_attempted and not page_resume.strip_edges().is_empty():
+		body["resume_code"] = page_resume.strip_edges().to_upper()
+	elif _resume_fallback_attempted:
+		body["resume_code"] = ""
+	return body
+
+
+func session_start_body() -> Dictionary:
+	var body := PlayerPrefs.identity_payload()
+	if resume_switch_in_progress and not _resume_switch_code.is_empty():
+		body["resume_code"] = _resume_switch_code
+	elif not _resume_fallback_attempted and not page_resume.strip_edges().is_empty():
+		body["resume_code"] = page_resume.strip_edges().to_upper()
+	elif _resume_fallback_attempted:
+		# Bad URL/saved resume: rejoin with this browser's player_token only.
+		body["resume_code"] = ""
+	return body
+
+
+func _header_value(headers: PackedStringArray, name: String) -> String:
+	var want := name.to_lower()
+	for h in headers:
+		var line := str(h)
+		var at := line.find(":")
+		if at < 0:
+			continue
+		if line.substr(0, at).strip_edges().to_lower() == want:
+			return line.substr(at + 1).strip_edges()
+	return ""
+
+
+func _note_server_build(headers: PackedStringArray) -> void:
+	var build := _header_value(headers, "X-Server-Build")
+	if build.is_empty():
+		return
+	if not _server_build.is_empty() and build != _server_build:
+		server_build_changed.emit(build)
+	_server_build = build
+
+
+func _strip_resume_query() -> void:
+	if not OS.has_feature("web"):
+		return
+	var search = JavaScriptBridge.eval("window.location.search", true)
+	var query := "" if search == null else str(search)
+	var q := query.strip_edges()
+	if q.begins_with("?"):
+		q = q.substr(1)
+	var parts: PackedStringArray = []
+	if not q.is_empty():
+		for part in q.split("&", false):
+			if part.is_empty():
+				continue
+			var kv := part.split("=", true, 1)
+			var key := PlayerPrefs.decode_query_value(kv[0]).strip_edges()
+			if key == "resume":
+				continue
+			parts.append(part)
+	var next := "" if parts.is_empty() else ("?" + "&".join(parts))
+	var path_js := "window.location.pathname + " + JSON.stringify(next)
+	JavaScriptBridge.eval("history.replaceState(null, '', %s)" % path_js, true)
+
+
+func _recover_from_missing_resume(failed_code: String) -> void:
+	_resume_fallback_attempted = true
+	var failed := failed_code.strip_edges().to_upper()
+	var saved := PlayerPrefs.resume_code()
+	if saved.is_empty() or saved == failed or saved == page_resume.strip_edges().to_upper():
+		PlayerPrefs.clear_resume_code()
+	page_resume = ""
+	_strip_resume_query()
+	notice_occurred.emit("Resume code not found — starting with your browser character")
+	if session_id.is_empty():
+		return
+	var start_path := "/sessions/%s/start" % session_id
+	if not _pending_starting_level.is_empty():
+		start_path += "?starting_level=%s" % _pending_starting_level.uri_encode()
+	_enqueue_game_request("start", HTTPClient.METHOD_POST, start_path, session_start_body())
+
+
+func save_language(language: String) -> void:
+	PlayerPrefs.save_language(language)
+	if session_id.is_empty():
+		return
+	_enqueue_game_request(
+		"language",
+		HTTPClient.METHOD_POST,
+		"/sessions/%s/language" % session_id,
+		{"language": language}
+	)
 
 
 ## The start screen's patch notes live on the server. A failure is silent (the screen keeps
@@ -331,8 +493,8 @@ func _on_assistant_request_completed(result: int, response_code: int, _headers: 
 ## Shows (regenerate=false) or redraws (regenerate=true) one object's sprite. Only call this
 ## from a designer's click: a new image is charged to the sprite preview budget.
 ## existing_only: the large view wants the existing 256 px image; the server never draws (404 if none).
-func request_sprite_preview(object_name: String, description: String, regenerate: bool, sprite_id: String = "", existing_only: bool = false, sprite_style: String = "") -> void:
-	var body := {"object_name": object_name, "sprite_description": description, "regenerate": regenerate, "sprite_id": sprite_id, "existing_only": existing_only}
+func request_sprite_preview(object_name: String, description: String, regenerate: bool, sprite_id: String = "", existing_only: bool = false, sprite_style: String = "", fill_cell: bool = false) -> void:
+	var body := {"object_name": object_name, "sprite_description": description, "regenerate": regenerate, "sprite_id": sprite_id, "existing_only": existing_only, "fill_cell": fill_cell}
 	if not sprite_style.is_empty():
 		body["sprite_style"] = sprite_style
 	_one_shot_request("/levels/sprite-preview", HTTPClient.METHOD_POST, body, SPRITE_PREVIEW_TIMEOUT_SEC,
@@ -693,6 +855,10 @@ func _on_game_request_failed(err: Error) -> void:
 	var req_type := _pending_request_type
 	_pending_request_type = ""
 	_finish_game_request(req_type)
+	var failed := "Game request failed: server channel busy. Try again." if err == ERR_BUSY else ("Game request failed: " + str(err))
+	if resume_switch_in_progress:
+		_resume_switch_failed(failed)
+		return
 	if err == ERR_BUSY:
 		error_occurred.emit("Game request failed: server channel busy. Try again.")
 	else:
@@ -829,6 +995,7 @@ func _on_cheat_request_completed(result: int, response_code: int, headers: Packe
 
 
 func _on_request_completed(result: int, response_code: int, headers: PackedStringArray, body: PackedByteArray) -> void:
+	_note_server_build(headers)
 	var req_type := _pending_request_type
 
 	if should_retry(req_type, result, response_code) and _game_retry_attempt < RETRY_MAX_ATTEMPTS:
@@ -860,6 +1027,9 @@ func _on_request_completed(result: int, response_code: int, headers: PackedStrin
 		_pending_request_type = ""
 		_finish_game_request(req_type)
 		_log_failure(req_type, result, response_code, "")
+		if resume_switch_in_progress:
+			_resume_switch_failed(friendly_transport_error(result))
+			return
 		error_occurred.emit(friendly_transport_error(result))
 		return
 
@@ -876,7 +1046,11 @@ func _on_request_completed(result: int, response_code: int, headers: PackedStrin
 		_pending_request_type = ""
 		_finish_game_request(req_type)
 		_log_failure(req_type, result, response_code, text)
-		error_occurred.emit(friendly_http_error(response_code, "The server's answer could not be read.") if response_code >= 400 else "The server's answer could not be read. Try again.")
+		var unread := friendly_http_error(response_code, "The server's answer could not be read.") if response_code >= 400 else "The server's answer could not be read. Try again."
+		if resume_switch_in_progress:
+			_resume_switch_failed(unread)
+			return
+		error_occurred.emit(unread)
 		return
 
 	if req_type == "join":
@@ -904,8 +1078,9 @@ func _on_request_completed(result: int, response_code: int, headers: PackedStrin
 	if req_type == "create" and json is Dictionary and json.has("session_id"):
 		session_id = json["session_id"]
 		member_id = str(json.get("member_id", ""))
-		save_session_id(session_id)
-		save_member_id(member_id)
+		if not resume_switch_in_progress:
+			save_session_id(session_id)
+			save_member_id(member_id)
 		_update_heartbeat()
 		_pending_request_type = ""
 		_game_http_busy = false
@@ -935,17 +1110,31 @@ func _on_request_completed(result: int, response_code: int, headers: PackedStrin
 		_pending_request_type = ""
 		_finish_game_request("levels_sync")
 		if response_code != 200 and response_code != 404:
-			error_occurred.emit("Failed to sync level library (HTTP %d)." % response_code)
+			var sync_detail := "Failed to sync level library (HTTP %d)." % response_code
+			if resume_switch_in_progress:
+				_resume_switch_failed(sync_detail)
+				return
+			error_occurred.emit(sync_detail)
 			return
 		# 404 = legacy backend without /levels/sync — continue to /start.
 		var start_path := "/sessions/%s/start" % session_id
 		if not _pending_starting_level.is_empty():
 			start_path += "?starting_level=%s" % _pending_starting_level.uri_encode()
-		_enqueue_game_request("start", HTTPClient.METHOD_POST, start_path, {})
+		_enqueue_game_request("start", HTTPClient.METHOD_POST, start_path, session_start_body())
 		return
 
 	_pending_request_type = ""
 	_finish_game_request(req_type)
+
+	if req_type == "language":
+		if response_code == 200 and json is Dictionary:
+			if json.has("language") and str(json.get("language", "")).strip_edges() != "":
+				PlayerPrefs.save_language(str(json.get("language")))
+			language_updated.emit(json)
+			return
+		_log_failure(req_type, result, response_code, text)
+		error_occurred.emit(friendly_http_error(response_code, "Changing language failed."))
+		return
 
 	if req_type == "level_apply":
 		if response_code == 200:
@@ -967,13 +1156,33 @@ func _on_request_completed(result: int, response_code: int, headers: PackedStrin
 		var detail := ""
 		if json is Dictionary and response_code < 500 and response_code != 429:
 			detail = str(json.get("detail", json.get("error", "")))
-		error_occurred.emit(detail if not detail.is_empty() else friendly_http_error(response_code, "The request failed."))
+		var message := detail if not detail.is_empty() else friendly_http_error(response_code, "The request failed.")
+		if resume_switch_in_progress:
+			_resume_switch_failed(message)
+			return
+		if req_type == "start" and response_code == 404 and message.findn("Resume code not found") >= 0 and not _resume_fallback_attempted:
+			var failed := page_resume
+			if failed.strip_edges().is_empty():
+				failed = PlayerPrefs.resume_code()
+			_recover_from_missing_resume(failed)
+			return
+		error_occurred.emit(message)
 		return
 
 	if json is Dictionary:
 		DebugLog.take_from_state(json)  # this run's own model calls; kept in the browser
 	if json is Dictionary and (json.has("narrative") or json.has("grid")):
 		_update_run_ended_from_state(json)
+		if json.has("player_token") and str(json.get("player_token", "")).strip_edges() != "":
+			PlayerPrefs.save_player_token(str(json.get("player_token")))
+		if json.has("resume_code") and str(json.get("resume_code", "")).strip_edges() != "":
+			PlayerPrefs.save_resume_code(str(json.get("resume_code")))
+			page_resume = ""
+			_resume_fallback_attempted = false
+		if json.has("language") and str(json.get("language", "")).strip_edges() != "":
+			PlayerPrefs.save_language(str(json.get("language")))
+		if resume_switch_in_progress:
+			_resume_switch_succeeded()
 		state_received.emit(json)
 	elif json is Dictionary:
 		_update_run_ended_from_state(json)
@@ -1145,11 +1354,19 @@ func poll_state() -> void:
 		_poll_busy = false
 
 
-func _on_poll_completed(result: int, response_code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
+func _on_poll_completed(result: int, response_code: int, headers: PackedStringArray, body: PackedByteArray) -> void:
 	_poll_busy = false
+	_note_server_build(headers)
 	if result != HTTPRequest.RESULT_SUCCESS or session_id.is_empty():
 		return
 	if response_code == 404 or response_code == 403:
+		if response_code == 404:
+			var realm := lock_level if not lock_level.is_empty() else share_level
+			if realm.is_empty():
+				realm = saved_session_realm()
+			if not realm.is_empty() and (not lock_level.is_empty() or not share_level.is_empty() or realm.begins_with("10_oakhaven") or realm.begins_with("oakhaven")):
+				create_and_start_session(realm)
+				return
 		session_gone.emit("This game has ended: the host left or it expired." if response_code == 404 else "You are no longer a player in this game.")
 		return
 	if response_code != 200:

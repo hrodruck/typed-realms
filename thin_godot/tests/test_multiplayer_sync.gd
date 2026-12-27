@@ -26,6 +26,27 @@ func _initialize() -> void:
 	_check(MP.join_id_from_search("?join=<script>alert(1)</script>") == "", "malformed join id ignored")
 	_check(MP.join_link("https://rodmel.me/godot-dev/index.html?join=old#top", SID) == "https://rodmel.me/godot-dev/index.html?join=" + SID, "link drops the old query and fragment")
 	_check(MP.join_link("https://rodmel.me/godot-dev/", SID) == "https://rodmel.me/godot-dev/?join=" + SID, "link from the page address")
+	_check(MP.level_id_from_search("?level=10_oakhaven_square") == "10_oakhaven_square", "level id read from ?level=")
+	_check(MP.level_id_from_search("?join=" + SID + "&level=10_oakhaven_square") == "10_oakhaven_square", "level id among other params")
+	_check(MP.realm_share_link("https://rodmel.me/godot-dev/index.html?join=old#top", "10_oakhaven_square") == "https://rodmel.me/godot-dev/index.html?level=10_oakhaven_square", "realm link drops join and fragment")
+	_check(MP.persistent_entry_level("oakhaven", "oakhaven_market") == "10_oakhaven_square", "oakhaven share uses the square entry")
+
+	# Shared links can set the starting language with ?lang= (alias ?language=)
+	_check(MP.language_from_search("?lang=Portuguese") == "Português (BR)", "?lang=Portuguese maps to the Portuguese preset")
+	_check(MP.language_from_search("?lang=pt-BR") == "Português (BR)", "?lang=pt-BR maps to the Portuguese preset")
+	_check(MP.language_from_search("?lang=en") == "English", "?lang=en maps to English")
+	_check(MP.language_from_search("?language=French") == "Français", "?language=French maps to the French preset")
+	_check(MP.language_from_search("?lang=High+Valyrian") == "High Valyrian", "plus-encoded custom language is decoded")
+	_check(MP.language_from_search("?lang=High%20Valyrian") == "High Valyrian", "percent-encoded custom language is decoded")
+	_check(MP.language_from_search("?lang=%20Klingon%20") == "Klingon", "custom language is trimmed")
+	_check(MP.language_from_search("?lock_level=10_oakhaven_square&lang=en") == "English", "lang coexists with lock_level")
+	_check(MP.language_from_search("?lang=&language=French") == "Français", "empty lang falls back to language")
+	_check(MP.language_from_search("?lang=en&language=French") == "English", "lang wins over language")
+	_check(MP.language_from_search("") == "", "missing query leaves language unset")
+	_check(MP.language_from_search("?lock_level=10_oakhaven_square") == "", "missing ?lang= leaves language unset")
+	_check(MP.language_from_search("?lang=") == "", "empty ?lang= leaves language unset")
+	var long_custom := "X".repeat(80)
+	_check(MP.language_from_search("?lang=" + long_custom).length() == 64, "custom language is capped at 64")
 
 	# Polling never applies an older or equal state
 	var shown := {"world_version": 5}

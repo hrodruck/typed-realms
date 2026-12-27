@@ -208,7 +208,7 @@ def background_enabled() -> bool:
 
 
 def speculation_enabled(level: Optional[Mapping[str, Any]] = None) -> bool:
-    """Compute the next chain tick during the reaction window (TICK_SPECULATE, default on).
+    """Compute the next chain tick during the reaction window (TICK_SPECULATE, default off).
 
     A scene's TickSpeculate boolean overrides the env var. Omitted or null falls
     back to TICK_SPECULATE.
@@ -219,7 +219,7 @@ def speculation_enabled(level: Optional[Mapping[str, Any]] = None) -> bool:
         override = runtime_scene_tick_speculate(level)
         if override is not None:
             return override
-    return os.getenv("TICK_SPECULATE", "").strip().lower() not in ("off", "false", "0", "no")
+    return os.getenv("TICK_SPECULATE", "").strip().lower() in ("on", "true", "1", "yes")
 
 
 @dataclass
