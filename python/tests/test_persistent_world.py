@@ -1087,6 +1087,173 @@ async def test_persistent_death_ends_only_the_dead_body(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_persistent_permadeath_resets_character_and_restarts_in_entry(monkeypatch):
+    monkeypatch.setenv("IMG_API_KEY", "test-key")
+    import core.main as main_module
+
+    store = get_world_store()
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        sid_a, sid_b, _, _ = await _start_pair(client, "permadeath-a", "Ann", "permadeath-b", "Ben")
+        token_b = "permadeath-b"
+        saved_before = store.get_player(token_b)
+        assert saved_before is not None
+        resume_b = saved_before["resume_code"]
+        body_b = main_module._sessions[sid_b]["members"][0]["body"]
+        inv_b = main_module._sessions[sid_b]["members"][0]["inventory"]
+        room = pw.room_entry_for(sid_b)
+        room["session"].current_objects[inv_b]["state"] = '["looted relic", "2 gold"]'
+        room["session"].current_states[inv_b] = '["looted relic", "2 gold"]'
+        room["session"].current_objects[body_b]["state"] = (
+            "Hurt traveler (health 4/20); RigidBody; ControlledBy: Ben"
+        )
+        pw.save_player_from_room(sid_b, main_module._sessions[sid_b], store=store)
+
+        original = TurnOrchestrator._get_mock_turn_response
+
+        def kill_ben(self, player_input: str) -> str:
+            text = original(self, player_input)
+            return text.replace(
+                "</response>",
+                "### Optional Object Updates\n"
+                "{\n"
+                f'  "{body_b}": {{\n'
+                '    "z_index": 500,\n'
+                '    "in_grid": true,\n'
+                '    "state": "Dead traveler (health 0/20); RigidBody; ControlledBy: Ben",\n'
+                '    "sprite_description": "fallen traveler"\n'
+                "  }\n"
+                "}\n\n"
+                "### Ending Status\n"
+                "{\n"
+                '  "HasEnded": false,\n'
+                '  "HasWon": false,\n'
+                '  "HasLost": false,\n'
+                f'  "EndedPlayers": ["{body_b}"],\n'
+                '  "Transitions": []\n'
+                "}\n"
+                "</response>",
+            )
+
+        monkeypatch.setattr(TurnOrchestrator, "_get_mock_turn_response", kill_ben)
+        first = await client.post(
+            f"/sessions/{sid_a}/command?use_mock=true",
+            json={"command": "strike Ben"},
+        )
+        assert first.status_code == 200, first.text
+        second = await client.post(
+            f"/sessions/{sid_b}/command?use_mock=true",
+            json={"command": "wait"},
+        )
+        assert second.status_code == 200, second.text
+        dead_state = (await client.get(f"/sessions/{sid_b}/state")).json()
+        assert dead_state["has_ended"] is True
+        assert dead_state["has_lost"] is True
+
+        reset = store.get_player(token_b)
+        assert reset is not None
+        assert reset["resume_code"] == resume_b
+        assert reset["world_id"] == "oakhaven"
+        assert reset["display_name"] == "Ben"
+        assert reset.get("current_room") == "10_oakhaven_square"
+        assert not (reset.get("body_state") or "")
+        assert reset.get("inventory") in (None, [])
+        assert "Dead traveler" not in str(reset.get("body_state") or "")
+        assert "looted relic" not in str(reset.get("inventory") or "")
+
+        closed = await client.post(f"/sessions/{sid_b}/close")
+        assert closed.status_code in (200, 204, 404)
+
+        restart = await client.post("/sessions", json={"player_token": token_b, "display_name": "Ben"})
+        sid_new = restart.json()["session_id"]
+        started = await client.post(
+            f"/sessions/{sid_new}/start?use_mock=true&starting_level=oakhaven_forest_ruins",
+            json={"player_token": token_b, "resume_code": resume_b, "display_name": "Ben"},
+        )
+        assert started.status_code == 200, started.text
+        fresh = started.json()
+        assert fresh["level_name"] == "10_oakhaven_square"
+        assert fresh.get("has_ended") is False
+        objects = fresh.get("objects") or {}
+        fresh_body = main_module._sessions[sid_new]["members"][0]["body"]
+        fresh_inv = main_module._sessions[sid_new]["members"][0]["inventory"]
+        body_state = str((objects.get(fresh_body) or {}).get("state") or "")
+        inv_state = str((objects.get(fresh_inv) or {}).get("state") or "")
+        assert "health 20/20" in body_state
+        assert "Dead traveler" not in body_state
+        assert "worn dagger" in inv_state
+        assert "15 gold" in inv_state
+        assert "looted relic" not in inv_state
+        restored = store.get_player(token_b)
+        assert restored["resume_code"] == resume_b
+        assert restored["current_room"] == "10_oakhaven_square"
+
+
+@pytest.mark.asyncio
+async def test_persistent_permadeath_keeps_world_shard_isolation(monkeypatch):
+    monkeypatch.setenv("IMG_API_KEY", "test-key")
+    import core.main as main_module
+
+    store = get_world_store()
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        sid = (await client.post(
+            "/sessions", json={"player_token": "shard-die", "display_name": "Mira", "world": "a"},
+        )).json()["session_id"]
+        started = await client.post(
+            f"/sessions/{sid}/start?use_mock=true&starting_level=10_oakhaven_square",
+            json={"player_token": "shard-die", "display_name": "Mira", "world": "a"},
+        )
+        assert started.status_code == 200, started.text
+        body = main_module._sessions[sid]["members"][0]["body"]
+        original = TurnOrchestrator._get_mock_turn_response
+
+        def kill_mira(self, player_input: str) -> str:
+            text = original(self, player_input)
+            return text.replace(
+                "</response>",
+                "### Ending Status\n"
+                "{\n"
+                '  "HasEnded": true,\n'
+                '  "HasWon": false,\n'
+                '  "HasLost": true,\n'
+                f'  "EndedPlayers": ["{body}"],\n'
+                '  "Transitions": []\n'
+                "}\n"
+                "</response>",
+            )
+
+        monkeypatch.setattr(TurnOrchestrator, "_get_mock_turn_response", kill_mira)
+        tick = await client.post(
+            f"/sessions/{sid}/command?use_mock=true",
+            json={"command": "wait"},
+        )
+        assert tick.status_code == 200, tick.text
+        reset = store.get_player("shard-die")
+        assert reset is not None
+        assert reset["world_id"] == "oakhaven__a"
+        assert reset.get("current_room") == "10_oakhaven_square"
+
+        other = await client.post(
+            "/sessions", json={"player_token": "shard-die", "display_name": "Mira", "world": "b"},
+        )
+        sid_b = other.json()["session_id"]
+        start_b = await client.post(
+            f"/sessions/{sid_b}/start?use_mock=true&starting_level=10_oakhaven_square",
+            json={"player_token": "shard-die", "display_name": "Mira", "world": "b"},
+        )
+        assert start_b.status_code == 200, start_b.text
+        assert start_b.json().get("persistent_world") == "oakhaven__b"
+        shard_a = store.get_player("shard-die")
+        # Token from shard A must not restore into shard B; B is a new character.
+        assert start_b.json()["level_name"] == "10_oakhaven_square"
+        players_a = store.list_players("oakhaven__a")
+        players_b = store.list_players("oakhaven__b")
+        assert any(p["display_name"] == "Mira" for p in players_a)
+        assert any(p["display_name"] == "Mira" for p in players_b)
+
+
+@pytest.mark.asyncio
 async def test_live_scene_edit_locks_room_and_protects_co_occupant_bodies(monkeypatch):
     monkeypatch.setenv("IMG_API_KEY", "test-key")
     monkeypatch.setattr("core.main.moderate_behaviors", _ok_moderation)
