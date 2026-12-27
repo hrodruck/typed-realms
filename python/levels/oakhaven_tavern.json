@@ -44,7 +44,7 @@
       "in_grid": true,
       "fill_cell": true,
       "state": "short town grass",
-      "sprite_description": "short green town grass"
+      "sprite_description": "short green grass"
     },
     "House": {
       "z_index": 200,

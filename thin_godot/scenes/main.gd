@@ -2598,7 +2598,8 @@ func _mp_countdown_tick() -> void:
 	var remaining := MP.remaining_to_deadline(_mp_deadline_ms, _mp_clock_offset, _wall_ms())
 	# Deadline reached, or none armed while the chain runs: the server is playing the tick.
 	var moving := _mp_world_moving or remaining == 0 or (remaining < 0 and _mp_chain_running)
-	var text := MP.status_text(remaining, moving, MP.waiting_names(_mp_last, _mp_my_name), _mp_joining)
+	var has_next_action := ChainTiming.live_move_queued(str(_current_state.get("suggestion", "")))
+	var text := MP.status_text(remaining, moving, MP.waiting_names(_mp_last, _mp_my_name), _mp_joining, has_next_action)
 	_show_live_countdown(text)
 	_mp_countdown_shown = text != ""
 
