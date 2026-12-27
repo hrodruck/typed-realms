@@ -74,7 +74,13 @@ from .api import multiplayer as mp
 from .api import hotkeys as hk
 from .api import persistent_runtime as pw
 from .api.language import is_english, normalize_language, translate_render_fields
-from .api.persistent_world import ENTRY_FALLBACK_ROOM, trusted_persistent_world_config
+from .api.persistent_world import (
+    ENTRY_FALLBACK_ROOM,
+    requested_world_explicit,
+    resolve_world_id,
+    trusted_persistent_world_config,
+    world_belongs_to_realm,
+)
 from .persistence.world_store import DuplicateDisplayNameError, get_world_store
 from .engine.session import ROOM_GAP_NOTE_SEC, is_room_gap_note, room_gap_note
 from .api.live_edit import compute_live_patch, designer_note as live_designer_note, remember_base as remember_live_base
@@ -1051,6 +1057,8 @@ async def create_session(
             entry["player_token"] = str(body.player_token).strip()
         if body.resume_code:
             entry["resume_code"] = str(body.resume_code).strip().upper()
+        if body.world:
+            entry["requested_world"] = str(body.world).strip()
         if body.display_name:
             host["name"] = mp.clean_name(body.display_name, host.get("name", mp.HOST_DEFAULT_NAME))
     await _persist_session(sid)
@@ -1147,10 +1155,27 @@ async def _start_persistent_world(
     cfg = trusted_persistent_world_config(repo, chosen_level)
     if not cfg:
         raise HTTPException(status_code=400, detail="That scene is not a persistent world.")
-    world_id = cfg["world"]
+    base_world = cfg["world"]
+    requested_world = identity_src.get("world")
+    if requested_world is None or str(requested_world).strip() == "":
+        requested_world = entry.get("requested_world")
+    explicit_world = requested_world_explicit(requested_world)
+    world_id = resolve_world_id(base_world, requested_world if explicit_world else None)
     resume_code = str(identity_src.get("resume_code") or entry.get("resume_code") or "").strip().upper()
-    if resume_code and get_world_store().get_player_by_resume_code(resume_code) is None:
+    token = str(identity_src.get("player_token") or entry.get("player_token") or "").strip()
+    store = get_world_store()
+    saved = store.get_player_by_resume_code(resume_code) if resume_code else None
+    if resume_code and saved is None:
         raise HTTPException(status_code=404, detail="Resume code not found")
+    if saved is None and token:
+        saved = store.get_player(token)
+    if (
+        not explicit_world
+        and saved
+        and world_belongs_to_realm(str(saved.get("world_id") or ""), base_world)
+    ):
+        # Resume without ?world= returns the player to the shard they last saved.
+        world_id = str(saved.get("world_id") or world_id)
     async with _world_name_lock(world_id):
         try:
             identity = pw.resolve_identity(
@@ -1312,6 +1337,7 @@ async def start_session(
         # Do not fall back to the seat default "Player 1": that would overwrite a saved name on reload.
         "display_name": explicit_display,
         "name": name,
+        "world": (body.world if body and body.world else None) or entry.get("requested_world"),
     }
     if identity_src.get("language"):
         lang = normalize_language(identity_src["language"])

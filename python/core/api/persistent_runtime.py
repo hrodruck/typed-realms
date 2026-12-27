@@ -24,6 +24,7 @@ from core.api.persistent_world import (
     player_record,
     remove_body_from_grid,
     remove_player_from_room,
+    realm_template_world,
     resolve_resume_room,
     room_session_id,
     should_reset_room,
@@ -505,6 +506,23 @@ def resolve_identity(
         saved = db.get_player_by_resume_code(code)
     if saved is None and token:
         saved = db.get_player(token)
+    if saved and saved.get("world_id") != world_id:
+        # A token or resume code from another shard must not restore or overwrite that character.
+        saved_token = str(saved.get("player_token") or "")
+        saved_code = str(saved.get("resume_code") or "").upper()
+        if token and saved_token == token:
+            token = ""
+        if code and saved_code == code:
+            code = ""
+        saved = None
+        if token:
+            saved = db.get_player(token)
+    if token:
+        token_owner = db.get_player(token)
+        if token_owner and token_owner.get("world_id") != world_id:
+            token = ""
+            if saved and str(saved.get("player_token") or "") == str(token_owner.get("player_token") or ""):
+                saved = None
     if saved and saved.get("world_id") == world_id:
         if language:
             saved["language"] = normalize_language(language)
@@ -764,7 +782,7 @@ def move_player(
     world_id = meta["world_id"]
     dest = GameSession.normalize_level_stem(dest_room)
     dest_cfg = trusted_persistent_world_config(repo, dest)
-    if not dest_cfg or dest_cfg.get("world") != world_id:
+    if not dest_cfg or dest_cfg.get("world") != realm_template_world(world_id):
         print(f"[persistent] unknown destination {dest!r} in world {world_id}; player stays in {meta.get('room_id')}")
         return ""
 
@@ -909,7 +927,7 @@ def valid_world_destination(repo: Any, world_id: str, dest_room: str) -> str:
     if not dest:
         return ""
     dest_cfg = trusted_persistent_world_config(repo, dest)
-    if not dest_cfg or dest_cfg.get("world") != world_id:
+    if not dest_cfg or dest_cfg.get("world") != realm_template_world(world_id):
         return ""
     return dest
 
@@ -1345,6 +1363,6 @@ def starting_room_for(identity: Dict[str, Any], requested: str, repo: Any, world
             saved, world_id, lambda n: trusted_builtin_level(repo, n), fallback=requested or ENTRY_FALLBACK_ROOM
         )
     requested_cfg = trusted_persistent_world_config(repo, requested)
-    if requested_cfg and requested_cfg.get("world") == world_id:
+    if requested_cfg and requested_cfg.get("world") == realm_template_world(world_id):
         return GameSession.normalize_level_stem(requested)
     return ENTRY_FALLBACK_ROOM

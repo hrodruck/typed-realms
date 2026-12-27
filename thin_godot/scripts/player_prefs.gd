@@ -7,6 +7,8 @@ const TOKEN_KEY := "prompt_warrior_player_token"
 const RESUME_KEY := "prompt_warrior_resume_code"
 const LANGUAGE_KEY := "prompt_warrior_language"
 const DESKTOP_PATH := "user://player_prefs.cfg"
+## Default oakhaven keeps the original keys. Other shards append _<world>.
+static var active_world: String = ""
 
 const PRESET_LANGUAGES := [
 	"English",
@@ -113,29 +115,62 @@ static func set_value(key: String, value: String) -> void:
 	_desktop_set(key, value)
 
 
+## Bind identity storage to this page's ?world= shard. Empty / oakhaven keeps the default keys.
+static func bind_world(world: String) -> void:
+	active_world = world.strip_edges()
+
+
+static func world_storage_suffix(world: String = "") -> String:
+	var clean := world.strip_edges() if not world.strip_edges().is_empty() else active_world.strip_edges()
+	var out := ""
+	for i in clean.length():
+		var c := clean.unicode_at(i)
+		var ok := (c >= 48 and c <= 57) or (c >= 65 and c <= 90) or (c >= 97 and c <= 122) or c == 95 or c == 45
+		if ok:
+			out += clean.substr(i, 1)
+			if out.length() >= 32:
+				break
+	if out.is_empty() or out == "oakhaven":
+		return ""
+	if out.begins_with("oakhaven__"):
+		out = out.substr(10)
+		if out.is_empty() or out == "oakhaven":
+			return ""
+	return "_" + out
+
+
+static func _token_key() -> String:
+	return TOKEN_KEY + world_storage_suffix()
+
+
+static func _resume_key() -> String:
+	return RESUME_KEY + world_storage_suffix()
+
+
 static func player_token() -> String:
-	var token := get_value(TOKEN_KEY).strip_edges()
+	var key := _token_key()
+	var token := get_value(key).strip_edges()
 	if token.is_empty():
 		token = _new_token()
-		set_value(TOKEN_KEY, token)
+		set_value(key, token)
 	return token
 
 
 static func save_player_token(token: String) -> void:
 	if not token.strip_edges().is_empty():
-		set_value(TOKEN_KEY, token.strip_edges())
+		set_value(_token_key(), token.strip_edges())
 
 
 static func resume_code() -> String:
-	return get_value(RESUME_KEY).strip_edges().to_upper()
+	return get_value(_resume_key()).strip_edges().to_upper()
 
 
 static func save_resume_code(code: String) -> void:
-	set_value(RESUME_KEY, code.strip_edges().to_upper())
+	set_value(_resume_key(), code.strip_edges().to_upper())
 
 
 static func clear_resume_code() -> void:
-	set_value(RESUME_KEY, "")
+	set_value(_resume_key(), "")
 
 
 static func language() -> String:
