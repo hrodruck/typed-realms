@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import asyncio
 import copy
+import sqlite3
+import time
 
 import pytest
 from httpx import ASGITransport, AsyncClient
@@ -12,7 +14,7 @@ from core.api import persistent_runtime as pw
 from core.engine import GameSession, TurnOrchestrator
 from core.levels import LevelRepository
 from core.main import app
-from core.persistence.world_store import get_world_store
+from core.persistence.world_store import DuplicateDisplayNameError, WorldStore, get_world_store
 
 
 CUSTOM_LEVEL = {
@@ -625,6 +627,12 @@ async def test_saved_display_name_and_same_name_bodies_survive_reload(monkeypatc
             f"/sessions/{sid_tb}/start?use_mock=true&starting_level=10_oakhaven_square",
             json={"player_token": "twin-b", "display_name": "Twin"},
         )
+        assert started_tb.status_code == 409
+        assert "already taken" in str(started_tb.json().get("detail") or "")
+        started_tb = await client.post(
+            f"/sessions/{sid_tb}/start?use_mock=true&starting_level=10_oakhaven_square",
+            json={"player_token": "twin-b", "display_name": "Twin B"},
+        )
         assert started_tb.status_code == 200
         body_a = main_module._sessions[sid_ta]["members"][0]["body"]
         body_b = main_module._sessions[sid_tb]["members"][0]["body"]
@@ -1110,11 +1118,20 @@ async def test_rename_then_join_does_not_give_two_players_the_same_body(monkeypa
         pending = main_module._sessions[sid_a]["members"][0].get("rename") or {}
         assert pending.get("body") == "Player_001"
 
-        b = await client.post("/sessions", json={"player_token": "race-b", "display_name": "Player 001"})
+        blocked = await client.post("/sessions", json={"player_token": "race-b", "display_name": "Player 001"})
+        blocked_sid = blocked.json()["session_id"]
+        blocked_start = await client.post(
+            f"/sessions/{blocked_sid}/start?use_mock=true&starting_level=10_oakhaven_square",
+            json={"player_token": "race-b", "display_name": "Player 001"},
+        )
+        assert blocked_start.status_code == 409
+        assert "already taken" in str(blocked_start.json().get("detail") or "")
+
+        b = await client.post("/sessions", json={"player_token": "race-b", "display_name": "Player 003"})
         sid_b = b.json()["session_id"]
         started_b = await client.post(
             f"/sessions/{sid_b}/start?use_mock=true&starting_level=10_oakhaven_square",
-            json={"player_token": "race-b", "display_name": "Player 001"},
+            json={"player_token": "race-b", "display_name": "Player 003"},
         )
         assert started_b.status_code == 200, started_b.text
         body_a = main_module._sessions[sid_a]["members"][0]["body"]
@@ -1138,7 +1155,7 @@ async def test_rename_then_join_does_not_give_two_players_the_same_body(monkeypa
         renamed_again = await client.post(f"/sessions/{sid_a}/name", json={"name": "Player 002"})
         assert renamed_again.status_code == 200, renamed_again.text
         names = sorted(m["name"] for m in renamed_again.json()["members"])
-        assert names == ["Player 001", "Player 002"]
+        assert names == ["Player 002", "Player 003"]
         bodies = [m["body"] for m in main_module._all_room_members(main_module._sessions[sid_a], sid_a)]
         assert len(set(bodies)) == 2, bodies
 
@@ -1644,3 +1661,149 @@ def test_disconnect_with_others_present_queues_leave_note_and_keeps_body():
     assert any("Bob has left" in str(text) for text in notes)
     assert pw.player_meta("bob") is None
     assert "alice" in pw.occupants(pw.player_meta("alice")["room_session_id"])
+
+
+def _taken_detail(name: str) -> str:
+    return f"The name '{name}' is already taken in this world. Please choose another name."
+
+
+async def _start_named(client, token: str, display_name: str):
+    created = await client.post("/sessions", json={"player_token": token, "display_name": display_name})
+    sid = created.json()["session_id"]
+    started = await client.post(
+        f"/sessions/{sid}/start?use_mock=true&starting_level=10_oakhaven_square",
+        json={"player_token": token, "display_name": display_name},
+    )
+    return sid, started
+
+
+@pytest.mark.asyncio
+async def test_duplicate_display_name_on_join_is_rejected_case_insensitively(monkeypatch):
+    monkeypatch.setenv("IMG_API_KEY", "test-key")
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        _, first = await _start_named(client, "uniq-alice", "Alice")
+        assert first.status_code == 200, first.text
+        _, second = await _start_named(client, "uniq-alice-2", "alice")
+        assert second.status_code == 409
+        assert second.json()["detail"] == _taken_detail("alice")
+
+
+@pytest.mark.asyncio
+async def test_duplicate_display_name_on_rename_against_live_and_saved_players(monkeypatch):
+    monkeypatch.setenv("IMG_API_KEY", "test-key")
+    store = get_world_store()
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        sid_ann, started_ann = await _start_named(client, "ren-ann", "Ann")
+        sid_ben, started_ben = await _start_named(client, "ren-ben", "Ben")
+        assert started_ann.status_code == 200, started_ann.text
+        assert started_ben.status_code == 200, started_ben.text
+
+        live_taken = await client.post(f"/sessions/{sid_ann}/name", json={"name": "ben"})
+        assert live_taken.status_code == 409
+        assert live_taken.json()["detail"] == _taken_detail("ben")
+
+        sid_cara, started_cara = await _start_named(client, "ren-cara", "Cara")
+        assert started_cara.status_code == 200, started_cara.text
+        closed = await client.post(f"/sessions/{sid_cara}/close")
+        assert closed.status_code == 200
+        assert store.get_player("ren-cara")["display_name"] == "Cara"
+        assert pw.player_meta(sid_cara) is None
+
+        offline_taken = await client.post(f"/sessions/{sid_ben}/name", json={"name": "cara"})
+        assert offline_taken.status_code == 409
+        assert offline_taken.json()["detail"] == _taken_detail("cara")
+
+
+@pytest.mark.asyncio
+async def test_player_can_keep_or_recase_their_own_display_name(monkeypatch):
+    monkeypatch.setenv("IMG_API_KEY", "test-key")
+    store = get_world_store()
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        sid, started = await _start_named(client, "case-tok", "alice")
+        assert started.status_code == 200, started.text
+        kept = await client.post(f"/sessions/{sid}/name", json={"name": "alice"})
+        assert kept.status_code == 200, kept.text
+        recased = await client.post(f"/sessions/{sid}/name", json={"name": "Alice"})
+        assert recased.status_code == 200, recased.text
+        assert recased.json()["name"] == "Alice"
+        assert store.get_player("case-tok")["display_name"] == "Alice"
+
+        reload = await client.post("/sessions", json={"player_token": "case-tok"})
+        sid2 = reload.json()["session_id"]
+        resumed = await client.post(
+            f"/sessions/{sid2}/start?use_mock=true&starting_level=10_oakhaven_square",
+            json={"player_token": "case-tok", "display_name": "alice"},
+        )
+        assert resumed.status_code == 200, resumed.text
+        assert store.get_player("case-tok")["display_name"] == "alice"
+
+
+def test_same_display_name_is_allowed_in_a_different_persistent_world():
+    store = get_world_store()
+    first = pw.resolve_identity(
+        player_token="world-a", display_name="Alice", world_id="oakhaven", store=store
+    )
+    second = pw.resolve_identity(
+        player_token="world-b", display_name="Alice", world_id="other-realm", store=store
+    )
+    assert first["display_name"] == "Alice"
+    assert second["display_name"] == "Alice"
+    assert store.is_display_name_taken("oakhaven", "alice")
+    assert store.is_display_name_taken("other-realm", "ALICE")
+
+
+def test_default_display_names_skip_taken_names_and_old_duplicate_dbs_still_open(tmp_path):
+    store = get_world_store()
+    pw.resolve_identity(player_token="def-1", display_name="Player 1", world_id="oakhaven", store=store)
+    generated = pw.next_default_display_name("oakhaven", store)
+    assert generated == "Player 2"
+    newbie = pw.resolve_identity(player_token="def-2", world_id="oakhaven", store=store)
+    assert newbie["display_name"] == "Player 2"
+
+    db_path = tmp_path / "legacy_duplicates.db"
+    conn = sqlite3.connect(str(db_path))
+    conn.executescript(
+        """
+        CREATE TABLE players (
+            player_token TEXT PRIMARY KEY,
+            resume_code TEXT NOT NULL UNIQUE,
+            world_id TEXT NOT NULL,
+            display_name TEXT NOT NULL DEFAULT '',
+            language TEXT NOT NULL DEFAULT 'English',
+            current_room TEXT NOT NULL DEFAULT '',
+            body_state TEXT NOT NULL DEFAULT '',
+            sprite_description TEXT NOT NULL DEFAULT '',
+            inventory_json TEXT NOT NULL DEFAULT '[]',
+            hotkeys_json TEXT NOT NULL DEFAULT '[]',
+            hotkey_class TEXT NOT NULL DEFAULT '',
+            last_seen REAL NOT NULL
+        );
+        """
+    )
+    now = time.time()
+    conn.execute(
+        "INSERT INTO players(player_token, resume_code, world_id, display_name, last_seen) VALUES (?, ?, ?, ?, ?)",
+        ("legacy-a", "OAK-AAAA", "oakhaven", "Twin", now),
+    )
+    conn.execute(
+        "INSERT INTO players(player_token, resume_code, world_id, display_name, last_seen) VALUES (?, ?, ?, ?, ?)",
+        ("legacy-b", "OAK-BBBB", "oakhaven", "twin", now),
+    )
+    conn.commit()
+    conn.close()
+
+    legacy = WorldStore(db_path)
+    assert legacy.get_player("legacy-a")["display_name"] == "Twin"
+    assert legacy.is_display_name_taken("oakhaven", "TWIN")
+    legacy.save_player(legacy.get_player("legacy-a"))
+    with pytest.raises(DuplicateDisplayNameError):
+        legacy.save_player({
+            "player_token": "legacy-c",
+            "resume_code": "OAK-CCCC",
+            "world_id": "oakhaven",
+            "display_name": "twin",
+        })
+    legacy.close()

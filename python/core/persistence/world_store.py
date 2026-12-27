@@ -18,6 +18,24 @@ _STORE_LOCK = threading.Lock()
 RESUME_ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"
 
 
+def normalize_display_name(display_name: Any) -> str:
+    """Case-insensitive, trimmed key used for persistent-world name uniqueness."""
+    return str(display_name or "").strip().lower()
+
+
+def display_name_taken_message(display_name: Any) -> str:
+    shown = str(display_name or "").strip()
+    return f"The name '{shown}' is already taken in this world. Please choose another name."
+
+
+class DuplicateDisplayNameError(ValueError):
+    """Raised when a saved player would take a display name already used in that world."""
+
+    def __init__(self, display_name: Any):
+        self.display_name = str(display_name or "").strip()
+        super().__init__(display_name_taken_message(self.display_name))
+
+
 def _writable_dir(path: Path) -> bool:
     try:
         path.mkdir(parents=True, exist_ok=True)
@@ -121,6 +139,25 @@ class WorldStore:
                 """
             )
             self._conn.commit()
+            self._ensure_display_name_index()
+
+    def _ensure_display_name_index(self) -> None:
+        """Add a case-insensitive unique name index when existing rows allow it."""
+        try:
+            self._conn.execute(
+                """
+                CREATE UNIQUE INDEX IF NOT EXISTS idx_players_world_display_name
+                ON players(world_id, LOWER(TRIM(display_name)))
+                WHERE TRIM(display_name) != ''
+                """
+            )
+            self._conn.commit()
+        except sqlite3.Error:
+            # Older local databases may already contain duplicate names; keep opening.
+            try:
+                self._conn.rollback()
+            except sqlite3.Error:
+                pass
 
     def ensure_world(self, world_id: str, meta: Optional[Dict[str, Any]] = None) -> None:
         now = time.time()
@@ -232,44 +269,103 @@ class WorldStore:
             )
             self._conn.commit()
 
+    def is_display_name_taken(
+        self,
+        world_id: str,
+        display_name: str,
+        exclude_player_token: Optional[str] = None,
+    ) -> bool:
+        """True when another saved player in this world already uses this name."""
+        with self._lock:
+            return self._display_name_taken_locked(world_id, display_name, exclude_player_token)
+
+    def _display_name_taken_locked(
+        self,
+        world_id: str,
+        display_name: str,
+        exclude_player_token: Optional[str] = None,
+    ) -> bool:
+        key = normalize_display_name(display_name)
+        if not key:
+            return False
+        exclude = (exclude_player_token or "").strip()
+        rows = self._conn.execute(
+            "SELECT player_token, display_name FROM players WHERE world_id = ?",
+            (world_id,),
+        ).fetchall()
+        for row in rows:
+            if exclude and str(row["player_token"] or "") == exclude:
+                continue
+            if normalize_display_name(row["display_name"]) == key:
+                return True
+        return False
+
+    def _player_keeps_own_display_name_locked(self, player_token: str, display_name: str) -> bool:
+        row = self._conn.execute(
+            "SELECT display_name FROM players WHERE player_token = ?",
+            (player_token,),
+        ).fetchone()
+        if row is None:
+            return False
+        return normalize_display_name(row["display_name"]) == normalize_display_name(display_name)
+
     def save_player(self, player: Dict[str, Any]) -> None:
         now = time.time()
+        display_name = player.get("display_name") or ""
+        world_id = player["world_id"]
+        player_token = player["player_token"]
         with self._lock:
-            self._conn.execute(
-                """
-                INSERT INTO players(
-                    player_token, resume_code, world_id, display_name, language, current_room,
-                    body_state, sprite_description, inventory_json, hotkeys_json, hotkey_class, last_seen
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                ON CONFLICT(player_token) DO UPDATE SET
-                    resume_code = excluded.resume_code,
-                    world_id = excluded.world_id,
-                    display_name = excluded.display_name,
-                    language = excluded.language,
-                    current_room = excluded.current_room,
-                    body_state = excluded.body_state,
-                    sprite_description = excluded.sprite_description,
-                    inventory_json = excluded.inventory_json,
-                    hotkeys_json = excluded.hotkeys_json,
-                    hotkey_class = excluded.hotkey_class,
-                    last_seen = excluded.last_seen
-                """,
-                (
-                    player["player_token"],
-                    player["resume_code"],
-                    player["world_id"],
-                    player.get("display_name") or "",
-                    player.get("language") or "English",
-                    player.get("current_room") or "",
-                    player.get("body_state") or "",
-                    player.get("sprite_description") or "",
-                    _json_dump(player.get("inventory") if "inventory" in player else _json_load(player.get("inventory_json"), [])),
-                    _json_dump(player.get("hotkeys") if "hotkeys" in player else _json_load(player.get("hotkeys_json"), [])),
-                    player.get("hotkey_class") or "",
-                    float(player.get("last_seen") or now),
-                ),
-            )
-            self._conn.commit()
+            if (
+                normalize_display_name(display_name)
+                and self._display_name_taken_locked(world_id, display_name, player_token)
+                and not self._player_keeps_own_display_name_locked(player_token, display_name)
+            ):
+                raise DuplicateDisplayNameError(display_name)
+            try:
+                self._conn.execute(
+                    """
+                    INSERT INTO players(
+                        player_token, resume_code, world_id, display_name, language, current_room,
+                        body_state, sprite_description, inventory_json, hotkeys_json, hotkey_class, last_seen
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(player_token) DO UPDATE SET
+                        resume_code = excluded.resume_code,
+                        world_id = excluded.world_id,
+                        display_name = excluded.display_name,
+                        language = excluded.language,
+                        current_room = excluded.current_room,
+                        body_state = excluded.body_state,
+                        sprite_description = excluded.sprite_description,
+                        inventory_json = excluded.inventory_json,
+                        hotkeys_json = excluded.hotkeys_json,
+                        hotkey_class = excluded.hotkey_class,
+                        last_seen = excluded.last_seen
+                    """,
+                    (
+                        player["player_token"],
+                        player["resume_code"],
+                        player["world_id"],
+                        player.get("display_name") or "",
+                        player.get("language") or "English",
+                        player.get("current_room") or "",
+                        player.get("body_state") or "",
+                        player.get("sprite_description") or "",
+                        _json_dump(player.get("inventory") if "inventory" in player else _json_load(player.get("inventory_json"), [])),
+                        _json_dump(player.get("hotkeys") if "hotkeys" in player else _json_load(player.get("hotkeys_json"), [])),
+                        player.get("hotkey_class") or "",
+                        float(player.get("last_seen") or now),
+                    ),
+                )
+                self._conn.commit()
+            except sqlite3.IntegrityError as exc:
+                try:
+                    self._conn.rollback()
+                except sqlite3.Error:
+                    pass
+                message = str(exc).lower()
+                if "display_name" in message or "idx_players_world_display_name" in message:
+                    raise DuplicateDisplayNameError(display_name) from exc
+                raise
 
     def get_player(self, player_token: str) -> Optional[Dict[str, Any]]:
         with self._lock:

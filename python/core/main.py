@@ -75,7 +75,7 @@ from .api import hotkeys as hk
 from .api import persistent_runtime as pw
 from .api.language import is_english, normalize_language, translate_render_fields
 from .api.persistent_world import ENTRY_FALLBACK_ROOM, trusted_persistent_world_config
-from .persistence.world_store import get_world_store
+from .persistence.world_store import DuplicateDisplayNameError, get_world_store
 from .engine.session import ROOM_GAP_NOTE_SEC, is_room_gap_note, room_gap_note
 from .api.live_edit import compute_live_patch, designer_note as live_designer_note, remember_base as remember_live_base
 from .api.patch_notes import load_patch_notes
@@ -460,10 +460,16 @@ _sessions: Dict[str, Dict[str, Any]] = {}
 _session_store = SessionStore(_path_config.PERSISTENT_DIR / "sessions")
 # One turn at a time per session; a retried turn waits for the original and gets its answer.
 _turn_locks: Dict[str, asyncio.Lock] = {}
+# Serialize persistent-world name claims so two rooms cannot take the same name at once.
+_world_name_locks: Dict[str, asyncio.Lock] = {}
 
 
 def _turn_lock(session_id: str) -> asyncio.Lock:
     return _turn_locks.setdefault(session_id, asyncio.Lock())
+
+
+def _world_name_lock(world_id: str) -> asyncio.Lock:
+    return _world_name_locks.setdefault(world_id, asyncio.Lock())
 
 
 def _persistent_room_lock_id(session_id: str) -> str:
@@ -1112,13 +1118,17 @@ async def _start_persistent_world(
     resume_code = str(identity_src.get("resume_code") or entry.get("resume_code") or "").strip().upper()
     if resume_code and get_world_store().get_player_by_resume_code(resume_code) is None:
         raise HTTPException(status_code=404, detail="Resume code not found")
-    identity = pw.resolve_identity(
-        player_token=str(identity_src.get("player_token") or entry.get("player_token") or ""),
-        resume_code=resume_code,
-        language=str(identity_src.get("language") or entry.get("language") or "English"),
-        display_name=str(identity_src.get("display_name") or ""),
-        world_id=world_id,
-    )
+    async with _world_name_lock(world_id):
+        try:
+            identity = pw.resolve_identity(
+                player_token=str(identity_src.get("player_token") or entry.get("player_token") or ""),
+                resume_code=resume_code,
+                language=str(identity_src.get("language") or entry.get("language") or "English"),
+                display_name=str(identity_src.get("display_name") or ""),
+                world_id=world_id,
+            )
+        except (pw.DisplayNameTaken, DuplicateDisplayNameError) as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
     room_id = pw.starting_room_for(identity, chosen_level, repo, world_id)
     room_sid = pw.room_session_id(world_id, room_id)
     async with _turn_lock(room_sid):
@@ -4496,31 +4506,58 @@ async def rename_member(
     entry = _find_session(session_id)
     if entry is None:
         raise HTTPException(status_code=404, detail="Unknown session_id")
-    async with _turn_lock(_mp_lock_id(session_id, entry)):
-        entry = _find_session(session_id)
-        if entry is None:
-            raise HTTPException(status_code=404, detail="Unknown session_id")
-        member = _member_or_403(entry, x_member_id)
-        taken = {m.get("name") for m in _all_room_members(entry, session_id) if m is not member}
-        name = mp.clean_name(body.name, member.get("name", ""))
-        if name in taken:
-            raise HTTPException(status_code=409, detail="The other player already uses that name.")
-        old = member.get("name", "")
-        member["name"] = name
-        if name != old and (mp.is_multiplayer(entry) or entry.get("persistent")):
-            _mp_rename_note(entry, member, old, name, session_id)
-        _mp_sync_party(entry)
-        meta = entry.get("persistent")
-        if isinstance(meta, dict):
-            meta["display_name"] = name
-            pw.save_player_from_room(session_id, entry)
-            pw.bump_world_version()
-            _ws_push_persistent(session_id)
-        else:
-            _ws_push(session_id)
-        members = _all_room_members(entry, session_id)
-        return {"name": name, "members": [{"name": m.get("name", ""), "body": m.get("body", ""), "host": bool(m.get("host"))}
-                                         for m in members]}
+    world_id = ""
+    persistent_meta = entry.get("persistent")
+    if isinstance(persistent_meta, dict):
+        world_id = str(persistent_meta.get("world_id") or "")
+
+    async def _rename_locked() -> dict:
+        async with _turn_lock(_mp_lock_id(session_id, entry)):
+            live = _find_session(session_id)
+            if live is None:
+                raise HTTPException(status_code=404, detail="Unknown session_id")
+            member = _member_or_403(live, x_member_id)
+            name = mp.clean_name(body.name, member.get("name", ""))
+            meta = live.get("persistent")
+            if isinstance(meta, dict) and meta.get("world_id"):
+                try:
+                    pw.ensure_display_name_available(
+                        str(meta.get("world_id") or ""),
+                        name,
+                        exclude_player_token=str(meta.get("player_token") or ""),
+                        exclude_session_id=session_id,
+                    )
+                except pw.DisplayNameTaken as exc:
+                    raise HTTPException(status_code=409, detail=str(exc)) from exc
+            else:
+                taken = {m.get("name") for m in _all_room_members(live, session_id) if m is not member}
+                if name in taken:
+                    raise HTTPException(status_code=409, detail="The other player already uses that name.")
+            old = member.get("name", "")
+            member["name"] = name
+            if name != old and (mp.is_multiplayer(live) or live.get("persistent")):
+                _mp_rename_note(live, member, old, name, session_id)
+            _mp_sync_party(live)
+            if isinstance(meta, dict):
+                meta["display_name"] = name
+                try:
+                    pw.save_player_from_room(session_id, live)
+                except (pw.DisplayNameTaken, DuplicateDisplayNameError) as exc:
+                    member["name"] = old
+                    meta["display_name"] = old
+                    raise HTTPException(status_code=409, detail=str(exc)) from exc
+                pw.bump_world_version()
+                _ws_push_persistent(session_id)
+            else:
+                _ws_push(session_id)
+            members = _all_room_members(live, session_id)
+            return {"name": name, "members": [{"name": m.get("name", ""), "body": m.get("body", ""), "host": bool(m.get("host"))}
+                                             for m in members]}
+
+    if world_id:
+        async with _world_name_lock(world_id):
+            return await _rename_locked()
+    return await _rename_locked()
 
 
 @app.post("/sessions/{session_id}/language", response_model=RenderState)

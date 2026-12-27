@@ -34,7 +34,13 @@ from core.api.persistent_world import (
     unique_body_name,
 )
 from core.engine import GameSession, TurnOrchestrator
-from core.persistence.world_store import WorldStore, get_world_store
+from core.persistence.world_store import (
+    DuplicateDisplayNameError,
+    WorldStore,
+    display_name_taken_message,
+    get_world_store,
+    normalize_display_name,
+)
 
 # (world_id, room_id) -> room session id
 _ROOM_SIDS: Dict[Tuple[str, str], str] = {}
@@ -390,13 +396,64 @@ def bind_player_session(player_entry: Dict[str, Any], room_entry: Dict[str, Any]
         player_entry.pop(key, None)
 
 
+class DisplayNameTaken(Exception):
+    """A persistent-world display name is already used by another player."""
+
+
+def display_name_taken_in_world(
+    world_id: str,
+    display_name: str,
+    *,
+    exclude_player_token: str = "",
+    exclude_session_id: str = "",
+    store: Optional[WorldStore] = None,
+) -> bool:
+    """True when a saved player or live occupant in this world already uses the name."""
+    key = normalize_display_name(display_name)
+    if not key:
+        return False
+    exclude_token = (exclude_player_token or "").strip()
+    db = _store(store)
+    if db.is_display_name_taken(world_id, display_name, exclude_player_token=exclude_token or None):
+        return True
+    for sid, meta in _PLAYERS.items():
+        if exclude_session_id and sid == exclude_session_id:
+            continue
+        if str(meta.get("world_id") or "") != world_id:
+            continue
+        token = str(meta.get("player_token") or "")
+        if exclude_token and token == exclude_token:
+            continue
+        if normalize_display_name(meta.get("display_name")) == key:
+            return True
+    return False
+
+
+def ensure_display_name_available(
+    world_id: str,
+    display_name: str,
+    *,
+    exclude_player_token: str = "",
+    exclude_session_id: str = "",
+    store: Optional[WorldStore] = None,
+) -> None:
+    if display_name_taken_in_world(
+        world_id,
+        display_name,
+        exclude_player_token=exclude_player_token,
+        exclude_session_id=exclude_session_id,
+        store=store,
+    ):
+        raise DisplayNameTaken(display_name_taken_message(display_name))
+
+
 def next_default_display_name(world_id: str, store: Optional[WorldStore] = None) -> str:
     """Lowest unused 'Player N' among saved players and live occupants of this world."""
     taken = set()
     db = _store(store)
     try:
         for player in db.list_players(world_id):
-            name = str(player.get("display_name") or "").strip().lower()
+            name = normalize_display_name(player.get("display_name"))
             if name:
                 taken.add(name)
     except Exception:
@@ -404,7 +461,7 @@ def next_default_display_name(world_id: str, store: Optional[WorldStore] = None)
     for meta in _PLAYERS.values():
         if str(meta.get("world_id") or "") != world_id:
             continue
-        name = str(meta.get("display_name") or "").strip().lower()
+        name = normalize_display_name(meta.get("display_name"))
         if name:
             taken.add(name)
     n = 1
@@ -436,17 +493,38 @@ def resolve_identity(
         # Only an explicit client name replaces the saved one. A blank value (or a
         # server-synthesized default the caller chose not to send) keeps the character.
         if display_name:
-            saved["display_name"] = mp.clean_name(display_name, saved.get("display_name") or "Player")
+            cleaned = mp.clean_name(display_name, saved.get("display_name") or "Player")
+            ensure_display_name_available(
+                world_id,
+                cleaned,
+                exclude_player_token=str(saved.get("player_token") or token),
+                store=db,
+            )
+            saved["display_name"] = cleaned
         saved["last_seen"] = time.time()
-        db.save_player(saved)
+        try:
+            db.save_player(saved)
+        except DuplicateDisplayNameError as exc:
+            raise DisplayNameTaken(str(exc)) from exc
         return saved
     token = token or new_player_token()
+    explicit = bool(str(display_name or "").strip())
     fallback_name = display_name or next_default_display_name(world_id, db)
+    cleaned = mp.clean_name(display_name, fallback_name)
+    if explicit:
+        ensure_display_name_available(
+            world_id,
+            cleaned,
+            exclude_player_token=token,
+            store=db,
+        )
+    elif display_name_taken_in_world(world_id, cleaned, exclude_player_token=token, store=db):
+        cleaned = next_default_display_name(world_id, db)
     record = {
         "player_token": token,
         "resume_code": new_resume_code(world_id, db),
         "world_id": world_id,
-        "display_name": mp.clean_name(display_name, fallback_name),
+        "display_name": cleaned,
         "language": normalize_language(language),
         "current_room": "",
         "body_state": "",
@@ -456,7 +534,10 @@ def resolve_identity(
         "hotkey_class": "",
         "last_seen": time.time(),
     }
-    db.save_player(record)
+    try:
+        db.save_player(record)
+    except DuplicateDisplayNameError as exc:
+        raise DisplayNameTaken(str(exc)) from exc
     return record
 
 
