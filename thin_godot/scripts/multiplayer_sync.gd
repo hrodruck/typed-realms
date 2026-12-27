@@ -154,10 +154,13 @@ static func clock_offset(state: Dictionary, local_now_ms: int) -> int:
 
 
 ## The shared countdown line (the long live-clock wording).
-static func countdown_text(remaining: int) -> String:
+## `has_next_action` is true when this player already has a queued next action (empty Enter continues it).
+static func countdown_text(remaining: int, has_next_action: bool = false) -> String:
 	if remaining < 0:
 		return ""
 	var secs := maxi(ceili(remaining / 1000.0), 1)
+	if has_next_action:
+		return "The world moves in %ds. Press Enter to continue now, or type to change course." % secs
 	return "The world moves in %ds. Send your move now (Enter on an empty box to wait)." % secs
 
 
@@ -165,6 +168,12 @@ const WORLD_MOVING_TEXT := "The world is moving..."
 const JOINING_TEXT := "Joining... you'll appear on the next tick"
 const NAME_HINT := "Your name (up to 24 characters: letters, digits, spaces, - _ ' .)"
 const IDLE_TEXT := "Send your move now (Enter on an empty box to wait)."
+const IDLE_QUEUED_TEXT := "Press Enter to continue now, or type to change course."
+
+
+## Idle prompt when no tick is armed. Same queued/idle split as the countdown.
+static func idle_text(has_next_action: bool = false) -> String:
+	return IDLE_QUEUED_TEXT if has_next_action else IDLE_TEXT
 
 
 ## The object whose state says ControlledBy <name> ("" when none). Pure, for tests.
@@ -216,7 +225,7 @@ static func waiting_names(state: Dictionary, my_name: String) -> PackedStringArr
 ## The one status line, exactly one state at a time: the world is moving (a tick in flight), waiting
 ## on the others, joining (a guest not in the room yet; with the countdown once a tick is armed), the
 ## countdown asking for this player's move, or (no tick armed yet) the plain request for a move.
-static func status_text(remaining: int, moving: bool, waiting: PackedStringArray, joining: bool) -> String:
+static func status_text(remaining: int, moving: bool, waiting: PackedStringArray, joining: bool, has_next_action: bool = false) -> String:
 	if moving:
 		return WORLD_MOVING_TEXT
 	if joining and waiting.is_empty():
@@ -226,11 +235,11 @@ static func status_text(remaining: int, moving: bool, waiting: PackedStringArray
 	if remaining < 0:
 		if not waiting.is_empty():
 			return "Waiting for %s to move." % " and ".join(waiting)
-		return IDLE_TEXT
+		return idle_text(has_next_action)
 	var secs := maxi(ceili(remaining / 1000.0), 1)
 	if not waiting.is_empty():
 		return "Waiting for %s to move. The world moves in %ds." % [" and ".join(waiting), secs]
-	return countdown_text(remaining)
+	return countdown_text(remaining, has_next_action)
 
 
 ## "Waiting for <names>…" while this player's command waits for the others ("" otherwise).

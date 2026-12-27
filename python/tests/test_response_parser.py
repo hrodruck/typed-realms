@@ -298,14 +298,14 @@ Ann leaves west; Bo is shoved east.
   "HasLost": false,
   "EndedPlayers": [],
   "Transitions": [
-    {"NewLevel": "oakhaven_market.json", "PersistencyKeys": ["Player_1", "Inventory"], "MessageToNewLevel": "Player_1 left through WestExit."},
-    {"NewLevel": "oakhaven_gate", "PersistencyKeys": ["Bo", "Bo_Inventory"], "MessageToNewLevel": "Bo was pushed through NorthExit."}
+    {"TargetLevel": "oakhaven_market.json", "PersistencyKeys": ["Player_1", "Inventory"], "MessageToNewLevel": "Player_1 left through WestExit."},
+    {"TargetLevel": "oakhaven_gate", "PersistencyKeys": ["Bo", "Bo_Inventory"], "MessageToNewLevel": "Bo was pushed through NorthExit."}
   ]
 }
 </response>
 """
     processed = parser.process_response_data({}, parser.parse_response_sections(response))
-    assert [t["new_level"] for t in processed["transitions"]] == ["oakhaven_market", "oakhaven_gate"]
+    assert [t["target_level"] for t in processed["transitions"]] == ["oakhaven_market", "oakhaven_gate"]
     assert processed["transitions"][1]["persistency_keys"] == ["Bo", "Bo_Inventory"]
     assert processed["ended_players"] == []
     assert processed["new_level"] == "oakhaven_market"
@@ -436,3 +436,36 @@ Nothing visible.
         sections = parser.parse_response_sections(raw)
         assert sections["parse_failed"] is True
         assert not (sections.get("player_view") or "").strip()
+
+
+def _ending_continue_response(ending_json: str) -> str:
+    return (
+        "<response>\n### Player View\nThe room reacts.\n\n### Grid Delta\n{}\n\n"
+        f"### Ending Status\n{ending_json}\n</response>"
+    )
+
+
+def test_continue_defaults_false_when_omitted(parser: ResponseParser):
+    sections = parser.parse_response_sections(_ending_continue_response('{"HasEnded": false}'))
+    processed = parser.process_response_data({"objects": {}, "grid": [["Floor"] * 10 for _ in range(10)]}, sections)
+    assert processed["continue"] is False
+
+
+def test_continue_true_and_false_parse_as_booleans(parser: ResponseParser):
+    level = {"objects": {}, "grid": [["Floor"] * 10 for _ in range(10)]}
+    true_sections = parser.parse_response_sections(
+        _ending_continue_response('{"HasEnded": false, "Continue": true}')
+    )
+    false_sections = parser.parse_response_sections(
+        _ending_continue_response('{"HasEnded": false, "Continue": false}')
+    )
+    assert parser.process_response_data(level, true_sections)["continue"] is True
+    assert parser.process_response_data(level, false_sections)["continue"] is False
+
+
+def test_continue_ignores_non_boolean_values(parser: ResponseParser):
+    sections = parser.parse_response_sections(
+        _ending_continue_response('{"HasEnded": false, "Continue": "true"}')
+    )
+    processed = parser.process_response_data({"objects": {}, "grid": [["Floor"] * 10 for _ in range(10)]}, sections)
+    assert processed["continue"] is False

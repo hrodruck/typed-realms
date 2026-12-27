@@ -11,7 +11,11 @@ from core.api.persistent_world import (
 )
 from core.engine.session import GameSession
 from core.levels import LevelRepository
-from core.persistence.world_store import WorldStore
+from core.persistence.world_store import (
+    WorldStore,
+    backup_world_store_if_needed,
+    prune_world_backups,
+)
 
 
 def test_world_store_persists_player_and_resume_code(tmp_path):
@@ -88,3 +92,53 @@ def test_trusted_disk_levels_opt_in_and_custom_overlay_does_not():
     })
     overlay = session._registered_levels["custom_spoof_town"]
     assert "PersistentWorld" not in overlay
+
+
+def test_world_store_daily_backup_integrity_and_prunes_old_files(tmp_path):
+    import sqlite3
+    from datetime import date
+
+    db_path = tmp_path / "persistent_worlds.db"
+    store = WorldStore(db_path)
+    store.ensure_world("oakhaven", {"world": "oakhaven"})
+    store.save_player({
+        "player_token": "bak-1",
+        "resume_code": "OAK-BAK1",
+        "world_id": "oakhaven",
+        "display_name": "Mira",
+        "language": "English",
+        "current_room": "10_oakhaven_square",
+        "body_state": "Healthy traveler (health 20/20)",
+        "sprite_description": "traveler",
+        "inventory": ["worn dagger"],
+        "hotkeys": [],
+        "hotkey_class": "",
+    })
+    today = date(2026, 12, 27)
+    written = backup_world_store_if_needed(store, today=today)
+    assert written == tmp_path / "backups" / "persistent_worlds_2026-12-27.db"
+    assert written.is_file()
+    again = backup_world_store_if_needed(store, today=today)
+    assert again is None
+
+    backup = sqlite3.connect(str(written))
+    try:
+        assert backup.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+        row = backup.execute(
+            "SELECT display_name, current_room FROM players WHERE player_token = ?",
+            ("bak-1",),
+        ).fetchone()
+        assert row == ("Mira", "10_oakhaven_square")
+    finally:
+        backup.close()
+
+    old = tmp_path / "backups" / "persistent_worlds_2026-09-27.db"
+    recent = tmp_path / "backups" / "persistent_worlds_2026-10-01.db"
+    old.write_bytes(b"old")
+    recent.write_bytes(written.read_bytes())
+    removed = prune_world_backups(tmp_path / "backups", today=today)
+    assert old in removed
+    assert not old.exists()
+    assert recent.exists()
+    assert written.exists()
+    store.close()

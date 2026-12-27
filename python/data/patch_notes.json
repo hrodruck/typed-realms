@@ -5,6 +5,13 @@
 			"version": "0.5.6",
 			"date": "2026-12-27",
 			"items": [
+				"Empty rooms woken by cross-room events now keep ticking every 3 seconds (up to 10 ticks) while an off-screen reaction is still in motion.",
+				"Oakhaven narration now always uses third-person player names instead of \"you\" or \"your\".",
+				"Oakhaven grass tiles no longer mention town in their sprite prompts, so they render as grass instead of tiny houses.",
+				"Oakhaven Square's north road now uses NorthExit on both tiles, and the city whereabouts south edge is closed palisade beside the Town Gate.",
+				"The multiplayer live-clock countdown now says when Enter continues a queued move, or that you can type to change course.",
+				"Shared persistent worlds now carry players independently of join order, let NPCs and objects leave through exits, send cross-room signals, and wake empty rooms for those events with a two-hop limit.",
+				"Entering an empty shared room keeps your display-name body key instead of renaming the first arriver to Player_1.",
 				"Fixed shared-world room changes: a player keeps their own body name when entering an occupied room, and arrival ticks now show up in the Debug viewer after joining, returning, or changing rooms.",
 				"In a shared persistent world, each display name can be used by only one player, ignoring capitalization. Joining or renaming to a taken name is refused so you can pick another.",
 				"Updated Oakhaven Road, House, and Tavern sprite descriptions, and forest ambush bandits now intercept and attack travelers who try to slip past without paying the toll.",

@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sqlite3
 import threading
 import time
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -16,6 +18,9 @@ _STORE: Optional["WorldStore"] = None
 _STORE_LOCK = threading.Lock()
 
 RESUME_ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"
+BACKUP_KEEP_DAYS = 90
+BACKUP_HOUR = 4
+_BACKUP_NAME = re.compile(r"^persistent_worlds_(\d{4}-\d{2}-\d{2})\.db$")
 
 
 def normalize_display_name(display_name: Any) -> str:
@@ -90,6 +95,30 @@ class WorldStore:
     def close(self) -> None:
         with self._lock:
             self._conn.close()
+
+    def backup_dir(self) -> Path:
+        return self.path.parent / "backups"
+
+    def backup_path_for(self, day: Optional[date] = None) -> Path:
+        stamp = (day or date.today()).isoformat()
+        return self.backup_dir() / f"persistent_worlds_{stamp}.db"
+
+    def backup_to(self, dest: Path | str) -> Path:
+        """Copy a consistent snapshot with SQLite's online backup API."""
+        target = Path(dest)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        tmp = target.with_name(target.name + ".tmp")
+        if tmp.exists():
+            tmp.unlink()
+        with self._lock:
+            dest_conn = sqlite3.connect(str(tmp))
+            try:
+                self._conn.backup(dest_conn)
+                dest_conn.commit()
+            finally:
+                dest_conn.close()
+        tmp.replace(target)
+        return target
 
     def _init_schema(self) -> None:
         with self._lock:
@@ -507,3 +536,55 @@ def reset_world_store() -> None:
             except Exception:
                 pass
         _STORE = None
+
+
+def prune_world_backups(
+    backup_dir: Path | str,
+    *,
+    keep_days: int = BACKUP_KEEP_DAYS,
+    today: Optional[date] = None,
+) -> List[Path]:
+    """Delete backup files older than keep_days. Returns the removed paths."""
+    root = Path(backup_dir)
+    if not root.is_dir():
+        return []
+    cutoff = (today or date.today()) - timedelta(days=keep_days)
+    removed: List[Path] = []
+    for path in root.iterdir():
+        match = _BACKUP_NAME.match(path.name)
+        if not match or not path.is_file():
+            continue
+        try:
+            stamp = date.fromisoformat(match.group(1))
+        except ValueError:
+            continue
+        if stamp < cutoff:
+            path.unlink(missing_ok=True)
+            removed.append(path)
+    return removed
+
+
+def backup_world_store_if_needed(
+    store: Optional[WorldStore] = None,
+    *,
+    today: Optional[date] = None,
+    force: bool = False,
+) -> Optional[Path]:
+    """Write today's backup when missing (or forced), then prune old files."""
+    db = store or get_world_store()
+    day = today or date.today()
+    dest = db.backup_path_for(day)
+    written = None
+    if force or not dest.exists():
+        written = db.backup_to(dest)
+    prune_world_backups(db.backup_dir(), today=day)
+    return written
+
+
+def seconds_until_backup_hour(now: Optional[datetime] = None, hour: int = BACKUP_HOUR) -> float:
+    """Seconds until the next local/server `hour`:00, or a full day if it is exactly that time."""
+    current = now or datetime.now()
+    target = current.replace(hour=hour, minute=0, second=0, microsecond=0)
+    if current >= target:
+        target = target + timedelta(days=1)
+    return max(0.0, (target - current).total_seconds())
