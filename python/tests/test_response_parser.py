@@ -436,3 +436,36 @@ Nothing visible.
         sections = parser.parse_response_sections(raw)
         assert sections["parse_failed"] is True
         assert not (sections.get("player_view") or "").strip()
+
+
+def _ending_continue_response(ending_json: str) -> str:
+    return (
+        "<response>\n### Player View\nThe room reacts.\n\n### Grid Delta\n{}\n\n"
+        f"### Ending Status\n{ending_json}\n</response>"
+    )
+
+
+def test_continue_defaults_false_when_omitted(parser: ResponseParser):
+    sections = parser.parse_response_sections(_ending_continue_response('{"HasEnded": false}'))
+    processed = parser.process_response_data({"objects": {}, "grid": [["Floor"] * 10 for _ in range(10)]}, sections)
+    assert processed["continue"] is False
+
+
+def test_continue_true_and_false_parse_as_booleans(parser: ResponseParser):
+    level = {"objects": {}, "grid": [["Floor"] * 10 for _ in range(10)]}
+    true_sections = parser.parse_response_sections(
+        _ending_continue_response('{"HasEnded": false, "Continue": true}')
+    )
+    false_sections = parser.parse_response_sections(
+        _ending_continue_response('{"HasEnded": false, "Continue": false}')
+    )
+    assert parser.process_response_data(level, true_sections)["continue"] is True
+    assert parser.process_response_data(level, false_sections)["continue"] is False
+
+
+def test_continue_ignores_non_boolean_values(parser: ResponseParser):
+    sections = parser.parse_response_sections(
+        _ending_continue_response('{"HasEnded": false, "Continue": "true"}')
+    )
+    processed = parser.process_response_data({"objects": {}, "grid": [["Floor"] * 10 for _ in range(10)]}, sections)
+    assert processed["continue"] is False

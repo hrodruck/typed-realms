@@ -227,3 +227,5 @@ def test_event_arrival_prompt_does_not_assume_a_player_arrived():
     assert "Carried over (PersistencyKeys): none." in signal
     assert "Leave NewLevel empty." not in prompt
     assert "If the reaction sends an object or NPC through an exit or carries a signal onward, report it in Transitions; otherwise leave Transitions as []." in prompt
+    assert 'Set "Continue": true only while an off-screen reaction in this room is still in motion' in prompt
+    assert 'otherwise leave "Continue": false' in prompt

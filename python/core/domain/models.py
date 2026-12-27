@@ -59,6 +59,10 @@ class EndingStatus(BaseModel):
     new_level: str = ""
     persistency_keys: list[str] = Field(default_factory=list)
     message_to_new_level: str = ""
+    # Empty-room event wakes may set Continue so the reaction can take another tick.
+    continue_: bool = Field(default=False, alias="Continue")
+
+    model_config = {"populate_by_name": True}
 
 
 class TurnResult(BaseModel):
