@@ -863,7 +863,7 @@ def destination_rooms_for_pending(session: GameSession) -> List[str]:
     return dests
 
 
-MAX_EVENT_HOPS = 2
+MAX_EVENT_HOPS = 4
 
 
 def _player_keys_of(occupants: List[Tuple[str, Dict[str, Any]]]) -> set:
