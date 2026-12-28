@@ -2476,7 +2476,6 @@ async def test_npc_arrival_event_tick_runs_in_occupied_room(monkeypatch):
         monkeypatch.setattr(main_module, "_get_arrival_client", lambda: arrival)
         turned = await client.post(f"/sessions/{host}/command", json={"command": "wait"})
         assert turned.status_code == 200, turned.text
-        await pw.wait_empty_room_continuations()
         tavern = pw.room_entry_for(guest)
         assert "TownElder" in tavern["session"].current_objects
         assert "TownElder" not in pw.room_entry_for(host)["session"].current_objects
@@ -2525,7 +2524,6 @@ async def test_pure_signal_wakes_empty_room_and_returns_npc(monkeypatch):
         monkeypatch.setattr(main_module, "_get_arrival_client", lambda: arrival)
         turned = await client.post(f"/sessions/{host}/command", json={"command": "shout east"})
         assert turned.status_code == 200, turned.text
-        await pw.wait_empty_room_continuations()
         square = pw.room_entry_for(host)
         assert "TownElder" in square["session"].current_objects
         saved = store.get_room("oakhaven", "oakhaven_tavern")
@@ -2583,7 +2581,6 @@ async def test_wake_on_event_stops_after_four_hops(monkeypatch):
         monkeypatch.setattr(main_module, "_get_arrival_client", lambda: arrival)
         turned = await client.post(f"/sessions/{host}/command", json={"command": "signal east"})
         assert turned.status_code == 200, turned.text
-        await pw.wait_empty_room_continuations()
         whereabouts = store.get_room("oakhaven", "oakhaven_whereabouts")
         assert whereabouts is not None
         whereabouts_objects = (whereabouts.get("level") or {}).get("Objects") or {}
@@ -3008,38 +3005,3 @@ def test_connected_players_stale_leave_note_is_dropped_after_tick():
     assert not [n for n in room.get("open_notes") or [] if n.get("kind") == "leave"]
     assert text not in room["session"].prompt_notes
 
-
-@pytest.mark.asyncio
-async def test_cross_room_hops_run_in_background_without_blocking_command(monkeypatch):
-    monkeypatch.setenv("IMG_API_KEY", "test-key")
-    main_module, _arrival = _pw_patch_models(monkeypatch)
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-        host, _ = await _pw_start(client, "async-hop-host", "Host")
-        square = pw.room_entry_for(host)
-        leave = _pw_reply(
-            "A shout rings east.",
-            '[{"TargetLevel": "oakhaven_tavern", "PersistencyKeys": [], '
-            '"MessageToNewLevel": "A shout carries from the square."}]',
-        )
-        square["orchestrator"].llm_client = _PwClient([leave])
-        gate = asyncio.Event()
-        started = asyncio.Event()
-
-        async def slow_generate(prompt, model=None):
-            arrival.prompts.append(prompt)
-            started.set()
-            await gate.wait()
-            return _event_reply("The tavern hears the shout and settles.", continue_=False)
-
-        arrival = _EventArrival({})
-        arrival.generate = slow_generate
-        monkeypatch.setattr(main_module, "_get_arrival_client", lambda: arrival)
-        turned = await asyncio.wait_for(
-            client.post(f"/sessions/{host}/command", json={"command": "shout east"}), timeout=5
-        )
-        assert turned.status_code == 200, turned.text
-        assert not gate.is_set()
-        gate.set()
-        await pw.wait_empty_room_continuations()
-        assert started.is_set()
-        assert any("A shout carries from the square." in p for p in arrival.prompts)

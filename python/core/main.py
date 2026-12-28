@@ -287,11 +287,6 @@ async def lifespan(app: FastAPI):
         async with _fresh_mcp_endpoint().run():
             yield
     finally:
-        try:
-            # Let background cross-room deliveries finish before rooms are persisted.
-            await pw.wait_empty_room_continuations(timeout=10.0)
-        except Exception as exc:
-            print(f"[persistent] background cross-room events unfinished at shutdown: {exc!r}")
         for sid in list(_sessions):
             await _persist_session(sid)
         if _CLEANUP_TASK is not None:
@@ -2855,11 +2850,8 @@ async def _apply_persistent_tick_moves(
                 _mp_inbox.setdefault(sid, {}).setdefault(box_member.get("member_id"), []).append(finished)
         events = list(entry.pop("pending_world_events", None) or [])
         if events:
-            # Deliver cross-room events in the background so this room's tick returns now.
-            # The delivery takes each target room's lock itself (held_sids starts empty).
-            pw.track_world_event_task(asyncio.create_task(
-                _deliver_world_events(events, use_mock=use_mock, held_sids=set())
-            ))
+            held = {held_lock, *[sid for sid in dest_sids if sid]}
+            await _deliver_world_events(events, use_mock=use_mock, held_sids=held)
         return requester_state
 
 
