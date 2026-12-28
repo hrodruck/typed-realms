@@ -287,6 +287,11 @@ async def lifespan(app: FastAPI):
         async with _fresh_mcp_endpoint().run():
             yield
     finally:
+        try:
+            # Let background cross-room deliveries finish before rooms are persisted.
+            await pw.wait_empty_room_continuations(timeout=10.0)
+        except Exception as exc:
+            print(f"[persistent] background cross-room events unfinished at shutdown: {exc!r}")
         for sid in list(_sessions):
             await _persist_session(sid)
         if _CLEANUP_TASK is not None:
@@ -2850,8 +2855,11 @@ async def _apply_persistent_tick_moves(
                 _mp_inbox.setdefault(sid, {}).setdefault(box_member.get("member_id"), []).append(finished)
         events = list(entry.pop("pending_world_events", None) or [])
         if events:
-            held = {held_lock, *[sid for sid in dest_sids if sid]}
-            await _deliver_world_events(events, use_mock=use_mock, held_sids=held)
+            # Deliver cross-room events in the background so this room's tick returns now.
+            # The delivery takes each target room's lock itself (held_sids starts empty).
+            pw.track_world_event_task(asyncio.create_task(
+                _deliver_world_events(events, use_mock=use_mock, held_sids=set())
+            ))
         return requester_state
 
 
@@ -3411,7 +3419,14 @@ def _note_done(note: Dict[str, Any], objects: Dict[str, Any]) -> bool:
         made = bool(mp.find_body(objects, note.get("name", ""))) or note.get("body") in objects
         old_gone = all(not k or k in new or k not in objects for k in (note.get("old_body"), note.get("old_inventory")))
         return made and old_gone
-    if kind in ("leave", "remove"):
+    if kind == "leave":
+        # Done once the body is gone; a leftover inventory object must not keep the note alive.
+        keys = [k for k in note.get("keys") or [] if k]
+        body = str(note.get("body") or (keys[0] if keys else ""))
+        if not body:
+            return True
+        return body not in objects
+    if kind == "remove":
         return all(k not in objects for k in note.get("keys") or [])
     return True
 
@@ -3502,7 +3517,20 @@ def _after_tick_notes(entry: Dict[str, Any]) -> None:
     _hotkeys_after_tick(entry)
     keep = []
     expired_members = set()
+    present = _all_room_members(entry) if (mp.is_multiplayer(entry) or entry.get("persistent")) else mp.ensure_members(entry)
+    present_names = {str(m.get("name") or "") for m in present if m.get("name")}
+    present_ids = {m.get("member_id") for m in present if m.get("member_id")}
+    present_bodies = {m.get("body") for m in present if m.get("body")}
+    stale_leave_texts = set()
     for note in room.get("open_notes") or []:
+        if note.get("kind") == "leave" and (
+            (note.get("member_id") and note.get("member_id") in present_ids and not entry.get("persistent"))
+            or (note.get("name") and note.get("name") in present_names)
+            or (note.get("keys") and note["keys"][0] in present_bodies)
+        ):
+            # The player is connected again: their leave note is stale.
+            stale_leave_texts.add(note.get("text"))
+            continue
         if _note_done(note, objects):
             continue
         note["tries"] = int(note.get("tries", 0)) + 1
@@ -3514,6 +3542,11 @@ def _after_tick_notes(entry: Dict[str, Any]) -> None:
         if note["text"] not in session.prompt_notes:
             session.prompt_notes.append(note["text"])
     room["open_notes"] = keep
+    if stale_leave_texts:
+        kept_texts = {n.get("text") for n in keep}
+        session.prompt_notes = [
+            t for t in session.prompt_notes if t not in stale_leave_texts or t in kept_texts
+        ]
     if expired_members:
         open_rename_ids = {n.get("member_id") for n in keep if n.get("kind") == "rename"}
         for m in _all_room_members(entry):
@@ -4111,7 +4144,7 @@ def _mp_leave(session_id: str, entry: Dict[str, Any], member: Dict[str, Any]) ->
     room["open_notes"] = [n for n in room.get("open_notes") or [] if n not in stale]
     left.pop("rename", None)
     keys = [k for k in (left.get("body"), left.get("inventory")) if k]
-    _open_note(entry, "leave", mp.leave_note(left["name"]),
+    _open_note(entry, "leave", mp.leave_note(left["name"], left.get("body") or ""),
                name=left["name"], keys=keys, member_id=left.get("member_id"))
     _mp_sync_party(entry)
     _ws_push(session_id)

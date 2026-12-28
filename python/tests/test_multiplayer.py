@@ -514,7 +514,7 @@ async def test_leaving_frees_the_slot_notes_the_model_and_rejoin_works():
         session = main_module._sessions[sid]["orchestrator"].session
         r = await client.post(f"/sessions/{sid}/close", headers=guest)
         assert r.json() == {"closed": False}
-        assert "Bo has left. Mention it and remove their body." in session.build_turn_prompt("look")
+        assert "Bo has left. Mention it and remove Bo." in session.build_turn_prompt("look")
         assert len(main_module._sessions[sid]["members"]) == 1
         assert session.multiplayer_section != ""  # once shared, the run keeps naming players
         guest2, out = await _joined(client, sid, name="Bo")
@@ -620,7 +620,7 @@ async def test_a_guest_renaming_asks_the_model_to_rename_and_tracking_follows_on
         _give_body(sid, "Cy_Inventory")
         main_module._mp_adopt_renames(entry)  # what the tick that carried the note does afterwards
         assert guest_member["body"] == "Cy" and guest_member["inventory"] == "Cy_Inventory"
-        assert "Cy has left. Mention it and remove their body." == mp.leave_note(guest_member["name"], guest_member["body"])
+        assert "Cy has left. Mention it and remove Cy." == mp.leave_note(guest_member["name"], guest_member["body"])
         # Same name again: nothing to tell the model
         before = list(session.prompt_notes)
         await client.post(f"/sessions/{sid}/name", json={"name": "Cy"}, headers=guest)
@@ -788,7 +788,7 @@ async def test_host_leaving_passes_the_role_and_the_session_stays_shared():
         r = await client.post(f"/sessions/{sid}/close", headers=host)
         assert r.json() == {"closed": False}
         assert [m["name"] for m in entry["members"]] == ["Bo"] and entry["members"][0]["host"]
-        assert "Player 1 has left. Mention it and remove their body." \
+        assert "Player 1 has left. Mention it and remove PlayerBody." \
             in entry["orchestrator"].session.build_turn_prompt("look")
         g = (await client.get(f"/sessions/{sid}/state", headers=guest)).json()
         assert g["multiplayer"] and g["you"]["host"]
@@ -991,7 +991,7 @@ async def test_a_closed_socket_leaves_after_the_grace_and_notes_the_next_tick(mo
         main_module._schedule_ws_leave(sid, out["member_id"])
         await asyncio.sleep(0.05)
         assert [m["name"] for m in entry["members"]] == ["Player 1"]
-        assert "Bo has left. Mention it and remove their body." in entry["orchestrator"].session.build_turn_prompt("look")
+        assert "Bo has left. Mention it and remove Bo." in entry["orchestrator"].session.build_turn_prompt("look")
         # The last player's socket closing drops nobody: the session just freezes.
         main_module._schedule_ws_leave(sid, entry["members"][0]["member_id"])
         await asyncio.sleep(0.05)
