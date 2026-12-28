@@ -5,6 +5,7 @@
 			"version": "0.5.6",
 			"date": "2026-12-28",
 			"items": [
+				"Improved prompt caching across Oakhaven rooms.",
 				"Oakhaven: loud cries for help and alarms can now carry to connected districts, and bystanders relay them toward the North Gate, where guards respond across town.",
 				"Three guards are now posted at the Oakhaven North Gate.",
 				"Wolf tracks in Oakhaven now clearly look like wolf tracks.",
