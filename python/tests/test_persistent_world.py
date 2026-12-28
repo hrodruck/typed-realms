@@ -2434,6 +2434,10 @@ class _EventArrival(_PwClient):
             room = "oakhaven_market"
         elif "Town Guard Bren" in prompt:
             room = "oakhaven_gate"
+        elif "Woodcutter Osric" in prompt:
+            room = "oakhaven_whereabouts"
+        elif "AlphaWolf" in prompt:
+            room = "oakhaven_forest_wolves"
         else:
             room = "10_oakhaven_square"
         handler = self.by_room.get(room)
@@ -2531,7 +2535,7 @@ async def test_pure_signal_wakes_empty_room_and_returns_npc(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_wake_on_event_stops_after_two_hops(monkeypatch):
+async def test_wake_on_event_stops_after_four_hops(monkeypatch):
     monkeypatch.setenv("IMG_API_KEY", "test-key")
     main_module, _arrival = _pw_patch_models(monkeypatch)
     store = get_world_store()
@@ -2557,32 +2561,37 @@ async def test_wake_on_event_stops_after_two_hops(monkeypatch):
             )
             return _event_reply("The tavern empties toward the market.", updates=updates, transitions=transitions)
 
-        def market_event(prompt):
-            transitions = (
-                '[{"TargetLevel": "oakhaven_gate", "PersistencyKeys": ["TownElder"], '
-                '"MessageToNewLevel": "TownElder fled toward the gate."}]'
-            )
-            market = pw.live_room_entry(pw.room_session_id("oakhaven", "oakhaven_market"))
-            delta = _place_key_delta(market["session"], "TownElder") if market else "{}"
-            return _event_reply("The elder reaches the market and keeps going.", transitions=transitions, delta=delta)
+        def relay_event(room_id, next_level, view):
+            def handler(prompt):
+                transitions = (
+                    '[{"TargetLevel": "' + next_level + '", "PersistencyKeys": ["TownElder"], '
+                    '"MessageToNewLevel": "TownElder fled onward."}]'
+                )
+                live = pw.live_room_entry(pw.room_session_id("oakhaven", room_id))
+                delta = _place_key_delta(live["session"], "TownElder") if live else "{}"
+                return _event_reply(view, transitions=transitions, delta=delta)
+            return handler
 
         arrival = _EventArrival({
             "oakhaven_tavern": tavern_event,
-            "oakhaven_market": market_event,
+            "oakhaven_market": relay_event("oakhaven_market", "oakhaven_gate", "The elder reaches the market and keeps going."),
+            "oakhaven_gate": relay_event("oakhaven_gate", "oakhaven_whereabouts", "The elder passes the gate and keeps going."),
+            "oakhaven_whereabouts": relay_event("oakhaven_whereabouts", "oakhaven_forest_wolves", "The elder heads into the forest."),
         })
         monkeypatch.setattr(main_module, "_get_arrival_client", lambda: arrival)
         turned = await client.post(f"/sessions/{host}/command", json={"command": "signal east"})
         assert turned.status_code == 200, turned.text
-        market = store.get_room("oakhaven", "oakhaven_market")
-        assert market is not None
-        market_objects = (market.get("level") or {}).get("Objects") or {}
-        assert "TownElder" in market_objects
-        gate_live = pw.live_room_entry(pw.room_session_id("oakhaven", "oakhaven_gate"))
-        gate_saved = store.get_room("oakhaven", "oakhaven_gate")
-        gate_objects = ((gate_saved or {}).get("level") or {}).get("Objects") or {}
-        assert gate_live is None
-        assert "TownElder" not in gate_objects
-        assert not any("Town Guard Bren" in prompt for prompt in arrival.prompts)
+        whereabouts = store.get_room("oakhaven", "oakhaven_whereabouts")
+        assert whereabouts is not None
+        whereabouts_objects = (whereabouts.get("level") or {}).get("Objects") or {}
+        assert "TownElder" in whereabouts_objects
+        assert any("Woodcutter Osric" in prompt for prompt in arrival.prompts)
+        wolves_live = pw.live_room_entry(pw.room_session_id("oakhaven", "oakhaven_forest_wolves"))
+        wolves_saved = store.get_room("oakhaven", "oakhaven_forest_wolves")
+        wolves_objects = ((wolves_saved or {}).get("level") or {}).get("Objects") or {}
+        assert wolves_live is None
+        assert "TownElder" not in wolves_objects
+        assert not any("AlphaWolf" in prompt for prompt in arrival.prompts)
 
 
 def _tavern_event_prompts(arrival):

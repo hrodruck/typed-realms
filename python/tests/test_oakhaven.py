@@ -50,7 +50,10 @@ TOWN_ROADS = (
 )
 TOWN_PEACE = (
     "Townsfolk and guards keep the peace in town. Hostile acts against residents make "
-    "nearby guards intervene and bystanders flee or call for help."
+    "nearby guards intervene and bystanders flee or call for help. Cries for help carry "
+    "through connected town exits; if an alarm reaches a district with no guards, bystanders "
+    "relay it toward the town gate, and responding guards pass through intermediate districts "
+    "toward the trouble."
 )
 TRADING = (
     "Merchants and craftspeople trade goods or services for gold according to their state "
