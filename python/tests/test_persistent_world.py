@@ -2476,6 +2476,7 @@ async def test_npc_arrival_event_tick_runs_in_occupied_room(monkeypatch):
         monkeypatch.setattr(main_module, "_get_arrival_client", lambda: arrival)
         turned = await client.post(f"/sessions/{host}/command", json={"command": "wait"})
         assert turned.status_code == 200, turned.text
+        await pw.wait_empty_room_continuations()
         tavern = pw.room_entry_for(guest)
         assert "TownElder" in tavern["session"].current_objects
         assert "TownElder" not in pw.room_entry_for(host)["session"].current_objects
@@ -2524,6 +2525,7 @@ async def test_pure_signal_wakes_empty_room_and_returns_npc(monkeypatch):
         monkeypatch.setattr(main_module, "_get_arrival_client", lambda: arrival)
         turned = await client.post(f"/sessions/{host}/command", json={"command": "shout east"})
         assert turned.status_code == 200, turned.text
+        await pw.wait_empty_room_continuations()
         square = pw.room_entry_for(host)
         assert "TownElder" in square["session"].current_objects
         saved = store.get_room("oakhaven", "oakhaven_tavern")
@@ -2581,6 +2583,7 @@ async def test_wake_on_event_stops_after_four_hops(monkeypatch):
         monkeypatch.setattr(main_module, "_get_arrival_client", lambda: arrival)
         turned = await client.post(f"/sessions/{host}/command", json={"command": "signal east"})
         assert turned.status_code == 200, turned.text
+        await pw.wait_empty_room_continuations()
         whereabouts = store.get_room("oakhaven", "oakhaven_whereabouts")
         assert whereabouts is not None
         whereabouts_objects = (whereabouts.get("level") or {}).get("Objects") or {}
@@ -2935,3 +2938,108 @@ async def test_explicit_shard_does_not_reuse_default_oakhaven_token(monkeypatch)
         shard_player = store.get_player(shard_token)
         assert shard_player is not None
         assert shard_player["world_id"] == "oakhaven__b"
+
+
+def test_rejoin_after_death_cancels_stale_leave_note_for_new_body():
+    repo, store, alice, bob = _join_pair_for_transitions()
+    alice_body = alice["members"][0]["body"]
+    room = pw.room_entry_for("bob")
+    pw.leave_room("alice", alice, store=store, remove_body=False)
+    notes = [n.get("text", "") for n in room.get("open_notes") or []]
+    assert f"Alice has left. Mention it and remove {alice_body}." in notes
+    # Death wiped the saved body state: the leftover corpse is not reclaimed, a new body is spawned.
+    again = {
+        "session": GameSession(repo),
+        "orchestrator": None,
+        "members": [{"member_id": "a2", "name": "Alice", "body": "Player_1", "inventory": "Inventory", "host": True}],
+    }
+    identity = pw.resolve_identity(player_token="alice-tx", display_name="Alice", world_id="oakhaven", store=store)
+    identity["body_state"] = ""
+    pw.join_room(
+        player_session_id="alice2",
+        player_entry=again,
+        world_id="oakhaven",
+        room_id="10_oakhaven_square",
+        identity=identity,
+        repo=repo,
+        make_entry=_make_entry,
+        store=store,
+    )
+    new_body = again["members"][0]["body"]
+    assert new_body != alice_body
+    room = pw.room_entry_for("bob")
+    assert not [n for n in room.get("open_notes") or [] if n.get("kind") == "leave"]
+    assert not any("Alice has left" in str(t) for t in room["session"].prompt_notes or [])
+    assert new_body in room["session"].current_objects
+
+
+def test_leave_note_names_body_and_is_done_once_body_is_gone():
+    import core.main as main_module
+
+    repo, store, alice, bob = _join_pair_for_transitions()
+    bob_body = bob["members"][0]["body"]
+    bob_inv = bob["members"][0]["inventory"]
+    pw.leave_room("bob", bob, store=store, remove_body=False)
+    room = pw.room_entry_for("alice")
+    note = next(n for n in room["open_notes"] if n.get("kind") == "leave")
+    assert note["text"] == f"Bob has left. Mention it and remove {bob_body}."
+    objects = room["session"].current_objects
+    objects.pop(bob_body, None)
+    objects[bob_inv] = {"state": "[]", "in_grid": False}  # inventory lingers
+    assert main_module._note_done(note, objects)
+    main_module._after_tick_notes(pw.room_entry_for("alice"))
+    assert not [n for n in room.get("open_notes") or [] if n.get("kind") == "leave"]
+
+
+def test_connected_players_stale_leave_note_is_dropped_after_tick():
+    import core.main as main_module
+
+    repo, store, alice, bob = _join_pair_for_transitions()
+    main_module._sessions["alice"] = alice
+    main_module._sessions["bob"] = bob
+    room = pw.room_entry_for("alice")
+    bob_body = bob["members"][0]["body"]
+    text = f"Bob has left. Mention it and remove {bob_body}."
+    room.setdefault("open_notes", []).append(
+        {"kind": "leave", "text": text, "tries": 0, "name": "Bob", "keys": [bob_body]}
+    )
+    room["session"].prompt_notes.append(text)
+    main_module._after_tick_notes(room)
+    assert not [n for n in room.get("open_notes") or [] if n.get("kind") == "leave"]
+    assert text not in room["session"].prompt_notes
+
+
+@pytest.mark.asyncio
+async def test_cross_room_hops_run_in_background_without_blocking_command(monkeypatch):
+    monkeypatch.setenv("IMG_API_KEY", "test-key")
+    main_module, _arrival = _pw_patch_models(monkeypatch)
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        host, _ = await _pw_start(client, "async-hop-host", "Host")
+        square = pw.room_entry_for(host)
+        leave = _pw_reply(
+            "A shout rings east.",
+            '[{"TargetLevel": "oakhaven_tavern", "PersistencyKeys": [], '
+            '"MessageToNewLevel": "A shout carries from the square."}]',
+        )
+        square["orchestrator"].llm_client = _PwClient([leave])
+        gate = asyncio.Event()
+        started = asyncio.Event()
+
+        async def slow_generate(prompt, model=None):
+            arrival.prompts.append(prompt)
+            started.set()
+            await gate.wait()
+            return _event_reply("The tavern hears the shout and settles.", continue_=False)
+
+        arrival = _EventArrival({})
+        arrival.generate = slow_generate
+        monkeypatch.setattr(main_module, "_get_arrival_client", lambda: arrival)
+        turned = await asyncio.wait_for(
+            client.post(f"/sessions/{host}/command", json={"command": "shout east"}), timeout=5
+        )
+        assert turned.status_code == 200, turned.text
+        assert not gate.is_set()
+        gate.set()
+        await pw.wait_empty_room_continuations()
+        assert started.is_set()
+        assert any("A shout carries from the square." in p for p in arrival.prompts)

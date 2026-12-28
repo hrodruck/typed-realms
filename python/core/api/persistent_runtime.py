@@ -64,6 +64,24 @@ EMPTY_ROOM_CONTINUE_INTERVAL_S = 3.0
 EMPTY_ROOM_CONTINUE_MAX_TICKS = 10
 _EMPTY_CONTINUE_GEN: Dict[str, int] = {}
 _EMPTY_CONTINUE_TASKS: Dict[str, asyncio.Task] = {}
+# Cross-room event deliveries running in the background after the originating tick returned.
+_WORLD_EVENT_TASKS: set = set()
+
+
+def track_world_event_task(task: "asyncio.Task") -> "asyncio.Task":
+    """Keep a background cross-room delivery referenced; log failures instead of losing them."""
+    _WORLD_EVENT_TASKS.add(task)
+
+    def _done(done: "asyncio.Task") -> None:
+        _WORLD_EVENT_TASKS.discard(done)
+        if done.cancelled():
+            return
+        exc = done.exception()
+        if exc is not None:
+            print(f"[persistent] background cross-room event failed: {exc!r}")
+
+    task.add_done_callback(_done)
+    return task
 
 
 def _seed_world_version(store: Optional[WorldStore] = None) -> int:
@@ -627,6 +645,27 @@ def _occupant_body_names(sid: str) -> Dict[str, Any]:
     return {"body": meta.get("body") or "", "inventory": meta.get("inventory") or ""}
 
 
+def drop_leave_notes_for(room: Dict[str, Any], display_name: str, body_keys: Optional[List[str]] = None) -> None:
+    """Remove pending leave notes for this player from the room and from its next prompt."""
+    keys = {k for k in (body_keys or []) if k}
+    notes = room.get("open_notes") or []
+    stale = [
+        n for n in notes
+        if n.get("kind") == "leave"
+        and ((display_name and n.get("name") == display_name) or keys & set(n.get("keys") or []))
+    ]
+    if not stale:
+        return
+    stale_texts = {n.get("text") for n in stale}
+    room["open_notes"] = [n for n in notes if not any(n is s for s in stale)]
+    session = room.get("session")
+    if session is not None and isinstance(getattr(session, "prompt_notes", None), list):
+        kept_texts = {n.get("text") for n in room["open_notes"]}
+        session.prompt_notes = [
+            t for t in session.prompt_notes if t not in stale_texts or t in kept_texts
+        ]
+
+
 def join_room(
     *,
     player_session_id: str,
@@ -685,12 +724,9 @@ def join_room(
         if inv not in (session.current_objects or {}) and f"{leftover}_Inventory" in (session.current_objects or {}):
             inv = f"{leftover}_Inventory"
         host["inventory"] = inv
-        leave_text = mp.leave_note(display_name)
-        room["open_notes"] = [
-            n for n in (room.get("open_notes") or [])
-            if not (n.get("kind") == "leave" and (n.get("name") == display_name or leftover in (n.get("keys") or [])))
-        ]
-        session.prompt_notes = [n for n in (session.prompt_notes or []) if n != leave_text]
+    # This player is back: any leave note queued by their earlier logout is stale, whether or not
+    # they reclaim the old body (after a death/reset a new body such as Player_1_2 is spawned).
+    drop_leave_notes_for(room, display_name, [leftover] if leftover else [])
 
     first_fresh = (
         not occupants_now
@@ -777,7 +813,7 @@ def leave_room(
         room = _ROOM_ENTRIES.get(room_sid) or {}
         name = str(member.get("name") or meta.get("display_name") or "Player")
         keys = [k for k in (member.get("body"), member.get("inventory")) if k]
-        text = mp.leave_note(name)
+        text = mp.leave_note(name, member.get("body") or "")
         notes = room.setdefault("open_notes", [])
         notes.append({
             "kind": "leave",
@@ -1386,10 +1422,12 @@ def schedule_empty_room_continuation(
 
 
 async def wait_empty_room_continuations(timeout: float = 5.0) -> None:
-    """Wait until every scheduled empty-room continuation has finished or been cancelled."""
+    """Wait until every background cross-room delivery and scheduled empty-room continuation
+    has finished or been cancelled."""
     deadline = time.monotonic() + max(0.0, float(timeout))
     while True:
         pending = [task for task in list(_EMPTY_CONTINUE_TASKS.values()) if task is not None and not task.done()]
+        pending += [task for task in list(_WORLD_EVENT_TASKS) if task is not None and not task.done()]
         if not pending:
             return
         remaining = deadline - time.monotonic()

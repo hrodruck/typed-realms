@@ -296,6 +296,11 @@ def suggestion_with_fallback(
 
 
 def leave_note(name: str, body: str = "", inventory: str = "") -> str:
+    """Ask the model to remove the body of a player who left. Naming the exact body key keeps a
+    replacement body of the same player (e.g. Player_1_2 after a rejoin) from being removed."""
+    target = str(body or "").strip()
+    if target:
+        return f"{name} has left. Mention it and remove {target}."
     return f"{name} has left. Mention it and remove their body."
 
 
