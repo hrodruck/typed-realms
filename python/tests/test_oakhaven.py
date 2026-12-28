@@ -343,7 +343,7 @@ def test_held_batch_fixes_and_true_rumors(level_repo: LevelRepository):
     assert "AlphaWolf drops below half health" in gaunt
     assert "dried meat" in wolves["Objects"]["TravelerSatchel"]["state"]
     assert "Minor, +2 health, out of combat" in wolves["Objects"]["TravelerSatchel"]["state"]
-    assert "does not stop bleeding" in wolves["Behaviors"]["Healing"]
+    assert "does not stop bleeding" in wolves["Objects"]["TravelerSatchel"]["state"]
     camp = levels[CAMP]
     assert "Tinker Vex" in camp["Objects"]["TinkerVex"]["state"]
     assert "magic lesson 20 gold" in camp["Objects"]["TinkerVex"]["state"]
