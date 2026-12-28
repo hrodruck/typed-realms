@@ -64,24 +64,6 @@ EMPTY_ROOM_CONTINUE_INTERVAL_S = 3.0
 EMPTY_ROOM_CONTINUE_MAX_TICKS = 10
 _EMPTY_CONTINUE_GEN: Dict[str, int] = {}
 _EMPTY_CONTINUE_TASKS: Dict[str, asyncio.Task] = {}
-# Cross-room event deliveries running in the background after the originating tick returned.
-_WORLD_EVENT_TASKS: set = set()
-
-
-def track_world_event_task(task: "asyncio.Task") -> "asyncio.Task":
-    """Keep a background cross-room delivery referenced; log failures instead of losing them."""
-    _WORLD_EVENT_TASKS.add(task)
-
-    def _done(done: "asyncio.Task") -> None:
-        _WORLD_EVENT_TASKS.discard(done)
-        if done.cancelled():
-            return
-        exc = done.exception()
-        if exc is not None:
-            print(f"[persistent] background cross-room event failed: {exc!r}")
-
-    task.add_done_callback(_done)
-    return task
 
 
 def _seed_world_version(store: Optional[WorldStore] = None) -> int:
@@ -1422,12 +1404,10 @@ def schedule_empty_room_continuation(
 
 
 async def wait_empty_room_continuations(timeout: float = 5.0) -> None:
-    """Wait until every background cross-room delivery and scheduled empty-room continuation
-    has finished or been cancelled."""
+    """Wait until every scheduled empty-room continuation has finished or been cancelled."""
     deadline = time.monotonic() + max(0.0, float(timeout))
     while True:
         pending = [task for task in list(_EMPTY_CONTINUE_TASKS.values()) if task is not None and not task.done()]
-        pending += [task for task in list(_WORLD_EVENT_TASKS) if task is not None and not task.done()]
         if not pending:
             return
         remaining = deadline - time.monotonic()
