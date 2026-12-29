@@ -5,6 +5,8 @@
 			"version": "0.5.6",
 			"date": "2026-12-29",
 			"items": [
+				"Sprites of new objects like rain now picture just the object itself instead of a whole scene.",
+				"Oakhaven: arriving in a room now reacts more carefully to what happened next door.",
 				"Lasting effects like storms now leave visible marks in the room, which clear when the effect ends.",
 				"Magic: Devastating spells can now spread into connected rooms.",
 				"Commands and chants can now be up to 4000 characters long (previously 500).",

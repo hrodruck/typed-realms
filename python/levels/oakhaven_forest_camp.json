@@ -8,6 +8,12 @@
     "model": "inkling-2-small",
     "reasoning_effort": "medium"
   },
+  "TickArrival": {
+    "provider": "cerebras",
+    "model": "inkling-2-small",
+    "reasoning_effort": "medium",
+    "thinking": "on"
+  },
   "TickSpeculate": false,
   "PersistentWorld": {"world": "oakhaven", "reset_after_empty_seconds": 900},
   "InitialMessage": "A warm campfire burns beside a tilted peddler cart. Tinker Vex talks quickly over the goods, and a sharp-eyed camp hound watches from the grass. Trails leave the roadside camp in several directions.",

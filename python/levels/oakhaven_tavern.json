@@ -8,6 +8,12 @@
     "model": "inkling-2-small",
     "reasoning_effort": "medium"
   },
+  "TickArrival": {
+    "provider": "cerebras",
+    "model": "inkling-2-small",
+    "reasoning_effort": "medium",
+    "thinking": "on"
+  },
   "TickSpeculate": false,
   "PersistentWorld": {"world": "oakhaven"},
   "InitialMessage": "Tavern and Shrine Green lies east of the square. The tavern porch holds tables in the shade, and Innkeeper Pell watches the lane. A small Wayside Shrine stands on the green with Caretaker Iven nearby. The road west leads back to Oakhaven Square.",

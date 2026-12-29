@@ -8,6 +8,12 @@
     "model": "inkling-2-small",
     "reasoning_effort": "medium"
   },
+  "TickArrival": {
+    "provider": "cerebras",
+    "model": "inkling-2-small",
+    "reasoning_effort": "medium",
+    "thinking": "on"
+  },
   "TickSpeculate": false,
   "PersistentWorld": {"world": "oakhaven"},
   "InitialMessage": "You stand on the south road into Oakhaven Square. Cobbles open around a stone Town Well, and a Notice Board stands nearby. Town Elder Mara waits by the plaza. Roads leave north toward the gate, west toward the market, and east toward the tavern.",

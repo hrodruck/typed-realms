@@ -8,6 +8,12 @@
     "model": "inkling-2-small",
     "reasoning_effort": "medium"
   },
+  "TickArrival": {
+    "provider": "cerebras",
+    "model": "inkling-2-small",
+    "reasoning_effort": "medium",
+    "thinking": "on"
+  },
   "TickSpeculate": false,
   "PersistentWorld": {"world": "oakhaven", "reset_after_empty_seconds": 900},
   "InitialMessage": "A shaded brook hollow opens around you. Clear water runs over pebbles, with stepping stones and lush moss on the damp banks. Hermit Wren tends the near bank with a collecting basket. A stocky badger watches the richest moss patch. Trails leave the hollow in several directions.",

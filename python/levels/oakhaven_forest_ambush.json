@@ -8,6 +8,12 @@
     "model": "inkling-2-small",
     "reasoning_effort": "medium"
   },
+  "TickArrival": {
+    "provider": "cerebras",
+    "model": "inkling-2-small",
+    "reasoning_effort": "medium",
+    "thinking": "on"
+  },
   "TickSpeculate": false,
   "PersistentWorld": {"world": "oakhaven", "reset_after_empty_seconds": 900},
   "InitialMessage": "The trail pinches through a bramble ravine. Bandit Leader Red Cap and Lookout Finn block the way and demand a 5 gold road toll. Boulders and thorns leave little room to pass. Trail exits open at both ends of the ravine.",
