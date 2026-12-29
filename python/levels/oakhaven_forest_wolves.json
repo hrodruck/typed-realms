@@ -6,12 +6,12 @@
   "LLM": {
     "provider": "cerebras",
     "model": "inkling-2-small",
-    "reasoning_effort": "medium"
+    "reasoning_effort": "xhigh"
   },
   "TickArrival": {
     "provider": "cerebras",
     "model": "inkling-2-small",
-    "reasoning_effort": "medium",
+    "reasoning_effort": "xhigh",
     "thinking": "on"
   },
   "TickSpeculate": false,

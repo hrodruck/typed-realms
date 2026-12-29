@@ -5,6 +5,7 @@
 			"version": "0.5.6",
 			"date": "2026-12-29",
 			"items": [
+				"Oakhaven: the world now thinks harder each turn, for more careful reactions (turns may take a little longer).",
 				"Events that spread between rooms, like storms or alarms, now affect the whole room they reach instead of just its doorway.",
 				"Oakhaven: empty rooms now catch up on the time that passed when someone returns, so effects end and the world moves on.",
 				"Sprites of new objects like rain now picture just the object itself instead of a whole scene.",
