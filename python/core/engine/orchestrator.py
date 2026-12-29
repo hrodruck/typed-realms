@@ -633,6 +633,9 @@ class TurnOrchestrator:
         if note and note in (prompt or ""):
             self.session.designer_note = ""  # the model has seen the live edit once
         self._consume_notes(prompt)
+        clock = getattr(self.session, "world_clock", None)
+        if clock is not None and "A new day began." in (prompt or ""):
+            clock["new_day_pending"] = False
         chain = call["chain"]
         response_text = call["response_text"]
         tick_info = call["tick_info"]
@@ -1020,6 +1023,8 @@ class TurnOrchestrator:
         full_grid = (not use_mock and not prompt_as_code_enabled() and not shared_room)
         level_data = s._build_level_data_for_prompt()
         carried = processed.get("message_to_new_level", "")
+        if getattr(s, "world_clock", None) is not None:
+            s._timed_reset_check()
         world_clock = getattr(s, "world_clock", None)
         empty_since = world_clock.get("empty_since") if world_clock is not None else None
         if prompt_as_code_enabled() and not event:
@@ -1109,6 +1114,8 @@ class TurnOrchestrator:
             s.current_states = arrived["current_states"]
             if world_clock is not None and world_clock.get("empty_since") == empty_since:
                 world_clock["empty_since"] = None
+            if world_clock is not None:
+                world_clock["new_day_pending"] = False
             return {
                 "player_view": join_arrival_view(departing_view, arrived["player_view"]),
                 "has_ended": bool(arrived.get("has_ended")),

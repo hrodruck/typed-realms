@@ -474,7 +474,16 @@ class GameSession:
     # Prompt Generation (convenience methods)
     # ------------------------------------------------------------------
 
+    def _timed_reset_check(self) -> None:
+        """Persistent rooms: restore the room from its level JSON if a reset boundary passed."""
+        if getattr(self, "persistent_shared_room", False):
+            from ..api.persistent_runtime import check_timed_reset
+
+            check_timed_reset(self)
+
     def build_initial_prompt(self, carried_message: str = "") -> str:
+        if self.world_clock is not None:
+            self._timed_reset_check()
         level_data = self._build_level_data_for_prompt(carried_message=carried_message)
         if prompt_as_code_enabled():
             return build_initial_prompt_pac(level_data)
@@ -489,6 +498,8 @@ class GameSession:
         )
 
     def build_turn_prompt(self, player_input: str, chain: bool = False) -> str:
+        if self.world_clock is not None:
+            self._timed_reset_check()
         level_data = self._build_level_data_for_prompt()
         if prompt_as_code_enabled():
             prompt = build_turn_prompt_pac(level_data, player_input, chain=chain)

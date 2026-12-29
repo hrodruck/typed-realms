@@ -16,6 +16,7 @@
   },
   "TickSpeculate": false,
   "PersistentWorld": {"world": "oakhaven"},
+  "ResetTicks": 360,
   "InitialMessage": "Tavern and Shrine Green lies east of the square. The tavern porch holds tables in the shade, and Innkeeper Pell watches the lane. A small Wayside Shrine stands on the green with Caretaker Iven nearby. The road west leads back to Oakhaven Square.",
   "PlayerInstructions": "This town does not wait for you. After your first command the world acts every few seconds, whether you type or not.\nExplore Oakhaven on foot. You can move up to 3 tiles or do one thing per tick: talk, trade, or Interact with something beside you. Click a tile to put its coordinates in your command, like \"move to 3,5\". Walk onto a road exit to visit the next district. Talk with townsfolk, read the notices, and trade with gold.",
   "Objects": {
