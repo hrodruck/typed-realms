@@ -5,6 +5,7 @@
 			"version": "0.5.6",
 			"date": "2026-12-29",
 			"items": [
+				"Oakhaven: leftovers like wet ground or smoke now wear off over time instead of lingering forever.",
 				"Oakhaven: changes like rain, scorch marks or frost now show more clearly on sprites, and town and forest art no longer forces sunny lighting.",
 				"Oakhaven: the world now thinks harder each turn, for more careful reactions (turns may take a little longer).",
 				"Events that spread between rooms, like storms or alarms, now affect the whole room they reach instead of just its doorway.",
