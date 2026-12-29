@@ -60,7 +60,7 @@ TRADING = (
     "and stock. Haggling uses a Moderate check for a modest discount on success or a "
     "firmer refusal on failure."
 )
-LLM = {"provider": "cerebras", "model": "inkling-2-small", "reasoning_effort": "low"}
+LLM = {"provider": "cerebras", "model": "inkling-2-small", "reasoning_effort": "medium"}
 LLM_FOREST = {"provider": "cerebras", "model": "inkling-2-small", "reasoning_effort": "medium"}
 NO_WAITING = (
     "This realm does not wait for the player. A command that says the player made no new "
@@ -179,7 +179,7 @@ def test_every_scene_validates_and_keeps_town_rules(level_repo: LevelRepository)
         assert data["Behaviors"]["General"] == template["General"]
         assert ISOLATION in data["Behaviors"]["OtherCharacters"], name
         expected_llm = LLM_FOREST if name in FORESTS else LLM
-        expected_effort = "medium" if name in FORESTS else "low"
+        expected_effort = "medium"
         assert data["LLM"] == expected_llm
         assert data["TickSpeculate"] is False
         assert "worn or improvised blades" in data["Behaviors"]["Combat"]
