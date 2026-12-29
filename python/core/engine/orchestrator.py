@@ -1020,8 +1020,15 @@ class TurnOrchestrator:
         full_grid = (not use_mock and not prompt_as_code_enabled() and not shared_room)
         level_data = s._build_level_data_for_prompt()
         carried = processed.get("message_to_new_level", "")
+        world_clock = getattr(s, "world_clock", None)
+        empty_since = world_clock.get("empty_since") if world_clock is not None else None
         if prompt_as_code_enabled() and not event:
             base_prompt = build_arrival_prompt_pac(level_data, carried, keys, intro, revisit)
+        elif world_clock is not None:
+            base_prompt = build_arrival_prompt(
+                level_data, carried, keys, intro, revisit, previous_level_id=previous_level_id,
+                shared_room=shared_room, event=event, world_clock=world_clock,
+            )
         else:
             base_prompt = build_arrival_prompt(
                 level_data, carried, keys, intro, revisit, previous_level_id=previous_level_id,
@@ -1100,6 +1107,8 @@ class TurnOrchestrator:
             s.current_objects = arrived["current_objects"]
             s.current_grid = arrived["current_grid"]
             s.current_states = arrived["current_states"]
+            if world_clock is not None and world_clock.get("empty_since") == empty_since:
+                world_clock["empty_since"] = None
             return {
                 "player_view": join_arrival_view(departing_view, arrived["player_view"]),
                 "has_ended": bool(arrived.get("has_ended")),

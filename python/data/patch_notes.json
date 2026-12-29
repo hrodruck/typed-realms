@@ -5,6 +5,7 @@
 			"version": "0.5.6",
 			"date": "2026-12-29",
 			"items": [
+				"Oakhaven: empty rooms now catch up on the time that passed when someone returns, so effects end and the world moves on.",
 				"Sprites of new objects like rain now picture just the object itself instead of a whole scene.",
 				"Oakhaven: arriving in a room now reacts more carefully to what happened next door.",
 				"Oakhaven: lasting effects now remember their cause and end time, so rooms undo them when they end, even rooms the effect spread into.",

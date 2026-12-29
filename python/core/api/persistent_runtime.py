@@ -247,6 +247,10 @@ def checkpoint_room(world_id: str, room_id: str, *, empty: bool = False, store: 
     session: GameSession = entry["session"]
     history = _history(sid)
     last_empty = time.time() if empty else None
+    clock = getattr(session, "world_clock", None)
+    if empty and clock is not None and clock.get("empty_since") is not None:
+        # Keep an unreported gap if the room is saved again before its catch-up tick.
+        last_empty = clock["empty_since"]
     db.save_room(world_id, room_id, snapshot_room(session, history), history, last_empty_at=last_empty)
     if not empty:
         db.clear_room_empty(world_id, room_id)
@@ -405,6 +409,14 @@ def ensure_room(
         if starter:
             remove_player_from_room(session, starter, "Inventory")
         entry["fresh_empty"] = True
+    # Loading the room clears last_empty_at in SQLite; keep it until the next arrival or event.
+    restored = not bool(entry.get("fresh_empty"))
+    world = db.get_world(world_id)
+    session.world_clock = {
+        "created_at": float(world["created_at"]),
+        "empty_since": saved.get("last_empty_at") if restored and saved else None,
+    }
+
     starter_key = ""
     try:
         from core.domain.players import level_body_key as _level_body_key
@@ -815,6 +827,12 @@ def leave_room(
     world_id, room_id = meta["world_id"], meta["room_id"]
     empty = not occ
     checkpoint_room(world_id, room_id, empty=empty, store=store)
+    if empty:
+        live_room = _ROOM_ENTRIES.get(room_sid)
+        clock = getattr(live_room["session"], "world_clock", None) if live_room else None
+        if clock is not None and clock.get("empty_since") is None:
+            saved_room = _store(store).get_room(world_id, room_id)
+            clock["empty_since"] = saved_room.get("last_empty_at") if saved_room else None
     if empty and hibernate:
         stop_empty_room_continuation(room_sid)
         _ROOM_ENTRIES.pop(room_sid, None)

@@ -3,6 +3,8 @@ import os
 import random
 from typing import Any, Optional
 
+from .world_clock import clock_lines
+
 
 GRID_SIZE = 10
 
@@ -135,7 +137,8 @@ def build_arrival_prompt(level_data: dict, carried_message: str, persistency_key
                          initial_message: str, revisit: bool,
                          previous_level_id: Optional[str] = None,
                          shared_room: bool = False,
-                         event: bool = False) -> str:
+                         event: bool = False,
+                         world_clock: Optional[dict] = None) -> str:
     """Turn prompt for the destination room (saved state or template, carried data merged in)
     with the previous room's MessageToNewLevel and the room's opening text appended.
 
@@ -145,9 +148,11 @@ def build_arrival_prompt(level_data: dict, carried_message: str, persistency_key
     event=True is a non-player arrival or a pure cross-room signal.
     """
     command = EVENT_ARRIVAL_COMMAND if event else ARRIVAL_COMMAND
+    tick_line, gap_line = clock_lines(world_clock, arrival=True)
     prompt = build_turn_prompt_v2(
         level_data, command, chain=False, reasoning=None, reaction_window=True,
         persistent=bool(level_data.get("persistent_shared_room")),
+        clock_line=tick_line,
     )
     visit = "a return visit: the room is as they left it" if revisit else "their first visit"
     keys = ", ".join(str(k) for k in persistency_keys) or "none"
@@ -214,6 +219,8 @@ def build_arrival_prompt(level_data: dict, carried_message: str, persistency_key
             "continuing from how the player left; the opening text is only a source of facts. Leave NewLevel "
             "empty. Do NOT show the carried context to the player."
         )
+    if gap_line:
+        arrival_rule = gap_line + "\n" + arrival_rule
     return prompt + f"""
 ### CARRIED CONTEXT FROM PREVIOUS LEVEL:
 {carried_message or "(none)"}
@@ -277,6 +284,7 @@ Return a JSON object:
 def build_turn_prompt_v2(
     level_data: dict, player_input: str, chain: bool = False, reasoning: Optional[bool] = None,
     reaction_window: Optional[bool] = None, persistent: Optional[bool] = None,
+    clock_line: str = "",
 ) -> str:
     """
     V2 VERSION: For levels using Objects + Grid format.
@@ -369,6 +377,8 @@ Data:
 - RandomData: {json.dumps(random_data)}
 """ + mode_tail
 
+    if clock_line:
+        prompt += clock_line + "\n"
     feedback_text = level_data.get("player_feedback", "")
     if feedback_text:
         prompt += f"Player wants this to be part of the game rules: {feedback_text}\n\n Treat it as a new SPECIFIC game rule, overriding other rules."

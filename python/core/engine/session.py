@@ -45,6 +45,9 @@ def room_gap_note(seconds: float) -> str:
 class GameSession:
     """Represents one active game run/session."""
 
+    # Set only for persistent-world rooms by core.api.persistent_runtime.
+    world_clock: Optional[Dict[str, Any]] = None
+
     def __init__(self, level_repo: LevelRepository):
         self.level_repo = level_repo
         self.parser = ResponseParser()
@@ -476,6 +479,11 @@ class GameSession:
         if prompt_as_code_enabled():
             return build_initial_prompt_pac(level_data)
         # A run starts as a first visit with nothing carried: the arrival prompt.
+        if self.world_clock is not None:
+            return build_arrival_prompt(
+                level_data, carried_message, [], self.get_level_initial_message(), False,
+                world_clock=self.world_clock,
+            )
         return build_arrival_prompt(
             level_data, carried_message, [], self.get_level_initial_message(), False
         )
@@ -485,10 +493,18 @@ class GameSession:
         if prompt_as_code_enabled():
             prompt = build_turn_prompt_pac(level_data, player_input, chain=chain)
         else:
-            prompt = build_turn_prompt_v2(
-                level_data, player_input, chain=chain,
-                persistent=bool(self.persistent_shared_room),
-            )
+            if self.world_clock is not None:
+                from ..prompts.world_clock import clock_lines
+                prompt = build_turn_prompt_v2(
+                    level_data, player_input, chain=chain,
+                    persistent=bool(self.persistent_shared_room),
+                    clock_line=clock_lines(self.world_clock)[0],
+                )
+            else:
+                prompt = build_turn_prompt_v2(
+                    level_data, player_input, chain=chain,
+                    persistent=bool(self.persistent_shared_room),
+                )
         return self._order_for_cache(prompt)
 
     def _order_for_cache(self, prompt: str) -> str:
