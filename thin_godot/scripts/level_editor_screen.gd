@@ -157,7 +157,7 @@ var focused_cell := Vector2i(-1, -1)
 ## Palette object chosen for click-to-place ("" = none).
 var palette_brush := ""
 ## Shown after the editor reopens the saved design of the level being tested.
-const REOPEN_NOTE := "Showing your saved design of %s. Changes from playing (moved objects, new states) are not in it; use Load Current in the Levels tab to see the live game."
+const REOPEN_NOTE := "Showing your saved design of %s. Changes from playing (moved objects, new states) are not in it; use Load Current in the Scenes tab to see the live game."
 var _load_note := ""
 var _placing_label: Label
 var _grid_text_toggle: CheckButton
