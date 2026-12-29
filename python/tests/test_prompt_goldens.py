@@ -223,7 +223,8 @@ def test_event_arrival_prompt_does_not_assume_a_player_arrived():
     assert "The player came from" not in prompt
     assert "This turn is an arrival or cross-room event from another room" in prompt
     assert "This came from '10_oakhaven_square'." in prompt
-    assert "If nothing physical arrived, apply the carried message to this room." in signal
+    assert "An event is happening here now, across the whole room: apply it at full strength" in signal
+    assert "Place what physically arrived at the exit that leads back to '10_oakhaven_square'" in signal
     assert "Carried over (PersistencyKeys): none." in signal
     assert "Leave NewLevel empty." not in prompt
     assert "If the reaction sends an object or NPC through an exit or carries a signal onward, report it in Transitions; otherwise leave Transitions as []." in prompt

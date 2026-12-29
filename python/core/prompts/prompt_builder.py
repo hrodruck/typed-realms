@@ -161,7 +161,6 @@ def build_arrival_prompt(level_data: dict, carried_message: str, persistency_key
     if origin and event:
         came_from = (
             f"This came from '{origin}'. "
-            f"Place anything that arrived at the exit that leads back to '{origin}'. "
         )
     elif origin:
         came_from = (
@@ -194,9 +193,13 @@ def build_arrival_prompt(level_data: dict, carried_message: str, persistency_key
     if event:
         arrival_rule = (
             f"This turn is an arrival or cross-room event from another room ({visit}), not a player action. "
-            f"{came_from}Use the carried context to place anything that arrived and belongs on the Grid; "
-            "remove any other copy of those objects from the Grid. If nothing physical arrived, apply the "
-            "carried message to this room. Exit names, directions and coordinates in the carried context "
+            f"{came_from}The carried context may describe things that physically arrived, an event "
+            "reaching this room, or both. "
+            + (f"Place what physically arrived at the exit that leads back to '{origin}', "
+               if origin else "Place what physically arrived at the exit it came through, ")
+            + "and remove any other copy of it from the Grid. An event is happening here now, across the "
+            "whole room: apply it at full strength and update every object it affects, as the Rules say. "
+            "Exit names, directions and coordinates in the carried context "
             "describe the room it left, not this one. Describe exits and objects from their current states, "
             "which take precedence over the opening text. The previous room's message is newer than this "
             "room's saved state; trust it. Apply whatever the Rules say happens on arrival or from this "
