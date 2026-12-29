@@ -7,7 +7,7 @@
 			"items": [
 				"Sprites of new objects like rain now picture just the object itself instead of a whole scene.",
 				"Oakhaven: arriving in a room now reacts more carefully to what happened next door.",
-				"Lasting effects like storms now leave visible marks in the room, which clear when the effect ends.",
+				"Oakhaven: lasting effects now remember their cause and end time, so rooms undo them when they end, even rooms the effect spread into.",
 				"Magic: Devastating spells can now spread into connected rooms.",
 				"Commands and chants can now be up to 4000 characters long (previously 500).",
 				"Turns now retry sooner when the AI service is busy, reducing long waits.",
