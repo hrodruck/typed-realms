@@ -5,6 +5,8 @@
 			"version": "0.5.6",
 			"date": "2026-12-29",
 			"items": [
+				"Commands and chants can now be up to 4000 characters long (previously 500).",
+				"Turns now retry sooner when the AI service is busy, reducing long waits.",
 				"Scene editor: long status messages now wrap, and reopening a scene correctly points to Load Current in the Scenes tab.",
 				"One Tool: the harmless rat now actively scurries around and is afraid of other creatures.",
 				"Rejoining after logging out no longer removes your new character or turns it into the default adventurer.",

@@ -1068,3 +1068,20 @@ async def test_host_rename_reserves_the_body_before_the_model_creates_it():
         reserved = main_module._mp_reserved_names(main_module._sessions[sid], sid)
         assert "Ann1" in reserved
         assert mp.body_name_for("Ann1", reserved) != "Ann1"
+
+
+@pytest.mark.asyncio
+async def test_long_multiplayer_command_is_kept_whole():
+    async with _client() as client:
+        sid, host = await _started(client)
+        guest, _ = await _joined(client, sid)
+        _give_body(sid, "Bo")
+        main_module._mp_arm(sid, 20.0)
+        chant = "a" * 3996 + " end"
+        assert len(chant) == 4000
+        first = await _cmd(client, sid, host, chant)
+        assert first["queued"] is True
+        assert main_module._sessions[sid]["mp_pending"][host["X-Member-Id"]] == chant
+        await _cmd(client, sid, guest, "wait")
+        assert chant in main_module._sessions[sid]["mp_last_action"]
+        main_module._mp_disarm(sid)

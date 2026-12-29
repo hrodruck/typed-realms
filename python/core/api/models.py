@@ -8,9 +8,12 @@ from typing import Any, Dict, List, Literal, Optional
 from pydantic import BaseModel, Field
 
 
+MAX_COMMAND_CHARS = 4000
+
+
 class CommandRequest(BaseModel):
     """Request body for sending a player command."""
-    command: str = Field(..., min_length=1, max_length=500, description="Player action text")
+    command: str = Field(..., min_length=1, max_length=MAX_COMMAND_CHARS, description="Player action text")
     request_id: str | None = Field(
         default=None,
         max_length=64,

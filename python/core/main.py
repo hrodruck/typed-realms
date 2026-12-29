@@ -71,6 +71,7 @@ from .api.behaviors_validation import BehaviorsValidationError, validate_behavio
 from .api.level_validation import LevelStructureError, validate_level_structure
 from .api.level_sync import level_record, register_library_levels
 from .api import multiplayer as mp
+from .api.models import MAX_COMMAND_CHARS
 from .api import hotkeys as hk
 from .api import persistent_runtime as pw
 from .api.language import is_english, normalize_language, translate_render_fields
@@ -4711,7 +4712,7 @@ async def _mp_command(session_id: str, entry: Dict[str, Any], body: CommandReque
         _mp_prune(session_id, entry)
         member = _member_or_403(entry, member_id)
         room = _room_entry(entry, session_id) or entry
-        room.setdefault("mp_pending", {})[member["member_id"]] = body.command.strip()[:500]
+        room.setdefault("mp_pending", {})[member["member_id"]] = body.command.strip()[:MAX_COMMAND_CHARS]
         room.setdefault("mp_pending_ts", {})[member["member_id"]] = now_ts
         room["mp_use_mock"] = use_mock
         members = _all_room_members(entry, session_id)
