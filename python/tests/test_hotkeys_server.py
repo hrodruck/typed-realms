@@ -38,6 +38,29 @@ def test_defaults_and_realm_override():
     assert hk.DEFAULT_SLOTS[5] == "Look around" and hk.DEFAULT_SLOTS[6:] == ["", "", ""]
     assert hk.realm_slots({"Hotkeys": ["Sing"]}) == ["Sing"] + [""] * 8
     assert hk.realm_slots({}) == hk.DEFAULT_SLOTS
+    one_tool = json.loads((LEVELS_DIR / "00_one_tool.json").read_text(encoding="utf-8"))
+    oak = json.loads((LEVELS_DIR / "10_oakhaven_square.json").read_text(encoding="utf-8"))
+    expected = [
+        "Attack the nearest creature",
+        "Dodge away from the nearest threat",
+        "Hide in the nearest cover",
+        "Look around",
+    ] + [""] * 5
+    assert hk.realm_slots(one_tool) == expected
+    assert hk.realm_slots(oak) == expected
+    assert hk.defaults_for({}, one_tool) == expected
+    assert hk.defaults_for({"hotkey_defaults": expected}, {}) == expected
+    for name in (
+        "00_one_tool", "one_tool_medusa", "one_tool_east", "one_tool_west", "one_tool_exit",
+        "10_oakhaven_square", "oakhaven_market", "oakhaven_tavern", "oakhaven_gate",
+        "oakhaven_whereabouts", "oakhaven_forest_hollow", "oakhaven_forest_wolves",
+        "oakhaven_forest_camp", "oakhaven_forest_ruins", "oakhaven_forest_ambush",
+        "99_level_template",
+    ):
+        data = json.loads((LEVELS_DIR / f"{name}.json").read_text(encoding="utf-8"))
+        assert data["Hotkeys"] == expected[:4], name
+    editor = json.loads((LEVELS_DIR.parents[1] / "thin_godot" / "data" / "level_template.json").read_text(encoding="utf-8"))
+    assert editor["Hotkeys"] == expected[:4]
 
 
 def _magic():
@@ -147,3 +170,72 @@ async def test_each_seat_has_its_own_slots_and_a_reclaimed_seat_keeps_them():
         assert (await client.get(f"/sessions/{sid}/state", headers=host)).json()["hotkeys"] == hk.DEFAULT_SLOTS
         r = await client.post(f"/sessions/{sid}/join", json={"name": "Bo", "member_id": out["member_id"]})
         assert r.json()["rejoined"] and r.json()["state"]["hotkeys"][0] == "Bo's"
+
+
+REALM_HOTKEYS = [
+    "Attack the nearest creature",
+    "Dodge away from the nearest threat",
+    "Hide in the nearest cover",
+    "Look around",
+] + [""] * 5
+
+
+@pytest.mark.asyncio
+async def test_one_tool_start_and_reset_use_realm_hotkeys():
+    async with _client() as client:
+        sid, host, state = await _started(client, level="00_one_tool")
+        assert state["hotkeys"] == REALM_HOTKEYS
+        await client.post(f"/sessions/{sid}/hotkeys", json={"slots": ["custom"]}, headers=host)
+        r = await client.post(f"/sessions/{sid}/hotkeys", json={"reset": True}, headers=host)
+        assert r.json()["hotkeys"] == REALM_HOTKEYS
+
+
+@pytest.mark.asyncio
+async def test_oakhaven_new_player_and_reset_honor_realm_hotkeys(monkeypatch):
+    monkeypatch.setenv("IMG_API_KEY", "fake-key-for-test")
+    async with _client() as client:
+        created = (await client.post("/sessions", json={"player_token": "hk-new-tok"})).json()
+        sid = created["session_id"]
+        host = {"X-Member-Id": created["member_id"]}
+        started = await client.post(
+            f"/sessions/{sid}/start?use_mock=true&starting_level=10_oakhaven_square",
+            json={"player_token": "hk-new-tok", "display_name": "HotkeyNew"},
+            headers=host,
+        )
+        assert started.status_code == 200, started.text
+        assert started.json()["hotkeys"] == REALM_HOTKEYS
+        await client.post(f"/sessions/{sid}/hotkeys", json={"slots": ["saved custom"]}, headers=host)
+        reset = await client.post(f"/sessions/{sid}/hotkeys", json={"reset": True}, headers=host)
+        assert reset.json()["hotkeys"] == REALM_HOTKEYS
+
+
+@pytest.mark.asyncio
+async def test_oakhaven_saved_character_keeps_hotkeys(monkeypatch):
+    monkeypatch.setenv("IMG_API_KEY", "fake-key-for-test")
+    async with _client() as client:
+        created = (await client.post("/sessions", json={"player_token": "hk-keep-tok"})).json()
+        sid = created["session_id"]
+        host = {"X-Member-Id": created["member_id"]}
+        started = await client.post(
+            f"/sessions/{sid}/start?use_mock=true&starting_level=10_oakhaven_square",
+            json={"player_token": "hk-keep-tok", "display_name": "HotkeyKeep"},
+            headers=host,
+        )
+        assert started.status_code == 200, started.text
+        resume = started.json()["resume_code"]
+        kept = ["my kept slot"] + [""] * 8
+        await client.post(f"/sessions/{sid}/hotkeys", json={"slots": kept}, headers=host)
+        # Checkpoint by starting again on the same token after the slots were saved on the seat.
+        from core.api import persistent_runtime as pw
+        entry = main_module._sessions[sid]
+        pw.save_player_from_room(sid, entry)
+        created2 = (await client.post("/sessions", json={"player_token": "hk-keep-tok"})).json()
+        sid2 = created2["session_id"]
+        host2 = {"X-Member-Id": created2["member_id"]}
+        again = await client.post(
+            f"/sessions/{sid2}/start?use_mock=true&starting_level=10_oakhaven_square",
+            json={"player_token": "hk-keep-tok", "resume_code": resume, "display_name": "HotkeyKeep"},
+            headers=host2,
+        )
+        assert again.status_code == 200, again.text
+        assert again.json()["hotkeys"] == kept

@@ -101,7 +101,7 @@ def test_chain_prompt_only_differs_in_chain_mode():
     ) in chained
     assert (
         "Under ### Next Actions, list only the remaining steps the player's Command explicitly "
-        "asked for, in short plain player-facing words. Never invent new steps or workarounds, "
+        "asked for, in short plain player-facing words. Something the player only talks about, wonders about or supposes is not a step. Never invent new steps or workarounds, "
         "and never include rules, checks, or hidden details. Leave ### Next Actions empty when "
         "the Command is done, or when this tick hits a new obstacle, warning, threat, failure, "
         "or damage (unless the player explicitly asked to keep retrying). Leaving the room does "
@@ -187,8 +187,10 @@ def test_parser_reads_next_actions(monkeypatch):
     p = ResponseParser()
     assert p.parse_response_sections(_reply("x", "walk to the door, then force it"))["next_actions"] == \
         "walk to the door, then force it"
-    for empty in ("", "None", "[]", "(empty)"):
+    for empty in ("", "None", "[]", "(empty)", "</next>", "<next></next>"):
         assert p.parse_response_sections(_reply("x", empty))["next_actions"] == ""
+    assert p.parse_response_sections(_reply("x", "walk to the door </next>"))["next_actions"] == \
+        "walk to the door </next>"
     assert p.parse_response_sections(_MOCK._get_mock_turn_response("look"))["next_actions"] == ""
     bare = _reply("x", "walk")
     assert p.parse_response_sections(bare)["reaction_window_ms"] is None

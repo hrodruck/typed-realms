@@ -156,6 +156,25 @@ def _extract_text(data: Any) -> tuple[str, str]:
     raise RuntimeError(f"Could not extract text from Cerebras response: {data}")
 
 
+_429_BODY_LIMIT = 500
+
+
+def _log_429(response: Optional[httpx.Response]) -> None:
+    """Log Retry-After and a truncated 429 body. Never logs request or auth headers."""
+    retry_after = None
+    body = ""
+    if response is not None:
+        try:
+            retry_after = response.headers.get("Retry-After") or response.headers.get("retry-after")
+        except Exception:
+            retry_after = None
+        try:
+            body = (response.text or "")[:_429_BODY_LIMIT]
+        except Exception:
+            body = ""
+    _evt("llm_429", retry_after=retry_after, body=body)
+
+
 def _read_429_max_delay() -> float:
     raw = os.getenv("CEREBRAS_429_MAX_DELAY", "").strip()
     try:
@@ -268,6 +287,8 @@ class CerebrasClient(BaseLLMClient):
 
                 retryable = status == 429 or status >= 500
                 attempts = rate_attempts if status == 429 else self.max_retries
+                if status == 429:
+                    _log_429(e.response)
                 if retryable and attempt < attempts:
                     if status == 429:
                         delay = short_rate_limit_delay(attempt, self.retry_base, self.rate_limit_max_delay)
@@ -344,6 +365,7 @@ class CerebrasClient(BaseLLMClient):
             should_stop=should_stop, on_stop=on_stop,
             max_retries=self.max_retries, retry_base=self.retry_base,
             rate_limit_max_delay=self.rate_limit_max_delay,
+            on_rate_limit=_log_429,
         )
         self.last_usage = result.usage
         return result

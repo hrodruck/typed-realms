@@ -184,5 +184,6 @@
   "PlayerInstructions": "Be creative! A move goes up to 3 tiles in one of the 4 directions.\nYou can interact with anything in adjacent squares.",
   "Entrypoint": true,
   "LiveClock": true,
-  "MaxTicks": 30
+  "MaxTicks": 30,
+  "Hotkeys": ["Attack the nearest creature", "Dodge away from the nearest threat", "Hide in the nearest cover", "Look around"]
 }
