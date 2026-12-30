@@ -45,6 +45,11 @@ class SessionCreateRequest(BaseModel):
     language: Optional[str] = None
     display_name: Optional[str] = None
     world: Optional[str] = None
+    viewport_width: Optional[Any] = None
+    viewport_height: Optional[Any] = None
+    screen_width: Optional[Any] = None
+    screen_height: Optional[Any] = None
+    device_pixel_ratio: Optional[Any] = None
 
 
 class SessionStartRequest(BaseModel):
@@ -55,6 +60,11 @@ class SessionStartRequest(BaseModel):
     display_name: Optional[str] = None
     name: Optional[str] = None
     world: Optional[str] = None
+    viewport_width: Optional[Any] = None
+    viewport_height: Optional[Any] = None
+    screen_width: Optional[Any] = None
+    screen_height: Optional[Any] = None
+    device_pixel_ratio: Optional[Any] = None
 
 
 class LanguageUpdateRequest(BaseModel):

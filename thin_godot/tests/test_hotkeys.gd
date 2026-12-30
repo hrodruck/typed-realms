@@ -105,6 +105,12 @@ func _initialize() -> void:
 	_check(main.input_buffer.text == "Row: 3, Column: 2", "arrow continues from a coordinate in the bar: " + main.input_buffer.text)
 	main._input(_key(KEY_ESCAPE))
 	_check(main.input_buffer.text.is_empty() and main._hotkey_target.x < 0, "Esc clears target and bar")
+	main.hover_instruction.grab_focus()
+	_check(not main.hover_instruction.has_focus(), "description panel does not take keyboard focus")
+	main.input_buffer.text = ""
+	main._input(_key(KEY_UP))
+	_check(main.input_buffer.text == "Row: 6, Column: 4", "arrows still work after clicking the description panel: " + main.input_buffer.text)
+	main._input(_key(KEY_ESCAPE))
 
 	# Empty-box click fills "go to …"; arrows keep that prefix, numbers and Esc still work.
 	main.input_buffer.text = ""

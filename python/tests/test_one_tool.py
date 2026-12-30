@@ -37,14 +37,20 @@ BOLD = "For bold, use [b]...[/b]; never use markdown style asterisks for bold."
 PETRIFYING_GAZE = (
     "Starting a gaze is the gazer's action; keeping it until it resolves spends none. "
     "It resolves on the next tick. Anyone still caught who can see the gazer's eyes makes a Hard check. "
-    "A first failure costs 4 health and gives 'petrifying'; a second worsens it to 'badly petrifying'; "
+    "A first failure costs 4 health and gives 'petrifying'; a second costs another 4 health and worsens it to 'badly petrifying'; "
     "a third fully petrifies them and drops their health to 0. Petrifying never wears off on its own. "
     "Anyone avoids the gaze by not seeing the gazer's eyes, whether by looking away, closing their eyes, "
-    "being covered, or holding a reflective surface toward the gazer. "
-    "A reflective surface held toward the gazer while the gaze is active also sends the gaze back: "
+    "being covered, or holding a reflective surface in hand. "
+    "A reflective surface held in hand while the gaze is active also sends the gaze back: "
     "the gazer sees their own eyes and makes the Hard check, even if its holder cannot see. "
     "Each failed check advances that creature's petrification."
 )
+
+DIAGONAL_MOVE = (
+    "Move in any direction, diagonals included, up to 3 tiles per action; a straight step costs 1 tile "
+    "and a diagonal step costs 2. A diagonal step is allowed even past the corner of an obstacle."
+)
+ONE_ACTION_MOVE = "a Move of up to 3 tiles"
 
 DANGER_MARK = (
     "DangerMarks are not part of the game world. They are a UI overlay that shows the player which tiles "
@@ -95,6 +101,27 @@ def test_medusa_gaze_and_danger_marks():
     rules = _behaviors("one_tool_medusa")
     assert rules["PetrifyingGaze"] == PETRIFYING_GAZE
     assert rules["DangerMark"] == DANGER_MARK
+
+
+def test_one_tool_rooms_allow_diagonal_movement():
+    remaining = {
+        "00_one_tool": (
+            " Write the moving RigidBody only on the cell where it stops. "
+            "Never list a player's body on two coordinates. Movement cannot pass through another RigidBody."
+        ),
+        "one_tool_medusa": " Cannot pass through RigidBodies.",
+        "one_tool_east": " Cannot pass through RigidBodies.",
+        "one_tool_west": " Cannot pass through RigidBodies.",
+        "one_tool_exit": " Cannot pass through RigidBodies.",
+    }
+    for name in ROOMS:
+        rules = _behaviors(name)
+        assert ONE_ACTION_MOVE in rules["OneAction"]
+        assert "Manhattan" not in rules["OneAction"]
+        assert rules["Movement"] == DIAGONAL_MOVE + remaining[name]
+        assert "Manhattan" not in rules["Movement"]
+    rat = _behaviors("00_one_tool")["Rat"]
+    assert "2 Manhattan tiles" in rat
 
 
 FAILURE_HINT = (

@@ -20,6 +20,7 @@ const PlayerPrefs := preload("res://scripts/player_prefs.gd")
 @onready var live_countdown_label: Label = $LiveCountdown
 @onready var hover_preview: TextureRect = $HoverPreview
 @onready var hover_instruction: TextEdit = $HoverInstruction
+@onready var arrow_hint: Label = $ArrowHint
 @onready var action_rules_label: RichTextLabel = $ActionRulesLabel
 @onready var cheat_mode_button: Button = $UICanvas/CheatModeButton
 @onready var debug_button: Button = $UICanvas/DebugButton
@@ -103,9 +104,12 @@ var _share_world := ""
 var _restart_persistent_entry := ""  # after a persistent-world death, Play again starts here
 
 func _ready() -> void:
-	# Center like the legacy client
-	var viewport_center = get_viewport_rect().size / 2.0
-	position = viewport_center
+	# Center like the legacy client. Stretch keeps the 1600x700 canvas fitted to the
+	# window; re-center if the viewport size still changes (resize after load).
+	_center_on_viewport()
+	var vp := get_viewport()
+	if vp and not vp.size_changed.is_connected(_center_on_viewport):
+		vp.size_changed.connect(_center_on_viewport)
 
 	_backend = BackendClient  # Autoload singleton (see project.godot)
 	_lock_level = str(_backend.lock_level) if _backend else ""
@@ -123,6 +127,7 @@ func _ready() -> void:
 		input_buffer,
 		hover_preview,
 		hover_instruction,
+		arrow_hint,
 		action_rules_label,
 		status_label,
 		recompute_button,
@@ -174,11 +179,17 @@ func _ready() -> void:
 	# Show the gray instructional placeholder until the player hovers a populated cell
 	if hover_instruction:
 		hover_instruction.visible = true
+		hover_instruction.focus_mode = Control.FOCUS_NONE
+		hover_instruction.mouse_filter = Control.MOUSE_FILTER_STOP
 	_place_live_countdown()
 	if LockLevel.should_autostart(_lock_level, _page_join_id()):
 		_start_locked_level()
 	elif _should_autostart_share_level():
 		_start_share_level()
+
+
+func _center_on_viewport() -> void:
+	position = get_viewport_rect().size / 2.0
 
 
 ## Saved runs: the main screen offers "Continue run" when the server still has one; quiet
@@ -1887,7 +1898,7 @@ func _hotkeys_menu_open() -> bool:
 ## Another text field (editor, assistant, a menu field) has focus and holds text.
 func _other_text_field_has_content() -> bool:
 	var focus := get_viewport().gui_get_focus_owner()
-	if focus == null or focus == input_buffer:
+	if focus == null or focus == input_buffer or focus == hover_instruction:
 		return false
 	if focus is LineEdit or focus is TextEdit:
 		return not str(focus.text).is_empty()

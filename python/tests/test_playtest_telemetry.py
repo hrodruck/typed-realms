@@ -471,6 +471,83 @@ def test_queued_input_multiplayer_queued_steps(
     client.post(f"/sessions/{sid}/close", headers={"X-Member-Id": host_mid})
 
 
+def test_screen_size_logged_once_and_old_clients_still_start(
+    isolated_logs: Path, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setenv("PLAYTEST_TELEMETRY", "1")
+    client = TestClient(api_main.app)
+
+    r = client.post("/sessions", json={"source": "lab"})
+    assert r.status_code == 200
+    sid = r.json()["session_id"]
+    headers = {"X-Member-Id": r.json()["member_id"]}
+    screen = {
+        "viewport_width": 1366,
+        "viewport_height": 650,
+        "screen_width": 1920,
+        "screen_height": 1080,
+        "device_pixel_ratio": 1.25,
+    }
+    assert client.post(f"/sessions/{sid}/start?use_mock=true", json=screen, headers=headers).status_code == 200
+    records = _read_jsonl(trajectory.trajectory_path(sid))
+    meta = next(rec for rec in records if rec["type"] == "session_meta")
+    assert meta["screen"] == screen
+    assert [rec for rec in records if rec["type"] == "screen_size"] == []
+
+    r_old = client.post("/sessions", json={})
+    sid_old = r_old.json()["session_id"]
+    headers_old = {"X-Member-Id": r_old.json()["member_id"]}
+    assert client.post(f"/sessions/{sid_old}/start?use_mock=true", headers=headers_old).status_code == 200
+    old_meta = next(rec for rec in _read_jsonl(trajectory.trajectory_path(sid_old)) if rec["type"] == "session_meta")
+    assert "screen" not in old_meta
+
+    r_bad = client.post("/sessions", json={})
+    sid_bad = r_bad.json()["session_id"]
+    headers_bad = {"X-Member-Id": r_bad.json()["member_id"]}
+    bad = {
+        "viewport_width": 999999,
+        "viewport_height": 650,
+        "screen_width": 1920,
+        "screen_height": 1080,
+        "device_pixel_ratio": 1.0,
+    }
+    assert client.post(f"/sessions/{sid_bad}/start?use_mock=true", json=bad, headers=headers_bad).status_code == 200
+    bad_meta = next(rec for rec in _read_jsonl(trajectory.trajectory_path(sid_bad)) if rec["type"] == "session_meta")
+    assert "screen" not in bad_meta
+
+
+def test_parse_screen_metrics_bounds():
+    ok = trajectory.parse_screen_metrics(
+        {
+            "viewport_width": 1280,
+            "viewport_height": 720,
+            "screen_width": 1280,
+            "screen_height": 720,
+            "device_pixel_ratio": 2,
+        }
+    )
+    assert ok["viewport_width"] == 1280 and ok["device_pixel_ratio"] == 2.0
+    assert trajectory.parse_screen_metrics({"viewport_width": 1280}) is None
+    assert trajectory.parse_screen_metrics(
+        {
+            "viewport_width": 0,
+            "viewport_height": 720,
+            "screen_width": 1280,
+            "screen_height": 720,
+            "device_pixel_ratio": 1,
+        }
+    ) is None
+    assert trajectory.parse_screen_metrics(
+        {
+            "viewport_width": 1280,
+            "viewport_height": 720,
+            "screen_width": 1280,
+            "screen_height": 720,
+            "device_pixel_ratio": 99,
+        }
+    ) is None
+
+
 def test_session_meta_gated_off(isolated_logs: Path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.delenv("PLAYTEST_TELEMETRY", raising=False)
     trajectory.log_session_meta("sess-off")

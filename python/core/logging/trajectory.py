@@ -75,6 +75,13 @@ _GIT_BRANCH: Optional[str] = None
 _GIT_RESOLVED = False
 _LEVEL_HASHES: Optional[dict[str, str]] = None
 _SESSION_META_WRITTEN: set[str] = set()
+_SCREEN_SIZE_WRITTEN: set[str] = set()
+
+# Inclusive bounds for client-reported display metrics.
+_SCREEN_PX_MIN = 1
+_SCREEN_PX_MAX = 16384
+_DPR_MIN = 0.25
+_DPR_MAX = 16.0
 
 
 def is_telemetry_enabled() -> bool:
@@ -85,6 +92,54 @@ def is_telemetry_enabled() -> bool:
 def trajectory_path(session_id: str) -> Path:
     """Path to the per-session trajectory JSONL file."""
     return get_session_log_dir(session_id or "unknown") / "trajectory.jsonl"
+
+
+def _bounded_int(value: Any, lo: int, hi: int) -> Optional[int]:
+    if isinstance(value, bool) or value is None:
+        return None
+    if isinstance(value, int):
+        n = value
+    elif isinstance(value, float) and value.is_integer():
+        n = int(value)
+    elif isinstance(value, str) and value.strip().lstrip("-").isdigit():
+        n = int(value.strip())
+    else:
+        return None
+    if n < lo or n > hi:
+        return None
+    return n
+
+
+def _bounded_float(value: Any, lo: float, hi: float) -> Optional[float]:
+    if isinstance(value, bool) or value is None:
+        return None
+    try:
+        n = float(value)
+    except (TypeError, ValueError):
+        return None
+    if n != n or n < lo or n > hi:  # NaN or out of range
+        return None
+    return n
+
+
+def parse_screen_metrics(raw: Optional[Mapping[str, Any]]) -> Optional[dict[str, Any]]:
+    """Return bounded viewport/screen/dpr numbers, or None if any value is missing or invalid."""
+    if not isinstance(raw, Mapping):
+        return None
+    viewport_width = _bounded_int(raw.get("viewport_width"), _SCREEN_PX_MIN, _SCREEN_PX_MAX)
+    viewport_height = _bounded_int(raw.get("viewport_height"), _SCREEN_PX_MIN, _SCREEN_PX_MAX)
+    screen_width = _bounded_int(raw.get("screen_width"), _SCREEN_PX_MIN, _SCREEN_PX_MAX)
+    screen_height = _bounded_int(raw.get("screen_height"), _SCREEN_PX_MIN, _SCREEN_PX_MAX)
+    device_pixel_ratio = _bounded_float(raw.get("device_pixel_ratio"), _DPR_MIN, _DPR_MAX)
+    if None in (viewport_width, viewport_height, screen_width, screen_height, device_pixel_ratio):
+        return None
+    return {
+        "viewport_width": viewport_width,
+        "viewport_height": viewport_height,
+        "screen_width": screen_width,
+        "screen_height": screen_height,
+        "device_pixel_ratio": device_pixel_ratio,
+    }
 
 
 def extract_playtest_tags(entry: Optional[Mapping[str, Any]]) -> dict[str, Any]:
@@ -114,6 +169,7 @@ def reset_provenance_cache() -> None:
         _GIT_RESOLVED = False
         _LEVEL_HASHES = None
         _SESSION_META_WRITTEN.clear()
+        _SCREEN_SIZE_WRITTEN.clear()
 
 
 def is_secret_env_name(name: str) -> bool:
@@ -336,8 +392,71 @@ def log_session_meta(
             "level_hashes": cached_level_hashes(),
             "runtime_config": collect_runtime_config(),
         }
+        screen = parse_screen_metrics((entry or {}).get("screen_metrics") if isinstance(entry, Mapping) else None)
+        if screen:
+            record["screen"] = screen
         _append_jsonl(session_id, record)
         _SESSION_META_WRITTEN.add(sid)
+    except Exception:
+        return
+
+
+def _screen_size_already_written(session_id: str) -> bool:
+    if session_id in _SCREEN_SIZE_WRITTEN:
+        return True
+    path = trajectory_path(session_id)
+    if not path.exists():
+        return False
+    try:
+        with path.open("r", encoding="utf-8") as fh:
+            for line in fh:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    rec = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                if isinstance(rec, dict) and rec.get("type") == "screen_size":
+                    _SCREEN_SIZE_WRITTEN.add(session_id)
+                    return True
+                if isinstance(rec, dict) and rec.get("type") == "session_meta" and rec.get("screen"):
+                    _SCREEN_SIZE_WRITTEN.add(session_id)
+                    return True
+    except OSError:
+        return False
+    return False
+
+
+def log_screen_size(
+    session_id: str,
+    *,
+    entry: Optional[Mapping[str, Any]] = None,
+) -> None:
+    """Stamp the player's display size once per session if PLAYTEST_TELEMETRY is enabled."""
+    if not is_telemetry_enabled():
+        return
+    sid = session_id or "unknown"
+    try:
+        screen = parse_screen_metrics((entry or {}).get("screen_metrics") if isinstance(entry, Mapping) else None)
+        if not screen:
+            return
+        if _screen_size_already_written(sid):
+            return
+        tags = extract_playtest_tags(entry)
+        record: dict[str, Any] = {
+            "type": "screen_size",
+            "ts": _utc_now_iso(),
+            "session_id": session_id,
+            "participant": tags["participant"],
+            "cohort": tags["cohort"],
+            "source": tags["source"],
+            "consent": tags["consent"],
+            "brief": tags["brief"],
+            "screen": screen,
+        }
+        _append_jsonl(session_id, record)
+        _SCREEN_SIZE_WRITTEN.add(sid)
     except Exception:
         return
 
