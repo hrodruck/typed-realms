@@ -14,7 +14,7 @@
     "model": "inkling-2-small",
     "reasoning_effort": "xhigh",
     "thinking": "on",
-    "max_completion_tokens": 32768
+    "max_completion_tokens": 16000
   },
   "TickSpeculate": false,
   "PersistentWorld": {"world": "oakhaven"},

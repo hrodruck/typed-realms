@@ -5,6 +5,7 @@
 			"version": "0.5.6",
 			"date": "2026-12-30",
 			"items": [
+				"Oakhaven: arriving in a room now reserves less reply space, leaving more capacity for other players.",
 				"Oakhaven turns can now write longer replies when a scene needs more room.",
 				"One Tool rooms now think a bit more carefully each turn.",
 				"One Tool: a narrow wooden cot sits against the south wall of the holding cell.",

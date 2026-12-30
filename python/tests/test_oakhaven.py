@@ -77,7 +77,7 @@ TICK_ARRIVAL = {
     "model": "inkling-2-small",
     "reasoning_effort": "xhigh",
     "thinking": "on",
-    "max_completion_tokens": 32768,
+    "max_completion_tokens": 16000,
 }
 NO_WAITING = (
     "This realm does not wait for the player. A command that says the player made no new "
@@ -232,7 +232,7 @@ def test_every_scene_validates_and_keeps_town_rules(level_repo: LevelRepository)
         assert parsed.max_completion_tokens == 32768
         arrival = parse_scene_tick_arrival(data)
         assert arrival is not None
-        assert arrival.max_completion_tokens == 32768
+        assert arrival.max_completion_tokens == 16000
         assert len(data["Grid"]) == 10 and all(len(row) == 10 for row in data["Grid"])
         placed = {t.strip() for row in data["Grid"] for cell in row for t in cell.split(";") if t.strip()}
         assert placed <= set(data["Objects"]), (name, placed - set(data["Objects"]))
