@@ -5,6 +5,9 @@
 			"version": "0.5.6",
 			"date": "2026-12-30",
 			"items": [
+				"Clicking a tile with an empty command box now fills in \"go to Row: R, Column: C\". If you already typed something, the click still adds just the coordinates.",
+				"One Tool: the iron door in the holding cell can't be opened bare-handed.",
+				"One Tool: when an action fails because you lack a suitable object, the story says what kind of thing would help and reminds you that you can summon another ordinary object.",
 				"Oakhaven: fixed little houses showing up in grass and road exit tiles.",
 				"Oakhaven: every 2 hours a new day begins and the whole town returns to how it started, while players keep their characters, belongings and places.",
 				"Oakhaven: leftovers like wet ground or smoke now wear off over time instead of lingering forever.",

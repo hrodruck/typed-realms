@@ -816,10 +816,12 @@ func _submit_command() -> void:
 			_queued_command = cmd
 			_command_history.push(cmd)
 			input_buffer.text = ""
+			_clear_tile_selection()
 			status_label.text = ("Next move: " if _live_clock else "Chain stopped. Sending after this tick: ") \
 					+ ChainTiming.short_pending(cmd)
 			return
 		_buffered_enter_text = cmd  # latest Enter wins; sent when the request lands
+		_clear_tile_selection()
 		status_label.text = "Please wait — request in progress... Will send: " + ChainTiming.short_pending(cmd)
 		return
 	var replaced_chain := not _chain_pending_text.is_empty()
@@ -829,6 +831,7 @@ func _submit_command() -> void:
 	_command_history.push(cmd)
 	_last_sent_command = cmd
 	input_buffer.text = ""  # anything typed from now on is the next command
+	_clear_tile_selection()
 	status_label.text = ("Chain stopped. Sending: " if replaced_chain and not _live_clock else "Sending: ") + cmd
 	_backend.send_player_command(cmd)
 
@@ -1111,8 +1114,10 @@ func _draw_tile_selection() -> void:
 
 ## Left click on the play grid: select (pin) the tile; clicking it again unpins it. Selecting also
 ## types the tile's position into the command box, in the engine's own 0-based "row 0 = top,
-## col 0 = left" convention: at the caret when the box had focus, else after the text already
-## there (or where a keyboard pick wrote its coordinate). The box takes focus either way.
+## col 0 = left" convention. An empty box is filled with "go to Row: r, Column: c"; if the player
+## has already typed, the click inserts only the bare coordinate at the caret when the box had
+## focus, else after the text already there (or where a keyboard pick wrote its coordinate).
+## The box takes focus either way.
 func _on_grid_gui_input(event: InputEvent) -> void:
 	if not (event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT):
 		return
@@ -1146,8 +1151,22 @@ func _place_caret_for_click_insert() -> void:
 
 
 func _insert_tile_reference(cell: Vector2i) -> void:
-	var ref := "Row: %d, Column: %d" % [cell.y, cell.x]
+	var coord := "Row: %d, Column: %d" % [cell.y, cell.x]
 	var text := input_buffer.text
+	# Empty box: fill the go-to command. A later click before typing replaces the coordinate
+	# and keeps the "go to " prefix.
+	if text.strip_edges().is_empty() or Hotkeys.is_go_to_form(text):
+		var filled := Hotkeys.go_to_text(cell)
+		if text.strip_edges().is_empty() or (
+				_click_span_on and text == _click_span_snapshot):
+			input_buffer.text = filled
+			_click_span_on = true
+			_click_span_at = 0
+			_click_span_len = filled.length()
+			_click_span_snapshot = filled
+			_set_caret_flat(filled.length())
+			return
+	var ref := coord
 	# Another click before the player types: replace the coordinate the last click wrote.
 	if _click_span_on and text == _click_span_snapshot \
 			and _click_span_at >= 0 and _click_span_at + _click_span_len <= text.length():
@@ -1845,7 +1864,7 @@ func _clear_hotkey_target() -> void:
 func _reset_hotkey_target_for_turn() -> void:
 	if _hotkey_target.x < 0 or _kb_pick:
 		return  # while picking, the target and its coordinate stay until the player moves on
-	if input_buffer.text.strip_edges() == Hotkeys.coordinate_text(_hotkey_target):
+	if Hotkeys.bar_shows_target(input_buffer.text, _hotkey_target):
 		input_buffer.text = ""
 	_clear_hotkey_target()
 
@@ -1857,7 +1876,7 @@ func _on_prompt_text_changed_hotkeys() -> void:
 		_click_span_on = false
 	if _hotkey_target.x < 0 or _kb_pick:
 		return
-	if input_buffer.text.strip_edges() != Hotkeys.coordinate_text(_hotkey_target):
+	if not Hotkeys.bar_shows_target(input_buffer.text, _hotkey_target):
 		_clear_hotkey_target()
 
 
@@ -1987,7 +2006,7 @@ func _handle_hotkey(event: InputEventKey) -> bool:
 			and input_buffer.editable and not event.ctrl_pressed and not event.alt_pressed \
 			and not event.meta_pressed and not event.shift_pressed \
 			and (_chain_pending_text.is_empty() or _live_clock) \
-			and not (_hotkey_target.x >= 0 and input_buffer.text.strip_edges() == Hotkeys.coordinate_text(_hotkey_target)):
+			and not (_hotkey_target.x >= 0 and Hotkeys.bar_shows_target(input_buffer.text, _hotkey_target)):
 		_begin_kb_pick()
 		return true
 	if event.ctrl_pressed or event.alt_pressed or event.meta_pressed or event.shift_pressed:
@@ -2003,16 +2022,18 @@ func _handle_hotkey(event: InputEventKey) -> bool:
 		if not Hotkeys.arrows_allowed(bar):
 			return false
 		# Continue from the active target, or from a coordinate already in the bar (e.g. a tile
-		# click); with neither, the first press selects the player's neighbor in that direction.
+		# click, including the "go to" form); with neither, the first press selects the player's
+		# neighbor in that direction. An empty box still writes only the bare coordinate.
 		var current := _hotkey_target
-		if current.x >= 0 and bar.strip_edges() != Hotkeys.coordinate_text(current):
+		if current.x >= 0 and not Hotkeys.bar_shows_target(bar, current):
 			current = Vector2i(-1, -1)
 		if current.x < 0:
-			current = Hotkeys.parse_coordinate(bar)
+			current = Hotkeys.parse_target(bar)
 		var target := Hotkeys.next_target(current, Hotkeys.find_player(_current_state.get("grid", []), _my_body_key()), delta, _grid_dims())
 		if target.x < 0:
 			return false
-		input_buffer.text = Hotkeys.coordinate_text(target)
+		var keep_go_to := Hotkeys.is_go_to_form(bar)
+		input_buffer.text = Hotkeys.go_to_text(target) if keep_go_to else Hotkeys.coordinate_text(target)
 		input_buffer.set_caret_line(0)
 		input_buffer.set_caret_column(input_buffer.get_line(0).length())
 		_set_hotkey_target(target)
@@ -2030,7 +2051,7 @@ func _handle_hotkey(event: InputEventKey) -> bool:
 		input_buffer.grab_focus()
 		return true
 	if event.keycode == KEY_ESCAPE and _hotkey_target.x >= 0:
-		if bar.strip_edges() == Hotkeys.coordinate_text(_hotkey_target):
+		if Hotkeys.bar_shows_target(bar, _hotkey_target):
 			input_buffer.text = ""
 		_clear_hotkey_target()
 		return true
