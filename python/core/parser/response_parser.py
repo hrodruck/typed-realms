@@ -169,6 +169,9 @@ class ResponseParser:
         value = value.strip().strip('"').strip()
         if value.lower().rstrip(".") in {"", "none", "empty", "nothing", "n/a", "-", "(empty)", "(none)"}:
             return ""
+        # Tag-only leftovers such as "</next>" are not a queued command.
+        if value and re.fullmatch(r"(?:</?[A-Za-z][\w:.-]*(?:\s[^<>]*)?/?>\s*)+", value):
+            return ""
         return value
 
     # A whole number below this is seconds. At or above it, the model wrote milliseconds

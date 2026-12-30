@@ -100,3 +100,40 @@ async def test_disabled_retries_stay_disabled(monkeypatch, stream):
     calls, sleeps, _ = await run(monkeypatch, stream, [429] * 6, success=False, retries=1)
     assert calls == 1
     assert sleeps == []
+
+
+@pytest.mark.parametrize("stream", [False, True])
+async def test_429_logs_retry_after_and_truncated_body(monkeypatch, stream):
+    for key in ("CEREBRAS_MAX_RETRIES", "CEREBRAS_RETRY_BASE", "CEREBRAS_429_MAX_DELAY"):
+        monkeypatch.delenv(key, raising=False)
+    events = []
+
+    async def nosleep(delay):
+        return None
+
+    monkeypatch.setattr(cerebras_client.asyncio, "sleep", nosleep)
+    monkeypatch.setattr(cerebras_client.random, "uniform", lambda a, b: 0.0)
+    monkeypatch.setattr(cerebras_client, "_evt", lambda event, **f: events.append((event, f)))
+
+    long_body = "rate-limit-" + ("x" * 600)
+
+    def handler(request):
+        return httpx.Response(429, headers={"Retry-After": "12"}, text=long_body)
+
+    client = CerebrasClient(api_key="secret-test-key", api_url="https://example.invalid/v1")
+    await client._client.aclose()
+    client._client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    call = client.generate_stream if stream else client.generate
+    try:
+        with pytest.raises(httpx.HTTPStatusError):
+            await call("hello")
+    finally:
+        await client.close()
+    logged = [f for event, f in events if event == "llm_429"]
+    assert logged
+    assert logged[0]["retry_after"] == "12"
+    assert logged[0]["body"] == long_body[:500]
+    blob = str(logged)
+    assert "secret-test-key" not in blob
+    assert "Authorization" not in blob
+    assert "Bearer" not in blob

@@ -879,8 +879,15 @@ def join_room(
         }
     else:
         player_entry.pop("pending_arrival", None)
-    if identity.get("hotkeys"):
-        host["hotkeys"] = list(identity["hotkeys"])
+    # New characters take the realm's Hotkeys. Saved characters keep the slots they already have.
+    level = trusted_builtin_level(repo, room_id)
+    defaults = hk.realm_slots(level if isinstance(level, dict) else None)
+    player_entry["hotkey_defaults"] = list(defaults)
+    saved_slots = identity.get("hotkeys")
+    if isinstance(saved_slots, list) and saved_slots:
+        host["hotkeys"] = hk.normalize(saved_slots)
+    else:
+        host["hotkeys"] = list(defaults)
 
     meta = {
         "player_token": identity["player_token"],
