@@ -6,13 +6,15 @@
   "LLM": {
     "provider": "cerebras",
     "model": "inkling-2-small",
-    "reasoning_effort": "xhigh"
+    "reasoning_effort": "xhigh",
+    "max_completion_tokens": 32768
   },
   "TickArrival": {
     "provider": "cerebras",
     "model": "inkling-2-small",
     "reasoning_effort": "xhigh",
-    "thinking": "on"
+    "thinking": "on",
+    "max_completion_tokens": 32768
   },
   "TickSpeculate": false,
   "PersistentWorld": {"world": "oakhaven"},

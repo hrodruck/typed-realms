@@ -226,7 +226,7 @@ class TurnOrchestrator:
     def _scene_llm_client(self, cfg) -> Optional[Any]:
         fallback = self._pre_scene_llm_client if self._scene_llm_bound else self.llm_client
         provider = cfg.provider or provider_of_client(fallback) or llm_provider()
-        key = (provider, cfg.model or "", cfg.reasoning_effort or "")
+        key = (provider, cfg.model or "", cfg.reasoning_effort or "", cfg.max_completion_tokens)
         cached = self._scene_llm_cache.get(key)
         if cached is not None:
             return cached
@@ -235,6 +235,7 @@ class TurnOrchestrator:
                 provider=provider,
                 model=cfg.model,
                 reasoning_effort=cfg.reasoning_effort,
+                max_completion_tokens=cfg.max_completion_tokens,
             )
         except Exception:
             return None
@@ -250,6 +251,7 @@ class TurnOrchestrator:
                 cfg.model or "",
                 cfg.reasoning_effort or "",
                 cfg.thinking,
+                cfg.max_completion_tokens,
             )
             cached = self._scene_arrival_cache.get(key)
             if cached is not None:

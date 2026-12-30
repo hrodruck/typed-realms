@@ -2,13 +2,15 @@
 
 A scene file may set optional top-level blocks:
 
-    "LLM": {"provider": "celeris", "model": "celeris-1-magnus", "reasoning_effort": "low"}
+    "LLM": {"provider": "celeris", "model": "celeris-1-magnus", "reasoning_effort": "low",
+            "max_completion_tokens": 32768}
     "TickArrival": {"provider": "openrouter", "model": "meta/muse-ember",
                     "reasoning_effort": "low", "thinking": "on"}
     "TickSpeculate": false
 
 Omitted fields (or omitted blocks) fall back to the server environment
 (LLM_PROVIDER, TICK_ARRIVAL_*, TICK_SPECULATE, and each provider's own model/effort vars).
+``max_completion_tokens`` is a Cerebras output cap; other providers ignore it.
 Nested keys may be lowercase (as above) or PascalCase.
 """
 
@@ -39,9 +41,15 @@ class SceneLLMConfig:
     provider: Optional[str] = None
     model: Optional[str] = None
     reasoning_effort: Optional[str] = None
+    max_completion_tokens: Optional[int] = None
 
     def is_empty(self) -> bool:
-        return not (self.provider or self.model or self.reasoning_effort)
+        return not (
+            self.provider
+            or self.model
+            or self.reasoning_effort
+            or self.max_completion_tokens is not None
+        )
 
 
 @dataclass(frozen=True)
@@ -50,10 +58,15 @@ class SceneTickArrivalConfig:
     model: Optional[str] = None
     reasoning_effort: Optional[str] = None
     thinking: Optional[bool] = None
+    max_completion_tokens: Optional[int] = None
 
     def is_empty(self) -> bool:
         return not (
-            self.provider or self.model or self.reasoning_effort or self.thinking is not None
+            self.provider
+            or self.model
+            or self.reasoning_effort
+            or self.thinking is not None
+            or self.max_completion_tokens is not None
         )
 
     def as_overrides(self) -> dict[str, Any]:
@@ -66,6 +79,8 @@ class SceneTickArrivalConfig:
             out["reasoning_effort"] = self.reasoning_effort
         if self.thinking is not None:
             out["thinking"] = self.thinking
+        if self.max_completion_tokens is not None:
+            out["max_completion_tokens"] = self.max_completion_tokens
         return out
 
 
@@ -84,6 +99,15 @@ def _optional_str(block: Mapping[str, Any], key_label: str, *names: str) -> Opti
         raise SceneLLMConfigError(f"{key_label}.{names[0]} must be a string.")
     text = raw.strip()
     return text or None
+
+
+def _optional_positive_int(block: Mapping[str, Any], key_label: str, *names: str) -> Optional[int]:
+    raw = _field(block, *names)
+    if raw is None:
+        return None
+    if isinstance(raw, bool) or not isinstance(raw, int) or raw <= 0:
+        raise SceneLLMConfigError(f"{key_label}.{names[0]} must be a positive integer.")
+    return raw
 
 
 def _optional_thinking(block: Mapping[str, Any], key_label: str) -> Optional[bool]:
@@ -138,6 +162,9 @@ def parse_scene_llm(level: Optional[Mapping[str, Any]]) -> Optional[SceneLLMConf
         provider=provider,
         model=_optional_str(block, LLM_KEY, "model", "Model"),
         reasoning_effort=_optional_str(block, LLM_KEY, "reasoning_effort", "ReasoningEffort"),
+        max_completion_tokens=_optional_positive_int(
+            block, LLM_KEY, "max_completion_tokens", "MaxCompletionTokens"
+        ),
     )
     return None if cfg.is_empty() else cfg
 
@@ -193,6 +220,9 @@ def parse_scene_tick_arrival(
             block, TICK_ARRIVAL_KEY, "reasoning_effort", "ReasoningEffort"
         ),
         thinking=_optional_thinking(block, TICK_ARRIVAL_KEY),
+        max_completion_tokens=_optional_positive_int(
+            block, TICK_ARRIVAL_KEY, "max_completion_tokens", "MaxCompletionTokens"
+        ),
     )
     return None if cfg.is_empty() else cfg
 
@@ -241,6 +271,8 @@ def serialize_scene_llm(cfg: Optional[SceneLLMConfig]) -> Optional[dict[str, Any
         out["model"] = cfg.model
     if cfg.reasoning_effort:
         out["reasoning_effort"] = cfg.reasoning_effort
+    if cfg.max_completion_tokens is not None:
+        out["max_completion_tokens"] = cfg.max_completion_tokens
     return out or None
 
 
@@ -259,6 +291,8 @@ def serialize_scene_tick_arrival(
         out["reasoning_effort"] = cfg.reasoning_effort
     if cfg.thinking is not None:
         out["thinking"] = "on" if cfg.thinking else "off"
+    if cfg.max_completion_tokens is not None:
+        out["max_completion_tokens"] = cfg.max_completion_tokens
     return out or None
 
 
