@@ -1,8 +1,9 @@
 extends RefCounted
 
 ## Hotkey prototype: pure logic and storage for the play-screen hotkeys.
-##   - Arrow keys move a target tile; the prompt bar shows only its coordinate, in the same
+##   - Arrow keys move a target tile; the prompt bar shows its coordinate, in the same
 ##     "Row: r, Column: c" form a tile click types (0-based, row 0 = top, col 0 = left).
+##     After a click on an empty box the bar holds "go to Row: r, Column: c"; arrows keep that prefix.
 ##   - Number keys 1-9 fill the prompt bar with a saved slot text; Enter sends it as usual.
 ## Slots live on the server, per seat and per session; this is only an in-memory copy so key
 ## presses stay instant. Edits go back to the server (http_client.save_hotkeys).
@@ -32,6 +33,10 @@ static func coordinate_text(cell: Vector2i) -> String:
 	return "Row: %d, Column: %d" % [cell.y, cell.x]
 
 
+static func go_to_text(cell: Vector2i) -> String:
+	return "go to " + coordinate_text(cell)
+
+
 ## The cell written in `text` if the whole bar is exactly one coordinate, else (-1, -1).
 static func parse_coordinate(text: String) -> Vector2i:
 	var re := RegEx.new()
@@ -40,6 +45,31 @@ static func parse_coordinate(text: String) -> Vector2i:
 	if m == null:
 		return Vector2i(-1, -1)
 	return Vector2i(int(m.get_string(2)), int(m.get_string(1)))
+
+
+## True when the whole bar is "go to Row: r, Column: c".
+static func is_go_to_form(text: String) -> bool:
+	var t := text.strip_edges()
+	return t.begins_with("go to ") and parse_coordinate(t.substr(6)).x >= 0
+
+
+## The cell in a bare coordinate or in the "go to" form, else (-1, -1).
+static func parse_target(text: String) -> Vector2i:
+	var t := text.strip_edges()
+	var cell := parse_coordinate(t)
+	if cell.x >= 0:
+		return cell
+	if t.begins_with("go to "):
+		return parse_coordinate(t.substr(6))
+	return Vector2i(-1, -1)
+
+
+## True when the bar still shows `cell` as a bare coordinate or as the "go to" form.
+static func bar_shows_target(bar_text: String, cell: Vector2i) -> bool:
+	if cell.x < 0:
+		return false
+	var t := bar_text.strip_edges()
+	return t == coordinate_text(cell) or t == go_to_text(cell)
 
 
 static func arrow_delta(keycode: int) -> Vector2i:
@@ -72,10 +102,10 @@ func is_slot_text(text: String) -> bool:
 	return false
 
 
-## Arrows act while the bar is empty or holds one coordinate.
+## Arrows act while the bar is empty, holds one coordinate, or holds the "go to" form.
 static func arrows_allowed(bar_text: String) -> bool:
 	var t := bar_text.strip_edges()
-	return t.is_empty() or parse_coordinate(t).x >= 0
+	return t.is_empty() or parse_target(t).x >= 0
 
 
 ## Numbers act while the bar is empty, holds a coordinate, or holds another slot's text.

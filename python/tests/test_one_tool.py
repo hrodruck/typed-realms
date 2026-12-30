@@ -93,3 +93,26 @@ def test_medusa_gaze_and_danger_marks():
     rules = _behaviors("one_tool_medusa")
     assert rules["PetrifyingGaze"] == PETRIFYING_GAZE
     assert rules["DangerMark"] == DANGER_MARK
+
+
+FAILURE_HINT = (
+    "When an action fails because the player lacks a suitable object, or the one they used is unsuitable, "
+    "say briefly why it failed and what kind of property would help, without naming a specific object. "
+    "Then remind them they can summon another ordinary object."
+)
+
+
+def test_failure_hint_and_holding_cell_door():
+    for name in ROOMS:
+        data = json.loads((LEVELS / f"{name}.json").read_text(encoding="utf-8"))
+        rules = data["Behaviors"]
+        keys = list(rules)
+        assert rules["FailureHint"] == FAILURE_HINT
+        assert "plus any hint FailureHint calls for, followed by" in rules["ActionValidity"]
+        if name == "00_one_tool":
+            assert "DoorNudge" not in rules
+            assert keys[keys.index("IronDoor") + 1] == "FailureHint"
+            assert "Opening it bare-handed by sheer brute force requires a roll of 18 or more." not in rules["IronDoor"]
+            assert data["Objects"]["IronDoor"]["state"].endswith("; can't be opened bare-handed")
+        else:
+            assert keys[keys.index("SummonRule") + 1] == "FailureHint"
