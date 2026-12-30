@@ -8,11 +8,12 @@ import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 
 import core.main as api_main
-from core.logging import llm_interactions, playtest_logs, trajectory
+from core.logging import llm_interactions, model_errors, playtest_logs, trajectory
 
 
 TOKEN = "playtest-logs-secret-token"
@@ -93,6 +94,7 @@ def logs_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     yield root
     playtest_logs.set_logs_root_override(None)
     playtest_logs.clear_summary_cache()
+    model_errors.reset_error_throttle()
 
 
 @pytest.fixture
@@ -395,3 +397,195 @@ def test_invalid_cursor_400(logs_dir: Path, client: TestClient):
     _write_jsonl(logs_dir / sid / "trajectory.jsonl", [_meta(sid)])
     r = client.get(f"/playtest-logs/sessions/{sid}/events?cursor=not-a-cursor", headers=AUTH)
     assert r.status_code == 400
+
+
+_OK_TURN = """
+<response>
+### Player View
+You look around the room.
+
+### Optional Object Updates
+{}
+
+### Grid Delta
+{}
+
+### Ending Status
+{
+  "HasEnded": false,
+  "HasWon": false,
+  "HasLost": false,
+  "NewLevel": "",
+  "PersistencyKeys": [],
+  "MessageToNewLevel": ""
+}
+</response>
+"""
+
+
+class _FailingClient:
+    def __init__(self, error: Exception):
+        self.error = error
+        self.default_model = "fail-model"
+        self.calls = 0
+
+    async def generate(self, prompt: str, model=None) -> str:
+        self.calls += 1
+        raise self.error
+
+    async def close(self):
+        pass
+
+
+class _OkClient:
+    default_model = "ok-model"
+
+    async def generate(self, prompt: str, model=None) -> str:
+        return _OK_TURN
+
+    async def close(self):
+        pass
+
+
+def _http_error(status: int, reason: str) -> httpx.HTTPStatusError:
+    request = httpx.Request("POST", "https://example.invalid/chat/completions")
+    response = httpx.Response(status, request=request)
+    return httpx.HTTPStatusError(reason, request=request, response=response)
+
+
+def _start_tagged(client: TestClient) -> tuple[str, dict]:
+    created = client.post("/sessions", json={"participant": "p402", "cohort": "outage"})
+    assert created.status_code == 200
+    sid = created.json()["session_id"]
+    headers = {"X-Member-Id": created.json()["member_id"]}
+    assert client.post(f"/sessions/{sid}/start?use_mock=true", headers=headers).status_code == 200
+    return sid, headers
+
+
+def test_command_402_is_visible_in_playtest_logs(
+    logs_dir: Path, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setenv("PLAYTEST_TELEMETRY", "1")
+    client = TestClient(api_main.app, raise_server_exceptions=False)
+    sid, headers = _start_tagged(client)
+    api_main._sessions[sid]["orchestrator"].llm_client = _FailingClient(
+        _http_error(402, "Payment Required")
+    )
+
+    failed = client.post(
+        f"/sessions/{sid}/command?use_mock=false",
+        json={"command": "look around"},
+        headers=headers,
+    )
+    assert failed.status_code == 500
+
+    events = client.get(f"/playtest-logs/sessions/{sid}/events", headers=AUTH)
+    assert events.status_code == 200
+    errors = [rec for rec in events.json()["records"] if rec["type"] == "model_error"]
+    assert errors
+    err = errors[-1]
+    assert err["status"] == 402
+    assert err["kind"] == "payment_required"
+    assert "402" in err["message"]
+    assert err["commands"]
+    listed = client.get("/playtest-logs/sessions", headers=AUTH).json()["sessions"]
+    row = next(item for item in listed if item["session_id"] == sid)
+    assert row["errors"] >= 1
+    assert row["failing"] is True
+    assert row["last_error"]["kind"] == "payment_required"
+    assert row["last_error_at"]
+    assert row["last_attempt_at"]
+    raw = ""
+    err_path = logs_dir / sid / "model_errors.jsonl"
+    if err_path.exists():
+        raw = err_path.read_text(encoding="utf-8")
+    assert "Bearer" not in raw
+    assert "PLAYTEST_LOGS_TOKEN" not in raw
+
+
+def test_command_timeout_is_visible(logs_dir: Path, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setenv("PLAYTEST_TELEMETRY", "1")
+    client = TestClient(api_main.app, raise_server_exceptions=False)
+    sid, headers = _start_tagged(client)
+    api_main._sessions[sid]["orchestrator"].llm_client = _FailingClient(
+        httpx.ReadTimeout("timed out")
+    )
+    failed = client.post(
+        f"/sessions/{sid}/command?use_mock=false",
+        json={"command": "open the door"},
+        headers=headers,
+    )
+    assert failed.status_code == 500
+    events = client.get(f"/playtest-logs/sessions/{sid}/events", headers=AUTH).json()["records"]
+    err = next(rec for rec in events if rec["type"] == "model_error")
+    assert err["kind"] == "timeout"
+    assert err["status"] is None
+    row = next(
+        item
+        for item in client.get("/playtest-logs/sessions", headers=AUTH).json()["sessions"]
+        if item["session_id"] == sid
+    )
+    assert row["failing"] is True
+    assert row["last_error"]["kind"] == "timeout"
+
+
+def test_recovery_after_model_error(logs_dir: Path, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setenv("PLAYTEST_TELEMETRY", "1")
+    client = TestClient(api_main.app, raise_server_exceptions=False)
+    sid, headers = _start_tagged(client)
+    api_main._sessions[sid]["orchestrator"].llm_client = _FailingClient(
+        _http_error(402, "Payment Required")
+    )
+    assert client.post(
+        f"/sessions/{sid}/command?use_mock=false",
+        json={"command": "look around"},
+        headers=headers,
+    ).status_code == 500
+
+    api_main._sessions[sid]["orchestrator"].llm_client = _OkClient()
+    ok = client.post(
+        f"/sessions/{sid}/command?use_mock=false",
+        json={"command": "look around"},
+        headers=headers,
+    )
+    assert ok.status_code == 200
+    row = next(
+        item
+        for item in client.get("/playtest-logs/sessions", headers=AUTH).json()["sessions"]
+        if item["session_id"] == sid
+    )
+    assert row["failing"] is False
+    assert row["turns"] >= 1
+    assert row["errors"] >= 1
+    events = client.get(f"/playtest-logs/sessions/{sid}/events", headers=AUTH).json()["records"]
+    assert any(rec["type"] == "model_error" for rec in events)
+    assert any(rec["type"] == "turn" for rec in events)
+
+
+def test_first_turn_failure_lists_tagged_session(
+    logs_dir: Path, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setenv("PLAYTEST_TELEMETRY", "1")
+    client = TestClient(api_main.app, raise_server_exceptions=False)
+    created = client.post("/sessions", json={"participant": "first", "cohort": "boot"})
+    sid = created.json()["session_id"]
+    headers = {"X-Member-Id": created.json()["member_id"]}
+    api_main._sessions[sid]["orchestrator"].llm_client = _FailingClient(
+        _http_error(402, "Payment Required")
+    )
+    started = client.post(f"/sessions/{sid}/start?use_mock=false", headers=headers)
+    # Arrival start falls back to the opening text; the failed model call must still be logged.
+    assert started.status_code in (200, 500)
+
+    listed = client.get("/playtest-logs/sessions", headers=AUTH).json()["sessions"]
+    row = next(item for item in listed if item["session_id"] == sid)
+    assert row["participant"] == "first"
+    assert row["cohort"] == "boot"
+    assert row["turns"] == 0
+    assert row["errors"] >= 1
+    assert row["failing"] is True
+    assert row["current_level"]
+    events = client.get(f"/playtest-logs/sessions/{sid}/events", headers=AUTH).json()["records"]
+    assert any(rec["type"] == "model_error" for rec in events)
+    if started.status_code == 200:
+        client.post(f"/sessions/{sid}/close", headers=headers)

@@ -96,6 +96,20 @@ def trajectory_file(session_id: str) -> Optional[Path]:
     return directory / "trajectory.jsonl"
 
 
+def errors_file(session_id: str) -> Optional[Path]:
+    directory = session_dir(session_id)
+    if directory is None:
+        return None
+    return directory / "model_errors.jsonl"
+
+
+def status_file(session_id: str) -> Optional[Path]:
+    directory = session_dir(session_id)
+    if directory is None:
+        return None
+    return directory / "playtest_status.json"
+
+
 def utc_now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
@@ -180,6 +194,12 @@ class SessionSummary:
     left: bool = False
     git_commit: str = ""
     screen: Optional[dict[str, Any]] = None
+    errors: int = 0
+    last_error_at: Optional[str] = None
+    last_error: Optional[dict[str, Any]] = None
+    failing: bool = False
+    last_attempt_at: Optional[str] = None
+    last_success_at: Optional[str] = None
 
     def tagged(self) -> bool:
         return bool(self.participant.strip() or self.cohort.strip())
@@ -205,6 +225,11 @@ class SessionSummary:
             "left": self.left,
             "git_commit": self.git_commit,
             "screen": self.screen,
+            "errors": self.errors,
+            "last_error_at": self.last_error_at,
+            "last_error": self.last_error,
+            "failing": self.failing,
+            "last_attempt_at": self.last_attempt_at,
         }
 
 
@@ -214,6 +239,10 @@ class _CacheEntry:
     mtime_ns: int
     offset: int
     summary: SessionSummary = field(repr=False)
+    err_size: int = 0
+    err_mtime_ns: int = 0
+    err_offset: int = 0
+    status_mtime_ns: int = 0
 
 
 def _apply_tags(summary: SessionSummary, record: dict[str, Any]) -> None:
@@ -261,9 +290,30 @@ def apply_record(summary: SessionSummary, record: dict[str, Any]) -> None:
             summary.left = True
         return
 
+    if rec_type == "model_error":
+        summary.errors += 1
+        summary.last_error_at = ts_str or summary.last_error_at
+        summary.last_error = {
+            "status": record.get("status") if isinstance(record.get("status"), int) else None,
+            "kind": _as_str(record.get("kind")) or "other",
+            "message": _as_str(record.get("message")),
+        }
+        summary.failing = True
+        if ts_str:
+            summary.last_attempt_at = ts_str
+        level = _as_str(record.get("level"))
+        if level:
+            if not summary.start_level:
+                summary.start_level = level
+            if not summary.current_level:
+                summary.current_level = level
+        return
+
     if rec_type != "turn":
         return
 
+    summary.failing = False
+    summary.last_success_at = ts_str or summary.last_success_at
     summary.turns += 1
     level = _as_str(record.get("level"))
     if not summary.start_level:
@@ -277,6 +327,7 @@ def apply_record(summary: SessionSummary, record: dict[str, Any]) -> None:
         summary.commands += 1
         if ts_str:
             summary.last_command_at = ts_str
+            summary.last_attempt_at = ts_str
 
 
 def _decode_line(raw: bytes) -> Optional[str]:
@@ -352,47 +403,131 @@ def _stat_trajectory(path: Path) -> Optional[os.stat_result]:
     return st
 
 
-def load_summary(session_id: str) -> Optional[SessionSummary]:
-    """Return a cached or freshly scanned summary, or None if the session has no trajectory."""
-    path = trajectory_file(session_id)
+def _apply_status_file(summary: SessionSummary, session_id: str) -> int:
+    path = status_file(session_id)
     if path is None:
-        return None
+        return 0
     st = _stat_trajectory(path)
     if st is None:
+        return 0
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except Exception:
+        return st.st_mtime_ns
+    if not isinstance(data, dict):
+        return st.st_mtime_ns
+    attempt = data.get("last_attempt_at")
+    if isinstance(attempt, str) and attempt:
+        if not summary.last_attempt_at or attempt > summary.last_attempt_at:
+            summary.last_attempt_at = attempt
+        if not summary.last_activity_at or attempt > summary.last_activity_at:
+            summary.last_activity_at = attempt
+    err_at = data.get("last_error_at")
+    if isinstance(err_at, str) and err_at:
+        if not summary.last_error_at or err_at > summary.last_error_at:
+            summary.last_error_at = err_at
+        if not summary.last_activity_at or err_at > summary.last_activity_at:
+            summary.last_activity_at = err_at
+    last_error = data.get("last_error")
+    if isinstance(last_error, dict) and summary.last_error is None:
+        summary.last_error = {
+            "status": last_error.get("status") if isinstance(last_error.get("status"), int) else None,
+            "kind": _as_str(last_error.get("kind")) or "other",
+            "message": _as_str(last_error.get("message")),
+        }
+    if data.get("failing") is True:
+        success = data.get("last_success_at")
+        if not (isinstance(success, str) and summary.last_error_at and success > summary.last_error_at):
+            summary.failing = True
+    elif data.get("failing") is False:
+        summary.failing = False
+    return st.st_mtime_ns
+
+
+def load_summary(session_id: str) -> Optional[SessionSummary]:
+    """Return a cached or freshly scanned summary, or None if the session has no logs."""
+    path = trajectory_file(session_id)
+    err_path = errors_file(session_id)
+    if path is None or err_path is None:
         return None
+    st = _stat_trajectory(path)
+    err_st = _stat_trajectory(err_path)
+    if st is None and err_st is None:
+        return None
+    status_path = status_file(session_id)
+    status_st = _stat_trajectory(status_path) if status_path is not None else None
+
+    traj_size = st.st_size if st is not None else 0
+    traj_mtime = st.st_mtime_ns if st is not None else 0
+    err_size = err_st.st_size if err_st is not None else 0
+    err_mtime = err_st.st_mtime_ns if err_st is not None else 0
+    status_mtime = status_st.st_mtime_ns if status_st is not None else 0
 
     with _CACHE_LOCK:
         cached = _SUMMARY_CACHE.get(session_id)
 
-    if cached is not None and cached.size == st.st_size and cached.mtime_ns == st.st_mtime_ns:
-        return cached.summary
-
-    start = 0
     if (
         cached is not None
-        and st.st_size >= cached.size
-        and cached.offset <= st.st_size
+        and cached.size == traj_size
+        and cached.mtime_ns == traj_mtime
+        and cached.err_size == err_size
+        and cached.err_mtime_ns == err_mtime
+        and cached.status_mtime_ns == status_mtime
     ):
+        return cached.summary
+
+    rebuild = (
+        cached is None
+        or traj_size < cached.size
+        or err_size < cached.err_size
+        or cached.offset > traj_size
+        or cached.err_offset > err_size
+    )
+    if rebuild:
+        summary = SessionSummary(session_id=session_id)
+        start = 0
+        err_start = 0
+    else:
         summary = cached.summary
         start = cached.offset
-    else:
-        summary = SessionSummary(session_id=session_id)
+        err_start = cached.err_offset
 
-    items, next_offset = read_complete_lines(path, start)
-    for _end, record in items:
-        if record is not None:
-            apply_record(summary, record)
+    next_offset = start
+    if st is not None:
+        items, next_offset = read_complete_lines(path, start)
+        for _end, record in items:
+            if record is not None:
+                apply_record(summary, record)
+
+    err_next = err_start
+    if err_st is not None:
+        err_items, err_next = read_complete_lines(err_path, err_start)
+        for _end, record in err_items:
+            if record is not None:
+                apply_record(summary, record)
+
+    status_mtime = _apply_status_file(summary, session_id) or status_mtime
+    if summary.last_error_at and (
+        not summary.last_success_at or summary.last_error_at > summary.last_success_at
+    ):
+        summary.failing = True
+    elif summary.last_success_at:
+        summary.failing = False
 
     if not summary.started_at:
-        # Fall back to file times so a header-less file still lists.
-        mtime = datetime.fromtimestamp(st.st_mtime, tz=timezone.utc).isoformat()
+        mtime_src = st or err_st
+        mtime = datetime.fromtimestamp(mtime_src.st_mtime, tz=timezone.utc).isoformat()
         summary.started_at = mtime
-        summary.last_activity_at = mtime
+        summary.last_activity_at = summary.last_activity_at or mtime
 
     entry = _CacheEntry(
-        size=st.st_size,
-        mtime_ns=st.st_mtime_ns,
+        size=traj_size,
+        mtime_ns=traj_mtime,
         offset=next_offset,
+        err_size=err_size,
+        err_mtime_ns=err_mtime,
+        err_offset=err_next,
+        status_mtime_ns=status_mtime,
         summary=summary,
     )
     with _CACHE_LOCK:
@@ -437,12 +572,21 @@ def list_session_summaries(
         except OSError:
             continue
         path = directory / "trajectory.jsonl"
+        err_path = directory / "model_errors.jsonl"
+        status_path = directory / "playtest_status.json"
         st = _stat_trajectory(path)
-        if st is None:
+        err_st = _stat_trajectory(err_path)
+        status_st = _stat_trajectory(status_path)
+        if st is None and err_st is None:
             continue
-        if st.st_mtime < cutoff:
+        latest = max(
+            st.st_mtime if st is not None else 0.0,
+            err_st.st_mtime if err_st is not None else 0.0,
+            status_st.st_mtime if status_st is not None else 0.0,
+        )
+        if latest < cutoff:
             continue
-        candidates.append((st.st_mtime, name, path))
+        candidates.append((latest, name, path))
 
     summaries: list[SessionSummary] = []
     for _mtime, name, _path in candidates:
@@ -486,20 +630,37 @@ def public_record(record: dict[str, Any]) -> Optional[dict[str, Any]]:
         else:
             out["latency_ms"] = latency
         return out
+    if rec_type == "model_error":
+        return {
+            "type": "model_error",
+            "ts": out.get("ts"),
+            "turn": out.get("turn"),
+            "level": _as_str(out.get("level")),
+            "trigger": _as_str(out.get("trigger")),
+            "commands": out.get("commands") if isinstance(out.get("commands"), list) else [],
+            "queued_input": out.get("queued_input"),
+            "status": out.get("status") if isinstance(out.get("status"), int) else None,
+            "kind": _as_str(out.get("kind")) or "other",
+            "message": _as_str(out.get("message")),
+            "attempt": out.get("attempt") if isinstance(out.get("attempt"), int) else None,
+        }
     return out
 
 
-def encode_cursor(offset: int) -> str:
+def encode_cursor(traj_offset: int, err_offset: int = 0) -> str:
     import base64
 
-    payload = json.dumps({"v": 1, "o": int(offset)}, separators=(",", ":")).encode("ascii")
+    payload = json.dumps(
+        {"v": 2, "t": int(traj_offset), "e": int(err_offset)},
+        separators=(",", ":"),
+    ).encode("ascii")
     return base64.urlsafe_b64encode(payload).decode("ascii").rstrip("=")
 
 
-def decode_cursor(cursor: Optional[str]) -> Optional[int]:
-    """Return the byte offset, 0 for empty cursor, or None if the cursor is invalid."""
+def decode_cursor(cursor: Optional[str]) -> Optional[tuple[int, int]]:
+    """Return (trajectory_offset, error_offset), (0, 0) for empty, or None if invalid."""
     if cursor is None or cursor == "":
-        return 0
+        return (0, 0)
     import base64
 
     padded = cursor + ("=" * ((4 - len(cursor) % 4) % 4))
@@ -508,12 +669,23 @@ def decode_cursor(cursor: Optional[str]) -> Optional[int]:
         data = json.loads(raw.decode("ascii"))
     except Exception:
         return None
-    if not isinstance(data, dict) or data.get("v") != 1:
+    if not isinstance(data, dict):
         return None
-    offset = data.get("o")
-    if isinstance(offset, bool) or not isinstance(offset, int) or offset < 0:
+    version = data.get("v")
+    if version == 1:
+        offset = data.get("o")
+        if isinstance(offset, bool) or not isinstance(offset, int) or offset < 0:
+            return None
+        return (offset, 0)
+    if version != 2:
         return None
-    return offset
+    traj = data.get("t")
+    err = data.get("e")
+    if isinstance(traj, bool) or not isinstance(traj, int) or traj < 0:
+        return None
+    if isinstance(err, bool) or not isinstance(err, int) or err < 0:
+        return None
+    return (traj, err)
 
 
 def read_events(
@@ -524,21 +696,58 @@ def read_events(
 ) -> Optional[dict[str, Any]]:
     """Return a page of public records, or None when the session is unknown."""
     path = trajectory_file(session_id)
-    if path is None or _stat_trajectory(path) is None:
+    err_path = errors_file(session_id)
+    if path is None or err_path is None:
         return None
-    offset = decode_cursor(cursor)
-    if offset is None:
+    if _stat_trajectory(path) is None and _stat_trajectory(err_path) is None:
+        return None
+    decoded = decode_cursor(cursor)
+    if decoded is None:
         raise ValueError("invalid cursor")
+    traj_offset, err_offset = decoded
     cap = max(1, min(int(limit), 2000))
 
+    traj_items = list(iter_complete_lines(path, traj_offset)) if _stat_trajectory(path) is not None else []
+    err_items = list(iter_complete_lines(err_path, err_offset)) if _stat_trajectory(err_path) is not None else []
+
+    def _ts(raw: Optional[dict[str, Any]]) -> str:
+        if isinstance(raw, dict) and isinstance(raw.get("ts"), str):
+            return raw["ts"]
+        return ""
+
+    # Keep trajectory file order. Insert error rows when their timestamp is earlier.
+    merged: list[tuple[str, int, Optional[dict[str, Any]]]] = []
+    ti = 0
+    ei = 0
+    while ti < len(traj_items) or ei < len(err_items):
+        take_err = False
+        if ei < len(err_items) and ti < len(traj_items):
+            err_ts = _ts(err_items[ei][1])
+            traj_ts = _ts(traj_items[ti][1])
+            take_err = bool(err_ts and traj_ts and err_ts < traj_ts)
+        elif ei < len(err_items):
+            take_err = True
+        if take_err:
+            end, raw = err_items[ei]
+            ei += 1
+            merged.append(("e", end, raw))
+        else:
+            end, raw = traj_items[ti]
+            ti += 1
+            merged.append(("t", end, raw))
+
     records: list[dict[str, Any]] = []
-    next_offset = offset
+    next_traj = traj_offset
+    next_err = err_offset
     has_more = False
     filled = False
-    for end, raw in iter_complete_lines(path, offset):
+    for source, end, raw in merged:
         public = public_record(raw) if raw is not None else None
         if not filled:
-            next_offset = end
+            if source == "t":
+                next_traj = end
+            else:
+                next_err = end
             if public is None:
                 continue
             records.append(public)
@@ -552,7 +761,7 @@ def read_events(
     return {
         "session_id": session_id,
         "records": records,
-        "cursor": encode_cursor(next_offset),
+        "cursor": encode_cursor(next_traj, next_err),
         "has_more": has_more,
     }
 
