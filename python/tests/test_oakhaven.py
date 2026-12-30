@@ -13,7 +13,7 @@ from core.engine.tick_chain import live_clock, realm_max_ticks
 from core.levels import LevelRepository
 from core.levels.dungeon import level_links, reachable_from
 from core.levels.patch import validate_level_dict
-from core.llm.scene_config import parse_scene_llm
+from core.llm.scene_config import parse_scene_llm, parse_scene_tick_arrival
 
 SQUARE = "10_oakhaven_square"
 MARKET = "oakhaven_market"
@@ -60,8 +60,25 @@ TRADING = (
     "and stock. Haggling uses a Moderate check for a modest discount on success or a "
     "firmer refusal on failure."
 )
-LLM = {"provider": "cerebras", "model": "inkling-2-small", "reasoning_effort": "xhigh"}
-LLM_FOREST = {"provider": "cerebras", "model": "inkling-2-small", "reasoning_effort": "xhigh"}
+LLM = {
+    "provider": "cerebras",
+    "model": "inkling-2-small",
+    "reasoning_effort": "xhigh",
+    "max_completion_tokens": 32768,
+}
+LLM_FOREST = {
+    "provider": "cerebras",
+    "model": "inkling-2-small",
+    "reasoning_effort": "xhigh",
+    "max_completion_tokens": 32768,
+}
+TICK_ARRIVAL = {
+    "provider": "cerebras",
+    "model": "inkling-2-small",
+    "reasoning_effort": "xhigh",
+    "thinking": "on",
+    "max_completion_tokens": 32768,
+}
 NO_WAITING = (
     "This realm does not wait for the player. A command that says the player made no new "
     "command this tick means they hesitated: they stand still, and the world goes on."
@@ -181,6 +198,7 @@ def test_every_scene_validates_and_keeps_town_rules(level_repo: LevelRepository)
         expected_llm = LLM_FOREST if name in FORESTS else LLM
         expected_effort = "xhigh"
         assert data["LLM"] == expected_llm
+        assert data["TickArrival"] == TICK_ARRIVAL
         assert data["TickSpeculate"] is False
         assert "worn or improvised blades" in data["Behaviors"]["Combat"]
         assert "Light, 1-2: unarmed blows, kicks, worn or improvised blades, small thrown objects" in data["Behaviors"]["Combat"]
@@ -211,6 +229,10 @@ def test_every_scene_validates_and_keeps_town_rules(level_repo: LevelRepository)
             "inkling-2-small",
             expected_effort,
         )
+        assert parsed.max_completion_tokens == 32768
+        arrival = parse_scene_tick_arrival(data)
+        assert arrival is not None
+        assert arrival.max_completion_tokens == 32768
         assert len(data["Grid"]) == 10 and all(len(row) == 10 for row in data["Grid"])
         placed = {t.strip() for row in data["Grid"] for cell in row for t in cell.split(";") if t.strip()}
         assert placed <= set(data["Objects"]), (name, placed - set(data["Objects"]))

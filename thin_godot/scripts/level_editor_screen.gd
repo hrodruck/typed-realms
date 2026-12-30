@@ -80,6 +80,9 @@ var arrival_model: LineEdit
 var arrival_effort: OptionButton
 var arrival_thinking: OptionButton
 var tick_speculate: OptionButton
+## Caps the Scenes tab does not edit; kept so a save does not drop a scene's output limit.
+var _llm_max_completion_tokens = null
+var _arrival_max_completion_tokens = null
 
 # Version history UI, built in code under the library section (no scene changes).
 var _version_list: ItemList
@@ -1512,6 +1515,9 @@ func _populate_scene_models(data: Dictionary) -> void:
 	)
 	_select_choice(arrival_thinking, str(arrival.get("thinking", "")))
 	_select_choice(tick_speculate, LevelData.tick_speculate_choice(data))
+	var llm_block := LevelData.scene_model_block(data, "LLM")
+	_llm_max_completion_tokens = llm_block.get("max_completion_tokens", null)
+	_arrival_max_completion_tokens = arrival.get("max_completion_tokens", null)
 	_sync_scene_model_custom()
 
 
@@ -1546,11 +1552,15 @@ func _write_scene_models(assembled: Dictionary) -> void:
 	assembled.erase("tickSpeculate")
 	assembled.erase("tick_speculate")
 	var llm := _block_from_preset(llm_preset, llm_provider, llm_model, llm_effort)
+	if _choice_value(llm_preset) != LevelData.PRESET_DEFAULT and _llm_max_completion_tokens != null:
+		llm["max_completion_tokens"] = _llm_max_completion_tokens
 	if not llm.is_empty():
 		assembled["LLM"] = llm
 	var arrival := _block_from_preset(
 		arrival_preset, arrival_provider, arrival_model, arrival_effort, _choice_value(arrival_thinking)
 	)
+	if _choice_value(arrival_preset) != LevelData.PRESET_DEFAULT and _arrival_max_completion_tokens != null:
+		arrival["max_completion_tokens"] = _arrival_max_completion_tokens
 	if not arrival.is_empty():
 		assembled["TickArrival"] = arrival
 	var speculate := _choice_value(tick_speculate)

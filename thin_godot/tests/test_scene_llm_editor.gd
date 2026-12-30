@@ -171,4 +171,21 @@ func _test_editor_round_trip() -> void:
 	var folded: Dictionary = editor._assemble_level_dict()
 	_check(folded.get("LLM", {}).get("provider", "") == "cerebras", "loaded PascalCase LLM writes canonical keys")
 	_check(folded.get("TickArrival", {}).get("thinking", "") == "off", "loaded boolean thinking writes off")
+
+	var capped := _plain()
+	capped["LLM"] = {
+		"provider": "cerebras", "model": "inkling-2-small", "reasoning_effort": "xhigh",
+		"max_completion_tokens": 32768,
+	}
+	capped["TickArrival"] = {
+		"provider": "cerebras", "model": "inkling-2-small", "reasoning_effort": "xhigh",
+		"thinking": "on", "max_completion_tokens": 32768,
+	}
+	editor._populate_from_level(capped)
+	var cap_saved: Dictionary = editor._assemble_level_dict()
+	_check(cap_saved.get("LLM", {}).get("max_completion_tokens", 0) == 32768, "editor save keeps LLM max_completion_tokens")
+	_check(cap_saved.get("TickArrival", {}).get("max_completion_tokens", 0) == 32768, "editor save keeps TickArrival max_completion_tokens")
+	var bad_cap := _plain()
+	bad_cap["LLM"] = {"max_completion_tokens": 0}
+	_check(not LevelData.validate_scene_models(bad_cap).get("ok", true), "zero max_completion_tokens is refused")
 	editor.queue_free()

@@ -410,7 +410,12 @@ def _build_role_client(role: str, overrides: Optional[dict[str, Any]] = None) ->
             or os.getenv(f"TICK_{role}_REASONING_EFFORT", "").strip()
             or None
         )
-        return CerebrasClient(default_model=tick_model, reasoning_effort=tick_effort)
+        tick_cap = None if not overrides else overrides.get("max_completion_tokens")
+        return CerebrasClient(
+            default_model=tick_model,
+            reasoning_effort=tick_effort,
+            max_completion_tokens=tick_cap,
+        )
     raise ValueError(f"Unsupported TICK_{role}_PROVIDER: {provider}")
 
 
@@ -423,6 +428,7 @@ def create_tick_router() -> TickRouter:
 
 def create_arrival_client(overrides: Optional[dict[str, Any]] = None) -> BaseLLMClient:
     """The arrival-call model from TICK_ARRIVAL_* env (default: Celeris Magnus, thinking on,
-    effort low). Optional ``overrides`` (provider, model, reasoning_effort, thinking) win
-    over the matching env vars. Raises ValueError when its API key is missing."""
+    effort low). Optional ``overrides`` (provider, model, reasoning_effort, thinking,
+    max_completion_tokens) win over the matching env vars. Raises ValueError when its
+    API key is missing."""
     return _build_role_client("ARRIVAL", overrides)

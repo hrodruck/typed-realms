@@ -2,7 +2,8 @@
   "Entrypoint": true,
   "LiveClock": true,
   "MaxTicks": 30,
-  "LLM": {"reasoning_effort": "low"},
+  "LLM": {"reasoning_effort": "medium"},
+  "TickArrival": {"reasoning_effort": "medium"},
   "SpriteStyle": "base palette #2B2B2E, #4A4A4F, #6E6A63, #8C7B63, #5A4632, #3E4A3A, #C9B98A, #B23A2E for stone, wood, metal and cloth; living things and magic keep their natural colors, slightly muted to sit with the palette; flat tones, even lighting",
   "InitialMessage": "You stand in a bare stone cell. A heavy iron door blocks the way north, its rusted latch bolted shut with a narrow gap along the frame. A slate is fixed to the wall. A calm voice in your mind says: \"You can summon one ordinary object at a time—like a rope or a lantern. When you summon another, the first vanishes.\"",
   "PlayerInstructions": "This realm does not wait for you. After your first command the world acts every few seconds, whether you type or not. A rat on the floor scurries whether you type or not.\nYou can move up to 3 tiles or do one thing per tick. Click a tile to put its coordinates in your command, like \"move to 3,5\".\n[b]Special power:[/b] summon one ordinary, non-magical object, such as a rope, crowbar or lantern. Type e.g. \"summon a rope\". A new summon makes the previous one vanish.",
@@ -50,6 +51,12 @@
       "in_grid": true,
       "state": "a small brown rat, harmless, scurrying, health 1/1. Afraid of other creatures.",
       "sprite_description": "small brown rat"
+    },
+    "Cot": {
+      "z_index": 150,
+      "in_grid": true,
+      "state": "a narrow wooden cot with a thin straw mattress; solid; RigidBody",
+      "sprite_description": "narrow wooden prison cot with a thin straw mattress"
     }
   },
   "Grid": [
@@ -61,7 +68,7 @@
     ["Wall", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor;Rat", "Floor", "Wall"],
     ["Wall", "Floor", "Floor", "Floor", "Floor;PlayerBody", "Floor", "Floor", "Floor", "Floor", "Wall"],
     ["Wall", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Wall"],
-    ["Wall", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Floor", "Wall"],
+    ["Wall", "Floor", "Floor", "Floor;Cot", "Floor", "Floor", "Floor", "Floor", "Floor", "Wall"],
     ["Wall", "Wall", "Wall", "Wall", "Wall", "Wall", "Wall", "Wall", "Wall", "Wall"]
   ],
   "Behaviors": {

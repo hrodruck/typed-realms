@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 
 from core.api.behaviors_validation import validate_behaviors_dict
+from core.llm.scene_config import parse_scene_llm, parse_scene_tick_arrival
 
 LEVELS = Path(__file__).resolve().parents[1] / "levels"
 ROOMS = (
@@ -116,3 +117,36 @@ def test_failure_hint_and_holding_cell_door():
             assert data["Objects"]["IronDoor"]["state"].endswith("; can't be opened bare-handed")
         else:
             assert keys[keys.index("SummonRule") + 1] == "FailureHint"
+
+
+def test_every_room_uses_medium_reasoning():
+    for name in ROOMS:
+        data = json.loads((LEVELS / f"{name}.json").read_text(encoding="utf-8"))
+        assert data["LLM"] == {"reasoning_effort": "medium"}
+        assert data["TickArrival"] == {"reasoning_effort": "medium"}
+        llm = parse_scene_llm(data)
+        arrival = parse_scene_tick_arrival(data)
+        assert llm is not None and llm.reasoning_effort == "medium"
+        assert arrival is not None and arrival.reasoning_effort == "medium"
+        assert llm.provider is None and llm.model is None
+        assert arrival.provider is None and arrival.model is None
+
+
+def test_holding_cell_cot_sits_against_the_south_wall():
+    data = json.loads((LEVELS / "00_one_tool.json").read_text(encoding="utf-8"))
+    cot = data["Objects"]["Cot"]
+    assert cot == {
+        "z_index": 150,
+        "in_grid": True,
+        "state": "a narrow wooden cot with a thin straw mattress; solid; RigidBody",
+        "sprite_description": "narrow wooden prison cot with a thin straw mattress",
+    }
+    assert data["Grid"][8][3] == "Floor;Cot"
+    assert data["Grid"][0][4] == "IronDoor"
+    placed = [
+        (r, c)
+        for r, row in enumerate(data["Grid"])
+        for c, cell in enumerate(row)
+        if "Cot" in cell.split(";")
+    ]
+    assert placed == [(8, 3)]

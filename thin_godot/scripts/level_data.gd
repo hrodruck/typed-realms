@@ -542,7 +542,35 @@ static func scene_model_block(data: Dictionary, key: String) -> Dictionary:
 		var thinking := _thinking_text(block)
 		if thinking == "on" or thinking == "off":
 			out["thinking"] = thinking
+	var cap = _max_completion_tokens(block)
+	if cap != null:
+		out["max_completion_tokens"] = cap
 	return out
+
+
+## Positive int cap from a scene model block, or null when omitted or unreadable.
+static func _max_completion_tokens(block: Dictionary):
+	var raw = null
+	for name in ["max_completion_tokens", "MaxCompletionTokens"]:
+		if block.has(name):
+			raw = block[name]
+			break
+	if raw == null:
+		return null
+	if raw is bool:
+		return null
+	if raw is int:
+		return raw if raw > 0 else null
+	if raw is float:
+		if raw > 0.0 and raw == floor(raw):
+			return int(raw)
+		return null
+	if raw is String:
+		var text := str(raw).strip_edges()
+		if text.is_valid_int():
+			var value := int(text)
+			return value if value > 0 else null
+	return null
 
 
 static func cerebras_preset_block(effort: String, thinking: String = "") -> Dictionary:
@@ -642,6 +670,11 @@ static func validate_scene_models(data: Dictionary) -> Dictionary:
 			var raw_thinking := _thinking_text(data[key])
 			if not raw_thinking.is_empty() and raw_thinking != "on" and raw_thinking != "off":
 				return {"ok": false, "error": "TickArrival.thinking must be on or off."}
+		if data[key] is Dictionary:
+			var raw_block: Dictionary = data[key]
+			var has_cap := raw_block.has("max_completion_tokens") or raw_block.has("MaxCompletionTokens")
+			if has_cap and _max_completion_tokens(raw_block) == null:
+				return {"ok": false, "error": "%s.max_completion_tokens must be a positive integer." % key}
 	if data.has("TickSpeculate") and data["TickSpeculate"] != null:
 		var raw = data["TickSpeculate"]
 		var empty_text := raw is String and str(raw).strip_edges().is_empty()
@@ -663,4 +696,6 @@ static func scene_model_summary(data: Dictionary, key: String) -> String:
 		parts.append(str(block["reasoning_effort"]))
 	if block.has("thinking"):
 		parts.append("thinking " + str(block["thinking"]))
+	if block.has("max_completion_tokens"):
+		parts.append("max_completion_tokens " + str(block["max_completion_tokens"]))
 	return ", ".join(parts)

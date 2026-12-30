@@ -6,6 +6,7 @@ Shared by the FastAPI core and the headless scripts so both follow the same sett
 from __future__ import annotations
 
 import os
+from typing import Any
 
 from .anthropic_client import AnthropicClient
 from .base import BaseLLMClient
@@ -66,11 +67,13 @@ def create_llm_client(
     *,
     model: str | None = None,
     reasoning_effort: str | None = None,
+    max_completion_tokens: int | None = None,
 ) -> BaseLLMClient:
     """Build the client for a provider (or LLM_PROVIDER). Raises ValueError when it cannot.
 
     ``model`` and ``reasoning_effort`` override the provider's env defaults when set.
-    Omitting both keeps the historical constructor call (env-only configuration).
+    ``max_completion_tokens`` is a Cerebras output cap; other providers ignore it.
+    Omitting all overrides keeps the historical constructor call (env-only configuration).
     """
     name = (provider or llm_provider(default_provider)).strip().lower()
     entry = _PROVIDERS.get(name)
@@ -78,9 +81,10 @@ def create_llm_client(
         raise ValueError(f"Unsupported LLM_PROVIDER: {name}")
     model_name = (model or "").strip() or None
     effort = (reasoning_effort or "").strip() or None
-    if model_name is None and effort is None:
+    cap = max_completion_tokens if name == "cerebras" else None
+    if model_name is None and effort is None and cap is None:
         return entry[0]()
-    kwargs: dict[str, str] = {}
+    kwargs: dict[str, Any] = {}
     if model_name is not None:
         kwargs["default_model"] = model_name
     if effort is not None:
@@ -88,4 +92,6 @@ def create_llm_client(
             kwargs["effort"] = effort
         else:
             kwargs["reasoning_effort"] = effort
+    if cap is not None:
+        kwargs["max_completion_tokens"] = cap
     return entry[0](**kwargs)
