@@ -103,9 +103,59 @@ def _level_int(level: Optional[dict], key: str, low: int, high: int) -> Optional
         return None
 
 
+DEFAULT_TICK_BUDGET_MIN_TICKS = 3
+
+
 def live_clock(level: Optional[dict]) -> bool:
     """The realm keeps ticking without waiting for the player (LiveClock: true)."""
     return isinstance(level, dict) and level.get("LiveClock") is True
+
+
+def tick_budget_enabled(level: Optional[dict]) -> bool:
+    """Opt-in world-tick budget mode (1 world tick = 1 real second)."""
+    if not isinstance(level, dict):
+        return False
+    cfg = level.get("TickBudget")
+    if cfg is True:
+        return True
+    if isinstance(cfg, dict):
+        return cfg.get("enabled", True) is not False
+    return False
+
+
+def tick_budget_min_ticks(level: Optional[dict]) -> int:
+    """Minimum banked ticks before a player command triggers a call (default 3)."""
+    if isinstance(level, dict) and isinstance(level.get("TickBudget"), dict):
+        raw = level["TickBudget"].get("min_ticks")
+        if raw is not None and not isinstance(raw, bool):
+            try:
+                return max(1, min(30, int(raw)))
+            except (TypeError, ValueError):
+                pass
+    return DEFAULT_TICK_BUDGET_MIN_TICKS
+
+
+def compute_tick_budget(elapsed_sec: float, min_ticks: int = DEFAULT_TICK_BUDGET_MIN_TICKS) -> int:
+    """Server-authoritative tick budget (1 tick = 1s), floored at min_ticks with no upper cap."""
+    floor_ticks = max(1, int(min_ticks))
+    try:
+        secs = int(elapsed_sec)
+    except (TypeError, ValueError):
+        secs = 0
+    return max(floor_ticks, secs)
+
+
+def next_budget_wait_ms(next_step_ticks: Optional[int], min_ticks: int = DEFAULT_TICK_BUDGET_MIN_TICKS) -> int:
+    """Wait in milliseconds before auto-continuing the next queued step in tick-budget mode."""
+    cap = reaction_window_ms()
+    if next_step_ticks is not None and not isinstance(next_step_ticks, bool):
+        try:
+            ticks = int(next_step_ticks)
+            if ticks > 0:
+                return min(ticks * 1000, cap)
+        except (TypeError, ValueError):
+            pass
+    return min(max(1, int(min_ticks)) * 1000, cap)
 
 
 def recompute_enabled(level: Optional[dict]) -> bool:

@@ -497,7 +497,9 @@ class GameSession:
             level_data, carried_message, [], self.get_level_initial_message(), False
         )
 
-    def build_turn_prompt(self, player_input: str, chain: bool = False) -> str:
+    def build_turn_prompt(
+        self, player_input: str, chain: bool = False, tick_budget: Optional[int] = None
+    ) -> str:
         if self.world_clock is not None:
             self._timed_reset_check()
         level_data = self._build_level_data_for_prompt()
@@ -510,11 +512,13 @@ class GameSession:
                     level_data, player_input, chain=chain,
                     persistent=bool(self.persistent_shared_room),
                     clock_line=clock_lines(self.world_clock)[0],
+                    tick_budget=tick_budget,
                 )
             else:
                 prompt = build_turn_prompt_v2(
                     level_data, player_input, chain=chain,
                     persistent=bool(self.persistent_shared_room),
+                    tick_budget=tick_budget,
                 )
         return self._order_for_cache(prompt)
 

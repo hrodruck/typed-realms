@@ -77,6 +77,7 @@ class ResponseParser:
             "raw_reasoning": "",
             "next_actions": "",
             "reaction_window_ms": None,  # tick output: ### Reaction Window in seconds, as ms; None if unset
+            "next_step_ticks": None,  # tick-budget output: ### Next Step Ticks as whole ticks; None if unset
         }
 
         # Split on ### headers
@@ -108,6 +109,8 @@ class ResponseParser:
                 sections["next_actions"] = self._clean_next_actions(body)
             elif lower.startswith("reaction window"):
                 sections["reaction_window_ms"] = self._clean_reaction_window(part)
+            elif lower.startswith("next step ticks"):
+                sections["next_step_ticks"] = self._clean_next_step_ticks(part)
             elif lower.startswith("reasoning") or lower.startswith("data interpretation"):
                 sections["raw_reasoning"] = part.split("\n", 1)[-1].strip() if "\n" in part else part
 
@@ -173,6 +176,21 @@ class ResponseParser:
         if value and re.fullmatch(r"(?:</?[A-Za-z][\w:.-]*(?:\s[^<>]*)?/?>\s*)+", value):
             return ""
         return value
+
+    @staticmethod
+    def _clean_next_step_ticks(part: str) -> int | None:
+        """Whole positive number of ticks from ### Next Step Ticks, or None when empty."""
+        text = re.sub(r"^next step ticks\b", "", part or "", count=1, flags=re.IGNORECASE).strip()
+        text = text.strip(":").strip().strip("`").strip()
+        if text.startswith("[") and text.endswith("]"):
+            text = text[1:-1].strip()
+        if text.lower().rstrip(".") in {"", "none", "empty", "nothing", "n/a", "-", "(empty)", "(none)"}:
+            return None
+        m = re.search(r"\d+", text)
+        if not m:
+            return None
+        value = int(m.group(0))
+        return value if value > 0 else None
 
     # A whole number below this is seconds. At or above it, the model wrote milliseconds
     # (the old unit): 30000 stays 30 seconds, and is not read as 30000 seconds.

@@ -428,18 +428,20 @@ class TurnOrchestrator:
         tick_router: Optional[Any] = None,
         on_narration: Optional[Callable[[str], Any]] = None,
         log_kind: str = "tick",
+        tick_budget: Optional[int] = None,
     ) -> Dict[str, Any]:
         """Process one player command and handle potential level transitions.
 
         chain=True plays one tick of a chained command (see engine.tick_chain): the reply
         resolves only the first atomic action and the result carries "next_actions".
+        With tick_budget set, one call resolves as many steps as fit within that budget of 1s world ticks.
         With a tick_router, the router model answers simple ticks and escalates the rest.
         on_narration(text_so_far) gets the Player View while the reply streams in.
         """
         self.session.backup_for_recompute(player_input)
         call = await self.compute_turn(player_input, use_mock=use_mock, chain=chain,
                                        tick_router=tick_router, on_narration=on_narration,
-                                       log_kind=log_kind)
+                                       log_kind=log_kind, tick_budget=tick_budget)
         return await self.apply_turn(player_input, call, use_mock=use_mock, on_narration=on_narration)
 
     def state_fingerprint(self) -> str:
@@ -456,13 +458,14 @@ class TurnOrchestrator:
         tick_router: Optional[Any] = None,
         on_narration: Optional[Callable[[str], Any]] = None,
         log_kind: str = "tick",
+        tick_budget: Optional[int] = None,
     ) -> Dict[str, Any]:
         """The LLM half of a turn: build the prompt and get the reply, without touching the world.
 
         apply_turn() applies it. Kept apart so a chain tick can be computed ahead of time
         (speculatively) and applied only if the player lets the chain go on.
         """
-        prompt = self.session.build_turn_prompt(player_input, chain=chain)
+        prompt = self.session.build_turn_prompt(player_input, chain=chain, tick_budget=tick_budget)
         self._last_prompt_sent = prompt
         self._logged_turn_for_apply = None
         self._remember_program()
@@ -700,6 +703,7 @@ class TurnOrchestrator:
             result.update(tick_info)
             # None: the tick set no window (the caller uses the cap). A number is milliseconds.
             result["reaction_window_ms"] = sections.get("reaction_window_ms")
+            result["next_step_ticks"] = sections.get("next_step_ticks")
 
         transitions = list(processed.get("transitions") or [])
         if (processed["new_level"] or transitions) and not (

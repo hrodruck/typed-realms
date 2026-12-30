@@ -31,15 +31,19 @@ from fastapi.responses import JSONResponse, Response, StreamingResponse
 from core.levels import LevelRepository
 from core.engine import GameSession, TurnOrchestrator
 from core.engine.tick_chain import (
+    compute_tick_budget,
     create_arrival_client,
     create_tick_router,
     LIVE_CLOCK_WAIT,
     live_clock as realm_live_clock,
+    next_budget_wait_ms,
     next_reaction_window_ms,
     realm_max_ticks,
     recompute_enabled as realm_recompute_enabled,
     background_enabled as tick_background_enabled,
     speculation_enabled as tick_speculation_enabled,
+    tick_budget_enabled as realm_tick_budget,
+    tick_budget_min_ticks,
     tick_chain_enabled,
 )
 from core.llm import BaseLLMClient, create_llm_client, llm_key_env_for_provider, llm_provider
@@ -1764,8 +1768,10 @@ async def _play_tick_inner(
 
     # Important: the thin client only sends normal game commands here.
     # Meta commands (snapshot, load, status, etc.) are intentionally unavailable.
-    live = realm_live_clock(orchestrator.session.current_level_template())
-    chain = tick_chain_enabled() or live  # a live-clock realm always plays in ticks
+    level_tpl = orchestrator.session.current_level_template()
+    live = realm_live_clock(level_tpl)
+    budget_mode = realm_tick_budget(level_tpl)
+    chain = tick_chain_enabled() or live or budget_mode  # live-clock and tick-budget realms play in chains
     command = body.command
     tick = 1
     if body.continue_chain:
@@ -1777,6 +1783,16 @@ async def _play_tick_inner(
         tick = int(room.get("chain_tick", 0)) + 1
     room["chain_pending"] = ""
     room["chain_tick"] = 0
+    tick_budget: Optional[int] = None
+    if budget_mode:
+        anchor = float(room.get("budget_anchor_at") or room.get("window_opened_at") or time.time())
+        min_ticks = tick_budget_min_ticks(level_tpl)
+        req_ticks = int(room.get("budget_next_ticks") or min_ticks) if body.continue_chain else min_ticks
+        elapsed = max(0.0, time.time() - anchor)
+        if elapsed < req_ticks and not use_mock:
+            await asyncio.sleep(req_ticks - elapsed)
+            elapsed = max(0.0, time.time() - anchor)
+        tick_budget = compute_tick_budget(elapsed, req_ticks)
     # What a recompute needs to replay this tick as it was played (see recompute()).
     room["recompute_tick"] = {"continue_chain": body.continue_chain, "tick": tick}
 
@@ -1812,6 +1828,7 @@ async def _play_tick_inner(
                 tick_router=None if (use_mock or not chain) else _get_tick_router(),
                 on_narration=publish,
                 log_kind=log_kind,
+                tick_budget=tick_budget,
             )
     except Exception as exc:
         tel_commands = telemetry_commands
@@ -1926,14 +1943,22 @@ async def _play_tick_inner(
             state.chain_tick = tick
             # After a transition, the arrival tick's window replaces the departing tick's.
             # An arrival that left the section empty keeps the departing value. The cap is unchanged.
-            window_ms = result.get("reaction_window_ms")
-            arrival_window = (result.get("arrival") or {}).get("reaction_window_ms")
-            if arrival_window is not None:
-                window_ms = arrival_window
-            state.reaction_window_ms = next_reaction_window_ms(window_ms)
+            if realm_tick_budget(level):
+                wait_ms = next_budget_wait_ms(
+                    result.get("next_step_ticks"), tick_budget_min_ticks(level)
+                )
+                state.reaction_window_ms = wait_ms
+                room["budget_next_ticks"] = max(1, wait_ms // 1000)
+            else:
+                window_ms = result.get("reaction_window_ms")
+                arrival_window = (result.get("arrival") or {}).get("reaction_window_ms")
+                if arrival_window is not None:
+                    window_ms = arrival_window
+                state.reaction_window_ms = next_reaction_window_ms(window_ms)
             room["last_reaction_window_ms"] = state.reaction_window_ms
             next_opened_at = time.time()
             room["window_opened_at"] = next_opened_at
+            room["budget_anchor_at"] = next_opened_at
             room["sp_deadline"] = next_opened_at + state.reaction_window_ms / 1000.0
             # No speculation after a level transition: the arrival just changed the room.
             if (
@@ -1945,6 +1970,11 @@ async def _play_tick_inner(
                 _start_speculation(session_id, orchestrator, next_actions)
     if not chain:
         room["window_opened_at"] = time.time()
+    elif realm_tick_budget(orchestrator.session.current_level_template()) and not room.get("chain_pending"):
+        now_anchor = time.time()
+        room["budget_anchor_at"] = now_anchor
+        room["window_opened_at"] = now_anchor
+        room["budget_next_ticks"] = None
     if is_telemetry_enabled():
         tel = result.get("_telemetry") or {}
         timed_out = (trigger == "timer")

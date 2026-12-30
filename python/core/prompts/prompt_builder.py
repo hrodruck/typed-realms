@@ -113,6 +113,29 @@ REACTION_WINDOW_SECTION = """### Reaction Window
 
 """
 
+TICK_BUDGET_INSTRUCTION = (
+    "This turn uses a world-tick budget: 1 world tick = 1 real second. "
+    "Tick Budget in Data is the exact number of world ticks elapsed since the last update. "
+    "Resolve as many steps of the Command as fit within Tick Budget, in order, using the durations in the Rules, "
+    "while the rest of the world acts alongside the player for the full Tick Budget. "
+    "If the player's actions use fewer ticks than Tick Budget, the player stands idle for the unused ticks first, "
+    "before their actions begin. Unused ticks disappear and never carry over. "
+    "If the Command is to wait, the player stays idle for the full Tick Budget while the world acts. "
+    "If an action needs more ticks than remain in Tick Budget, record its partial progress in the actor's state "
+    "(e.g. ticks done out of total) and put the unfinished action plus any remaining steps under ### Next Actions. "
+    "Resolve conflicts within this call randomly using RandomData; facts already established in Objects and Grid "
+    "stand over banked actions. For long idle budgets, summarize quiet stretches briefly in Player View instead of "
+    "listing every second. Under ### Next Actions, list only remaining steps the Command explicitly asked for, in "
+    "short plain player-facing words; never invent steps or include rules or hidden details. Leave ### Next Actions "
+    "empty when the Command finishes, or when this call hits a new obstacle, warning, threat, failure, or damage "
+    "(unless the player explicitly asked to keep retrying). Leaving the room does not end Next Actions.\n\n"
+)
+
+NEXT_STEP_TICKS_SECTION = """### Next Step Ticks
+[Whole number of ticks the first step in ### Next Actions needs to finish, or empty when ### Next Actions is empty.]
+
+"""
+
 CHAIN_NEXT_ACTIONS_SECTION = NEXT_ACTIONS_SECTION + REACTION_WINDOW_SECTION
 
 # Router call: the same turn prompt plus this, so a simple tick is fully resolved in one call.
@@ -287,7 +310,7 @@ Return a JSON object:
 def build_turn_prompt_v2(
     level_data: dict, player_input: str, chain: bool = False, reasoning: Optional[bool] = None,
     reaction_window: Optional[bool] = None, persistent: Optional[bool] = None,
-    clock_line: str = "",
+    clock_line: str = "", tick_budget: Optional[int] = None,
 ) -> str:
     """
     V2 VERSION: For levels using Objects + Grid format.
@@ -322,8 +345,11 @@ def build_turn_prompt_v2(
     # Mode-specific parts (reasoning, tick-chain rules, Next Actions, Reaction Window) go after
     # RandomData, so tick and arrival prompts share one prefix through the static rules and Data.
     mode_tail = (REASONING_SECTIONS if reasoning else NO_REASONING_RULE)
-    mode_tail += REACTION_WINDOW_SECTION if reaction_window else ""
-    mode_tail += (CHAIN_TICK_INSTRUCTION + NEXT_ACTIONS_SECTION) if chain else ""
+    if tick_budget is not None:
+        mode_tail += TICK_BUDGET_INSTRUCTION + NEXT_ACTIONS_SECTION + NEXT_STEP_TICKS_SECTION
+    else:
+        mode_tail += REACTION_WINDOW_SECTION if reaction_window else ""
+        mode_tail += (CHAIN_TICK_INSTRUCTION + NEXT_ACTIONS_SECTION) if chain else ""
     if mode_tail.strip():
         mode_tail = (
             "\nAdditional instructions and response sections for this call. Any ### section listed "
@@ -377,7 +403,7 @@ Data:
 - Grid (pretty-printed with indentation for easy reading):
 {pretty_grid}
 - Command: {player_input}
-- RandomData: {json.dumps(random_data)}
+{f"- Tick Budget: {int(tick_budget)}" + chr(10) if tick_budget is not None else ""}- RandomData: {json.dumps(random_data)}
 """ + mode_tail
 
     if clock_line:
