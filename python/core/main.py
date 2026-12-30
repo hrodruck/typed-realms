@@ -92,8 +92,10 @@ from .logging.trajectory import (
     anonymous_member_label,
     is_telemetry_enabled,
     log_lifecycle_event,
+    log_screen_size,
     log_session_meta,
     log_turn_trajectory,
+    parse_screen_metrics,
     warm_provenance_cache,
 )
 from .api.session_store import SessionStore, restore_into as _session_store_restore
@@ -1048,6 +1050,23 @@ async def root() -> dict:
     }
 
 
+def _remember_screen_metrics(entry: Dict[str, Any], body: Any) -> None:
+    """Keep the first valid client display size on the session. Invalid or missing values are ignored."""
+    if body is None:
+        return
+    parsed = parse_screen_metrics(
+        {
+            "viewport_width": getattr(body, "viewport_width", None),
+            "viewport_height": getattr(body, "viewport_height", None),
+            "screen_width": getattr(body, "screen_width", None),
+            "screen_height": getattr(body, "screen_height", None),
+            "device_pixel_ratio": getattr(body, "device_pixel_ratio", None),
+        }
+    )
+    if parsed:
+        entry["screen_metrics"] = parsed
+
+
 @app.post("/sessions", response_model=SessionCreateResponse)
 async def create_session(
     body: SessionCreateRequest | None = Body(default=None),
@@ -1081,6 +1100,7 @@ async def create_session(
             entry["requested_world"] = str(body.world).strip()
         if body.display_name:
             host["name"] = mp.clean_name(body.display_name, host.get("name", mp.HOST_DEFAULT_NAME))
+        _remember_screen_metrics(entry, body)
     await _persist_session(sid)
     return SessionCreateResponse(
         session_id=sid,
@@ -1312,6 +1332,7 @@ async def _start_persistent_world_locked(
     others = [sid for sid in (pw.occupants(room_sid) if room_sid else []) if sid != session_id]
     if others:
         _ws_push_sessions(others)
+    log_screen_size(session_id, entry=entry)
     return localized
 
 
@@ -1359,6 +1380,7 @@ async def start_session(
         "name": name,
         "world": (body.world if body and body.world else None) or entry.get("requested_world"),
     }
+    _remember_screen_metrics(entry, body)
     if identity_src.get("language"):
         lang = normalize_language(identity_src["language"])
         entry["language"] = lang
@@ -1454,6 +1476,7 @@ async def start_session(
     if not entry.get("window_opened_at"):
         entry["window_opened_at"] = time.time()
     log_session_meta(session_id, entry=entry)
+    log_screen_size(session_id, entry=entry)
     _ws_push(session_id, skip=member["member_id"])
     return await _apply_player_language(_stamp_versions(state, entry, member), entry, member)
 
