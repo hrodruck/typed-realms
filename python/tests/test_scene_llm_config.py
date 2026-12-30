@@ -256,7 +256,14 @@ def test_orchestrator_uses_scene_clients_and_reuses_cache(level_repo, monkeypatc
 
     created = []
 
-    def fake_llm(*, provider=None, model=None, reasoning_effort=None, default_provider="anthropic"):
+    def fake_llm(
+        *,
+        provider=None,
+        model=None,
+        reasoning_effort=None,
+        default_provider="anthropic",
+        max_completion_tokens=None,
+    ):
         client = type(
             "C",
             (),
@@ -264,6 +271,7 @@ def test_orchestrator_uses_scene_clients_and_reuses_cache(level_repo, monkeypatc
                 "provider": provider,
                 "default_model": model,
                 "reasoning_effort": reasoning_effort,
+                "max_completion_tokens": max_completion_tokens,
             },
         )()
         created.append(client)
@@ -327,7 +335,14 @@ async def test_close_llm_clients_closes_cached_overrides(level_repo, monkeypatch
     session.register_level("scene_close_room", scene)
     session.load_level("scene_close_room")
 
-    def fake_llm(*, provider=None, model=None, reasoning_effort=None, default_provider="anthropic"):
+    def fake_llm(
+        *,
+        provider=None,
+        model=None,
+        reasoning_effort=None,
+        default_provider="anthropic",
+        max_completion_tokens=None,
+    ):
         return _Client(f"scene-{provider}")
 
     monkeypatch.setattr("core.engine.orchestrator.create_llm_client", fake_llm)
@@ -335,3 +350,125 @@ async def test_close_llm_clients_closes_cached_overrides(level_repo, monkeypatch
     await orch.close_llm_clients()
     assert "default" in closed
     assert "scene-mercury" in closed
+
+
+def test_parse_max_completion_tokens_and_reject_invalid():
+    llm = parse_scene_llm({"LLM": {"MaxCompletionTokens": 32768}})
+    assert llm is not None
+    assert llm.max_completion_tokens == 32768
+    assert serialize_scene_llm(llm) == {"max_completion_tokens": 32768}
+
+    arrival = parse_scene_tick_arrival({"TickArrival": {"max_completion_tokens": 32768}})
+    assert arrival is not None
+    assert arrival.max_completion_tokens == 32768
+    assert arrival.as_overrides() == {"max_completion_tokens": 32768}
+
+    assert parse_scene_llm({"LLM": {"reasoning_effort": "medium"}}) is not None
+    assert parse_scene_llm({"LLM": {"reasoning_effort": "medium"}}).max_completion_tokens is None
+
+    for bad in (0, -1, 1.5, "32768", True, False):
+        with pytest.raises(SceneLLMConfigError, match="positive integer"):
+            parse_scene_llm({"LLM": {"max_completion_tokens": bad}})
+        with pytest.raises(SceneLLMConfigError, match="positive integer"):
+            parse_scene_tick_arrival({"TickArrival": {"max_completion_tokens": bad}})
+    assert runtime_scene_llm({"LLM": {"max_completion_tokens": 0}}) is None
+
+
+def test_factory_and_arrival_apply_cerebras_cap_only(monkeypatch):
+    monkeypatch.delenv("CEREBRAS_MAX_COMPLETION_TOKENS", raising=False)
+    capped = create_llm_client(provider="cerebras", max_completion_tokens=32768)
+    assert capped.max_completion_tokens == 32768
+    default = create_llm_client(provider="cerebras")
+    assert default.max_completion_tokens == 12288
+    other = create_llm_client(provider="celeris", max_completion_tokens=32768)
+    assert not hasattr(other, "max_completion_tokens")
+
+    monkeypatch.delenv("TICK_ARRIVAL_PROVIDER", raising=False)
+    arrival = create_arrival_client(
+        {"provider": "cerebras", "max_completion_tokens": 32768}
+    )
+    assert arrival.max_completion_tokens == 32768
+    ignored = create_arrival_client(
+        {"provider": "celeris", "max_completion_tokens": 32768}
+    )
+    assert not hasattr(ignored, "max_completion_tokens")
+
+
+def test_scene_cap_survives_session_sync_and_snapshot(level_repo):
+    session = GameSession(level_repo)
+    scene = _level(
+        LLM={
+            "provider": "cerebras",
+            "model": "inkling-2-small",
+            "reasoning_effort": "xhigh",
+            "max_completion_tokens": 32768,
+        },
+        TickArrival={
+            "provider": "cerebras",
+            "model": "inkling-2-small",
+            "reasoning_effort": "xhigh",
+            "thinking": "on",
+            "max_completion_tokens": 32768,
+        },
+    )
+    scene["level_name"] = "scene_cap_room"
+    record = level_record(LevelApplyRequest(**scene), scene["Behaviors"])
+    assert record["LLM"]["max_completion_tokens"] == 32768
+    assert record["TickArrival"]["max_completion_tokens"] == 32768
+    session.register_level("scene_cap_room", record)
+    session.load_level("scene_cap_room")
+    template = session.current_level_template()
+    assert template["LLM"]["max_completion_tokens"] == 32768
+    assert template["TickArrival"]["max_completion_tokens"] == 32768
+    snap = session.get_level_editor_snapshot()
+    assert snap["LLM"]["max_completion_tokens"] == 32768
+    assert snap["TickArrival"]["max_completion_tokens"] == 32768
+
+    session.load_level("10_oakhaven_square")
+    oak = session.current_level_template()
+    assert oak["LLM"]["max_completion_tokens"] == 32768
+    assert oak["TickArrival"]["max_completion_tokens"] == 32768
+    session.load_level("00_one_tool")
+    one = session.current_level_template()
+    assert "max_completion_tokens" not in (one.get("LLM") or {})
+    assert "max_completion_tokens" not in (one.get("TickArrival") or {})
+
+
+def test_scene_cap_does_not_leak_across_cached_clients(level_repo, monkeypatch):
+    monkeypatch.delenv("CEREBRAS_MAX_COMPLETION_TOKENS", raising=False)
+    session = GameSession(level_repo)
+    default = create_llm_client(provider="cerebras")
+    orch = TurnOrchestrator(session, llm_client=default)
+    high = _level(
+        LLM={"provider": "cerebras", "model": "inkling-2-small", "max_completion_tokens": 32768},
+        TickArrival={
+            "provider": "cerebras",
+            "model": "inkling-2-small",
+            "max_completion_tokens": 32768,
+        },
+    )
+    plain = _level(LLM={"provider": "cerebras", "model": "inkling-2-small"})
+    session.register_level("scene_cap_high", high)
+    session.register_level("scene_cap_plain", plain)
+
+    session.load_level("scene_cap_high")
+    orch._bind_scene_llm()
+    high_client = orch.llm_client
+    high_arrival = orch._arrival_client_for_scene()
+    assert high_client.max_completion_tokens == 32768
+    assert high_arrival.max_completion_tokens == 32768
+
+    session.load_level("scene_cap_plain")
+    orch._bind_scene_llm()
+    plain_client = orch.llm_client
+    plain_arrival = orch._arrival_client_for_scene()
+    assert plain_client is not high_client
+    assert plain_client.max_completion_tokens == 12288
+    assert plain_arrival is not high_arrival
+    assert plain_arrival.max_completion_tokens == 12288
+
+    session.load_level("scene_cap_high")
+    orch._bind_scene_llm()
+    assert orch.llm_client is high_client
+    assert orch._arrival_client_for_scene() is high_arrival
+    assert orch.llm_client.max_completion_tokens == 32768
