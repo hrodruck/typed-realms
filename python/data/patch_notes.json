@@ -5,6 +5,7 @@
 			"version": "0.5.6",
 			"date": "2026-12-30",
 			"items": [
+				"Most prototype realms are no longer listed in the public game.",
 				"One Tool: queued walking now continues after 2 seconds, even when you are in danger.",
 				"The arrow-key hint under the command box is larger and brighter.",
 				"One Tool: a second failed gaze now costs another 4 health as petrification worsens.",
