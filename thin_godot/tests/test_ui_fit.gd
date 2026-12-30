@@ -45,9 +45,9 @@ func _initialize() -> void:
 	await process_frame
 
 	_check(main.arrow_hint != null, "arrow hint exists")
-	_check(main.arrow_hint.text == "Arrows pick a tile, Enter moves", "hint text")
+	_check(main.arrow_hint.text == "Arrows pick a tile, 1-9 hotkeys, Enter sends", "hint text")
 	_check(not main.arrow_hint.visible, "hint hidden while the command box is hidden")
-	_check(main.input_buffer.placeholder_text == "Type an action, or use the arrow keys or 1-9 and press Enter",
+	_check(main.input_buffer.placeholder_text == "Type any action (e.g., look around, open door, talk, hide...)",
 		"opening placeholder is unchanged")
 
 	main._show_game_ui()
