@@ -7,19 +7,27 @@ All prompts sent and responses received are logged by the orchestrator to
 per-session files under llm_logs/ (never printed to console, never sent to clients).
 
 Resilience: retries with backoff on transient errors, 5xx, and 429
-(with Retry-After respect). Timeouts are configured at construction. Non-retryable
+(short capped backoff for 429, ignoring longer Retry-After values). Timeouts are configured at construction. Non-retryable
 4xx (auth, bad request) fail fast. Metrics + structured events are emitted.
 """
 
 import asyncio
+import math
 import os
+from contextlib import contextmanager
+from contextvars import ContextVar
 import random
 from typing import Any, Optional
 
 import httpx
 
 from .base import BaseLLMClient
-from .streaming import TextCallback, stream_chat_completion
+from .streaming import (
+    TextCallback,
+    rate_limit_attempts,
+    short_rate_limit_delay,
+    stream_chat_completion,
+)
 from .usage import LLMResult, usage_from_openai_response
 
 try:
@@ -71,6 +79,44 @@ _DEFAULT_REASONING_EFFORT = "medium"
 # can take a while, so the read timeout covers the whole generation.
 _DEFAULT_TIMEOUT = 120.0
 _CONNECT_TIMEOUT = 10.0
+# Cerebras reserves input + max_completion_tokens (about 16K when unset) before a
+# request runs. 12288 covers the largest observed prod inkling-2-small completion
+# (7986, reasoning included) with headroom. Magic-chant medium turns have reached
+# 14842, so raise this (or set 0/none to omit it) if those realms are in play.
+_DEFAULT_MAX_COMPLETION_TOKENS = 12288
+_MAX_PROMPT_CACHE_KEY = 1024
+
+# Set per game call by the orchestrator (see prompt_cache_key_scope). A ContextVar
+# keeps concurrent sessions apart even when they share the router/arrival clients.
+_prompt_cache_key: ContextVar[str] = ContextVar("cerebras_prompt_cache_key", default="")
+
+
+@contextmanager
+def prompt_cache_key_scope(key: Optional[str]):
+    """Route the Cerebras calls made inside this block with prompt_cache_key=key."""
+    token = _prompt_cache_key.set((key or "").strip()[:_MAX_PROMPT_CACHE_KEY])
+    try:
+        yield
+    finally:
+        _prompt_cache_key.reset(token)
+
+
+def _read_max_completion_tokens(explicit: Optional[Any]) -> Optional[int]:
+    """Positive int to send; None omits the field (explicit 0 / "none")."""
+    raw = explicit if explicit is not None else os.getenv("CEREBRAS_MAX_COMPLETION_TOKENS", "")
+    if isinstance(raw, str):
+        raw = raw.strip()
+        if not raw:
+            return _DEFAULT_MAX_COMPLETION_TOKENS
+        if raw.lower() == "none":
+            return None
+    try:
+        value = int(raw)
+    except (TypeError, ValueError):
+        return _DEFAULT_MAX_COMPLETION_TOKENS
+    if value <= 0:
+        return None
+    return value
 
 
 def _read_reasoning_effort(raw: Optional[str]) -> str:
@@ -110,6 +156,34 @@ def _extract_text(data: Any) -> tuple[str, str]:
     raise RuntimeError(f"Could not extract text from Cerebras response: {data}")
 
 
+_429_BODY_LIMIT = 500
+
+
+def _log_429(response: Optional[httpx.Response]) -> None:
+    """Log Retry-After and a truncated 429 body. Never logs request or auth headers."""
+    retry_after = None
+    body = ""
+    if response is not None:
+        try:
+            retry_after = response.headers.get("Retry-After") or response.headers.get("retry-after")
+        except Exception:
+            retry_after = None
+        try:
+            body = (response.text or "")[:_429_BODY_LIMIT]
+        except Exception:
+            body = ""
+    _evt("llm_429", retry_after=retry_after, body=body)
+
+
+def _read_429_max_delay() -> float:
+    raw = os.getenv("CEREBRAS_429_MAX_DELAY", "").strip()
+    try:
+        value = float(raw)
+    except ValueError:
+        return 5.0
+    return value if math.isfinite(value) and value >= 0 else 5.0
+
+
 class CerebrasClient(BaseLLMClient):
     """
     Client for the Cerebras OpenAI-compatible chat completions API.
@@ -121,6 +195,9 @@ class CerebrasClient(BaseLLMClient):
         CEREBRAS_REASONING_EFFORT (none | minimal | low | medium | high | xhigh | max;
             default medium). Sent as reasoning_effort with no alias remapping.
         CEREBRAS_TIMEOUT (seconds to wait for the completion body; default 120)
+        CEREBRAS_429_MAX_DELAY (cap in seconds on each 429 retry wait; default 5)
+        CEREBRAS_MAX_COMPLETION_TOKENS (output cap, reasoning included; default 12288;
+            0 or none omits it and leaves Cerebras's own default)
     """
 
     provider = "cerebras"
@@ -132,6 +209,8 @@ class CerebrasClient(BaseLLMClient):
         default_model: Optional[str] = None,
         timeout: Optional[float] = None,
         reasoning_effort: Optional[str] = None,
+        max_completion_tokens: Optional[Any] = None,
+        prompt_cache_key: Optional[str] = None,
     ):
         env_url = os.getenv("CEREBRAS_API_URL", "").strip()
         self.api_url = api_url or env_url or _DEFAULT_API_URL
@@ -144,9 +223,12 @@ class CerebrasClient(BaseLLMClient):
             else os.getenv("CEREBRAS_REASONING_EFFORT")
         )
         self.reasoning_effort = _read_reasoning_effort(raw_effort)
+        self.max_completion_tokens = _read_max_completion_tokens(max_completion_tokens)
+        self.prompt_cache_key = (prompt_cache_key or "").strip()[:_MAX_PROMPT_CACHE_KEY]
 
         self.max_retries: int = int(os.getenv("CEREBRAS_MAX_RETRIES", "2"))
         self.retry_base: float = float(os.getenv("CEREBRAS_RETRY_BASE", "0.8"))
+        self.rate_limit_max_delay: float = _read_429_max_delay()
 
         if not self.api_key:
             raise ValueError("CEREBRAS_API_KEY environment variable is required")
@@ -190,7 +272,8 @@ class CerebrasClient(BaseLLMClient):
             return LLMResult(text=text, usage=usage)
 
         last_err: Exception | None = None
-        for attempt in range(1, max(1, self.max_retries) + 1):
+        rate_attempts = rate_limit_attempts(self.max_retries, True)
+        for attempt in range(1, max(1, self.max_retries, rate_attempts) + 1):
             try:
                 result = await _do_post()
                 if attempt > 1:
@@ -203,16 +286,16 @@ class CerebrasClient(BaseLLMClient):
                 _inc(f"llm_status_{status}", 1)
 
                 retryable = status == 429 or status >= 500
-                if retryable and attempt < self.max_retries:
-                    delay = self.retry_base * (2 ** (attempt - 1))
-                    if status == 429 and e.response is not None:
-                        ra = e.response.headers.get("Retry-After") or e.response.headers.get("retry-after")
-                        if ra:
-                            try:
-                                delay = max(delay, float(ra))
-                            except Exception:
-                                pass
-                    await asyncio.sleep(delay + random.uniform(0.0, 0.2))
+                attempts = rate_attempts if status == 429 else self.max_retries
+                if status == 429:
+                    _log_429(e.response)
+                if retryable and attempt < attempts:
+                    if status == 429:
+                        delay = short_rate_limit_delay(attempt, self.retry_base, self.rate_limit_max_delay)
+                        await asyncio.sleep(min(self.rate_limit_max_delay, delay + random.uniform(0.0, 0.2)))
+                    else:
+                        delay = self.retry_base * (2 ** (attempt - 1))
+                        await asyncio.sleep(delay + random.uniform(0.0, 0.2))
                     _inc("llm_retries_total", 1)
                     _evt("llm_retry", attempt=attempt, status=status, delay=round(delay, 2))
                     continue
@@ -242,11 +325,17 @@ class CerebrasClient(BaseLLMClient):
         raise RuntimeError("LLM generate failed with no error captured")
 
     def _body(self, model: str, prompt: str) -> dict[str, Any]:
-        return {
+        body: dict[str, Any] = {
             "model": model,
             "messages": [{"role": "user", "content": prompt}],
             "reasoning_effort": self.reasoning_effort,
         }
+        if self.max_completion_tokens is not None:
+            body["max_completion_tokens"] = self.max_completion_tokens
+        cache_key = self.prompt_cache_key or _prompt_cache_key.get()
+        if cache_key:
+            body["prompt_cache_key"] = cache_key[:_MAX_PROMPT_CACHE_KEY]
+        return body
 
     async def generate_stream(
         self,
@@ -275,6 +364,8 @@ class CerebrasClient(BaseLLMClient):
             self._client, url, headers, body, model=model, prompt=prompt, on_text=on_text,
             should_stop=should_stop, on_stop=on_stop,
             max_retries=self.max_retries, retry_base=self.retry_base,
+            rate_limit_max_delay=self.rate_limit_max_delay,
+            on_rate_limit=_log_429,
         )
         self.last_usage = result.usage
         return result

@@ -109,6 +109,10 @@ func _test_pure() -> void:
 	_check(summary.contains("Grid: 2 rows x 2 cols"), "summary grid size")
 	_check(summary.contains("Objects (3): Floor (stone), Rat (hungry), Wall (solid)"), "summary objects: " + summary)
 	_check(summary.contains("Behaviors (2): Combat, Rats"), "summary behaviors")
+	_check(summary.contains("Simulator: server default") and summary.contains("Arrival: server default"), "summary shows default models")
+	_check(summary.contains("Speculate: server default"), "summary shows default speculation")
+	level["LLM"] = {"provider": "cerebras", "model": "inkling-2-small", "reasoning_effort": "low"}
+	_check(Screen.level_summary(level).contains("inkling-2-small"), "summary shows the scene simulator")
 	var pic: String = Screen.grid_overview(level)
 	var lines := pic.split("\n")
 	_check(lines[0] == "FR" and lines[1] == "W.", "grid picture uses the top object per cell: %s" % pic)

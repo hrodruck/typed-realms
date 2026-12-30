@@ -71,7 +71,18 @@ from .api.behaviors_validation import BehaviorsValidationError, validate_behavio
 from .api.level_validation import LevelStructureError, validate_level_structure
 from .api.level_sync import level_record, register_library_levels
 from .api import multiplayer as mp
+from .api.models import MAX_COMMAND_CHARS
 from .api import hotkeys as hk
+from .api import persistent_runtime as pw
+from .api.language import is_english, normalize_language, translate_render_fields
+from .api.persistent_world import (
+    ENTRY_FALLBACK_ROOM,
+    requested_world_explicit,
+    resolve_world_id,
+    trusted_persistent_world_config,
+    world_belongs_to_realm,
+)
+from .persistence.world_store import DuplicateDisplayNameError, get_world_store
 from .engine.session import ROOM_GAP_NOTE_SEC, is_room_gap_note, room_gap_note
 from .api.live_edit import compute_live_patch, designer_note as live_designer_note, remember_base as remember_live_base
 from .api.patch_notes import load_patch_notes
@@ -86,7 +97,7 @@ from .logging.trajectory import (
     warm_provenance_cache,
 )
 from .api.session_store import SessionStore, restore_into as _session_store_restore
-from .api.models import PlayFromStartRequest, PlayFromStartResponse
+from .api.models import PlayFromStartRequest, PlayFromStartResponse, SessionStartRequest, LanguageUpdateRequest
 from core.levels.dungeon import (
     DUNGEON_MAX_LEVELS,
     check_dungeon_change,
@@ -128,6 +139,7 @@ _MOCK_MODE_WARNED = False
 # ------------------------------------------------------------------
 
 _CLEANUP_TASK: asyncio.Task | None = None
+_BACKUP_TASK: asyncio.Task | None = None
 
 
 def _get_session_ttl() -> float:
@@ -152,22 +164,46 @@ async def _cleanup_inactive_sessions_once() -> int:
     for sid in to_expire:
         entry = _sessions.pop(sid, None)
         _turn_locks.pop(sid, None)
-        _mp_disarm(sid)
         _mp_inbox.pop(sid, None)
-        _mp_paused.pop(sid, None)
         _client_seen.pop(sid, None)
         _session_store.delete(sid)
         if not entry:
+            _mp_disarm(sid)
+            _mp_paused.pop(sid, None)
             continue
         try:
+            remaining_occupants: list[str] = []
+            persistent = bool(entry.get("persistent"))
+            room_sid = _room_id(sid, entry) if persistent else sid
+            if persistent:
+                remaining_occupants = _leave_persistent_player(sid, entry)
+                if remaining_occupants:
+                    pass  # the room clock stays with the occupants still here
+                else:
+                    _mp_disarm(room_sid)
+                    _mp_paused.pop(room_sid, None)
+            else:
+                _mp_disarm(sid)
+                _mp_paused.pop(sid, None)
             orch: TurnOrchestrator = entry.get("orchestrator")
             llm = getattr(orch, "llm_client", None) if orch else None
-            if llm is not None and hasattr(llm, "close"):
+            # Persistent player sessions share the room orchestrator. Closing it here
+            # would break every other occupant still in that room.
+            if persistent and remaining_occupants:
+                pass
+            elif orch is not None and hasattr(orch, "close_llm_clients"):
+                try:
+                    await asyncio.wait_for(orch.close_llm_clients(), timeout=2.0)
+                except Exception:
+                    pass
+            elif llm is not None and hasattr(llm, "close"):
                 # Best-effort async close (don't block cleanup loop)
                 try:
                     await asyncio.wait_for(llm.close(), timeout=2.0)
                 except Exception:
                     pass
+            if remaining_occupants:
+                _ws_push_sessions(remaining_occupants)
             if get_metrics is not None:
                 get_metrics().inc("sessions_expired_total", 1)
             if log_structured is not None:
@@ -203,11 +239,36 @@ async def _session_cleanup_loop() -> None:
             await asyncio.sleep(5)
 
 
+async def _world_backup_loop() -> None:
+    """Daily persistent-world SQLite backup around 04:00, plus a startup catch-up."""
+    from core.persistence.world_store import (
+        backup_world_store_if_needed,
+        seconds_until_backup_hour,
+    )
+
+    try:
+        await asyncio.to_thread(backup_world_store_if_needed)
+    except asyncio.CancelledError:
+        raise
+    except Exception as exc:
+        print(f"[persistent] world DB backup failed: {exc!r}")
+    while True:
+        try:
+            await asyncio.sleep(seconds_until_backup_hour())
+            await asyncio.to_thread(lambda: backup_world_store_if_needed(force=True))
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            print(f"[persistent] world DB backup failed: {exc!r}")
+            await asyncio.sleep(60)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Start background cleanup task on app startup; cancel on shutdown."""
-    global _CLEANUP_TASK
+    global _CLEANUP_TASK, _BACKUP_TASK
     _CLEANUP_TASK = asyncio.create_task(_session_cleanup_loop())
+    _BACKUP_TASK = asyncio.create_task(_world_backup_loop())
     try:
         # One-time cache migrations (magenta fringe re-clean, then crop-to-fill); never blocks startup.
         from core.headless.paths import SPRITE_CACHE_DIR
@@ -236,6 +297,13 @@ async def lifespan(app: FastAPI):
             except asyncio.CancelledError:
                 pass
         _CLEANUP_TASK = None
+        if _BACKUP_TASK is not None:
+            _BACKUP_TASK.cancel()
+            try:
+                await _BACKUP_TASK
+            except asyncio.CancelledError:
+                pass
+        _BACKUP_TASK = None
 
 
 # ------------------------------------------------------------------
@@ -296,7 +364,8 @@ def _note_client_seen(session_id: str, member_id: str = "") -> None:
     now = time.monotonic()
     _note_absence_gap(session_id, entry, seen, now)
     seen[member_id or "host"] = now
-    if session_id in _mp_paused:
+    pause_key = _clock_owner_id(session_id)
+    if pause_key in _mp_paused or session_id in _mp_paused:
         _mp_resume(session_id)
     if session_id in _live_clock_paused:
         _live_clock_resume(session_id)
@@ -305,13 +374,14 @@ def _note_client_seen(session_id: str, member_id: str = "") -> None:
 def _note_absence_gap(session_id: str, entry: Dict[str, Any], seen: Dict[str, float], now: float) -> None:
     """Nobody's client was around for a while (and no tick ran): the world stood frozen, so the next
     tick gets the same catch-up note as a room entered again after being empty."""
-    if not seen or entry.get("run_ended") or not int(entry.get("turn", 0) or 0):
+    room = _room_entry(entry, session_id) or entry
+    if not seen or entry.get("run_ended") or not int(room.get("turn", entry.get("turn", 0)) or 0):
         return
     session = entry["orchestrator"].session
     if not (mp.is_multiplayer(entry) or entry.get("shared")
             or realm_live_clock(session.current_level_template())):
         return  # a turn-based realm: no time passes between commands anyway
-    gap = now - max(max(seen.values()), float(entry.get("last_tick_mono") or 0.0))
+    gap = now - max(max(seen.values()), float(room.get("last_tick_mono") or entry.get("last_tick_mono") or 0.0))
     if gap < ROOM_GAP_NOTE_SEC:
         return
     notes = session.prompt_notes
@@ -430,10 +500,99 @@ _sessions: Dict[str, Dict[str, Any]] = {}
 _session_store = SessionStore(_path_config.PERSISTENT_DIR / "sessions")
 # One turn at a time per session; a retried turn waits for the original and gets its answer.
 _turn_locks: Dict[str, asyncio.Lock] = {}
+# Serialize persistent-world name claims so two rooms cannot take the same name at once.
+_world_name_locks: Dict[str, asyncio.Lock] = {}
 
 
 def _turn_lock(session_id: str) -> asyncio.Lock:
     return _turn_locks.setdefault(session_id, asyncio.Lock())
+
+
+def _world_name_lock(world_id: str) -> asyncio.Lock:
+    return _world_name_locks.setdefault(world_id, asyncio.Lock())
+
+
+def _persistent_room_lock_id(session_id: str) -> str:
+    """Persistent ticks share the room session lock so two occupants cannot interleave."""
+    return _room_id(session_id)
+
+
+def _room_id(session_id: str, entry: Dict[str, Any] | None = None) -> str:
+    """Shared room session id for persistent occupants; otherwise this session id."""
+    if entry is None:
+        entry = _sessions.get(session_id)
+    return pw.room_sid_of(session_id, entry)
+
+
+def _room_entry(entry: Dict[str, Any] | None, session_id: str = "") -> Dict[str, Any] | None:
+    """Shared room entry for persistent sessions; the session entry itself otherwise."""
+    if entry is None:
+        return None
+    return pw.room_entry_of(entry, session_id) or entry
+
+
+def _clock_owner_id(session_id: str) -> str:
+    """Clock, pause, and timer maps are keyed by the room for persistent worlds."""
+    return _room_id(session_id)
+
+
+def _clock_tick_session(session_id: str) -> str:
+    """A live occupant session that can run the room tick (the armer may have left)."""
+    owner = _clock_owner_id(session_id)
+    if pw.live_room_entry(owner) is not None:
+        living = ""
+        for sid in pw.occupants(owner):
+            other = _sessions.get(sid)
+            if other is None:
+                continue
+            if not other.get("run_ended"):
+                return sid
+            if not living:
+                living = sid
+        return living or session_id
+    return session_id
+
+
+def _all_room_members(entry: Dict[str, Any], session_id: str = "") -> List[Dict[str, Any]]:
+    """Every live member of this room (all persistent occupants, or this session's seats)."""
+    if entry.get("persistent") or (session_id and pw.player_meta(session_id)):
+        room_sid = _room_id(session_id, entry) if session_id else str((entry.get("persistent") or {}).get("room_session_id") or "")
+        members = pw.occupant_members(room_sid, _sessions.get) if room_sid else []
+        return members or mp.ensure_members(entry)
+    if entry.get("persistent_room"):
+        room_sid = ""
+        info = entry.get("persistent_room") or {}
+        if info.get("world_id") and info.get("room_id"):
+            from core.api.persistent_world import room_session_id as _pw_room_sid
+            room_sid = _pw_room_sid(str(info["world_id"]), str(info["room_id"]))
+        members = pw.occupant_members(room_sid, _sessions.get) if room_sid else []
+        return members
+    return mp.ensure_members(entry)
+
+
+def _room_occupant_sessions(entry: Dict[str, Any], session_id: str = "") -> List[str]:
+    if entry.get("persistent") or (session_id and pw.player_meta(session_id)):
+        room_sid = _room_id(session_id, entry) if session_id else str((entry.get("persistent") or {}).get("room_session_id") or "")
+        ids = pw.occupants(room_sid) if room_sid else []
+        if session_id and session_id not in ids:
+            ids.append(session_id)
+        return ids
+    return [session_id] if session_id else []
+
+
+def _room_client_recent(session_id: str, within_sec: float) -> bool:
+    owner = _clock_owner_id(session_id)
+    if pw.live_room_entry(owner) is not None:
+        return any(_client_recent(sid, within_sec) for sid in pw.occupants(owner))
+    return _client_recent(session_id, within_sec)
+
+
+def _entry_world_version(entry: Dict[str, Any]) -> int:
+    """Persistent occupants share one world-wide version; other sessions keep their own."""
+    local = int(entry.get("world_version", 0) or 0)
+    if entry.get("persistent"):
+        return max(local, pw.world_version())
+    return local
 
 
 async def _persist_session(session_id: str) -> None:
@@ -452,10 +611,111 @@ async def _persist_session(session_id: str) -> None:
             pass
 
 
+PERSISTENT_JOIN_DISABLED_DETAIL = (
+    "This realm is a shared persistent world. Open the realm directly instead of using a join link."
+)
+
+
+def _is_persistent_shared_room(entry: Dict[str, Any] | None) -> bool:
+    """True when this session is a persistent shared-world player or room."""
+    if not entry:
+        return False
+    if entry.get("persistent"):
+        return True
+    orchestrator = entry.get("orchestrator")
+    session = getattr(orchestrator, "session", None) if orchestrator is not None else entry.get("session")
+    return bool(getattr(session, "persistent_shared_room", False))
+
+
+def _leave_persistent_player(session_id: str, entry: Dict[str, Any]) -> List[str]:
+    """Remove this player from their shared room. Returns remaining occupant session ids."""
+    meta = entry.get("persistent") or pw.player_meta(session_id) or {}
+    room_sid = str(meta.get("room_session_id") or "")
+    try:
+        pw.leave_room(session_id, entry, remove_body=False)
+    except Exception:
+        pass
+    return pw.occupants(room_sid) if room_sid else []
+
+
+async def _evict_duplicate_persistent_sessions(
+    session_id: str,
+    *,
+    player_token: str = "",
+    resume_code: str = "",
+) -> None:
+    """Drop an earlier live session for the same character so two devices never spawn two bodies."""
+    for sid in pw.live_sessions_for_identity(player_token=player_token, resume_code=resume_code):
+        if sid == session_id:
+            continue
+        other = _sessions.get(sid)
+        if other is None:
+            continue
+        remaining = _leave_persistent_player(sid, other)
+        _sessions.pop(sid, None)
+        _turn_locks.pop(sid, None)
+        if not remaining:
+            _mp_disarm(sid)
+            _mp_paused.pop(_clock_owner_id(sid), None)
+        _mp_inbox.pop(sid, None)
+        _client_seen.pop(sid, None)
+        _narration_feeds.pop(sid, None)
+        for sockets in (_ws_clients.pop(sid, None) or {}).values():
+            for ws in list(sockets):
+                await _ws_close(ws)
+        try:
+            await asyncio.to_thread(_session_store.delete, sid)
+        except Exception:
+            pass
+        if remaining:
+            _ws_push_sessions(remaining)
+
+
+def _ensure_persistent_bound(session_id: str, entry: Dict[str, Any]) -> bool:
+    """Rejoin a restored persistent player to the live shared room after a restart."""
+    meta = entry.get("persistent")
+    if not isinstance(meta, dict) or not meta:
+        return True
+    live_meta = pw.player_meta(session_id)
+    room = pw.room_entry_for(session_id) if live_meta else None
+    if live_meta and room is not None:
+        pw.bind_player_session(entry, room, live_meta)
+        return True
+    token = str(meta.get("player_token") or entry.get("player_token") or "").strip()
+    code = str(meta.get("resume_code") or entry.get("resume_code") or "").strip()
+    identity = get_world_store().get_player(token) if token else None
+    if identity is None and code:
+        identity = get_world_store().get_player_by_resume_code(code)
+    if not identity:
+        return False
+    world_id = str(meta.get("world_id") or identity.get("world_id") or "")
+    room_id = str(meta.get("room_id") or identity.get("current_room") or "")
+    if not room_id:
+        room_id = pw.starting_room_for(identity, ENTRY_FALLBACK_ROOM, _get_repo(), world_id)
+    if not world_id:
+        return False
+    try:
+        pw.join_room(
+            player_session_id=session_id,
+            player_entry=entry,
+            world_id=world_id,
+            room_id=room_id,
+            identity=identity,
+            repo=_get_repo(),
+            make_entry=_make_persistent_room_entry,
+        )
+    except Exception:
+        return False
+    return True
+
+
 def _find_session(session_id: str) -> Dict[str, Any] | None:
     """The live entry, or one rebuilt from the store (after a restart or deploy), or None."""
     entry = _sessions.get(session_id)
     if entry is not None:
+        if not _ensure_persistent_bound(session_id, entry):
+            _sessions.pop(session_id, None)
+            return None
         return entry
     data = _session_store.load(session_id)
     if data is None:
@@ -478,6 +738,9 @@ def _find_session(session_id: str) -> Dict[str, Any] | None:
             log_structured("session_restored", session_id=session_id, turn=entry.get("turn", 0))
     except Exception:
         pass
+    if not _ensure_persistent_bound(session_id, entry):
+        _sessions.pop(session_id, None)
+        return None
     return entry
 
 
@@ -517,13 +780,62 @@ def _reset_run_flags(entry: Dict[str, Any]) -> None:
     entry["run_lost"] = False
 
 
-def _apply_run_result(entry: Dict[str, Any], result: Dict[str, Any]) -> None:
+def _mark_persistent_deaths(entry: Dict[str, Any], result: Dict[str, Any], session_id: str = "") -> None:
+    """EndedPlayers from the model ends only those occupants' runs. The room clock keeps going."""
+    room_sid = _room_id(session_id, entry) if session_id else str((entry.get("persistent") or {}).get("room_session_id") or "")
+    occupants = pw.occupant_entries(room_sid, _sessions.get) if room_sid else []
+    if not occupants and session_id:
+        occupants = [(session_id, entry)]
+    ended_keys = {str(k) for k in (result.get("ended_players") or []) if k}
+    leaving_keys: set[str] = set()
+    for item in result.get("transitions") or []:
+        if not isinstance(item, dict):
+            continue
+        for key in item.get("persistency_keys") or []:
+            if key:
+                leaving_keys.add(str(key))
+        dest = str(item.get("target_level") or item.get("new_level") or "").strip()
+        if dest:
+            for key in item.get("PersistencyKeys") or []:
+                if key:
+                    leaving_keys.add(str(key))
+    dead_sids: list[str] = []
+    for sid, other in occupants:
+        member = (mp.ensure_members(other) or [{}])[0]
+        body = str(member.get("body") or "")
+        inventory = str(member.get("inventory") or "")
+        if body and body in ended_keys and body not in leaving_keys and inventory not in leaving_keys:
+            dead_sids.append(sid)
+    narrative = result.get("player_view", "") or ""
+    for sid, other in occupants:
+        if sid not in dead_sids:
+            continue
+        other["run_ended"] = True
+        other["run_won"] = bool(result.get("has_won", False))
+        other["run_lost"] = True if result.get("has_lost") or not result.get("has_won") else bool(result.get("has_lost", False))
+        if narrative:
+            other["last_narrative"] = narrative
+        if other.get("run_lost"):
+            meta = other.get("persistent") or pw.player_meta(sid) or {}
+            if meta:
+                pw.reset_lost_character(meta)
+
+
+def _apply_run_result(entry: Dict[str, Any], result: Dict[str, Any], session_id: str = "") -> None:
     """Persist win/loss on the session when the run ends (not level transitions)."""
+    room = _room_entry(entry, session_id) or entry
+    narrative = result.get("player_view", "") or ""
+    if narrative:
+        room["last_narrative"] = narrative
+        if room is not entry:
+            entry["last_narrative"] = narrative
+    if entry.get("persistent") or (session_id and pw.player_meta(session_id)):
+        _mark_persistent_deaths(entry, result, session_id)
+        return
     if result.get("has_ended") and (result.get("has_won") or result.get("has_lost")):
         entry["run_ended"] = True
         entry["run_won"] = bool(result.get("has_won", False))
         entry["run_lost"] = bool(result.get("has_lost", False))
-    narrative = result.get("player_view", "") or ""
     if narrative:
         entry["last_narrative"] = narrative
 
@@ -575,11 +887,12 @@ def _ended_render_state(
     error: str = "Run has ended",
 ) -> RenderState:
     flags = _run_flags_from_entry(entry)
+    room = _room_entry(entry, session_id) or entry
     return build_render_state(
         session_id=session_id,
-        turn_number=entry["turn"],
+        turn_number=int(room.get("turn", entry.get("turn", 0)) or 0),
         session_data=orchestrator.session.get_render_data(),
-        narrative=entry.get("last_narrative", "") or "",
+        narrative=entry.get("last_narrative", "") or room.get("last_narrative", "") or "",
         error=error,
         **flags,
     )
@@ -755,8 +1068,251 @@ async def create_session(
         for k in PLAYTEST_TAG_KEYS
     }
     host = mp.ensure_members(entry)[0]
+    if body is not None:
+        if body.language:
+            lang = normalize_language(body.language)
+            entry["language"] = lang
+            host["language"] = lang
+        if body.player_token:
+            entry["player_token"] = str(body.player_token).strip()
+        if body.resume_code:
+            entry["resume_code"] = str(body.resume_code).strip().upper()
+        if body.world:
+            entry["requested_world"] = str(body.world).strip()
+        if body.display_name:
+            host["name"] = mp.clean_name(body.display_name, host.get("name", mp.HOST_DEFAULT_NAME))
     await _persist_session(sid)
-    return SessionCreateResponse(session_id=sid, member_id=host["member_id"])
+    return SessionCreateResponse(
+        session_id=sid,
+        member_id=host["member_id"],
+        player_token=str(entry.get("player_token") or ""),
+        resume_code=str(entry.get("resume_code") or ""),
+        language=str(entry.get("language") or "English"),
+    )
+
+
+def _make_persistent_room_entry(room_sid: str) -> Dict[str, Any]:
+    """A live shared-room loop. Kept out of the per-player session store."""
+    repo = _get_repo()
+    session = GameSession(repo)
+    llm = _create_llm_client()
+    orchestrator = TurnOrchestrator(session, llm_client=llm, session_id=room_sid)
+    orchestrator.arrival_client = _get_arrival_client()
+    return {
+        "session": session,
+        "orchestrator": orchestrator,
+        "turn": 0,
+        "last_activity": time.time(),
+        "world_version": 0,
+        "edit_version": 0,
+        "chain_pending": "",
+        "chain_tick": 0,
+        "room_history": [],
+        "mp_pending": {},
+        "mp_pending_ts": {},
+        "mp_playing": False,
+        "mp_seq": 0,
+        "mp_steps": {},
+        "open_notes": [],
+        "live_edit_bases": {},
+        "last_narrative": "",
+    }
+
+
+def _player_language(entry: Dict[str, Any], member: Dict[str, Any] | None = None) -> str:
+    """This player's language: persistent save, then seat, then the session default."""
+    meta = entry.get("persistent") or {}
+    if isinstance(meta, dict) and meta.get("language"):
+        return normalize_language(meta.get("language"))
+    if member and member.get("language"):
+        return normalize_language(member.get("language"))
+    return normalize_language(entry.get("language") or "English")
+
+
+async def _apply_player_language(
+    state: RenderState,
+    entry: Dict[str, Any],
+    member: Dict[str, Any] | None = None,
+) -> RenderState:
+    meta = entry.get("persistent") or {}
+    language = _player_language(entry, member)
+    state.language = language
+    state.player_token = str(meta.get("player_token") or entry.get("player_token") or "")
+    state.resume_code = str(meta.get("resume_code") or entry.get("resume_code") or "")
+    state.persistent_world = str(meta.get("world_id") or "")
+    from core.api.language import is_english, sprite_view_source
+
+    if is_english(language):
+        state.sprite_view = sprite_view_source(state.objects or {})
+        return state
+    localized = await translate_render_fields(
+        narrative=state.narrative or "",
+        player_instructions=state.player_instructions or "",
+        objects=state.objects or {},
+        language=language,
+        level_name=str(state.level_name or ""),
+        suggestion=state.suggestion or "",
+        pending_actions=state.pending_actions or "",
+        store=get_world_store(),
+    )
+    state.narrative = localized["narrative"]
+    state.player_instructions = localized["player_instructions"]
+    state.sprite_view = localized["sprite_view"]
+    state.suggestion = localized.get("suggestion", state.suggestion)
+    state.pending_actions = localized.get("pending_actions", state.pending_actions)
+    return state
+
+
+async def _start_persistent_world(
+    session_id: str,
+    entry: Dict[str, Any],
+    *,
+    chosen_level: str,
+    identity_src: Dict[str, Any],
+    use_mock: bool,
+) -> RenderState:
+    repo = _get_repo()
+    cfg = trusted_persistent_world_config(repo, chosen_level)
+    if not cfg:
+        raise HTTPException(status_code=400, detail="That scene is not a persistent world.")
+    base_world = cfg["world"]
+    requested_world = identity_src.get("world")
+    if requested_world is None or str(requested_world).strip() == "":
+        requested_world = entry.get("requested_world")
+    explicit_world = requested_world_explicit(requested_world)
+    world_id = resolve_world_id(base_world, requested_world if explicit_world else None)
+    resume_code = str(identity_src.get("resume_code") or entry.get("resume_code") or "").strip().upper()
+    token = str(identity_src.get("player_token") or entry.get("player_token") or "").strip()
+    store = get_world_store()
+    saved = store.get_player_by_resume_code(resume_code) if resume_code else None
+    if resume_code and saved is None:
+        raise HTTPException(status_code=404, detail="Resume code not found")
+    if saved is None and token:
+        saved = store.get_player(token)
+    if (
+        not explicit_world
+        and saved
+        and world_belongs_to_realm(str(saved.get("world_id") or ""), base_world)
+    ):
+        # Resume without ?world= returns the player to the shard they last saved.
+        world_id = str(saved.get("world_id") or world_id)
+    async with _world_name_lock(world_id):
+        try:
+            identity = pw.resolve_identity(
+                player_token=str(identity_src.get("player_token") or entry.get("player_token") or ""),
+                resume_code=resume_code,
+                language=str(identity_src.get("language") or entry.get("language") or "English"),
+                display_name=str(identity_src.get("display_name") or ""),
+                world_id=world_id,
+            )
+        except (pw.DisplayNameTaken, DuplicateDisplayNameError) as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+    room_id = pw.starting_room_for(identity, chosen_level, repo, world_id)
+    room_sid = pw.room_session_id(world_id, room_id)
+    async with _turn_lock(room_sid):
+        return await _start_persistent_world_locked(
+            session_id,
+            entry,
+            world_id=world_id,
+            room_id=room_id,
+            identity=identity,
+            use_mock=use_mock,
+        )
+
+
+async def _start_persistent_world_locked(
+    session_id: str,
+    entry: Dict[str, Any],
+    *,
+    world_id: str,
+    room_id: str,
+    identity: Dict[str, Any],
+    use_mock: bool,
+) -> RenderState:
+    repo = _get_repo()
+    await _evict_duplicate_persistent_sessions(
+        session_id,
+        player_token=str(identity.get("player_token") or ""),
+        resume_code=str(identity.get("resume_code") or ""),
+    )
+    if entry.get("persistent"):
+        pw.leave_room(session_id, entry, remove_body=False)
+    try:
+        room = pw.join_room(
+            player_session_id=session_id,
+            player_entry=entry,
+            world_id=world_id,
+            room_id=room_id,
+            identity=identity,
+            repo=repo,
+            make_entry=_make_persistent_room_entry,
+        )
+    except RuntimeError as e:
+        raise HTTPException(status_code=409, detail=str(e)) from e
+    orchestrator: TurnOrchestrator = room["orchestrator"]
+    orchestrator.session.hold_shared_transition = True
+    orchestrator.session.persistent_shared_room = True
+    room["use_mock"] = bool(use_mock)
+    entry["use_mock"] = bool(use_mock)
+    if int(room.get("turn", 0) or 0) <= 0:
+        intro = orchestrator.session._level_initial_message or ""
+        room["turn"] = 1
+        room["last_narrative"] = intro
+        pw.checkpoint_room(world_id, room_id)
+        window = FIRST_LIVE_WINDOW_MS
+        room["chain_pending"] = LIVE_CLOCK_WAIT
+        room["chain_tick"] = 0
+        room["last_reaction_window_ms"] = window
+        room["window_opened_at"] = time.time()
+        room["live_opening_used"] = True
+    join_arrival_debug: List[Dict[str, Any]] = []
+    entry["language"] = identity.get("language") or "English"
+    entry["player_token"] = identity["player_token"]
+    entry["resume_code"] = identity["resume_code"]
+    _mp_sync_party(entry)
+    if entry.get("pending_join_arrival") and entry.get("pending_arrival"):
+        arrival_state = build_render_state(
+            session_id=session_id,
+            turn_number=int(room.get("turn", 1) or 1),
+            session_data=orchestrator.session.get_render_data(),
+            narrative=room.get("last_narrative") or orchestrator.session._level_initial_message or "",
+        )
+        dest = str((entry.get("pending_arrival") or {}).get("dest") or room_id)
+        finished = await _finish_persistent_transition(
+            session_id, entry, arrival_state, dest, use_mock=use_mock,
+        )
+        entry.pop("pending_join_arrival", None)
+        room["last_narrative"] = finished.narrative or room.get("last_narrative") or ""
+        pw.checkpoint_room(world_id, room_id)
+        join_arrival_debug = list(finished.debug or [])
+    session_data = orchestrator.session.get_render_data()
+    narrative = room.get("last_narrative") or orchestrator.session._level_initial_message or ""
+    state = build_render_state(
+        session_id=session_id,
+        turn_number=int(room.get("turn", 1) or 1),
+        session_data=session_data,
+        narrative=narrative,
+    )
+    state.live_clock = realm_live_clock(orchestrator.session.current_level_template()) or True
+    pending = room.get("chain_pending", "") or ""
+    if pending:
+        state.pending_actions = pending
+        state.chain_tick = int(room.get("chain_tick", 0) or 0)
+        state.reaction_window_ms = int(room.get("last_reaction_window_ms", 0) or 0)
+    if pending and not _mp_armed(session_id):
+        window = int(room.get("last_reaction_window_ms", 0) or 0) or FIRST_LIVE_WINDOW_MS
+        _mp_arm(session_id, window / 1000.0)
+    member = mp.ensure_members(entry)[0]
+    if join_arrival_debug:
+        state.debug = list(state.debug or []) + join_arrival_debug
+    stamped = _stamp_versions(state, entry, member)
+    localized = await _apply_player_language(stamped, entry, member)
+    meta = entry.get("persistent") or {}
+    room_sid = str(meta.get("room_session_id") or "")
+    others = [sid for sid in (pw.occupants(room_sid) if room_sid else []) if sid != session_id]
+    if others:
+        _ws_push_sessions(others)
+    return localized
 
 
 @app.post("/sessions/{session_id}/start", response_model=RenderState)
@@ -765,6 +1321,10 @@ async def start_session(
     use_mock: bool = False,
     starting_level: str | None = None,
     name: str | None = None,
+    player_token: str | None = None,
+    resume_code: str | None = None,
+    language: str | None = None,
+    body: SessionStartRequest | None = Body(default=None),
     x_game_token: str | None = None,
     x_game_token_header: str | None = Header(default=None, alias="X-Game-Token"),
     x_member_id: str | None = Header(default=None, alias="X-Member-Id"),
@@ -782,6 +1342,32 @@ async def start_session(
         raise HTTPException(status_code=403, detail="Only the host can start a new run.")
     if name:
         member["name"] = mp.clean_name(name, member.get("name", mp.HOST_DEFAULT_NAME))
+    explicit_display = ""
+    if body is not None:
+        if body.display_name and str(body.display_name).strip():
+            explicit_display = str(body.display_name).strip()
+        elif body.name and str(body.name).strip():
+            explicit_display = str(body.name).strip()
+    if not explicit_display and name and str(name).strip():
+        explicit_display = str(name).strip()
+    identity_src = {
+        "player_token": (body.player_token if body and body.player_token else player_token) or entry.get("player_token"),
+        "resume_code": (body.resume_code if body and body.resume_code else resume_code) or entry.get("resume_code"),
+        "language": (body.language if body and body.language else language) or entry.get("language"),
+        # Do not fall back to the seat default "Player 1": that would overwrite a saved name on reload.
+        "display_name": explicit_display,
+        "name": name,
+        "world": (body.world if body and body.world else None) or entry.get("requested_world"),
+    }
+    if identity_src.get("language"):
+        lang = normalize_language(identity_src["language"])
+        entry["language"] = lang
+        member["language"] = lang
+    chosen_preview = (starting_level or DEFAULT_STARTING_LEVEL or "01_treasure_dungeon").strip()
+    if trusted_persistent_world_config(_get_repo(), chosen_preview):
+        return await _start_persistent_world(
+            session_id, entry, chosen_level=chosen_preview, identity_src=identity_src, use_mock=use_mock
+        )
     _mp_reset(session_id, entry)
     orchestrator.session.prompt_notes = []
     entry["open_notes"] = []
@@ -815,7 +1401,7 @@ async def start_session(
     entry["world_version"] = int(entry.get("world_version", 0)) + 1
     entry["recompute_blocked"] = False
     entry["live_edit_bases"] = {}
-    _apply_run_result(entry, result)
+    _apply_run_result(entry, result, session_id)
     _mp_claim_bodies(entry)  # the level's body is ControlledBy the host
     hk.reset_session(entry, mp.ensure_members(entry), orchestrator.session.current_level_template())
 
@@ -869,7 +1455,7 @@ async def start_session(
         entry["window_opened_at"] = time.time()
     log_session_meta(session_id, entry=entry)
     _ws_push(session_id, skip=member["member_id"])
-    return _stamp_versions(state, entry, member)
+    return await _apply_player_language(_stamp_versions(state, entry, member), entry, member)
 
 
 @app.post("/sessions/{session_id}/close")
@@ -884,21 +1470,45 @@ async def close_session(
     if GAME_CLIENT_TOKEN and provided != GAME_CLIENT_TOKEN:
         raise HTTPException(status_code=401, detail="Invalid client token")
     entry = _find_session(session_id)
+    remaining_occupants: List[str] = []
+    persistent_close = bool(entry is not None and entry.get("persistent"))
+    if persistent_close:
+        room_sid = _persistent_room_lock_id(session_id)
+        async with _turn_lock(room_sid):
+            remaining_occupants = _leave_persistent_player(session_id, entry)
     if entry is not None and mp.is_multiplayer(entry):
-        member = mp.find_member(entry, x_member_id or None)
-        if member is None:
-            return {"closed": False}
-        if len(entry.get("members") or []) > 1:
-            # Slot freed; the model removes their body. The session belongs to the server: it ends only
-            # when the last member leaves (a leaving host passes the role on).
-            _mp_leave(session_id, entry, member)
-            return {"closed": False}
+        async with _turn_lock(_mp_lock_id(session_id, entry)):
+            entry = _find_session(session_id) or entry
+            member = mp.find_member(entry, x_member_id or None)
+            if member is None:
+                return {"closed": False}
+            if len(entry.get("members") or []) > 1:
+                # Slot freed; the model removes their body. The session belongs to the server: it ends only
+                # when the last member leaves (a leaving host passes the role on).
+                _mp_leave(session_id, entry, member)
+                return {"closed": False}
     if entry is not None:
+        room = _room_entry(entry, session_id) or entry
         log_lifecycle_event(
-            session_id, event="leave", turn=int(entry.get("turn", 0)), entry=entry, member="Player"
+            session_id, event="leave", turn=int(room.get("turn", entry.get("turn", 0)) or 0), entry=entry, member="Player"
         )
-        _mp_reset(session_id, entry)
-    closed = _sessions.pop(session_id, None) is not None
+        if persistent_close:
+            if not remaining_occupants:
+                _mp_reset(room_sid if persistent_close else session_id, room)
+        else:
+            _mp_reset(session_id, entry)
+    closed_entry = _sessions.pop(session_id, None)
+    closed = closed_entry is not None
+    if closed_entry is not None:
+        orch = closed_entry.get("orchestrator")
+        # Shared room LLM clients stay open while other occupants remain.
+        if not (persistent_close and remaining_occupants) and orch is not None and hasattr(orch, "close_llm_clients"):
+            try:
+                await asyncio.wait_for(orch.close_llm_clients(), timeout=2.0)
+            except Exception:
+                pass
+    if remaining_occupants:
+        _ws_push_sessions(remaining_occupants)
     _cancel_speculation(session_id)
     _forget_background_chain(session_id)
     _narration_feeds.pop(session_id, None)
@@ -941,6 +1551,13 @@ async def send_command(
             if cached:
                 return RenderState(**cached)
         state = _stamp_versions(await _play_command(session_id, entry, body, use_mock, arrived_at=arrived_at), entry)
+        if entry.get("persistent"):
+            state = await _apply_persistent_tick_moves(
+                session_id, entry, state,
+                command=body.command, use_mock=use_mock, held_lock=session_id,
+            )
+            state = _stamp_versions(state, entry, _member_or_403(entry, x_member_id))
+        state = await _apply_player_language(state, entry, _member_or_403(entry, x_member_id))
         if body.request_id:
             entry["last_request_id"] = body.request_id
             entry["last_request_state"] = state.model_dump()
@@ -986,10 +1603,10 @@ def _mp_trigger(session_id: str, entry: Dict[str, Any], pending: Dict[str, str],
 
 def _cost_tags(session_id: str, entry: Dict[str, Any], trigger: str) -> Dict[str, Any]:
     """Tags written on every paid game call of this tick (costs.jsonl)."""
-    members = mp.ensure_members(entry)
+    members = _all_room_members(entry, session_id)
     return {
         "trigger": trigger,
-        "multiplayer": bool(mp.is_multiplayer(entry)),
+        "multiplayer": bool(mp.is_multiplayer(entry) or len(members) > 1),
         "members": len(members),
         "room": str(getattr(entry["orchestrator"].session, "current_level_name", "") or ""),
     }
@@ -999,7 +1616,8 @@ def _chain_trigger(session_id: str, entry: Dict[str, Any], pending: str, fired_b
     """Why a chain tick (continue_chain) ran: catch-up (a room re-entered after being empty),
     queued step (the player's remaining steps), or timer (the clock's "wait" tick)."""
     session = entry["orchestrator"].session
-    notes = list(getattr(session, "prompt_notes", []) or []) + [n.get("text", "") for n in entry.get("open_notes") or []]
+    room = _room_entry(entry, session_id) or entry
+    notes = list(getattr(session, "prompt_notes", []) or []) + [n.get("text", "") for n in room.get("open_notes") or []]
     if any(is_room_gap_note(n) for n in notes):
         return "catch-up"
     text = (pending or "").strip().lower()
@@ -1018,7 +1636,10 @@ async def _play_tick(
         if log_kind == "recompute":
             trigger = "recompute"
         elif body.continue_chain:
-            trigger = _chain_trigger(session_id, entry, entry.get("chain_pending", ""), log_kind == "background")
+            trigger = _chain_trigger(
+                session_id, entry, (_room_entry(entry, session_id) or entry).get("chain_pending", ""),
+                log_kind == "background",
+            )
         else:
             trigger = "command"
     tags_token = ledger.set_ledger_tags(_cost_tags(session_id, entry, trigger))
@@ -1029,7 +1650,10 @@ async def _play_tick(
             trigger=trigger, arrived_at=arrived_at, telemetry_commands=telemetry_commands,
         )
     finally:
-        entry["last_tick_mono"] = time.monotonic()
+        room = _room_entry(entry, session_id) or entry
+        room["last_tick_mono"] = time.monotonic()
+        if room is not entry:
+            entry["last_tick_mono"] = room["last_tick_mono"]
         ledger.flush_ledger_buffer(buf, arrival_room=str(entry["orchestrator"].session.current_level_name or ""))
         ledger.reset_ledger_tags(tags_token)
 
@@ -1041,14 +1665,15 @@ async def _play_tick_inner(
     telemetry_commands: list[dict[str, Any]] | None = None,
 ) -> RenderState:
     orchestrator: TurnOrchestrator = entry["orchestrator"]
+    room = _room_entry(entry, session_id) or entry
     if log_kind not in ("background", "multiplayer"):
         entry["last_activity"] = time.time()  # server-driven ticks never keep a session alive
 
     if entry.get("run_ended"):
         await _adopt_sprite_descriptions(orchestrator)
         return _ended_render_state(entry, session_id, orchestrator)
-    prev_window_ms = int(entry.get("last_reaction_window_ms", 0) or 0) or None
-    prev_opened_at = entry.get("window_opened_at")
+    prev_window_ms = int(room.get("last_reaction_window_ms", 0) or 0) or None
+    prev_opened_at = room.get("window_opened_at")
 
     # Important: the thin client only sends normal game commands here.
     # Meta commands (snapshot, load, status, etc.) are intentionally unavailable.
@@ -1057,16 +1682,16 @@ async def _play_tick_inner(
     command = body.command
     tick = 1
     if body.continue_chain:
-        pending = entry.get("chain_pending", "") if chain else ""
+        pending = room.get("chain_pending", "") if chain else ""
         if not pending:
             # Nothing queued (chain finished, replaced, or mode off): no turn is played.
             return _idle_render_state(entry, session_id, orchestrator)
         command = pending
-        tick = int(entry.get("chain_tick", 0)) + 1
-    entry["chain_pending"] = ""
-    entry["chain_tick"] = 0
+        tick = int(room.get("chain_tick", 0)) + 1
+    room["chain_pending"] = ""
+    room["chain_tick"] = 0
     # What a recompute needs to replay this tick as it was played (see recompute()).
-    entry["recompute_tick"] = {"continue_chain": body.continue_chain, "tick": tick}
+    room["recompute_tick"] = {"continue_chain": body.continue_chain, "tick": tick}
 
     spec = _speculations.pop(session_id, None)
     accepted_speculation = False
@@ -1113,7 +1738,7 @@ async def _play_tick_inner(
         session_data = orchestrator.session.get_render_data()
         state = build_render_state(
             session_id=session_id,
-            turn_number=entry["turn"],
+            turn_number=int(room.get("turn", entry.get("turn", 0)) or 0),
             session_data=session_data,
             narrative=result.get("player_view", "") or "",
             narrative_tone="safety",
@@ -1128,7 +1753,7 @@ async def _play_tick_inner(
         session_data = orchestrator.session.get_render_data()
         state = build_render_state(
             session_id=session_id,
-            turn_number=entry["turn"],
+            turn_number=int(room.get("turn", entry.get("turn", 0)) or 0),
             session_data=session_data,
             narrative=result.get("player_view", "") or "",
             has_ended=False,
@@ -1138,10 +1763,12 @@ async def _play_tick_inner(
         state.debug = _drain_debug(orchestrator.debug_calls)
         return state
 
-    entry["turn"] += 1
-    entry["world_version"] = int(entry.get("world_version", 0)) + 1
-    entry["recompute_blocked"] = False  # this tick's backup comes after any edit
-    _apply_run_result(entry, result)
+    room["turn"] = int(room.get("turn", 0) or 0) + 1
+    if room is not entry:
+        entry["turn"] = room["turn"]
+    room["world_version"] = int(room.get("world_version", 0) or 0) + 1
+    room["recompute_blocked"] = False  # this tick's backup comes after any edit
+    _apply_run_result(entry, result, session_id)
     try:
         if get_metrics is not None:
             get_metrics().inc("turns_processed_total", 1)
@@ -1156,7 +1783,7 @@ async def _play_tick_inner(
 
     state = build_render_state(
         session_id=session_id,
-        turn_number=entry["turn"],
+        turn_number=int(room.get("turn", entry.get("turn", 0)) or 0),
         session_data=session_data,
         narrative=narrative,
         has_ended=flags["has_ended"],
@@ -1171,9 +1798,16 @@ async def _play_tick_inner(
         next_actions = (result.get("next_actions") or "").strip()
         if not next_actions and state.live_clock:
             next_actions = LIVE_CLOCK_WAIT  # the world does not wait for the player
-        if next_actions and tick < realm_max_ticks(level) and not flags["has_ended"]:
-            entry["chain_pending"] = next_actions
-            entry["chain_tick"] = tick
+        tick_cap = 10**9 if entry.get("persistent") or getattr(orchestrator.session, "persistent_shared_room", False) else realm_max_ticks(level)
+        room_continues = not flags["has_ended"]
+        if entry.get("persistent"):
+            room_continues = any(
+                not (_sessions.get(sid) or {}).get("run_ended")
+                for sid in _room_occupant_sessions(entry, session_id)
+            )
+        if next_actions and tick < tick_cap and room_continues:
+            room["chain_pending"] = next_actions
+            room["chain_tick"] = tick
             state.pending_actions = next_actions
             state.chain_tick = tick
             # After a transition, the arrival tick's window replaces the departing tick's.
@@ -1183,15 +1817,20 @@ async def _play_tick_inner(
             if arrival_window is not None:
                 window_ms = arrival_window
             state.reaction_window_ms = next_reaction_window_ms(window_ms)
-            entry["last_reaction_window_ms"] = state.reaction_window_ms
+            room["last_reaction_window_ms"] = state.reaction_window_ms
             next_opened_at = time.time()
-            entry["window_opened_at"] = next_opened_at
-            entry["sp_deadline"] = next_opened_at + state.reaction_window_ms / 1000.0
+            room["window_opened_at"] = next_opened_at
+            room["sp_deadline"] = next_opened_at + state.reaction_window_ms / 1000.0
             # No speculation after a level transition: the arrival just changed the room.
-            if speculate and not use_mock and tick_speculation_enabled() and not result.get("new_level"):
+            if (
+                speculate
+                and not use_mock
+                and tick_speculation_enabled(level)
+                and not result.get("new_level")
+            ):
                 _start_speculation(session_id, orchestrator, next_actions)
     if not chain:
-        entry["window_opened_at"] = time.time()
+        room["window_opened_at"] = time.time()
     if is_telemetry_enabled():
         tel = result.get("_telemetry") or {}
         timed_out = (trigger == "timer")
@@ -1213,7 +1852,7 @@ async def _play_tick_inner(
         log_turn_trajectory(
             session_id,
             entry=entry,
-            turn=entry["turn"],
+            turn=int(room.get("turn", entry.get("turn", 0)) or 0),
             level=str(orchestrator.session.current_level_name or ""),
             trigger=trigger,
             window_ms=win_ms,
@@ -1233,8 +1872,8 @@ async def _play_tick_inner(
         )
     hold = _chain_hold.get(session_id)
     if hold == "stop":  # stopped while this tick was in flight: the tick stands, the rest is dropped
-        entry["chain_pending"] = ""
-        entry["chain_tick"] = 0
+        room["chain_pending"] = ""
+        room["chain_tick"] = 0
         state.pending_actions = ""
         _cancel_speculation(session_id)
     elif not hold:
@@ -1354,7 +1993,8 @@ def _cancel_speculation(session_id: str) -> None:
 
 def _start_speculation(session_id: str, orchestrator: TurnOrchestrator, command: str) -> None:
     """Precompute the next tick with the same models a played tick would use (the router
-    and solver, or the main model when TICK_ROUTER=off). TICK_SPECULATE is the only switch."""
+    and solver, or the main model when TICK_ROUTER=off). TICK_SPECULATE is the env switch;
+    a scene TickSpeculate boolean overrides it."""
     router = _get_tick_router()
     if router is None and orchestrator.llm_client is None:
         return  # no model to precompute with
@@ -1517,6 +2157,11 @@ async def narration_stream(
     if _find_session(session_id) is None:
         raise HTTPException(status_code=404, detail="Unknown session_id")
 
+    stream_entry = _find_session(session_id)
+    skip_english_stream = bool(
+        stream_entry is not None and not is_english(_player_language(stream_entry))
+    )
+
     async def lines():
         loop = asyncio.get_running_loop()
         deadline = loop.time() + NARRATION_WAIT_SEC
@@ -1537,7 +2182,8 @@ async def narration_stream(
             changed = feed.changed
             if feed.text and feed.text != sent:
                 sent = feed.text
-                yield json.dumps({"text": sent}, ensure_ascii=False) + "\n"
+                if not skip_english_stream:
+                    yield json.dumps({"text": sent}, ensure_ascii=False) + "\n"
             if feed.done:
                 break
             remaining = deadline - loop.time()
@@ -1559,11 +2205,12 @@ async def narration_stream(
 def _idle_render_state(entry: Dict[str, Any], session_id: str, orchestrator: TurnOrchestrator) -> RenderState:
     """Current state without playing a turn (a continue_chain with nothing queued)."""
     flags = _run_flags_from_entry(entry)
+    room = _room_entry(entry, session_id) or entry
     return build_render_state(
         session_id=session_id,
-        turn_number=entry["turn"],
+        turn_number=int(room.get("turn", entry.get("turn", 0)) or 0),
         session_data=orchestrator.session.get_render_data(),
-        narrative=entry.get("last_narrative", "") or "",
+        narrative=entry.get("last_narrative", "") or room.get("last_narrative", "") or "",
         **flags,
     )
 
@@ -1654,13 +2301,19 @@ async def recompute(
             raise HTTPException(status_code=400, detail="No previous input to recompute")
 
         # Replay through the normal tick path, with the chain state the tick was played with.
-        played = entry.get("recompute_tick") or {}
+        played = (_room_entry(entry, session_id) or entry).get("recompute_tick") or {}
         continue_chain = bool(played.get("continue_chain"))
         if continue_chain:
-            entry["chain_pending"] = command
-            entry["chain_tick"] = max(int(played.get("tick", 1)) - 1, 0)
+            room = _room_entry(entry, session_id) or entry
+            room["chain_pending"] = command
+            room["chain_tick"] = max(int(played.get("tick", 1)) - 1, 0)
         body = CommandRequest(command=command, continue_chain=continue_chain)
-        return _stamp_versions(await _play_tick(session_id, entry, body, use_mock, log_kind="recompute"), entry)
+        member = _member_or_403(entry, x_member_id)
+        return await _apply_player_language(
+            _stamp_versions(await _play_tick(session_id, entry, body, use_mock, log_kind="recompute"), entry, member),
+            entry,
+            member,
+        )
 
 
 @app.get("/sessions/{session_id}/state", response_model=RenderState)
@@ -1680,10 +2333,30 @@ async def get_state(
 
     entry = _sessions[session_id]
     entry["last_activity"] = time.time()
+    arrival_state: RenderState | None = None
+    if entry.get("persistent") and entry.get("pending_join_arrival"):
+        async with _turn_lock(_persistent_room_lock_id(session_id)):
+            live = _find_session(session_id) or entry
+            room = _room_entry(live, session_id) or live
+            arrival_state = await _maybe_finish_join_arrival(
+                session_id, live, use_mock=bool(live.get("use_mock") or room.get("use_mock")),
+            )
+            entry = live
     if mp.is_multiplayer(entry):
-        return await _mp_member_state(session_id, entry, _member_or_403(entry, x_member_id))
-    _member_or_403(entry, x_member_id)  # a guest who left (or timed out) is no longer a player
-    return _stamp_versions(await _current_render_state(session_id, entry), entry)
+        state = await _mp_member_state(session_id, entry, _member_or_403(entry, x_member_id))
+    else:
+        member = _member_or_403(entry, x_member_id)  # a guest who left (or timed out) is no longer a player
+        state = await _apply_player_language(
+            _stamp_versions(await _current_render_state(session_id, entry), entry, member),
+            entry,
+            member,
+        )
+    if arrival_state is not None and arrival_state.debug:
+        # The arrival ran inside this request; hand its debug entries to this player.
+        state.debug = list(arrival_state.debug or []) + [
+            c for c in (state.debug or []) if c not in (arrival_state.debug or [])
+        ]
+    return state
 
 
 async def _current_render_state(session_id: str, entry: Dict[str, Any], adopt: bool = True) -> RenderState:
@@ -1707,12 +2380,13 @@ async def _current_render_state(session_id: str, entry: Dict[str, Any], adopt: b
         pass
 
     flags = _run_flags_from_entry(entry)
-    if not narrative and entry.get("last_narrative"):
-        narrative = entry["last_narrative"]
+    room = _room_entry(entry, session_id) or entry
+    if not narrative and (entry.get("last_narrative") or room.get("last_narrative")):
+        narrative = entry.get("last_narrative") or room.get("last_narrative") or ""
 
     state = build_render_state(
         session_id=session_id,
-        turn_number=entry["turn"],
+        turn_number=int(room.get("turn", entry.get("turn", 0)) or 0),
         session_data=session_data,
         narrative=narrative,
         has_ended=flags["has_ended"],
@@ -1720,12 +2394,466 @@ async def _current_render_state(session_id: str, entry: Dict[str, Any], adopt: b
         has_lost=flags["has_lost"],
     )
     state.live_clock = realm_live_clock(orchestrator.session.current_level_template())
-    pending = entry.get("chain_pending", "") or ""
-    if pending and not entry.get("run_ended"):
+    pending = room.get("chain_pending", "") or ""
+    room_alive = True
+    if entry.get("persistent"):
+        room_alive = any(
+            not (_sessions.get(sid) or {}).get("run_ended")
+            for sid in _room_occupant_sessions(entry, session_id)
+        ) or not entry.get("run_ended")
+    if pending and not entry.get("run_ended") and room_alive:
         state.pending_actions = pending
-        state.chain_tick = int(entry.get("chain_tick", 0))
-        state.reaction_window_ms = int(entry.get("last_reaction_window_ms", 0) or 0)
+        state.chain_tick = int(room.get("chain_tick", 0) or 0)
+        state.reaction_window_ms = int(room.get("last_reaction_window_ms", 0) or 0)
+    elif pending and entry.get("persistent") and room_alive:
+        # A dead occupant still sees the room's queued chain; living occupants keep playing it.
+        state.pending_actions = pending
+        state.chain_tick = int(room.get("chain_tick", 0) or 0)
+        state.reaction_window_ms = int(room.get("last_reaction_window_ms", 0) or 0)
     return state
+
+
+def _peek_pending_dests(entry: Dict[str, Any]) -> List[str]:
+    orch = entry.get("orchestrator")
+    session = getattr(orch, "session", None) or entry.get("session")
+    if session is None:
+        return []
+    return pw.destination_rooms_for_pending(session)
+
+
+def _peek_pending_dest(entry: Dict[str, Any]) -> str:
+    dests = _peek_pending_dests(entry)
+    return dests[0] if dests else ""
+
+
+def _keep_transition_payload(refreshed: RenderState, previous: RenderState) -> RenderState:
+    """Keep the departing tick's debug, narrative, and level-change fields after a room refresh."""
+    refreshed.debug = list(previous.debug or [])
+    if previous.narrative:
+        refreshed.narrative = previous.narrative
+    if previous.new_level:
+        refreshed.new_level = previous.new_level
+    if previous.level_name:
+        refreshed.level_name = previous.level_name
+    return refreshed
+
+
+@asynccontextmanager
+async def _lock_dest_rooms(held_id: str, dest_sids: List[str]):
+    """Hold source and destination room locks in sorted order to prevent deadlocks."""
+    ids = sorted({held_id, *[sid for sid in dest_sids if sid]})
+    extra = [sid for sid in ids if sid != held_id]
+    if not extra:
+        yield
+        return
+    held_lock = _turn_lock(held_id)
+    acquired: List[Any] = []
+    released_held = False
+    try:
+        if ids[0] == held_id:
+            for sid in extra:
+                lock = _turn_lock(sid)
+                await lock.acquire()
+                acquired.append(lock)
+        else:
+            held_lock.release()
+            released_held = True
+            for sid in ids:
+                lock = _turn_lock(sid)
+                await lock.acquire()
+                if sid != held_id:
+                    acquired.append(lock)
+        yield
+    finally:
+        for lock in reversed(acquired):
+            lock.release()
+        if released_held and not held_lock.locked():
+            await held_lock.acquire()
+
+
+@asynccontextmanager
+async def _lock_dest_room(held_id: str, dest_sid: str):
+    """Hold the destination room lock without inverting the source-room lock order."""
+    async with _lock_dest_rooms(held_id, [dest_sid] if dest_sid else []):
+        yield
+
+
+async def _run_persistent_arrival(
+    session_id: str,
+    entry: Dict[str, Any],
+    *,
+    departing_view: str,
+    use_mock: bool,
+) -> Dict[str, Any]:
+    """Arrival call in the destination shared room. Other occupants stay where they are."""
+    info = entry.pop("pending_arrival", None) or {}
+    orchestrator: TurnOrchestrator = entry["orchestrator"]
+    orchestrator.arrival_client = _get_arrival_client()
+    member = mp.ensure_members(entry)[0]
+    body = str(member.get("body") or "")
+    inventory = str(member.get("inventory") or "")
+    keys = [k for k in (info.get("persistency_keys") or []) if isinstance(k, str)]
+    for key in (body, inventory):
+        if key and key not in keys:
+            keys.append(key)
+    processed = {
+        "persistency_keys": keys,
+        "message_to_new_level": str(info.get("message_to_new_level") or ""),
+    }
+    room = _room_entry(entry, session_id) or entry
+    room_sid = str((entry.get("persistent") or {}).get("room_session_id") or "")
+    others = [sid for sid in (pw.occupants(room_sid) if room_sid else []) if sid != session_id]
+    revisit = bool(others) or int(room.get("turn", 0) or 0) > 0
+    return await orchestrator._arrive(
+        processed,
+        revisit,
+        departing_view,
+        use_mock=use_mock,
+        previous_level_id=str(info.get("previous_level_id") or "") or None,
+        shared_room=True,
+    )
+
+
+async def _finish_persistent_transition(
+    session_id: str,
+    entry: Dict[str, Any],
+    state: RenderState,
+    dest: str,
+    *,
+    use_mock: bool,
+) -> RenderState:
+    """Run the destination arrival, then refresh render state without dropping debug."""
+    arrival = await _run_persistent_arrival(
+        session_id, entry, departing_view=state.narrative or "", use_mock=use_mock,
+    )
+    if arrival.get("player_view"):
+        state.narrative = arrival["player_view"]
+    orchestrator: TurnOrchestrator = entry["orchestrator"]
+    state.debug = list(state.debug or []) + _drain_debug(orchestrator.debug_calls)
+    state.level_name = dest
+    state.new_level = dest
+    refreshed = await _current_render_state(session_id, entry)
+    return _keep_transition_payload(refreshed, state)
+
+
+async def _maybe_finish_join_arrival(
+    session_id: str, entry: Dict[str, Any], *, use_mock: bool = False,
+) -> RenderState | None:
+    """Place a joining or returning player when join left them off the grid.
+
+    Returns the arrival state (with the arrival call's debug entries), or None if nothing ran.
+    """
+    if not entry.get("pending_join_arrival") or not entry.get("pending_arrival"):
+        return None
+    dest = str((entry.get("pending_arrival") or {}).get("dest") or "")
+    if not dest:
+        meta = entry.get("persistent") or {}
+        dest = str(meta.get("room_id") or "")
+    state = await _current_render_state(session_id, entry)
+    finished = await _finish_persistent_transition(session_id, entry, state, dest, use_mock=use_mock)
+    entry.pop("pending_join_arrival", None)
+    return finished
+
+
+def _pending_from_event_transitions(session: GameSession, transitions: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Extract carried payloads for Transitions emitted by an event tick."""
+    pending: List[Dict[str, Any]] = []
+    for item in transitions or []:
+        if not isinstance(item, dict):
+            continue
+        persist_keys = list(item.get("persistency_keys") or [])
+        data, behaviors = session.extract_persistent_payload(persist_keys)
+        pending.append({
+            "target_level": item.get("target_level") or "",
+            "persistency_keys": persist_keys,
+            "message_to_new_level": item.get("message_to_new_level") or "",
+            "persistent_player_data": data,
+            "persistent_player_behaviors": behaviors,
+        })
+    return pending
+
+
+async def _run_world_event_tick(
+    room: Dict[str, Any],
+    event: Dict[str, Any],
+    *,
+    use_mock: bool,
+) -> Dict[str, Any]:
+    """One arrival/event tick in the destination room. Placement stays with the model."""
+    orchestrator: TurnOrchestrator = room["orchestrator"]
+    orchestrator.arrival_client = _get_arrival_client()
+    processed = {
+        "persistency_keys": list(event.get("persistency_keys") or []),
+        "message_to_new_level": str(event.get("message_to_new_level") or ""),
+    }
+    revisit = int(room.get("turn", 0) or 0) > 0
+    arrival = await orchestrator._arrive(
+        processed,
+        revisit,
+        "",
+        use_mock=use_mock,
+        previous_level_id=str(event.get("previous") or "") or None,
+        shared_room=True,
+        event=True,
+    )
+    room["turn"] = int(room.get("turn", 0) or 0) + 1
+    view = str(arrival.get("player_view") or "")
+    if view:
+        room["last_narrative"] = view
+        room["room_history"] = pw.append_history(room.get("room_history"), "(event)", view)
+    return arrival
+
+
+async def _deliver_world_events(
+    events: List[Dict[str, Any]],
+    *,
+    use_mock: bool,
+    held_sids: set,
+) -> None:
+    """Resolve NPC arrivals and cross-room signals, waking empty rooms up to the hop cap."""
+    repo = _get_repo()
+    for event in events or []:
+        hop = int(event.get("hop") or 1)
+        if hop > pw.MAX_EVENT_HOPS:
+            continue
+        dest = str(event.get("dest") or "")
+        world_id = str(event.get("world_id") or "")
+        if not dest or not world_id:
+            continue
+        dest_sid = pw.room_session_id(world_id, dest)
+        lock = None
+        acquired = False
+        if dest_sid not in held_sids:
+            lock = _turn_lock(dest_sid)
+            await lock.acquire()
+            acquired = True
+            held_sids.add(dest_sid)
+        try:
+            room = pw.live_room_entry(dest_sid)
+            if room is None:
+                try:
+                    room = pw.ensure_room(
+                        world_id=world_id,
+                        room_id=dest,
+                        repo=repo,
+                        make_entry=_make_persistent_room_entry,
+                    )
+                except Exception as exc:
+                    print(f"[persistent] could not wake {dest!r}: {exc}")
+                    continue
+            generation = pw.begin_empty_room_wake(dest_sid)
+            arrival = await _run_world_event_tick(room, event, use_mock=use_mock)
+            await _after_world_event_tick(
+                world_id=world_id,
+                dest=dest,
+                dest_sid=dest_sid,
+                room=room,
+                event=event,
+                arrival=arrival,
+                hop=hop,
+                ticks_done=1,
+                generation=generation,
+                use_mock=use_mock,
+                held_sids=held_sids,
+            )
+        finally:
+            if acquired and lock is not None:
+                held_sids.discard(dest_sid)
+                lock.release()
+
+
+async def _deliver_event_tick_transitions(
+    *,
+    world_id: str,
+    dest: str,
+    dest_sid: str,
+    room: Dict[str, Any],
+    arrival: Dict[str, Any],
+    hop: int,
+    use_mock: bool,
+    held_sids: set,
+) -> None:
+    """Send Transitions from an event or continuation tick, respecting the hop cap."""
+    occupants = pw.occupants(dest_sid)
+    if occupants:
+        pw.checkpoint_room(world_id, dest, empty=False)
+        pw.bump_world_version()
+        _ws_push_sessions(occupants)
+    if hop < pw.MAX_EVENT_HOPS:
+        pending = _pending_from_event_transitions(
+            room["session"], list(arrival.get("transitions") or []),
+        )
+        blocked = set()
+        for sid in occupants:
+            other = _sessions.get(sid)
+            if other is None:
+                continue
+            member = (mp.ensure_members(other) or [{}])[0]
+            blocked.update(k for k in (member.get("body"), member.get("inventory")) if k)
+        next_events = pw.route_world_transitions(
+            world_id=world_id,
+            source_room=dest,
+            source_session=room["session"],
+            pending=pending,
+            hop=hop + 1,
+            repo=_get_repo(),
+            make_entry=_make_persistent_room_entry,
+            blocked_keys=blocked,
+        )
+        await _deliver_world_events(next_events, use_mock=use_mock, held_sids=held_sids)
+
+
+async def _after_world_event_tick(
+    *,
+    world_id: str,
+    dest: str,
+    dest_sid: str,
+    room: Dict[str, Any],
+    event: Dict[str, Any],
+    arrival: Dict[str, Any],
+    hop: int,
+    ticks_done: int,
+    generation: int,
+    use_mock: bool,
+    held_sids: set,
+) -> None:
+    """Apply one event tick, then continue, stop, or hibernate an empty room."""
+    was_occupied = bool(pw.occupants(dest_sid))
+    await _deliver_event_tick_transitions(
+        world_id=world_id,
+        dest=dest,
+        dest_sid=dest_sid,
+        room=room,
+        arrival=arrival,
+        hop=hop,
+        use_mock=use_mock,
+        held_sids=held_sids,
+    )
+    now_occupied = bool(pw.occupants(dest_sid))
+    continue_flag = bool(arrival.get("continue")) and not now_occupied
+    if pw.empty_room_should_continue(dest_sid, generation, ticks_done, continue_flag):
+        previous = str(event.get("previous") or "")
+
+        async def _follow_up(active_generation: int) -> None:
+            await _continue_empty_room_event(
+                world_id=world_id,
+                dest=dest,
+                hop=hop,
+                previous=previous,
+                ticks_done=ticks_done,
+                generation=active_generation,
+                use_mock=use_mock,
+            )
+
+        pw.schedule_empty_room_continuation(dest_sid, generation, _follow_up)
+        return
+    if not now_occupied:
+        pw.hibernate_empty_room(world_id, dest)
+    elif not was_occupied:
+        pw.checkpoint_room(world_id, dest, empty=False)
+
+
+async def _continue_empty_room_event(
+    *,
+    world_id: str,
+    dest: str,
+    hop: int,
+    previous: str,
+    ticks_done: int,
+    generation: int,
+    use_mock: bool,
+) -> None:
+    """One follow-up empty-room tick after a Continue=true event wake."""
+    dest_sid = pw.room_session_id(world_id, dest)
+    lock = _turn_lock(dest_sid)
+    await lock.acquire()
+    held_sids = {dest_sid}
+    try:
+        if not pw.empty_room_continuation_current(dest_sid, generation):
+            return
+        room = pw.live_room_entry(dest_sid)
+        if room is None:
+            return
+        event = {
+            "dest": dest,
+            "world_id": world_id,
+            "hop": hop,
+            "previous": previous,
+            "persistency_keys": [],
+            "message_to_new_level": (
+                "The off-screen reaction in this room is still in motion."
+            ),
+        }
+        arrival = await _run_world_event_tick(room, event, use_mock=use_mock)
+        await _after_world_event_tick(
+            world_id=world_id,
+            dest=dest,
+            dest_sid=dest_sid,
+            room=room,
+            event=event,
+            arrival=arrival,
+            hop=hop,
+            ticks_done=ticks_done + 1,
+            generation=generation,
+            use_mock=use_mock,
+            held_sids=held_sids,
+        )
+    finally:
+        lock.release()
+
+
+async def _apply_persistent_tick_moves(
+    session_id: str,
+    entry: Dict[str, Any],
+    state: RenderState,
+    *,
+    command: str,
+    use_mock: bool,
+    held_lock: str,
+) -> RenderState:
+    """Move every leaving player named in Transitions, then arrive each of them."""
+    meta = entry.get("persistent") or {}
+    world_id = str(meta.get("world_id") or "")
+    dest_sids = [
+        pw.room_session_id(world_id, dest)
+        for dest in _peek_pending_dests(entry)
+        if dest
+    ]
+    async with _lock_dest_rooms(held_lock, dest_sids):
+        moved = pw.after_tick(
+            session_id,
+            entry,
+            command=command,
+            player_view=state.narrative or "",
+            repo=_get_repo(),
+            make_entry=_make_persistent_room_entry,
+            session_lookup=_sessions.get,
+        )
+        requester_state = state
+        for item in moved:
+            sid = str(item.get("session_id") or "")
+            dest = str(item.get("dest") or "")
+            other = _sessions.get(sid)
+            if other is None or not dest:
+                continue
+            other["world_version"] = int(other.get("world_version", 0) or 0) + 1
+            mover_state = requester_state if sid == session_id else await _current_render_state(sid, other)
+            if sid != session_id:
+                mover_state.debug = list(state.debug or [])
+                mover_state.narrative = state.narrative
+            finished = await _finish_persistent_transition(
+                sid, other, mover_state, dest, use_mock=use_mock,
+            )
+            if sid == session_id:
+                requester_state = finished
+            else:
+                box_member = (mp.ensure_members(other) or [{}])[0]
+                _mp_inbox.setdefault(sid, {}).setdefault(box_member.get("member_id"), []).append(finished)
+        events = list(entry.pop("pending_world_events", None) or [])
+        if events:
+            held = {held_lock, *[sid for sid in dest_sids if sid]}
+            await _deliver_world_events(events, use_mock=use_mock, held_sids=held)
+        return requester_state
 
 
 # ------------------------------------------------------------------
@@ -1916,15 +3044,16 @@ async def get_level_snapshot(
     entry = _sessions[session_id]
     orchestrator: TurnOrchestrator = entry["orchestrator"]
     entry["last_activity"] = time.time()
+    room = _room_entry(entry, session_id) or entry
 
     snap = orchestrator.session.get_level_editor_snapshot()
     # The live room is the base of a later live apply (see core.api.live_edit).
     member = _member_or_403(entry, x_member_id)
-    base_id = remember_live_base(entry, snap, member["member_id"])
-    entry["last_editor_snapshot"] = {"level_name": orchestrator.session.current_level_name or "",
-                                     "snapshot": copy.deepcopy(snap)}
+    base_id = remember_live_base(room, snap, member["member_id"])
+    room["last_editor_snapshot"] = {"level_name": orchestrator.session.current_level_name or "",
+                                    "snapshot": copy.deepcopy(snap)}
     await _persist_session(session_id)
-    return LevelSnapshotResponse(**snap, base_id=base_id, edit_version=int(entry.get("edit_version", 0)))
+    return LevelSnapshotResponse(**snap, base_id=base_id, edit_version=int(room.get("edit_version", 0)))
 
 
 @app.post("/sessions/{session_id}/level/validate", response_model=LevelValidateResponse)
@@ -2146,8 +3275,9 @@ async def apply_level(
     member = _member_or_403(entry, x_member_id)
     _validate_level_apply_structural(body, require_name=True)
     _check_dungeon_rules(orchestrator.session, body)
+    room = _room_entry(entry, session_id) or entry
     if _is_live_apply(body, orchestrator):
-        _check_live_base(entry, orchestrator, body, member)  # checked again under the turn lock
+        _check_live_base(room, orchestrator, body, member)  # checked again under the turn lock
 
     try:
         normalized_behaviors = validate_behaviors_dict(body.Behaviors or {})
@@ -2169,11 +3299,12 @@ async def apply_level(
     # All checks passed — apply. Checker notes are written to disk and do not reject the save.
     record = level_record(body, normalized_behaviors)
 
-    async with _turn_lock(session_id):  # never in the middle of a tick
+    async with _turn_lock(_room_id(session_id)):  # never in the middle of a tick
         entry = _find_session(session_id)
         if entry is None:
             raise HTTPException(status_code=404, detail="Unknown session_id")
         orchestrator = entry["orchestrator"]
+        room = _room_entry(entry, session_id) or entry
         if _is_live_apply(body, orchestrator):
             return await _apply_live_edit(session_id, entry, orchestrator, body, record, member)
         if mp.is_multiplayer(entry) and _is_current_level(body, orchestrator):
@@ -2181,7 +3312,7 @@ async def apply_level(
             # (a library copy, an assistant change) is merged against the room's design instead.
             # An old client sends no base: merge against the last copy the room handed to an editor
             # (so a player who moved since is not put back); else against the design.
-            last = entry.get("last_editor_snapshot") or {}
+            last = room.get("last_editor_snapshot") or {}
             level_now = orchestrator.session.current_level_name or ""
             if last.get("level_name") == level_now and last.get("snapshot"):
                 design = copy.deepcopy(last["snapshot"])
@@ -2192,20 +3323,20 @@ async def apply_level(
 
         orchestrator.session.apply_level_data(record)
         _cancel_speculation(session_id)
-        _note_scene_edit(entry, member.get("name", ""), f"replaced the scene with {body.level_name}")
+        _note_scene_edit(entry, member.get("name", ""), f"replaced the scene with {body.level_name}", session_id)
         if mp.is_multiplayer(entry):
             # The fresh room has only the level's own player body: the model adds the others.
-            orchestrator.session.prompt_notes.append(mp.replaced_note(mp.party(entry["members"])))
-            entry["mp_pending"] = {}
+            orchestrator.session.prompt_notes.append(mp.replaced_note(mp.party(_all_room_members(entry, session_id))))
+            room["mp_pending"] = {}
 
         # Editor apply replaces the live level — show its intro as the player-facing narrative.
-        entry["last_narrative"] = body.InitialMessage or ""
+        room["last_narrative"] = body.InitialMessage or ""
         orchestrator._last_response_text = ""
 
         level_name = orchestrator.session.current_level_name or ""
         return {"ok": True, "mode": "replace", "level_name": level_name,
-                "edit_version": entry["edit_version"], "world_version": entry["world_version"],
-                "last_edit": entry.get("last_edit")}
+                "edit_version": room["edit_version"], "world_version": room.get("world_version", entry.get("world_version", 0)),
+                "last_edit": room.get("last_edit")}
 
 
 STALE_EDIT_DETAIL = (
@@ -2219,10 +3350,57 @@ NOTE_MAX_TRIES = 6
 
 def _open_note(entry: Dict[str, Any], kind: str, text: str, **check: Any) -> None:
     """A join/rename/leave/remove note that stays open (re-issued each tick) until the room shows it done."""
-    session = entry["orchestrator"].session
-    entry.setdefault("open_notes", []).append({"kind": kind, "text": text, "tries": 0, **check})
+    room = _room_entry(entry) or entry
+    session = room["orchestrator"].session
+    room.setdefault("open_notes", []).append({"kind": kind, "text": text, "tries": 0, **check})
     if text not in session.prompt_notes:
         session.prompt_notes.append(text)
+
+
+def _note_belongs_to(note: Dict[str, Any], member: Dict[str, Any], name: str = "") -> bool:
+    """True when this open note is for the given member (id first, then the name it was issued under)."""
+    mid = member.get("member_id")
+    if mid and note.get("member_id"):
+        return note.get("member_id") == mid
+    want = name or member.get("name") or ""
+    return bool(want) and note.get("name") == want
+
+
+def _drop_member_notes(entry: Dict[str, Any], member: Dict[str, Any], name: str = "") -> None:
+    """Remove this member's join/rename notes from the room and from the next prompt."""
+    room = _room_entry(entry) or entry
+    session = room["orchestrator"].session
+    stale = [n for n in room.get("open_notes") or [] if _note_belongs_to(n, member, name)]
+    if not stale:
+        return
+    stale_texts = {n.get("text") for n in stale}
+    session.prompt_notes = [n for n in session.prompt_notes if n not in stale_texts]
+    room["open_notes"] = [n for n in room.get("open_notes") or [] if n not in stale]
+
+
+def _mp_lock_id(session_id: str, entry: Dict[str, Any] | None = None) -> str:
+    """Turn lock for this session: the shared persistent room, else the session itself."""
+    if entry is None:
+        entry = _sessions.get(session_id)
+    if (entry or {}).get("persistent") or pw.player_meta(session_id):
+        return _persistent_room_lock_id(session_id)
+    return session_id
+
+
+def _mp_reserved_names(
+    entry: Dict[str, Any],
+    session_id: str = "",
+    *,
+    skip_member: Dict[str, Any] | None = None,
+) -> set:
+    room = _room_entry(entry, session_id) or entry
+    session = room["orchestrator"].session
+    return mp.reserved_object_names(
+        (session.current_objects or {}).keys(),
+        _all_room_members(entry, session_id),
+        room.get("open_notes") or [],
+        skip_member=skip_member,
+    )
 
 
 def _note_done(note: Dict[str, Any], objects: Dict[str, Any]) -> bool:
@@ -2234,7 +3412,14 @@ def _note_done(note: Dict[str, Any], objects: Dict[str, Any]) -> bool:
         made = bool(mp.find_body(objects, note.get("name", ""))) or note.get("body") in objects
         old_gone = all(not k or k in new or k not in objects for k in (note.get("old_body"), note.get("old_inventory")))
         return made and old_gone
-    if kind in ("leave", "remove"):
+    if kind == "leave":
+        # Done once the body is gone; a leftover inventory object must not keep the note alive.
+        keys = [k for k in note.get("keys") or [] if k]
+        body = str(note.get("body") or (keys[0] if keys else ""))
+        if not body:
+            return True
+        return body not in objects
+    if kind == "remove":
         return all(k not in objects for k in note.get("keys") or [])
     return True
 
@@ -2242,28 +3427,49 @@ def _note_done(note: Dict[str, Any], objects: Dict[str, Any]) -> bool:
 def _mp_claim_bodies(entry: Dict[str, Any]) -> None:
     """Each player's body is the object whose state says ControlledBy that player. The host takes the
     level's own body when no object names them yet (single-player start, a new room, a renamed host)."""
-    session = entry["orchestrator"].session
+    room = _room_entry(entry) or entry
+    session = room["orchestrator"].session
     objects = session.current_objects or {}
-    members = mp.ensure_members(entry)
+    members = _all_room_members(entry)
     names = {str(m.get("name", "")).lower() for m in members}
-    busy = {n.get("name") for n in entry.get("open_notes") or [] if n.get("kind") in ("join", "rename")}
+    busy = {n.get("name") for n in room.get("open_notes") or [] if n.get("kind") in ("join", "rename")}
+    persistent = bool(entry.get("persistent") or room.get("persistent_room"))
+    claimed = set()
     for m in members:
+        others_bodies = {other.get("body") for other in members if other is not m and other.get("body")}
+        others_bodies |= claimed
+        if persistent:
+            assigned = str(m.get("body") or "")
+            if assigned and assigned in objects and assigned not in others_bodies:
+                m["body"] = assigned
+                claimed.add(assigned)
+                continue
         key = mp.find_body(objects, m.get("name", ""))
-        if key:
+        if key and key not in others_bodies:
             m["body"] = key
+            claimed.add(key)
             continue
         if m.get("name") in busy or m.get("rename"):
+            if m.get("body"):
+                claimed.add(m.get("body"))
             continue  # the model is still creating or renaming this body
         candidate = m.get("body") if m.get("body") in objects else ""
+        if candidate and candidate in others_bodies:
+            candidate = ""
         if not candidate and m.get("host"):
             candidate = mp.level_body_key(objects)
+            if candidate in others_bodies:
+                candidate = ""
         obj = objects.get(candidate) if candidate else None
         if not isinstance(obj, dict) or mp.controlled_by(obj.get("state", "")).lower() in names:
+            if m.get("body"):
+                claimed.add(m.get("body"))
             continue
         obj["state"] = mp.with_controller(obj.get("state", ""), m["name"])
         if isinstance(session.current_states, dict) and candidate in session.current_states:
             session.current_states[candidate] = obj["state"]
         m["body"] = candidate
+        claimed.add(candidate)
 
 
 def _hotkeys_after_tick(entry: Dict[str, Any]) -> None:
@@ -2275,48 +3481,93 @@ def _hotkeys_after_tick(entry: Dict[str, Any]) -> None:
     level = session.current_level_template()
     if not isinstance(level, dict) or not level.get("StarterChants"):
         return
-    for m in mp.ensure_members(entry):
+    seats = [(entry, m) for m in mp.ensure_members(entry)]
+    if entry.get("persistent"):
+        seats = []
+        for sid, other in pw.occupant_entries(str((entry.get("persistent") or {}).get("room_session_id") or ""), _sessions.get):
+            for m in mp.ensure_members(other):
+                seats.append((other, m))
+        if not seats:
+            seats = [(entry, m) for m in mp.ensure_members(entry)]
+    for seat, m in seats:
         body = m.get("body", "")
         if body not in objects:
             body = mp.find_body(objects, m.get("name", ""))
         obj = objects.get(body) if body else None
         if isinstance(obj, dict):
-            hk.apply_starter_chants(m, entry, obj.get("state", ""), level)
+            hk.apply_starter_chants(m, seat, obj.get("state", ""), level)
 
 
 def _after_tick_notes(entry: Dict[str, Any]) -> None:
     """After each tick: track bodies by ControlledBy, and re-issue every note whose change has not
     happened yet (capped). A body nobody controls any more gets a remove note (shared sessions)."""
-    session = entry["orchestrator"].session
+    room = _room_entry(entry) or entry
+    session = room["orchestrator"].session
     objects = session.current_objects or {}
-    if mp.is_multiplayer(entry):
+    if mp.is_multiplayer(entry) or entry.get("persistent"):
         _mp_adopt_renames(entry)
     _mp_claim_bodies(entry)
     _hotkeys_after_tick(entry)
     keep = []
-    for note in entry.get("open_notes") or []:
+    expired_members = set()
+    present = _all_room_members(entry) if (mp.is_multiplayer(entry) or entry.get("persistent")) else mp.ensure_members(entry)
+    present_names = {str(m.get("name") or "") for m in present if m.get("name")}
+    present_ids = {m.get("member_id") for m in present if m.get("member_id")}
+    present_bodies = {m.get("body") for m in present if m.get("body")}
+    stale_leave_texts = set()
+    for note in room.get("open_notes") or []:
+        if note.get("kind") == "leave" and (
+            (note.get("member_id") and note.get("member_id") in present_ids and not entry.get("persistent"))
+            or (note.get("name") and note.get("name") in present_names)
+            or (note.get("keys") and note["keys"][0] in present_bodies)
+        ):
+            # The player is connected again: their leave note is stale.
+            stale_leave_texts.add(note.get("text"))
+            continue
         if _note_done(note, objects):
             continue
         note["tries"] = int(note.get("tries", 0)) + 1
         if note["tries"] > NOTE_MAX_TRIES:
+            if note.get("kind") == "rename" and note.get("member_id"):
+                expired_members.add(note.get("member_id"))
             continue
         keep.append(note)
         if note["text"] not in session.prompt_notes:
             session.prompt_notes.append(note["text"])
-    entry["open_notes"] = keep
-    if not mp.is_multiplayer(entry):
+    room["open_notes"] = keep
+    if stale_leave_texts:
+        kept_texts = {n.get("text") for n in keep}
+        session.prompt_notes = [
+            t for t in session.prompt_notes if t not in stale_leave_texts or t in kept_texts
+        ]
+    if expired_members:
+        open_rename_ids = {n.get("member_id") for n in keep if n.get("kind") == "rename"}
+        for m in _all_room_members(entry):
+            if m.get("member_id") in expired_members and m.get("member_id") not in open_rename_ids:
+                m.pop("rename", None)
+    if not mp.is_multiplayer(entry) and not entry.get("persistent"):
         return
-    members = mp.ensure_members(entry)
-    names = {str(m.get("name", "")).lower() for m in members}
+    members = _all_room_members(entry)
     owned = {m.get("body") for m in members} | {m.get("inventory") for m in members}
+    for m in members:
+        rename = m.get("rename") or {}
+        owned |= {rename.get("body"), rename.get("inventory")}
     covered = set()
     for n in keep:
-        covered |= {n.get("old_body"), n.get("old_inventory"), *(n.get("keys") or [])}
+        covered |= {n.get("old_body"), n.get("old_inventory"), n.get("body"), n.get("inventory"), *(n.get("keys") or [])}
     for key, obj in list(objects.items()):
         if not isinstance(obj, dict) or key in owned or key in covered:
             continue
         who = mp.controlled_by(obj.get("state", ""))
-        if who and who.lower() not in names:
+        if not who:
+            continue
+        owners = [m for m in members if str(m.get("name", "")).lower() == who.lower()]
+        tracked = set()
+        for m in owners:
+            tracked |= {m.get("body"), m.get("inventory")}
+            rename = m.get("rename") or {}
+            tracked |= {rename.get("body"), rename.get("inventory")}
+        if key not in tracked:
             _open_note(entry, "remove", mp.remove_note(key, "no player controls it any more"), keys=[key])
 
 
@@ -2329,8 +3580,15 @@ def _mp_body_in_room(entry: Dict[str, Any], member: Dict[str, Any], state: Rende
     if member.get("in_room"):
         return True
     objects = state.objects or {}
+    assigned = str(member.get("body") or "")
+    others_bodies = {
+        m.get("body") for m in _all_room_members(entry) if m is not member and m.get("body")
+    }
+    if entry.get("persistent") and assigned and assigned in objects and assigned not in others_bodies:
+        member["in_room"] = True
+        return True
     key = mp.find_body(objects, member.get("name", ""))
-    if key:
+    if key and key not in others_bodies:
         member["body"] = key
         member["in_room"] = True
         return True
@@ -2344,7 +3602,7 @@ def _mp_body_in_room(entry: Dict[str, Any], member: Dict[str, Any], state: Rende
         before = set(member.get("objects_at_join") or [])
         if "objects_at_join" in member:
             owned = set()
-            for m in mp.ensure_members(entry):
+            for m in _all_room_members(entry):
                 owned |= {m.get("body"), m.get("inventory"), m.get("name")}
             owned.add(mp.level_body_key(objects))
             for key, obj in objects.items():
@@ -2364,39 +3622,104 @@ def _mp_body_in_room(entry: Dict[str, Any], member: Dict[str, Any], state: Rende
 def _stamp_versions(state: RenderState, entry: Dict[str, Any],
                     member: Dict[str, Any] | None = None) -> RenderState:
     """Versions and the multiplayer fields every response carries."""
-    state.world_version = int(entry.get("world_version", 0))
-    state.edit_version = int(entry.get("edit_version", 0))
-    members = mp.ensure_members(entry)
-    state.members = mp.public_members(entry)
-    state.multiplayer = mp.is_multiplayer(entry)
-    pending = entry.get("mp_pending") or {}
-    state.pending = [m["name"] for m in members if m.get("member_id") in pending]
-    state.last_edit = entry.get("last_edit")
+    version = _entry_world_version(entry)
+    if entry.get("persistent"):
+        entry["world_version"] = version
+        flags = _run_flags_from_entry(entry)
+        state.has_ended = flags["has_ended"]
+        state.has_won = flags["has_won"]
+        state.has_lost = flags["has_lost"]
+    state.world_version = version
     session_id = next((k for k, v in _sessions.items() if v is entry), "")
+    room = _room_entry(entry, session_id) or entry
+    state.edit_version = int(room.get("edit_version", 0) or 0)
+    members = _all_room_members(entry, session_id)
+    state.members = [{"name": m.get("name", ""), "body": m.get("body", ""), "host": bool(m.get("host"))}
+                     for m in members]
+    state.multiplayer = bool(mp.is_multiplayer(entry) or len(members) > 1)
+    pending = room.get("mp_pending") or {}
+    state.pending = [m["name"] for m in members if m.get("member_id") in pending]
+    state.last_edit = room.get("last_edit")
     deadline = _mp_deadlines.get(_clock_key(session_id)[0]) if session_id else None
     state.server_time_ms = int(time.time() * 1000)
     state.tick_deadline_ms = int(deadline * 1000) if (deadline and _mp_armed(session_id)) else 0
     seat = member if member is not None else (members[0] if len(members) == 1 else None)
     if seat is not None:
         state.hotkeys = list(hk.slots_for(seat, entry))
+    meta = entry.get("persistent") or {}
+    if meta:
+        state.player_token = str(meta.get("player_token") or "")
+        state.resume_code = str(meta.get("resume_code") or "")
+        state.language = _player_language(entry, member)
+        state.persistent_world = str(meta.get("world_id") or "")
+    else:
+        state.language = _player_language(entry, member)
     if member is not None:
         state.you = {"name": member.get("name", ""), "body": member.get("body", ""),
                      "host": bool(member.get("host")),
                      "in_room": _mp_body_in_room(entry, member, state)}
-        state.suggestion = mp.suggestion_for(member, state.pending_actions) if len(members) > 1 else ""
+        if mp.is_multiplayer(entry):
+            state.suggestion = _member_suggestion(entry, member, state.pending_actions, session_id)
+        else:
+            state.suggestion = ""
     return state
 
 
-def _note_scene_edit(entry: Dict[str, Any], by: str = "", summary: str = "") -> None:
+def _persistent_occupant_members(entry: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """Every live occupant of this persistent room, each on their own session."""
+    return _all_room_members(entry)
+
+
+def _member_suggestion(
+    entry: Dict[str, Any],
+    member: Dict[str, Any],
+    pending_actions: str,
+    session_id: str = "",
+) -> str:
+    """This seat's Next Actions hint. Persistent rooms keep one member per session, so a
+    lone occupant (or the player who just acted) may take an unprefixed line."""
+    named = mp.suggestion_for(member, pending_actions)
+    if named:
+        return named
+    persistent = bool(entry.get("persistent"))
+    members = mp.ensure_members(entry)
+    if not persistent and len(members) > 1:
+        return ""  # classic co-op: a shared unprefixed line is never shown as one player's
+    occupants = _persistent_occupant_members(entry) if persistent else members
+    names = [str(m.get("name") or "") for m in occupants]
+    allow_unprefixed = False
+    if persistent:
+        if len(occupants) <= 1:
+            allow_unprefixed = True
+        else:
+            room = _room_entry(entry, session_id)
+            actor = str((room or {}).get("last_actor_sid") or "")
+            allow_unprefixed = bool(session_id) and actor == session_id
+    elif len(members) == 1:
+        allow_unprefixed = True
+    return mp.suggestion_with_fallback(
+        member,
+        pending_actions,
+        player_names=names,
+        allow_unprefixed=allow_unprefixed,
+    )
+
+
+def _note_scene_edit(entry: Dict[str, Any], by: str = "", summary: str = "", session_id: str = "") -> None:
     """A scene edit: both versions go up, every stored base is stale, and recompute waits a tick."""
-    entry["world_version"] = int(entry.get("world_version", 0)) + 1
-    entry["edit_version"] = int(entry.get("edit_version", 0)) + 1
-    entry["live_edit_bases"] = {}
-    entry["recompute_blocked"] = True
-    entry["last_edit"] = {"by": by, "summary": (summary or "")[:300], "edit_version": entry["edit_version"]}
-    sid = next((k for k, v in _sessions.items() if v is entry), "")
+    sid = session_id or next((k for k, v in _sessions.items() if v is entry), "")
+    room = _room_entry(entry, sid) or entry
+    room["world_version"] = int(room.get("world_version", 0) or 0) + 1
+    if entry.get("persistent") or room.get("persistent_room"):
+        pw.bump_world_version()
+        room["world_version"] = max(int(room.get("world_version", 0) or 0), pw.world_version())
+        entry["world_version"] = _entry_world_version(entry)
+    room["edit_version"] = int(room.get("edit_version", 0) or 0) + 1
+    room["live_edit_bases"] = {}
+    room["recompute_blocked"] = True
+    room["last_edit"] = {"by": by, "summary": (summary or "")[:300], "edit_version": room["edit_version"]}
     if sid:
-        _ws_push(sid)
+        _ws_push_persistent(sid)
 
 
 def _is_current_level(body: LevelApplyRequest, orchestrator: TurnOrchestrator) -> bool:
@@ -2435,8 +3758,9 @@ async def _apply_live_edit(
     base: Dict[str, Any] | None = None,
 ) -> dict:
     """Merge the designer's edit into the running room (caller holds the turn lock)."""
+    room = _room_entry(entry, session_id) or entry
     if base is None:
-        base = _check_live_base(entry, orchestrator, body, member)
+        base = _check_live_base(room, orchestrator, body, member)
     session = orchestrator.session
     patch = compute_live_patch(
         base["snapshot"],
@@ -2444,12 +3768,17 @@ async def _apply_live_edit(
         {"Behaviors": session.current_behaviors, "Objects": session.current_objects,
          "States": session.current_states, "Grid": session.current_grid},
         session.current_level_template() or {},
-        extra_player_keys=[m.get("body", "") for m in (entry.get("members") or [])],
+        extra_player_keys=[
+            key
+            for m in _all_room_members(entry, session_id)
+            for key in (m.get("body", ""), m.get("inventory", ""))
+            if key
+        ],
     )
     if patch.applied:
         session.apply_live_patch(patch, live_designer_note(patch.applied))
         _cancel_speculation(session_id)  # it was computed for the world before the edit
-        _note_scene_edit(entry, (member or {}).get("name", ""), "; ".join(patch.applied))
+        _note_scene_edit(entry, (member or {}).get("name", ""), "; ".join(patch.applied), session_id)
     # Ticks the server played while the designer was editing come first, then the edited room.
     missed = _chain_missed.pop(session_id, [])
     await _adopt_sprite_descriptions(orchestrator)
@@ -2467,9 +3796,9 @@ async def _apply_live_edit(
         "level_name": session.current_level_name or "",
         "applied": patch.applied,
         "conflicts": patch.conflicts,
-        "edit_version": entry.get("edit_version", 0),
-        "world_version": entry.get("world_version", 0),
-        "last_edit": entry.get("last_edit"),
+        "edit_version": room.get("edit_version", 0),
+        "world_version": _entry_world_version(entry),
+        "last_edit": room.get("last_edit"),
         "state": state.model_dump(),
     }
 
@@ -2478,11 +3807,12 @@ def _live_render_state(entry: Dict[str, Any], session_id: str, orchestrator: Tur
     """The current room after a live edit: no turn played, the chain (if any) goes on."""
     state = _idle_render_state(entry, session_id, orchestrator)
     state.live_clock = realm_live_clock(orchestrator.session.current_level_template())
-    pending = entry.get("chain_pending", "") or ""
+    room = _room_entry(entry, session_id) or entry
+    pending = room.get("chain_pending", "") or ""
     if pending and not entry.get("run_ended"):
         state.pending_actions = pending
-        state.chain_tick = int(entry.get("chain_tick", 0))
-        state.reaction_window_ms = int(entry.get("last_reaction_window_ms", 0) or 0)
+        state.chain_tick = int(room.get("chain_tick", 0) or 0)
+        state.reaction_window_ms = int(room.get("last_reaction_window_ms", 0) or 0)
     return _stamp_versions(state, entry)
 
 
@@ -2574,15 +3904,24 @@ def _mp_steps_for_tick(entry: Dict[str, Any], members: List[Dict[str, Any]],
                        pending: Dict[str, str]) -> Dict[str, str]:
     """Queued steps the server feeds for players who sent no command this tick. A player's own
     command replaces their queued steps."""
-    steps = dict(entry.get("mp_steps") or {})
+    room = _room_entry(entry) or entry
+    steps = dict(room.get("mp_steps") or {})
     ids = {m["member_id"] for m in members}
     return {k: v for k, v in steps.items() if k in ids and k not in pending and v}
 
 
 def _mp_store_steps(entry: Dict[str, Any], state: RenderState) -> None:
     """After a tick: hold each player's own queued steps from the model's Next Actions."""
-    members = mp.ensure_members(entry)
-    entry["mp_steps"] = mp.split_steps(members, state.pending_actions or "") if not entry.get("run_ended") else {}
+    room = _room_entry(entry) or entry
+    members = _all_room_members(entry)
+    room_alive = True
+    if entry.get("persistent"):
+        room_alive = any(not other.get("run_ended") for _, other in pw.occupant_entries(
+            str((entry.get("persistent") or {}).get("room_session_id") or ""), _sessions.get
+        ))
+    room["mp_steps"] = mp.split_steps(members, state.pending_actions or "") if room_alive and not (
+        entry.get("run_ended") and not entry.get("persistent")
+    ) else {}
 
 
 def _mp_attach_missed(final: RenderState, missed: list) -> None:
@@ -2604,15 +3943,23 @@ def _missed_debug(missed: list) -> list:
 
 def _mp_resume(session_id: str) -> None:
     """A player is back: play the waiting tick after a fresh window, never the ones missed."""
-    delay = _mp_paused.pop(session_id, None)
-    entry = _sessions.get(session_id)
-    if delay is None or entry is None or entry.get("run_ended"):
+    owner = _clock_owner_id(session_id)
+    delay = _mp_paused.pop(owner, None)
+    if delay is None:
+        delay = _mp_paused.pop(session_id, None)
+    tick_sid = _clock_tick_session(session_id)
+    entry = _sessions.get(tick_sid) or _sessions.get(session_id)
+    if delay is None or entry is None:
         return
-    if entry.get("mp_pending") or entry.get("chain_pending"):
+    room = _room_entry(entry, tick_sid) or entry
+    room_ended = bool(entry.get("run_ended")) and not entry.get("persistent")
+    if room_ended:
+        return
+    if room.get("mp_pending") or room.get("chain_pending"):
         try:
-            _mp_arm(session_id, delay)
+            _mp_arm(tick_sid, delay)
         except RuntimeError:
-            _mp_paused[session_id] = delay  # no running loop (not expected inside a request)
+            _mp_paused[owner] = delay  # no running loop (not expected inside a request)
 
 
 class JoinRequest(BaseModel):
@@ -2638,14 +3985,25 @@ def _member_or_403(entry: Dict[str, Any], member_id: str | None) -> Dict[str, An
 
 def _mp_sync_party(entry: Dict[str, Any]) -> None:
     """The engine's multiplayer prompt section follows the member list."""
-    members = mp.ensure_members(entry)
+    members = _all_room_members(entry)
     session = entry["orchestrator"].session
-    session.multiplayer_section = mp.multiplayer_rules(mp.party(members)) if mp.is_multiplayer(entry) else ""
+    multi = mp.is_multiplayer(entry) or len(members) > 1 or bool(entry.get("persistent") and len(members) > 1)
+    if entry.get("persistent"):
+        multi = len(members) > 1
+    session.multiplayer_section = mp.multiplayer_rules(
+        mp.party(members), persistent=bool(entry.get("persistent") or entry.get("persistent_room")),
+    ) if multi else ""
 
 
 def _clock_key(session_id: str) -> Tuple[str, str]:
-    """Each room of a session has its own tick clock: (timer key, room). The room is the one the
-    session's players are in (they change rooms together)."""
+    """Each room of a session has its own tick clock: (timer key, room). Persistent worlds key
+    the clock by the shared room session id so every occupant sees the same countdown."""
+    owner = _clock_owner_id(session_id)
+    live_room = pw.live_room_entry(owner)
+    if live_room is not None:
+        session = live_room.get("session")
+        room = str(getattr(session, "current_level_name", "") or "") if session is not None else ""
+        return owner, room
     entry = _sessions.get(session_id)
     room = str(getattr(entry["orchestrator"].session, "current_level_name", "") or "") if entry else ""
     return f"{session_id}{room}", room
@@ -2653,7 +4011,9 @@ def _clock_key(session_id: str) -> Tuple[str, str]:
 
 def _room_members(entry: Dict[str, Any], room: str) -> List[Dict[str, Any]]:
     """The players in this room (a tick contains only them)."""
-    members = mp.ensure_members(entry)
+    members = _all_room_members(entry)
+    if entry.get("persistent"):
+        return members
     return [m for m in members if (m.get("room") or room) == room]
 
 
@@ -2664,9 +4024,21 @@ def _mp_armed(session_id: str) -> bool:
 
 def _mp_connected(session_id: str, entry: Dict[str, Any], requester: str | None = None) -> List[Dict[str, Any]]:
     """Members whose client was seen recently (the requester always counts)."""
-    seen = _client_seen.get(session_id) or {}
     now = time.monotonic()
     out = []
+    if entry.get("persistent"):
+        for sid, other in pw.occupant_entries(_room_id(session_id, entry), _sessions.get):
+            if other.get("run_ended") and sid != session_id:
+                continue
+            seen = _client_seen.get(sid) or {}
+            for m in mp.ensure_members(other):
+                key = "host" if m.get("host") else m["member_id"]
+                t = max(seen.get(key, 0.0), seen.get(m["member_id"], 0.0))
+                requester_here = sid == session_id and (requester is None or m["member_id"] == requester)
+                if requester_here or m["member_id"] == requester or now - t <= MP_PRESENCE_SEC:
+                    out.append(m)
+        return out
+    seen = _client_seen.get(session_id) or {}
     for m in mp.ensure_members(entry):
         key = "host" if m.get("host") else m["member_id"]
         t = max(seen.get(key, 0.0), seen.get(m["member_id"], 0.0))
@@ -2679,26 +4051,46 @@ def _mp_expected(session_id: str, entry: Dict[str, Any], requester: str | None =
     """The connected players the early tick waits for. A joining player whose body is not in the room
     yet is not counted: the host's command fires the tick that adds them."""
     connected = _mp_connected(session_id, entry, requester)
-    objects = entry["orchestrator"].session.current_objects or {}
+    room = _room_entry(entry, session_id) or entry
+    objects = room["orchestrator"].session.current_objects or {}
+    if entry.get("persistent"):
+        counted = [m for m in connected if m.get("body") in objects]
+        return counted or connected
     counted = [m for m in connected if m.get("host") or m.get("body") in objects]
     return counted or connected
 
 
 def _mp_adopt_renames(entry: Dict[str, Any]) -> None:
     """After the tick that carried a rename note: a body or inventory the model renamed is tracked
-    under its new name from now on (one that it did not rename keeps its old name)."""
-    objects = entry["orchestrator"].session.current_objects or {}
+    under its new name from now on (one that it did not rename keeps its old name). The pending
+    rename stays until the new body is actually in the room, so a later tick can still adopt it."""
+    room = _room_entry(entry) or entry
+    objects = room["orchestrator"].session.current_objects or {}
+    members = _all_room_members(entry)
+    open_rename_ids = {
+        n.get("member_id") for n in room.get("open_notes") or [] if n.get("kind") == "rename" and n.get("member_id")
+    }
+    open_rename_names = {
+        n.get("name") for n in room.get("open_notes") or [] if n.get("kind") == "rename" and not n.get("member_id")
+    }
     changed = False
-    for m in mp.ensure_members(entry):
-        want = m.pop("rename", None)
+    for m in members:
+        want = m.get("rename")
         if not want:
             continue
-        if want.get("body") in objects:
+        others_bodies = {other.get("body") for other in members if other is not m and other.get("body")}
+        others_inv = {other.get("inventory") for other in members if other is not m and other.get("inventory")}
+        body_ready = bool(want.get("body") and want["body"] in objects and want["body"] not in others_bodies)
+        inv_ready = bool(want.get("inventory") and want["inventory"] in objects and want["inventory"] not in others_inv)
+        if body_ready:
             m["body"] = want["body"]
             changed = True
-        if want.get("inventory") in objects:
+        if inv_ready:
             m["inventory"] = want["inventory"]
             changed = True
+        still_open = (m.get("member_id") in open_rename_ids) or (m.get("name") in open_rename_names)
+        if body_ready or not still_open:
+            m.pop("rename", None)
     if changed:
         _mp_sync_party(entry)
 
@@ -2737,10 +4129,16 @@ def _mp_leave(session_id: str, entry: Dict[str, Any], member: Dict[str, Any]) ->
     if left.get("host"):
         (_client_seen.get(session_id) or {}).pop("host", None)  # the old host's presence
     # Its pending notes no longer apply.
-    entry["open_notes"] = [n for n in entry.get("open_notes") or [] if n.get("name") != left["name"]]
-    keys = [k for k in (left.get("body"),) if k]
-    _open_note(entry, "leave", mp.leave_note(left["name"]),
-               name=left["name"], keys=keys)
+    room = _room_entry(entry, session_id) or entry
+    stale = [n for n in room.get("open_notes") or [] if _note_belongs_to(n, left, left.get("name", ""))]
+    stale_texts = {n.get("text") for n in stale}
+    session = room["orchestrator"].session
+    session.prompt_notes = [n for n in session.prompt_notes if n not in stale_texts]
+    room["open_notes"] = [n for n in room.get("open_notes") or [] if n not in stale]
+    left.pop("rename", None)
+    keys = [k for k in (left.get("body"), left.get("inventory")) if k]
+    _open_note(entry, "leave", mp.leave_note(left["name"], left.get("body") or ""),
+               name=left["name"], keys=keys, member_id=left.get("member_id"))
     _mp_sync_party(entry)
     _ws_push(session_id)
     for ws in (_ws_clients.get(session_id) or {}).pop(left["member_id"], set()):
@@ -2778,9 +4176,15 @@ def _mp_reclaimable(session_id: str, entry: Dict[str, Any], body: "JoinRequest")
 
 
 def _mp_disarm(session_id: str) -> None:
-    """Stop every room clock of this session."""
+    """Stop every room clock of this session (or of the shared persistent room)."""
+    owner = _clock_owner_id(session_id)
+    keys = [session_id, owner]
     prefix = f"{session_id}"
-    for key in [k for k in list(_mp_timers) + list(_mp_deadlines) if k.startswith(prefix)]:
+    keys.extend(k for k in list(_mp_timers) + list(_mp_deadlines) if k.startswith(prefix))
+    if owner != session_id:
+        owner_prefix = f"{owner}"
+        keys.extend(k for k in list(_mp_timers) + list(_mp_deadlines) if k.startswith(owner_prefix))
+    for key in dict.fromkeys(keys):
         _mp_deadlines.pop(key, None)
         timer = _mp_timers.pop(key, None)
         if timer is not None and not timer[1].done():
@@ -2789,9 +4193,11 @@ def _mp_disarm(session_id: str) -> None:
 
 def _mp_reset(session_id: str, entry: Dict[str, Any]) -> None:
     _mp_disarm(session_id)
+    _mp_paused.pop(_clock_owner_id(session_id), None)
     _mp_paused.pop(session_id, None)
     _mp_inbox.pop(session_id, None)
-    entry["mp_pending"] = {}
+    room = _room_entry(entry, session_id) or entry
+    room["mp_pending"] = {}
 
 
 def _mp_arm(session_id: str, delay: float) -> None:
@@ -2811,24 +4217,31 @@ def _mp_arm(session_id: str, delay: float) -> None:
 async def _mp_timer(session_id: str, delay: float, room: str | None = None) -> None:
     try:
         await asyncio.sleep(max(delay, 0.0))
-        key = f"{session_id}{room}" if room is not None else _clock_key(session_id)[0]
+        owner = _clock_owner_id(session_id)
+        persistent_clock = pw.live_room_entry(owner) is not None
+        key = owner if persistent_clock else (f"{session_id}{room}" if room is not None else _clock_key(session_id)[0])
         timer = _mp_timers.get(key)
         if timer is not None and timer[1] is asyncio.current_task():
             _mp_timers.pop(key, None)  # from here on this tick is never cancelled
             _mp_deadlines.pop(key, None)
-        entry = _find_session(session_id)
+        tick_sid = _clock_tick_session(session_id)
+        entry = _find_session(tick_sid)
         if entry is None:
             return
-        if room is not None and (_clock_key(session_id)[1] != room or not _room_members(entry, room)):
+        room_entry = _room_entry(entry, tick_sid) or entry
+        if not persistent_clock and room is not None and (
+            _clock_key(tick_sid)[1] != room or not _room_members(entry, room)
+        ):
             return  # nobody is in that room any more: it stays frozen until someone comes back
-        _mp_prune(session_id, entry)
-        if not mp.is_multiplayer(entry):
+        if persistent_clock and not pw.occupants(owner):
             return
-        if not _client_recent(session_id, MP_PRESENCE_SEC):
+        if not mp.is_multiplayer(entry) and not entry.get("persistent"):
+            return
+        if not _room_client_recent(tick_sid, MP_PRESENCE_SEC):
             # Nobody is connected: the clock waits; the next request resumes it (no catch-up).
-            _mp_paused[session_id] = delay
+            _mp_paused[owner] = delay
             return
-        await _mp_tick(session_id, None, bool(entry.get("mp_use_mock")), seq=int(entry.get("mp_seq", 0)))
+        await _mp_tick(tick_sid, None, bool(room_entry.get("mp_use_mock")), seq=int(room_entry.get("mp_seq", 0)))
     except asyncio.CancelledError:
         raise
     except Exception as e:
@@ -2894,6 +4307,36 @@ def _ws_push(session_id: str, skip: str | None = None) -> None:
         pass
 
 
+def _ws_push_sessions(session_ids: List[str], skip_session: str | None = None, skip_member: str | None = None) -> None:
+    """Push current state to each listed player session (persistent occupants live on separate sockets)."""
+    seen = set()
+    for sid in session_ids:
+        if not sid or sid in seen:
+            continue
+        seen.add(sid)
+        _ws_push(sid, skip=skip_member if sid == skip_session else None)
+
+
+def _persistent_occupant_sessions(session_id: str, extra: List[str] | None = None) -> List[str]:
+    entry = _sessions.get(session_id) or {}
+    meta = entry.get("persistent") or pw.player_meta(session_id) or {}
+    room_sid = str(meta.get("room_session_id") or "")
+    ids = list(extra or [])
+    if room_sid:
+        ids.extend(pw.occupants(room_sid))
+    if session_id not in ids:
+        ids.append(session_id)
+    return ids
+
+
+def _ws_push_persistent(session_id: str, skip: str | None = None, extra: List[str] | None = None) -> None:
+    entry = _sessions.get(session_id)
+    if entry is not None and (entry.get("persistent") or pw.player_meta(session_id)):
+        _ws_push_sessions(_persistent_occupant_sessions(session_id, extra), skip_session=session_id, skip_member=skip)
+        return
+    _ws_push(session_id, skip=skip)
+
+
 NARRATION_PUSH_SEC = 0.12
 
 
@@ -2909,18 +4352,34 @@ def _narration_publisher(session_id: str, entry: Dict[str, Any], feed: "_Narrati
         now = time.monotonic()
         if text and text != last["text"] and now - last["t"] >= NARRATION_PUSH_SEC:
             last["t"], last["text"] = now, text
-            _ws_narration(session_id, entry, text, skip_member)
+            if is_english(_player_language(entry)):
+                _ws_narration(session_id, entry, text, skip_member)
 
     return publish
 
 
 def _ws_narration(session_id: str, entry: Dict[str, Any], text: str, skip: str | None) -> None:
-    clients = _ws_clients.get(session_id)
-    if not clients:
-        return
+    targets: List[Tuple[str, str]] = []
     room = _clock_key(session_id)[1]
     ids = {m["member_id"] for m in _room_members(entry, room)} - ({skip} if skip else set())
-    sockets = [ws for mid in ids for ws in list(clients.get(mid) or ())]
+    for mid in ids:
+        targets.append((session_id, mid))
+    if entry.get("persistent") or pw.player_meta(session_id):
+        for occ in _persistent_occupant_sessions(session_id):
+            if occ == session_id:
+                continue
+            occ_entry = _sessions.get(occ)
+            if occ_entry is None or not is_english(_player_language(occ_entry)):
+                continue
+            members = mp.ensure_members(occ_entry)
+            if members:
+                targets.append((occ, members[0]["member_id"]))
+    sockets = []
+    for sid, mid in targets:
+        occ_entry = _sessions.get(sid) or (entry if sid == session_id else None)
+        if occ_entry is not None and not is_english(_player_language(occ_entry)):
+            continue
+        sockets.extend(list((_ws_clients.get(sid) or {}).get(mid) or ()))
     if not sockets:
         return
 
@@ -2936,12 +4395,18 @@ def _ws_narration(session_id: str, entry: Dict[str, Any], text: str, skip: str |
 
 def _ws_broadcast(session_id: str, message: Dict[str, Any]) -> None:
     """A small status event (e.g. {"type": "moving"}: a tick is playing) to every connected player."""
+    session_ids = [session_id]
+    entry = _sessions.get(session_id)
+    if entry is not None and (entry.get("persistent") or pw.player_meta(session_id)):
+        session_ids = _persistent_occupant_sessions(session_id)
+
     async def send() -> None:
-        for sockets in list((_ws_clients.get(session_id) or {}).values()):
-            for ws in list(sockets):
-                if not await _ws_send(ws, message):
-                    sockets.discard(ws)
-    if not _ws_clients.get(session_id):
+        for sid in session_ids:
+            for sockets in list((_ws_clients.get(sid) or {}).values()):
+                for ws in list(sockets):
+                    if not await _ws_send(ws, message):
+                        sockets.discard(ws)
+    if not any(_ws_clients.get(sid) for sid in session_ids):
         return
     try:
         asyncio.get_running_loop().create_task(send())
@@ -3013,7 +4478,8 @@ def _schedule_ws_leave(session_id: str, member_id: str) -> None:
         await asyncio.sleep(WS_LEAVE_GRACE_SEC)
         if _draining:
             return  # a restart closes every socket: nobody left
-        async with _turn_lock(session_id):
+        lock_id = _room_id(session_id)
+        async with _turn_lock(lock_id):
             entry = _find_session(session_id)
             member = mp.find_member(entry, member_id) if entry is not None else None
             if member is None or (_ws_clients.get(session_id) or {}).get(member_id):
@@ -3022,6 +4488,25 @@ def _schedule_ws_leave(session_id: str, member_id: str) -> None:
             last = max(seen.get(member_id, 0.0), seen.get("host", 0.0) if member.get("host") else 0.0)
             if last > closed_at + 1.0:
                 return  # the tab is still open (heartbeat): only the socket dropped
+            if entry.get("persistent"):
+                remaining = [sid for sid in _room_occupant_sessions(entry, session_id) if sid != session_id]
+                remaining_occupants = _leave_persistent_player(session_id, entry)
+                _sessions.pop(session_id, None)
+                _mp_inbox.pop(session_id, None)
+                _client_seen.pop(session_id, None)
+                if remaining_occupants:
+                    room = pw.live_room_entry(lock_id)
+                    if room is not None:
+                        _mp_sync_party(_sessions.get(remaining_occupants[0]) or room)
+                    _ws_push_sessions(remaining_occupants)
+                else:
+                    _mp_disarm(lock_id)
+                    _mp_paused.pop(lock_id, None)
+                try:
+                    await asyncio.to_thread(_session_store.delete, session_id)
+                except Exception:
+                    pass
+                return
             now = time.monotonic()
             others = [m for m in mp.ensure_members(entry) if m["member_id"] != member_id and (
                 (_ws_clients.get(session_id) or {}).get(m["member_id"])
@@ -3037,32 +4522,60 @@ def _schedule_ws_leave(session_id: str, member_id: str) -> None:
 
 
 def _mp_deliver(session_id: str, entry: Dict[str, Any], state: RenderState, skip: str | None) -> None:
-    box = _mp_inbox.setdefault(session_id, {})
-    for m in entry.get("members") or []:
-        if m.get("member_id") == skip:
-            continue
-        queue = box.setdefault(m["member_id"], [])
-        queue.append(state)
-        del queue[:-MP_INBOX_MAX]
+    targets: List[Tuple[str, Dict[str, Any]]] = [(session_id, entry)]
+    if entry.get("persistent"):
+        targets = []
+        for sid in _room_occupant_sessions(entry, session_id):
+            other = _sessions.get(sid)
+            if other is not None:
+                targets.append((sid, other))
+        if not targets:
+            targets = [(session_id, entry)]
+    for sid, other in targets:
+        box = _mp_inbox.setdefault(sid, {})
+        for m in other.get("members") or []:
+            if sid == session_id and m.get("member_id") == skip:
+                continue
+            queue = box.setdefault(m["member_id"], [])
+            queue.append(state)
+            del queue[:-MP_INBOX_MAX]
 
 
 async def _mp_tick(session_id: str, requester: str | None, use_mock: bool, seq: int | None = None) -> RenderState | None:
     """One multiplayer tick: every member's pending command merged into one action text."""
-    async with _turn_lock(session_id):
+    persistent = bool(pw.player_meta(session_id) or (_sessions.get(session_id) or {}).get("persistent"))
+    lock_id = _persistent_room_lock_id(session_id) if persistent else session_id
+    async with _turn_lock(lock_id):
         entry = _find_session(session_id)
         if entry is None or _draining:
             return None
-        if seq is not None and int(entry.get("mp_seq", 0)) != seq:
-            return None  # another tick ran first
-        if entry.get("run_ended"):
-            entry["mp_pending"] = {}
+        _mp_prune(session_id, entry)
+        entry = _find_session(session_id)
+        if entry is None:
             return None
+        room_state = _room_entry(entry, session_id) or entry
+        if seq is not None and int(room_state.get("mp_seq", 0)) != seq:
+            return None  # another tick ran first
+        if entry.get("run_ended") and not entry.get("persistent"):
+            room_state["mp_pending"] = {}
+            return None
+        if entry.get("persistent") and entry.get("run_ended"):
+            living = _clock_tick_session(session_id)
+            if living == session_id:
+                return None
+            session_id = living
+            entry = _find_session(session_id)
+            if entry is None:
+                return None
+            room_state = _room_entry(entry, session_id) or entry
         room = _clock_key(session_id)[1]
         members = _room_members(entry, room)  # one tick per room: only the players in it
         elsewhere = {m["member_id"] for m in mp.ensure_members(entry) if m not in members}
-        pending = {k: v for k, v in (entry.get("mp_pending") or {}).items() if k not in elsewhere}
-        pending_ts = {k: v for k, v in (entry.get("mp_pending_ts") or {}).items() if k not in elsewhere}
-        window_opened_at = entry.get("window_opened_at")
+        if entry.get("persistent"):
+            elsewhere = set()
+        pending = {k: v for k, v in (room_state.get("mp_pending") or {}).items() if k not in elsewhere}
+        pending_ts = {k: v for k, v in (room_state.get("mp_pending_ts") or {}).items() if k not in elsewhere}
+        window_opened_at = room_state.get("window_opened_at")
         pre_merge_commands: list[dict[str, Any]] = []
         for m in members:
             mid = m["member_id"]
@@ -3077,7 +4590,7 @@ async def _mp_tick(session_id: str, requester: str | None, use_mock: bool, seq: 
                     "text": pending[mid],
                     "reaction_ms": r_ms,
                 })
-        chain = entry.get("chain_pending", "") or ""
+        chain = room_state.get("chain_pending", "") or ""
         steps = _mp_steps_for_tick(entry, members, pending)
         if not pending and not chain:
             return None
@@ -3093,14 +4606,16 @@ async def _mp_tick(session_id: str, requester: str | None, use_mock: bool, seq: 
             # Nobody typed: the next tick of the chain (MaxTicks counts it). The chain's text is the
             # per-player lines when the server holds queued steps.
             if steps:
-                entry["chain_pending"] = text
+                room_state["chain_pending"] = text
             body = CommandRequest.model_construct(command="(chain)", continue_chain=True, request_id=None,
                                                   background_chain=False)
-        entry["mp_pending"] = {k: v for k, v in (entry.get("mp_pending") or {}).items() if k in elsewhere}
-        entry["mp_pending_ts"] = {k: v for k, v in (entry.get("mp_pending_ts") or {}).items() if k in elsewhere}
-        entry["mp_seq"] = int(entry.get("mp_seq", 0)) + 1
-        entry["mp_last_action"] = text
-        entry["mp_playing"] = True  # commands sent from here on go to the next tick
+        room_state["mp_pending"] = {k: v for k, v in (room_state.get("mp_pending") or {}).items() if k in elsewhere}
+        room_state["mp_pending_ts"] = {k: v for k, v in (room_state.get("mp_pending_ts") or {}).items() if k in elsewhere}
+        room_state["mp_seq"] = int(room_state.get("mp_seq", 0)) + 1
+        room_state["mp_last_action"] = text
+        room_state["mp_playing"] = True  # commands sent from here on go to the next tick
+        old_occupants: list[str] = []
+        old_room_sid = ""
         try:
             _mp_disarm(session_id)
             _cancel_speculation(session_id)
@@ -3108,34 +4623,68 @@ async def _mp_tick(session_id: str, requester: str | None, use_mock: bool, seq: 
             state = await _play_tick(session_id, entry, body, use_mock, log_kind="multiplayer", speculate=False,
                                      trigger=_mp_trigger(session_id, entry, pending, chain, requester, bool(steps)),
                                      skip_member=requester, telemetry_commands=pre_merge_commands)
+            if entry.get("persistent"):
+                meta = entry.get("persistent") or {}
+                old_room_sid = str(meta.get("room_session_id") or "")
+                old_occupants = pw.occupants(old_room_sid) if old_room_sid else []
+                state = await _apply_persistent_tick_moves(
+                    session_id, entry, state,
+                    command=text, use_mock=use_mock, held_lock=lock_id,
+                )
             new_room = _clock_key(session_id)[1]
-            for m in members:
-                m["room"] = new_room  # they travel together
+            if not entry.get("persistent"):
+                for m in members:
+                    m["room"] = new_room  # they travel together
             _mp_store_steps(entry, state)
             _mp_adopt_renames(entry)
             _stamp_versions(state, entry)
             _mp_deliver(session_id, entry, state, requester)
             await _persist_session(session_id)
-            if not entry.get("run_ended") and (state.pending_actions or entry.get("mp_pending")):
+            room_state = _room_entry(entry, session_id) or entry
+            room_alive = True
+            if entry.get("persistent"):
+                room_alive = any(
+                    not (_sessions.get(sid) or {}).get("run_ended")
+                    for sid in _room_occupant_sessions(entry, session_id)
+                )
+            elif entry.get("run_ended"):
+                room_alive = False
+            if room_alive and (state.pending_actions or room_state.get("mp_pending") or room_state.get("chain_pending")):
                 # The model's typing window is the shared tick deadline every client counts down to.
                 # Commands sent while this tick played belong to the next tick: it plays at that deadline,
                 # or earlier once every connected player has a command (checked when a command arrives).
                 window = max(state.reaction_window_ms, 0) / 1000.0
-                if window > 0:
-                    _mp_arm(session_id, window)
-                elif entry.get("mp_pending"):
-                    _mp_arm(session_id, 0.0)  # no countdown: commands sent while this tick played go right away
+                delay = window if window > 0 else 0.0
+                _mp_arm(session_id, delay)
+                if entry.get("persistent") and old_room_sid and old_room_sid != _room_id(session_id, entry):
+                    leftover = [sid for sid in old_occupants if sid != session_id and sid in _sessions]
+                    old_room = pw.live_room_entry(old_room_sid)
+                    if leftover and old_room is not None and (old_room.get("chain_pending") or old_room.get("mp_pending")):
+                        _mp_arm(leftover[0], delay)
                 _stamp_versions(state, entry)  # carries the new deadline
         finally:
-            entry["mp_playing"] = False
-        _ws_push(session_id, skip=requester)  # the requester gets this tick as its response
+            finished_room = pw.live_room_entry(old_room_sid) if old_room_sid else (_room_entry(entry, session_id) or entry)
+            if finished_room is not None:
+                finished_room["mp_playing"] = False
+            current_room = _room_entry(entry, session_id) if entry is not None else None
+            if current_room is not None:
+                current_room["mp_playing"] = False
+        extra = old_occupants if entry.get("persistent") else None
+        _ws_push_persistent(session_id, skip=requester, extra=extra)  # occupants see the finished turn
         return state
 
 
 async def _mp_member_state(session_id: str, entry: Dict[str, Any], member: Dict[str, Any]) -> RenderState:
     """The current room for one member, with the ticks they have not seen yet (missed_ticks)."""
-    _mp_prune(session_id, entry)
-    version = int(entry.get("world_version", 0))
+    lock = _turn_lock(_mp_lock_id(session_id, entry))
+    if not lock.locked():
+        async with lock:
+            live = _find_session(session_id)
+            if live is not None:
+                _mp_prune(session_id, live)
+                entry = live
+                member = mp.find_member(entry, member.get("member_id")) or member
+    version = _entry_world_version(entry)
     adopt = entry.get("adopted_world_version") != version
     current = await _current_render_state(session_id, entry, adopt=adopt)
     entry["adopted_world_version"] = version
@@ -3146,7 +4695,7 @@ async def _mp_member_state(session_id: str, entry: Dict[str, Any], member: Dict[
         final = inbox[-1].model_copy(deep=True)
         missed = inbox[:-1]
     _mp_attach_missed(final, missed)
-    return _stamp_versions(final, entry, member)
+    return await _apply_player_language(_stamp_versions(final, entry, member), entry, member)
 
 
 async def _mp_command(session_id: str, entry: Dict[str, Any], body: CommandRequest, use_mock: bool,
@@ -3156,40 +4705,40 @@ async def _mp_command(session_id: str, entry: Dict[str, Any], body: CommandReque
     entry["last_activity"] = now_ts
     if body.continue_chain or entry.get("run_ended"):
         return await _mp_member_state(session_id, entry, member)  # only the server advances ticks
-    _mp_prune(session_id, entry)
-    entry.setdefault("mp_pending", {})[member["member_id"]] = body.command.strip()[:500]
-    entry.setdefault("mp_pending_ts", {})[member["member_id"]] = now_ts
-    entry["mp_use_mock"] = use_mock
-    members = mp.ensure_members(entry)
-    connected = _mp_expected(session_id, entry, member["member_id"])
-    # The tick fires when every connected player (already in the room) has sent a command, or when
-    # the deadline (the typing window) runs out, whichever comes first. While a tick plays, a command
-    # only waits: the tick arms the next deadline when it ends.
-    playing = bool(entry.get("mp_playing"))  # a tick is loading: this command is for the next one
-    if not playing and all(m["member_id"] in entry["mp_pending"] for m in connected):
+    lock = _turn_lock(_mp_lock_id(session_id, entry))
+    async with lock:
+        live = _find_session(session_id) or entry
+        entry = live
+        _mp_prune(session_id, entry)
+        member = _member_or_403(entry, member_id)
+        room = _room_entry(entry, session_id) or entry
+        room.setdefault("mp_pending", {})[member["member_id"]] = body.command.strip()[:MAX_COMMAND_CHARS]
+        room.setdefault("mp_pending_ts", {})[member["member_id"]] = now_ts
+        room["mp_use_mock"] = use_mock
+        members = _all_room_members(entry, session_id)
+        connected = _mp_expected(session_id, entry, member["member_id"])
+        # The tick fires when every connected player (already in the room) has sent a command, or when
+        # the deadline (the typing window) runs out, whichever comes first. While a tick plays, a command
+        # only waits: the tick arms the next deadline when it ends.
+        playing = bool(room.get("mp_playing"))  # a tick is loading: this command is for the next one
+        pending_now = room.get("mp_pending") or {}
+        everyone_ready = bool(not playing and connected and all(m["member_id"] in pending_now for m in connected))
+        play_now = everyone_ready or (not playing and not _mp_armed(session_id))
+        seq = int(room.get("mp_seq", 0))
+    if play_now:
         # Everybody has moved: the others see it now, even if a tick still holds the lock.
         _ws_broadcast(session_id, {"type": "moving"})
-        state = await _mp_tick(session_id, member["member_id"], use_mock, seq=int(entry.get("mp_seq", 0)))
+        state = await _mp_tick(session_id, member["member_id"], use_mock, seq=seq)
         if state is not None:
             earlier = _mp_inbox.get(session_id, {}).pop(member["member_id"], [])
             out = state.model_copy(deep=True)
             _mp_attach_missed(out, earlier)
-            return _stamp_versions(out, entry, member)
-        return await _mp_member_state(session_id, entry, member)
-    if not playing and not _mp_armed(session_id):
-        # No countdown is running (e.g. the first move, or a room with no typing window): play right away.
-        _ws_broadcast(session_id, {"type": "moving"})
-        state = await _mp_tick(session_id, member["member_id"], use_mock, seq=int(entry.get("mp_seq", 0)))
-        if state is not None:
-            earlier = _mp_inbox.get(session_id, {}).pop(member["member_id"], [])
-            out = state.model_copy(deep=True)
-            _mp_attach_missed(out, earlier)
-            return _stamp_versions(out, entry, member)
+            return await _apply_player_language(_stamp_versions(out, entry, member), entry, member)
         return await _mp_member_state(session_id, entry, member)
     state = await _mp_member_state(session_id, entry, member)
     state.queued = True
-    _ws_push(session_id, skip=member["member_id"])  # the others see who they are waiting for
-    pending = entry.get("mp_pending") or {}
+    _ws_push_persistent(session_id, skip=member["member_id"])  # the others see who they are waiting for
+    pending = room.get("mp_pending") or {}
     state.waiting_for = [m["name"] for m in members if m["member_id"] not in pending]
     return state
 
@@ -3235,6 +4784,8 @@ async def join_session(
         entry = _find_session(session_id)
         if entry is None:
             raise HTTPException(status_code=404, detail="That game is not running anymore. Ask for a new link.")
+        if _is_persistent_shared_room(entry):
+            raise HTTPException(status_code=409, detail=PERSISTENT_JOIN_DISABLED_DETAIL)
         if entry.get("run_ended"):
             raise HTTPException(status_code=409, detail="That run has ended. Ask for a new link.")
         back = _mp_reclaimable(session_id, entry, body)
@@ -3250,7 +4801,9 @@ async def join_session(
         _mp_prune(session_id, entry)  # a player who left frees their slot
         session = entry["orchestrator"].session
         try:
-            member = mp.add_member(entry, body.name, (session.current_objects or {}).keys())
+            member = mp.add_member(
+                entry, body.name, (session.current_objects or {}).keys(), entry.get("open_notes") or []
+            )
         except mp.MembersFull as e:
             raise HTTPException(status_code=409, detail=str(e)) from e
         member["objects_at_join"] = sorted((session.current_objects or {}).keys())
@@ -3261,7 +4814,7 @@ async def join_session(
         host = mp.ensure_members(entry)[0]
         start = mp.starting_states(session.current_level_template())
         _open_note(entry, "join", mp.join_note(member["name"], member["body"], member["inventory"], host["body"], start),
-                   name=member["name"], body=member["body"])
+                   name=member["name"], body=member["body"], member_id=member["member_id"])
         # From now on only the server plays ticks: no client chain, no background play, no speculation.
         _cancel_speculation(session_id)
         _disarm_chain_watch(session_id)
@@ -3304,8 +4857,8 @@ async def set_hotkeys(
         raise HTTPException(status_code=404, detail="Unknown session_id")
     member = _member_or_403(entry, x_member_id)
     if body.reset:
-        defaults = entry.get("hotkey_defaults")
-        member["hotkeys"] = hk.normalize(defaults) if isinstance(defaults, list) else list(hk.DEFAULT_SLOTS)
+        session = entry["orchestrator"].session
+        member["hotkeys"] = hk.defaults_for(entry, session.current_level_template())
     else:
         member["hotkeys"] = hk.normalize(body.slots)
     return {"hotkeys": list(member["hotkeys"])}
@@ -3326,46 +4879,131 @@ async def rename_member(
     entry = _find_session(session_id)
     if entry is None:
         raise HTTPException(status_code=404, detail="Unknown session_id")
+    world_id = ""
+    persistent_meta = entry.get("persistent")
+    if isinstance(persistent_meta, dict):
+        world_id = str(persistent_meta.get("world_id") or "")
+
+    async def _rename_locked() -> dict:
+        async with _turn_lock(_mp_lock_id(session_id, entry)):
+            live = _find_session(session_id)
+            if live is None:
+                raise HTTPException(status_code=404, detail="Unknown session_id")
+            member = _member_or_403(live, x_member_id)
+            name = mp.clean_name(body.name, member.get("name", ""))
+            meta = live.get("persistent")
+            if isinstance(meta, dict) and meta.get("world_id"):
+                try:
+                    pw.ensure_display_name_available(
+                        str(meta.get("world_id") or ""),
+                        name,
+                        exclude_player_token=str(meta.get("player_token") or ""),
+                        exclude_session_id=session_id,
+                    )
+                except pw.DisplayNameTaken as exc:
+                    raise HTTPException(status_code=409, detail=str(exc)) from exc
+            else:
+                taken = {m.get("name") for m in _all_room_members(live, session_id) if m is not member}
+                if name in taken:
+                    raise HTTPException(status_code=409, detail="The other player already uses that name.")
+            old = member.get("name", "")
+            member["name"] = name
+            if name != old and (mp.is_multiplayer(live) or live.get("persistent")):
+                _mp_rename_note(live, member, old, name, session_id)
+            _mp_sync_party(live)
+            if isinstance(meta, dict):
+                meta["display_name"] = name
+                try:
+                    pw.save_player_from_room(session_id, live)
+                except (pw.DisplayNameTaken, DuplicateDisplayNameError) as exc:
+                    member["name"] = old
+                    meta["display_name"] = old
+                    raise HTTPException(status_code=409, detail=str(exc)) from exc
+                pw.bump_world_version()
+                _ws_push_persistent(session_id)
+            else:
+                _ws_push(session_id)
+            members = _all_room_members(live, session_id)
+            return {"name": name, "members": [{"name": m.get("name", ""), "body": m.get("body", ""), "host": bool(m.get("host"))}
+                                             for m in members]}
+
+    if world_id:
+        async with _world_name_lock(world_id):
+            return await _rename_locked()
+    return await _rename_locked()
+
+
+@app.post("/sessions/{session_id}/language", response_model=RenderState)
+async def set_language(
+    session_id: str,
+    body: LanguageUpdateRequest,
+    x_game_token: str | None = None,
+    x_game_token_header: str | None = Header(default=None, alias="X-Game-Token"),
+    x_member_id: str | None = Header(default=None, alias="X-Member-Id"),
+) -> RenderState:
+    """Update this player's language mid-session. Canonical room state stays English."""
+    provided = x_game_token or x_game_token_header
+    if GAME_CLIENT_TOKEN and provided != GAME_CLIENT_TOKEN:
+        raise HTTPException(status_code=401, detail="Invalid client token")
+    entry = _find_session(session_id)
+    if entry is None:
+        raise HTTPException(status_code=404, detail="Unknown session_id")
     member = _member_or_403(entry, x_member_id)
-    taken = {m.get("name") for m in entry["members"] if m is not member}
-    name = mp.clean_name(body.name, member.get("name", ""))
-    if name in taken:
-        raise HTTPException(status_code=409, detail="The other player already uses that name.")
-    old = member.get("name", "")
-    member["name"] = name
-    if name != old and mp.is_multiplayer(entry):
-        _mp_rename_note(entry, member, old, name)
-    _mp_sync_party(entry)
-    _ws_push(session_id)
-    return {"name": name, "members": mp.public_members(entry)}
+    language = normalize_language(body.language)
+    member["language"] = language
+    if not mp.is_multiplayer(entry) or member.get("host"):
+        entry["language"] = language
+    meta = entry.get("persistent")
+    if isinstance(meta, dict):
+        meta["language"] = language
+        pw.save_player_from_room(session_id, entry)
+    entry["last_activity"] = time.time()
+    await _persist_session(session_id)
+    if mp.is_multiplayer(entry):
+        return await _mp_member_state(session_id, entry, member)
+    return await _apply_player_language(
+        _stamp_versions(await _current_render_state(session_id, entry), entry, member),
+        entry,
+        member,
+    )
 
 
-def _mp_rename_note(entry: Dict[str, Any], member: Dict[str, Any], old: str, name: str) -> None:
+def _mp_rename_note(
+    entry: Dict[str, Any], member: Dict[str, Any], old: str, name: str, session_id: str = ""
+) -> None:
     """The model renames the player's body and inventory on the next tick; the code only tells it and
     tracks the names it expects (adopted once the model has done it, see _mp_adopt_renames)."""
-    session = entry["orchestrator"].session
+    room = _room_entry(entry, session_id) or entry
+    session = room["orchestrator"].session
     objects = session.current_objects or {}
-    used = set(objects) | {m.get("body") for m in entry["members"] if m is not member} \
-        | {m.get("inventory") for m in entry["members"] if m is not member}
+    used = _mp_reserved_names(entry, session_id, skip_member=member)
     new_body = mp.body_name_for(name, used)
     new_inventory = mp.body_name_for(f"{new_body}_Inventory", used | {new_body})
     host = mp.ensure_members(entry)[0]
     if member.get("body") not in objects:
         # Not in the room yet: the join note has not been seen, so it is rewritten with the new name.
         member["body"], member["inventory"] = new_body, new_inventory
-        stale = [n for n in entry.get("open_notes") or [] if n.get("kind") == "join" and n.get("name") == old]
+        member.pop("rename", None)
+        stale = [n for n in room.get("open_notes") or []
+                 if n.get("kind") == "join" and _note_belongs_to(n, member, old)]
         if stale:
             session.prompt_notes = [n for n in session.prompt_notes if n not in [s["text"] for s in stale]]
-            entry["open_notes"] = [n for n in entry.get("open_notes") or [] if n not in stale]
+            room["open_notes"] = [n for n in room.get("open_notes") or [] if n not in stale]
             start = mp.starting_states(session.current_level_template())
-            _open_note(entry, "join", mp.join_note(name, new_body, new_inventory, host.get("body") or mp.body_for(0), start),
-                       name=name, body=new_body)
+            host_body = host.get("body") or mp.body_for(0)
+            if entry.get("persistent"):
+                room_members = _all_room_members(entry, session_id)
+                host_member = next((m for m in room_members if m is not member), host)
+                host_body = host_member.get("body") or host_body
+            _open_note(entry, "join", mp.join_note(name, new_body, new_inventory, host_body, start),
+                       name=name, body=new_body, member_id=member.get("member_id"))
         return
-    entry["open_notes"] = [n for n in entry.get("open_notes") or [] if n.get("name") != old]
+    _drop_member_notes(entry, member, old)
     _open_note(entry, "rename", mp.rename_note(old, name, member.get("body", ""), member.get("inventory", ""),
                                                new_body, new_inventory),
                name=name, body=new_body, inventory=new_inventory,
-               old_body=member.get("body", ""), old_inventory=member.get("inventory", ""))
+               old_body=member.get("body", ""), old_inventory=member.get("inventory", ""),
+               member_id=member.get("member_id"))
     member["rename"] = {"body": new_body, "inventory": new_inventory}
 
 
@@ -3491,6 +5129,8 @@ class SpritePreviewRequest(BaseModel):
     existing_only: bool = False
     # Scene SpriteStyle. Used only when this call draws a new image; not part of the cache key.
     sprite_style: str = Field(default="", max_length=256)
+    # True when the object is a full-bleed tile: dedicated prompt, cache suffix, no chroma key.
+    fill_cell: bool = False
 
 
 class CachedSpritesRequest(BaseModel):
@@ -3557,6 +5197,7 @@ async def sprite_preview_endpoint(
             current_sprite_id=body.sprite_id,
             quota=quota,
             existing_only=body.existing_only and not body.regenerate,
+            fill_cell=body.fill_cell,
         )
     except sprite_preview.PreviewBudgetExhausted as e:
         _log(429, error="quota_exhausted")
@@ -3647,6 +5288,9 @@ async def get_sprite_image(
     if not desc or not str(desc).strip():
         raise HTTPException(status_code=404, detail=f"No sprite description for '{object_name}'")
 
+    from core.sprites.sprite_manager import read_fill_cell
+    fill_cell = read_fill_cell(obj_data)
+
     # The designer picked this sprite in the editor and its description still matches.
     pick = sprite_preview.pick_paths_for(obj_data)
     if pick is not None:
@@ -3673,7 +5317,7 @@ async def get_sprite_image(
                 desc = obj_data.get("sprite_description", "") or desc
             else:
                 desc = getattr(obj_data, "sprite_description", "") or desc
-            png_bytes = await mgr.get_bytes(object_name, str(desc), size=size)
+            png_bytes = await mgr.get_bytes(object_name, str(desc), size=size, fill_cell=fill_cell)
         finally:
             reset_sprite_style(style_token)
             reset_sprite_session(session_token)

@@ -116,3 +116,44 @@ async def test_cerebras_reasoning_effort_medium_and_minimal_pass_through(monkeyp
     minimal = await _body_for(monkeypatch, "minimal")
     assert minimal["body"]["reasoning_effort"] == "minimal"
     assert minimal["body"]["reasoning_effort"] != "instant"
+
+
+def test_cerebras_max_completion_tokens_default(monkeypatch):
+    monkeypatch.delenv("CEREBRAS_MAX_COMPLETION_TOKENS", raising=False)
+    client = CerebrasClient(api_key="test-key")
+    assert client.max_completion_tokens == 12288
+    assert client._body("inkling-2-small", "p")["max_completion_tokens"] == 12288
+
+
+def test_cerebras_max_completion_tokens_env_and_constructor(monkeypatch):
+    monkeypatch.setenv("CEREBRAS_MAX_COMPLETION_TOKENS", "8192")
+    assert CerebrasClient(api_key="test-key").max_completion_tokens == 8192
+    assert CerebrasClient(api_key="test-key", max_completion_tokens=4096).max_completion_tokens == 4096
+
+
+@pytest.mark.parametrize("raw", ["0", "none", "NONE"])
+def test_cerebras_max_completion_tokens_disabled(monkeypatch, raw):
+    monkeypatch.setenv("CEREBRAS_MAX_COMPLETION_TOKENS", raw)
+    client = CerebrasClient(api_key="test-key")
+    assert client.max_completion_tokens is None
+    assert "max_completion_tokens" not in client._body("inkling-2-small", "p")
+
+
+def test_cerebras_prompt_cache_key_omitted_by_default(monkeypatch):
+    client = CerebrasClient(api_key="test-key")
+    assert "prompt_cache_key" not in client._body("inkling-2-small", "p")
+
+
+def test_cerebras_prompt_cache_key_from_scope_and_constructor():
+    from core.llm.cerebras_client import prompt_cache_key_scope
+
+    client = CerebrasClient(api_key="test-key")
+    with prompt_cache_key_scope("01_treasure_dungeon"):
+        assert client._body("inkling-2-small", "p")["prompt_cache_key"] == "01_treasure_dungeon"
+    assert "prompt_cache_key" not in client._body("inkling-2-small", "p")
+    fixed = CerebrasClient(api_key="test-key", prompt_cache_key="fixed")
+    with prompt_cache_key_scope("level"):
+        assert fixed._body("inkling-2-small", "p")["prompt_cache_key"] == "fixed"
+    long_key = "x" * 2000
+    with prompt_cache_key_scope(long_key):
+        assert len(client._body("inkling-2-small", "p")["prompt_cache_key"]) == 1024

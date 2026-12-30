@@ -27,14 +27,20 @@ func _initialize() -> void:
 	var hk = Hotkeys.new()
 
 	_check(Hotkeys.coordinate_text(Vector2i(0, 9)) == "Row: 9, Column: 0", "coordinate matches tile click form")
+	_check(Hotkeys.go_to_text(Vector2i(5, 3)) == "go to Row: 3, Column: 5", "go-to form matches empty-box click")
 	_check(Hotkeys.parse_coordinate("Row: 3, Column: 5") == Vector2i(5, 3), "parse coordinate")
 	_check(Hotkeys.parse_coordinate("I walk to Row: 3, Column: 5").x < 0, "sentence is not a bare coordinate")
+	_check(Hotkeys.parse_target("go to Row: 3, Column: 5") == Vector2i(5, 3), "parse go-to form")
+	_check(Hotkeys.is_go_to_form("go to Row: 3, Column: 5"), "detect go-to form")
+	_check(not Hotkeys.is_go_to_form("Row: 3, Column: 5"), "bare coordinate is not go-to form")
 
 	_check(Hotkeys.arrows_allowed(""), "arrows on empty bar")
 	_check(Hotkeys.arrows_allowed("Row: 1, Column: 2"), "arrows on a coordinate")
+	_check(Hotkeys.arrows_allowed("go to Row: 1, Column: 2"), "arrows on the go-to form")
 	_check(not Hotkeys.arrows_allowed("look"), "arrows not on typed text")
 	_check(hk.numbers_allowed(""), "numbers on empty bar")
 	_check(hk.numbers_allowed("Row: 1, Column: 2"), "numbers on a coordinate")
+	_check(hk.numbers_allowed("go to Row: 1, Column: 2"), "numbers on the go-to form")
 	_check(hk.numbers_allowed("Look around"), "numbers on another slot's text")
 	_check(not hk.numbers_allowed("look"), "numbers not on typed text")
 
@@ -99,6 +105,25 @@ func _initialize() -> void:
 	_check(main.input_buffer.text == "Row: 3, Column: 2", "arrow continues from a coordinate in the bar: " + main.input_buffer.text)
 	main._input(_key(KEY_ESCAPE))
 	_check(main.input_buffer.text.is_empty() and main._hotkey_target.x < 0, "Esc clears target and bar")
+
+	# Empty-box click fills "go to …"; arrows keep that prefix, numbers and Esc still work.
+	main.input_buffer.text = ""
+	main._insert_tile_reference(Vector2i(2, 2))
+	_check(main.input_buffer.text == "go to Row: 2, Column: 2", "click fills go-to: " + main.input_buffer.text)
+	main._input(_key(KEY_DOWN))
+	_check(main.input_buffer.text == "go to Row: 3, Column: 2", "arrow continues from go-to and keeps the prefix: " + main.input_buffer.text)
+	main._input(_key(KEY_RIGHT))
+	_check(main.input_buffer.text == "go to Row: 3, Column: 3", "further arrow keeps go to: " + main.input_buffer.text)
+	main._input(_key(KEY_4))
+	_check(main.input_buffer.text == "Dodge away from the nearest threat", "4 fills slot 4 from the go-to form: " + main.input_buffer.text)
+	main.input_buffer.text = "go to Row: 3, Column: 3"
+	main._set_hotkey_target(Vector2i(3, 3))
+	main._input(_key(KEY_ESCAPE))
+	_check(main.input_buffer.text.is_empty() and main._hotkey_target.x < 0, "Esc clears go-to target and bar")
+	main.input_buffer.text = "go to Row: 4, Column: 4"
+	main._set_hotkey_target(Vector2i(4, 4))
+	main._reset_hotkey_target_for_turn()
+	_check(main.input_buffer.text.is_empty() and main._hotkey_target.x < 0, "turn reset clears the go-to form")
 
 	# Keyboard-only coordinate in a sentence: type, Esc, arrows, keep typing.
 	main.input_buffer.text = "I harvest a mushroom, move to "

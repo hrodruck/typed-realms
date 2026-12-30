@@ -53,8 +53,9 @@ class FakeManager:
         self.registered: list = []
         self.next_result = _Result(Image.new("RGBA", (512, 512), (40, 120, 200, 255)))
 
-    def _get_cache_key(self, name, description):
-        return f"{name}_{abs(hash(description.lower())) % 10000}"
+    def _get_cache_key(self, name, description, fill_cell=False):
+        key = f"{name}_{abs(hash(description.lower())) % 10000}"
+        return f"{key}_fill" if fill_cell else key
 
     def _paths_for_key(self, key):
         return self.cache_dir / f"{key}.png", self.cache_dir / f"{key}_highres.png"
@@ -63,11 +64,11 @@ class FakeManager:
         low, high = self._paths_for_key(key)
         return low.exists() and high.exists()
 
-    async def _call_imagine(self, description):
+    async def _call_imagine(self, description, fill_cell=False):
         self.imagine_calls += 1
         return self.next_result
 
-    async def register_sprite(self, object_name, description, low, high):
+    async def register_sprite(self, object_name, description, low, high, fill_cell=False):
         self.registered.append((object_name, description, low, high))
         return True
 

@@ -169,6 +169,9 @@ class ResponseParser:
         value = value.strip().strip('"').strip()
         if value.lower().rstrip(".") in {"", "none", "empty", "nothing", "n/a", "-", "(empty)", "(none)"}:
             return ""
+        # Tag-only leftovers such as "</next>" are not a queued command.
+        if value and re.fullmatch(r"(?:</?[A-Za-z][\w:.-]*(?:\s[^<>]*)?/?>\s*)+", value):
+            return ""
         return value
 
     # A whole number below this is seconds. At or above it, the model wrote milliseconds
@@ -310,6 +313,16 @@ class ResponseParser:
             new_level = new_level.replace(".json", "").replace(".JSON", "").strip()
         persistency_keys = ending.get("PersistencyKeys", []) or []
         message_to_new_level = strip_markup(ending.get("MessageToNewLevel", "") or "")
+        transitions = self._normalize_transitions(ending, new_level, persistency_keys, message_to_new_level)
+        if not new_level and transitions:
+            new_level = str(transitions[0].get("target_level") or transitions[0].get("new_level") or "")
+            persistency_keys = list(transitions[0].get("persistency_keys") or [])
+            message_to_new_level = str(transitions[0].get("message_to_new_level") or "")
+        ended_players = ending.get("EndedPlayers", ending.get("ended_players", [])) or []
+        if not isinstance(ended_players, list):
+            ended_players = []
+        ended_players = [str(k) for k in ended_players if isinstance(k, str) and k]
+        continue_flag = self._json_bool(ending.get("Continue", ending.get("continue", False)))
 
         return {
             "current_grid": grid,
@@ -322,6 +335,9 @@ class ResponseParser:
             "new_level": new_level,
             "persistency_keys": persistency_keys,
             "message_to_new_level": message_to_new_level,
+            "transitions": transitions,
+            "ended_players": ended_players,
+            "continue": continue_flag,
             "raw_reasoning": sections.get("raw_reasoning", ""),
             "removed_objects": removed,
         }
@@ -356,6 +372,55 @@ class ResponseParser:
             cleaned = cleaned[tagged.start(1) :]
 
         return cleaned.strip()
+
+    def _json_bool(self, value: Any, default: bool = False) -> bool:
+        """Accept a JSON boolean only; omitted or non-boolean values use default."""
+        if isinstance(value, bool):
+            return value
+        return default
+
+    def _normalize_level_stem(self, value: Any) -> str:
+        text = str(value or "").replace(".json", "").replace(".JSON", "").strip()
+        return text
+
+    def _normalize_transitions(
+        self,
+        ending: dict,
+        new_level: str,
+        persistency_keys: list,
+        message_to_new_level: str,
+    ) -> list:
+        """Transitions list from Ending Status. Persistent entries use TargetLevel only.
+
+        A lone top-level NewLevel (solo / non-persistent) still becomes one entry.
+        """
+        raw = ending.get("Transitions", ending.get("transitions", None))
+        entries: list = []
+        if isinstance(raw, list):
+            for item in raw:
+                if not isinstance(item, dict):
+                    continue
+                dest = self._normalize_level_stem(item.get("TargetLevel", item.get("target_level", "")))
+                if not dest:
+                    continue
+                keys = item.get("PersistencyKeys", item.get("persistency_keys", [])) or []
+                if not isinstance(keys, list):
+                    keys = []
+                msg = strip_markup(item.get("MessageToNewLevel", item.get("message_to_new_level", "")) or "")
+                entries.append({
+                    "target_level": dest,
+                    "persistency_keys": [k for k in keys if isinstance(k, str) and k],
+                    "message_to_new_level": msg,
+                })
+            return entries
+        if new_level:
+            keys = persistency_keys if isinstance(persistency_keys, list) else []
+            return [{
+                "new_level": new_level,
+                "persistency_keys": [k for k in keys if isinstance(k, str) and k],
+                "message_to_new_level": message_to_new_level,
+            }]
+        return []
 
     def _safe_parse_json_object(self, raw: str) -> dict:
         if not raw or not raw.strip():

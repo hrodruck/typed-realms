@@ -10,7 +10,7 @@ This is the heart of Phase 2. It manages:
 
 import copy
 import time
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from ..levels import LevelRepository
 from ..parser import ResponseParser
@@ -44,6 +44,9 @@ def room_gap_note(seconds: float) -> str:
 
 class GameSession:
     """Represents one active game run/session."""
+
+    # Set only for persistent-world rooms by core.api.persistent_runtime.
+    world_clock: Optional[Dict[str, Any]] = None
 
     def __init__(self, level_repo: LevelRepository):
         self.level_repo = level_repo
@@ -89,6 +92,10 @@ class GameSession:
         # section ("" with one player), and one-shot notes such as a player joining.
         self.multiplayer_section: str = ""
         self.prompt_notes: List[str] = []
+        # Shared persistent rooms: keep this session on the current room when a player leaves.
+        self.hold_shared_transition: bool = False
+        self.persistent_shared_room: bool = False
+        self.pending_shared_transitions: List[Dict[str, Any]] = []
 
     # ------------------------------------------------------------------
     # Level Loading & Reset
@@ -116,9 +123,14 @@ class GameSession:
         }
         if "Entrypoint" in data:
             template["Entrypoint"] = bool(data.get("Entrypoint"))
-        for key in ("Glossary", "RuleContracts", "LiveClock", "MaxTicks", "Recompute", "EachVisit", "SpriteStyle", "StarterChants", "Hotkeys"):
+        for key in (
+            "Glossary", "RuleContracts", "LiveClock", "MaxTicks", "Recompute", "EachVisit",
+            "SpriteStyle", "StarterChants", "Hotkeys", "LLM", "TickArrival", "TickSpeculate",
+        ):
             if key in data:
                 template[key] = copy.deepcopy(data[key])
+        # PersistentWorld is never taken from a client overlay; trusted disk levels supply it.
+        template.pop("PersistentWorld", None)
         return template
 
     def register_level(self, level_name: str, data: Dict[str, Any], *, trigger: str = "register") -> bool:
@@ -126,7 +138,10 @@ class GameSession:
         normalized = self.normalize_level_stem(level_name)
         if not normalized:
             return False
-        template = self._template_from_level_payload(data)
+        payload = copy.deepcopy(data) if isinstance(data, dict) else {}
+        payload.pop("PersistentWorld", None)
+        payload.pop("persistent_world", None)
+        template = self._template_from_level_payload(payload)
         if not template:
             return False
         self._registered_levels[normalized] = template
@@ -195,9 +210,19 @@ class GameSession:
             "RuleContracts": copy.deepcopy(self._prompt_contracts),
         }
         template = self.current_level_template() or {}
-        for key in ("LiveClock", "MaxTicks", "Recompute", "EachVisit", "SpriteStyle", "StarterChants", "Hotkeys"):  # per-realm keys
+        for key in (
+            "LiveClock", "MaxTicks", "Recompute", "EachVisit", "SpriteStyle",
+            "StarterChants", "Hotkeys", "LLM", "TickArrival", "TickSpeculate",
+        ):  # per-realm keys
             if key in template:
                 snapshot[key] = template[key]
+        trusted = None
+        try:
+            trusted = self.level_repo.get_level(self.current_level_name or "")
+        except Exception:
+            trusted = None
+        if isinstance(trusted, dict) and isinstance(trusted.get("PersistentWorld"), dict):
+            snapshot["PersistentWorld"] = copy.deepcopy(trusted["PersistentWorld"])
         return snapshot
 
     def _extract_states_from_objects(self, objects: Dict[str, Any]) -> Dict[str, Any]:
@@ -211,22 +236,28 @@ class GameSession:
     # Persistence (ported/adapted from legacy)
     # ------------------------------------------------------------------
 
+    def extract_persistent_payload(self, persistency_keys: List[str]) -> Tuple[Dict[str, Any], Dict[str, Any]]:
+        """Objects and rule texts named by persistency_keys, without mutating session carry-over."""
+        data: Dict[str, Any] = {}
+        behaviors: Dict[str, Any] = {}
+        for key in persistency_keys:
+            if key in self.current_objects:
+                data[key] = copy.deepcopy(self.current_objects[key])
+            if key in self.current_states:
+                data.setdefault(key, {})["state"] = self.current_states[key]
+            if key in self.current_behaviors:
+                behaviors[key] = self.current_behaviors[key]
+        return data, behaviors
+
     def extract_persistent_data(self, persistency_keys: List[str]) -> None:
         """Extract data that should carry over to the next level.
         PersistencyKeys may name objects (carried via persistent_player_data) or
         behavior rules (e.g. "Blessing") whose full rule text must be injected
         into the target level so the next simulator knows the mechanic.
         """
-        self.persistent_player_data.clear()
-        self.persistent_player_behaviors.clear()
-
-        for key in persistency_keys:
-            if key in self.current_objects:
-                self.persistent_player_data[key] = copy.deepcopy(self.current_objects[key])
-            if key in self.current_states:
-                self.persistent_player_data.setdefault(key, {})["state"] = self.current_states[key]
-            if key in self.current_behaviors:
-                self.persistent_player_behaviors[key] = self.current_behaviors[key]
+        self.persistent_player_data, self.persistent_player_behaviors = self.extract_persistent_payload(
+            persistency_keys
+        )
 
     def apply_persistent_data(self) -> None:
         """Apply previously extracted persistent data into the current level.
@@ -443,21 +474,48 @@ class GameSession:
     # Prompt Generation (convenience methods)
     # ------------------------------------------------------------------
 
+    def _timed_reset_check(self) -> None:
+        """Persistent rooms: restore the room from its level JSON if a reset boundary passed."""
+        if getattr(self, "persistent_shared_room", False):
+            from ..api.persistent_runtime import check_timed_reset
+
+            check_timed_reset(self)
+
     def build_initial_prompt(self, carried_message: str = "") -> str:
+        if self.world_clock is not None:
+            self._timed_reset_check()
         level_data = self._build_level_data_for_prompt(carried_message=carried_message)
         if prompt_as_code_enabled():
             return build_initial_prompt_pac(level_data)
         # A run starts as a first visit with nothing carried: the arrival prompt.
+        if self.world_clock is not None:
+            return build_arrival_prompt(
+                level_data, carried_message, [], self.get_level_initial_message(), False,
+                world_clock=self.world_clock,
+            )
         return build_arrival_prompt(
             level_data, carried_message, [], self.get_level_initial_message(), False
         )
 
     def build_turn_prompt(self, player_input: str, chain: bool = False) -> str:
+        if self.world_clock is not None:
+            self._timed_reset_check()
         level_data = self._build_level_data_for_prompt()
         if prompt_as_code_enabled():
             prompt = build_turn_prompt_pac(level_data, player_input, chain=chain)
         else:
-            prompt = build_turn_prompt_v2(level_data, player_input, chain=chain)
+            if self.world_clock is not None:
+                from ..prompts.world_clock import clock_lines
+                prompt = build_turn_prompt_v2(
+                    level_data, player_input, chain=chain,
+                    persistent=bool(self.persistent_shared_room),
+                    clock_line=clock_lines(self.world_clock)[0],
+                )
+            else:
+                prompt = build_turn_prompt_v2(
+                    level_data, player_input, chain=chain,
+                    persistent=bool(self.persistent_shared_room),
+                )
         return self._order_for_cache(prompt)
 
     def _order_for_cache(self, prompt: str) -> str:
@@ -497,6 +555,7 @@ class GameSession:
             "carried_message_to_new_level": carried_message,
             "glossary": self._prompt_glossary,
             "rule_contracts": self._prompt_contracts,
+            "persistent_shared_room": bool(self.persistent_shared_room),
         }
 
     # ------------------------------------------------------------------
@@ -519,6 +578,10 @@ class GameSession:
         The caller (apply endpoint) is responsible for full validation + moderation.
         Here we still apply basic sanitization and hard limits as defense-in-depth.
         """
+        if isinstance(data, dict):
+            data = copy.deepcopy(data)
+            data.pop("PersistentWorld", None)
+            data.pop("persistent_world", None)
         grid = data.get("Grid", data.get("grid"))
         objects = data.get("Objects", data.get("objects"))
         behaviors = data.get("Behaviors", data.get("behaviors"))

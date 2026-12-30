@@ -34,7 +34,10 @@ def level_record(body: LevelApplyRequest, behaviors: dict) -> dict[str, Any]:
         "RuleContracts": body.RuleContracts or {},
     }
     # Clock keys, SpriteStyle and the hotkey key only when the realm sets them, or an editor save would drop them.
-    for key in ("LiveClock", "MaxTicks", "Recompute", "EachVisit", "SpriteStyle", "StarterChants", "Hotkeys"):
+    for key in (
+        "LiveClock", "MaxTicks", "Recompute", "EachVisit", "SpriteStyle",
+        "StarterChants", "Hotkeys", "LLM", "TickArrival", "TickSpeculate",
+    ):
         value = getattr(body, key, None)
         if value is not None:
             record[key] = value
@@ -54,6 +57,8 @@ def register_library_levels(
             failed.append(str(raw_name))
             continue
         payload = dict(raw_data) if isinstance(raw_data, dict) else {}
+        payload.pop("PersistentWorld", None)
+        payload.pop("persistent_world", None)
         payload.setdefault("level_name", name)
         try:
             req = LevelApplyRequest.model_validate(payload)

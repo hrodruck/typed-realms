@@ -88,7 +88,8 @@ A small list of operations on the level JSON, not a full file, so edits are revi
     {"op": "set_object", "name": "Lantern", "value": {"z_index": 80, "in_grid": true, "state": "...", "sprite_description": "..."}},
     {"op": "remove_object", "name": "Stool"},
     {"op": "set_cell", "x": 3, "y": 4, "value": "Floor;Lantern"},
-    {"op": "set_field", "field": "InitialMessage", "value": "..."}
+    {"op": "set_field", "field": "InitialMessage", "value": "..."},
+    {"op": "set_field", "field": "LLM", "value": {"provider": "cerebras", "model": "inkling-2-small", "reasoning_effort": "low"}}
   ]
 }
 ```

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+import httpx
 import pytest
 from httpx import ASGITransport, AsyncClient
 
@@ -241,6 +242,72 @@ async def test_real_run_start_falls_back_to_the_opening_text(orch):
     assert not result["arrival"]["ok"] and result["player_view"] == intro
 
 
+class _FailThenSucceed:
+    def __init__(self, error: Exception, reply: str):
+        self.error = error
+        self.reply = reply
+        self.calls = 0
+        self.default_model = "arrival-model"
+
+    async def generate(self, prompt: str, model: Any = None) -> str:
+        self.calls += 1
+        if self.calls == 1:
+            raise self.error
+        return self.reply
+
+    async def close(self):
+        pass
+
+
+def _http_429(retry_after: str | None) -> httpx.HTTPStatusError:
+    headers = {"Retry-After": retry_after} if retry_after is not None else {}
+    request = httpx.Request("POST", "https://example.invalid/chat")
+    response = httpx.Response(429, headers=headers, request=request)
+    return httpx.HTTPStatusError("rate limited", request=request, response=response)
+
+
+@pytest.mark.asyncio
+async def test_arrive_retry_respects_retry_after_on_429(orch, monkeypatch):
+    sleeps: list[float] = []
+
+    async def spy_sleep(delay: float):
+        sleeps.append(delay)
+
+    monkeypatch.setattr("core.engine.orchestrator.asyncio.sleep", spy_sleep)
+    monkeypatch.setattr("core.engine.orchestrator.random.uniform", lambda a, b: 0.0)
+    tmpl = orch.session._resolve_level_template("00_one_tool")
+    clean = [[";".join(p for p in c.split(";") if p != "PlayerBody") for c in row] for row in tmpl["Grid"]]
+    one = [list(r) for r in clean]
+    one[2][3] += ";PlayerBody"
+    client = _FailThenSucceed(_http_429("1.5"), _full_turn("You wake in the cell.", one))
+    orch.llm_client = client
+    result = await orch.start_run(starting_level="00_one_tool")
+    assert client.calls == 2
+    assert result["arrival"]["ok"] and result["arrival"]["attempts"] == 2
+    assert sleeps and sleeps[0] >= 1.5
+
+
+@pytest.mark.asyncio
+async def test_arrive_retry_backs_off_after_a_generic_error(orch, monkeypatch):
+    sleeps: list[float] = []
+
+    async def spy_sleep(delay: float):
+        sleeps.append(delay)
+
+    monkeypatch.setattr("core.engine.orchestrator.asyncio.sleep", spy_sleep)
+    monkeypatch.setattr("core.engine.orchestrator.random.uniform", lambda a, b: 0.0)
+    tmpl = orch.session._resolve_level_template("00_one_tool")
+    clean = [[";".join(p for p in c.split(";") if p != "PlayerBody") for c in row] for row in tmpl["Grid"]]
+    one = [list(r) for r in clean]
+    one[2][3] += ";PlayerBody"
+    client = _FailThenSucceed(RuntimeError("boom"), _full_turn("You wake in the cell.", one))
+    orch.llm_client = client
+    result = await orch.start_run(starting_level="00_one_tool")
+    assert client.calls == 2
+    assert result["arrival"]["ok"]
+    assert sleeps and sleeps[0] >= 0.8
+
+
 def _with_sections(text: str, *, reasoning: str | None = None, window: str | None = None) -> str:
     if reasoning is not None:
         text = text.replace("<response>\n", f"<response>\n### Reasoning\n{reasoning}\n\n", 1)
@@ -312,3 +379,130 @@ async def test_transition_keeps_the_departing_window_when_arrival_leaves_it_empt
     assert state["narrative"].endswith("You arrive by the way back.")
     assert state["reaction_window_ms"] == 30_000
     assert "### Reaction Window" in arrival.prompts[0]
+
+
+def _shared_arrival_session(orch):
+    """A live shared room with Guest already on the grid and Host waiting off-grid."""
+    from core.api.persistent_world import body_tile, cell_names, remove_body_from_grid
+
+    session = orch.session
+    session.load_level("oakhaven_market", trigger="persistent")
+    session.persistent_shared_room = True
+    session.hold_shared_transition = True
+    objects = session.current_objects
+    starter = None
+    for key, obj in list(objects.items()):
+        if isinstance(obj, dict) and "ControlledBy:" in str(obj.get("state") or ""):
+            starter = key
+            break
+    if starter:
+        session.current_grid = remove_body_from_grid(session.current_grid, starter)
+        objects.pop(starter, None)
+        session.current_states.pop(starter, None)
+        objects.pop("Inventory", None)
+        session.current_states.pop("Inventory", None)
+    objects["Guest"] = {
+        "z_index": 500, "in_grid": True,
+        "state": "Healthy traveler (health 20/20); RigidBody; ControlledBy: Guest",
+        "sprite_description": "traveler",
+    }
+    session.current_states["Guest"] = objects["Guest"]["state"]
+    objects["Guest_Inventory"] = {"z_index": 0, "in_grid": False, "state": "[]", "sprite_description": ""}
+    session.current_states["Guest_Inventory"] = "[]"
+    session.current_grid = remove_body_from_grid(session.current_grid, "Guest")
+    names = cell_names(session.current_grid[1][1])
+    if "Guest" not in names:
+        names.append("Guest")
+    session.current_grid[1][1] = ";".join(names)
+    objects["Host"] = {
+        "z_index": 500, "in_grid": True,
+        "state": "Healthy traveler (health 20/20); RigidBody; ControlledBy: Host",
+        "sprite_description": "traveler",
+    }
+    session.current_states["Host"] = objects["Host"]["state"]
+    objects["Host_Inventory"] = {"z_index": 0, "in_grid": False, "state": "[]", "sprite_description": ""}
+    session.current_states["Host_Inventory"] = "[]"
+    session.current_grid = remove_body_from_grid(session.current_grid, "Host")
+    guest_tile = body_tile(session.current_grid, "Guest")
+    assert guest_tile is not None
+    return guest_tile
+
+
+def _shared_reply(view: str, delta: str) -> str:
+    return (
+        "<response>\n### Player View\n" + view + "\n\n### Optional Object Updates\n{}\n\n"
+        f"### Grid Delta\n{delta}\n\n### Ending Status\n"
+        '{"HasEnded": false, "HasWon": false, "HasLost": false, "NewLevel": "", '
+        '"PersistencyKeys": [], "MessageToNewLevel": ""}\n</response>'
+    )
+
+
+@pytest.mark.asyncio
+async def test_shared_arrive_applies_model_delta_without_restoring_occupants(orch, monkeypatch):
+    import core.engine.orchestrator as orch_module
+    from core.api.persistent_world import body_tile
+
+    guest_tile = _shared_arrival_session(orch)
+    dest = (2, 2) if guest_tile != (2, 2) else (3, 3)
+    assert dest != guest_tile
+    gy, gx = guest_tile
+    dy, dx = dest
+    guest_cell = orch.session.current_grid[gy][gx]
+    dest_cell = orch.session.current_grid[dy][dx]
+    cleared = ";".join(p for p in str(guest_cell).split(";") if p.strip() and p != "Guest")
+    # The model relocates Guest and stacks Host there. Engine restore/collision logic
+    # would put Guest back and unstack Host; applying the Grid Delta keeps both.
+    moved = ";".join([p for p in str(dest_cell).split(";") if p.strip()] + ["Guest", "Host"])
+    replies = [_shared_reply("You arrive.", f'{{"{gy},{gx}": "{cleared}", "{dy},{dx}": "{moved}"}}')]
+
+    async def fake_generate(client, prompt, on_text=None, **kw):
+        return replies.pop(0)
+
+    monkeypatch.setattr(orch_module, "generate_text", fake_generate)
+    orch.llm_client = object()
+    result = await orch._arrive(
+        {"persistency_keys": ["Host", "Host_Inventory"], "message_to_new_level": "Host left through WestExit."},
+        True, "You take the west road.",
+        previous_level_id="10_oakhaven_square",
+        shared_room=True,
+    )
+    assert result["ok"] and result["attempts"] == 1
+    assert body_tile(orch.session.current_grid, "Guest") == dest
+    assert body_tile(orch.session.current_grid, "Host") == dest
+
+
+@pytest.mark.asyncio
+async def test_shared_arrive_retries_when_carried_in_grid_left_off_grid(orch, monkeypatch):
+    import core.engine.orchestrator as orch_module
+    from core.api.persistent_world import body_on_grid, body_tile
+
+    guest_tile = _shared_arrival_session(orch)
+    host_tile = (2, 2) if guest_tile != (2, 2) else (3, 3)
+    assert host_tile != guest_tile
+    hy, hx = host_tile
+    host_cell = orch.session.current_grid[hy][hx]
+    host_names = [p for p in str(host_cell).split(";") if p.strip()] + ["Host"]
+    prompts = []
+    replies = [
+        _shared_reply("You arrive.", "{}"),
+        _shared_reply("You arrive beside the stall.", f'{{"{hy},{hx}": "{";".join(host_names)}"}}'),
+    ]
+
+    async def fake_generate(client, prompt, on_text=None, **kw):
+        prompts.append(prompt)
+        return replies.pop(0)
+
+    monkeypatch.setattr(orch_module, "generate_text", fake_generate)
+    orch.llm_client = object()
+    result = await orch._arrive(
+        {"persistency_keys": ["Host", "Host_Inventory"], "message_to_new_level": "Host left through WestExit."},
+        True, "You take the west road.",
+        previous_level_id="10_oakhaven_square",
+        shared_room=True,
+    )
+    assert result["ok"] and result["attempts"] == 2
+    assert len(prompts) == 2 and "off the Grid" in prompts[1]
+    assert "Do not return a Full Grid." in prompts[0]
+    assert body_tile(orch.session.current_grid, "Host") == host_tile
+    assert body_tile(orch.session.current_grid, "Guest") == guest_tile
+    assert body_on_grid(orch.session.current_grid, "Host")

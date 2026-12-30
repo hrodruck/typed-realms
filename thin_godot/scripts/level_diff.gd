@@ -3,7 +3,7 @@ extends RefCounted
 ## Side-by-side change list between two levels, for the assistant's Accept/Undo view.
 ## Pure logic (no UI), so it is easy to test headlessly.
 
-const FIELDS := ["InitialMessage", "PlayerInstructions", "Entrypoint"]
+const FIELDS := ["InitialMessage", "PlayerInstructions", "Entrypoint", "LLM", "TickArrival", "TickSpeculate"]
 const MAX_VALUE_CHARS := 600
 
 

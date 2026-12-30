@@ -26,6 +26,7 @@ func _initialize() -> void:
 	_check(Picker.display_name("08_bramble_hollow") == "(prototype) Bramble Hollow", "hollow name")
 	_check(Picker.display_name("97_sundered_gate") == "(prototype) The Sundered Gate", "sundered gate name")
 	_check(Picker.display_name("07_hall_of_inspiration") == "(prototype) Hall of Inspiration", "hall name")
+	_check(Picker.display_name("10_oakhaven_square") == "(prototype) Oakhaven Square", "oakhaven name")
 	_check(Picker.display_name("my_cool_level") == "My Cool Level", "fallback prettify")
 	_check(Picker.display_name("07_ghost_castle_v2") == "Ghost Castle", "fallback strips number and v2")
 	_check(Picker.display_name("00_one_tool_pt_br") == "The One Tool (pt-BR)", "pt-br suffix")

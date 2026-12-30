@@ -3,7 +3,15 @@ extends RefCounted
 ## Playing together: pure helpers for join links, which polled state to apply, and the short
 ## notices players see. No nodes or network here, so tests can call them headless.
 
+const PlayerPrefs := preload("res://scripts/player_prefs.gd")
 const JOIN_PARAM := "join"
+const LEVEL_PARAM := "level"
+const WORLD_PARAM := "world"
+const MAX_WORLD_LENGTH := 32
+## Published entry scenes for persistent shared worlds. Share links open these, not a join id.
+const PERSISTENT_ENTRY_LEVELS := {
+	"oakhaven": "10_oakhaven_square",
+}
 
 
 ## The session id in a page query such as "?join=<id>" ("" when there is none or it is malformed).
@@ -36,6 +44,96 @@ static func is_valid_session_id(id: String) -> bool:
 static func join_link(page_url: String, session_id: String) -> String:
 	var base := page_url.split("#")[0].split("?")[0]
 	return "%s?%s=%s" % [base, JOIN_PARAM, session_id]
+
+
+## Starting language from ?lang= (or ?language=). Empty when neither is set.
+static func language_from_search(search: String) -> String:
+	return PlayerPrefs.language_from_search(search)
+
+
+## Keep a ?world= shard id to letters, digits, underscore, and hyphen (max 32).
+static func sanitize_world_id(value: String) -> String:
+	var raw := value.strip_edges()
+	var out := ""
+	for i in raw.length():
+		var c := raw.unicode_at(i)
+		var ok := (c >= 48 and c <= 57) or (c >= 65 and c <= 90) or (c >= 97 and c <= 122) or c == 95 or c == 45
+		if ok:
+			out += raw.substr(i, 1)
+			if out.length() >= MAX_WORLD_LENGTH:
+				break
+	return out
+
+
+## Shard id in a query such as "?world=a" ("" when missing, blank, or only punctuation).
+static func world_from_search(search: String) -> String:
+	var q := search.strip_edges()
+	if q.begins_with("?"):
+		q = q.substr(1)
+	if q.is_empty():
+		return ""
+	for part in q.split("&", false):
+		if part.is_empty():
+			continue
+		var kv := part.split("=", true, 1)
+		if kv.size() >= 1 and kv[0].uri_decode().strip_edges() == WORLD_PARAM:
+			return sanitize_world_id((kv[1] if kv.size() == 2 else "").uri_decode())
+	return ""
+
+
+## The ?world= value to keep on share links: the page shard, else the shard inside a runtime id.
+static func share_world_param(page_world: String, runtime_world: String = "") -> String:
+	var page := sanitize_world_id(page_world)
+	if not page.is_empty():
+		return page
+	var runtime := runtime_world.strip_edges()
+	var sep := runtime.find("__")
+	if sep > 0:
+		return sanitize_world_id(runtime.substr(sep + 2))
+	return ""
+
+
+## Level id in a query such as "?level=10_oakhaven_square" ("" when missing or blank).
+static func level_id_from_search(search: String) -> String:
+	var q := search.strip_edges()
+	if q.begins_with("?"):
+		q = q.substr(1)
+	if q.is_empty():
+		return ""
+	for part in q.split("&", false):
+		if part.is_empty():
+			continue
+		var kv := part.split("=", true, 1)
+		if kv.size() >= 1 and kv[0].uri_decode().strip_edges() == LEVEL_PARAM:
+			return (kv[1] if kv.size() == 2 else "").uri_decode().strip_edges()
+	return ""
+
+
+## The entry scene a persistent world share link should open.
+static func persistent_entry_level(world_id: String, current_level: String) -> String:
+	var world := world_id.strip_edges()
+	if PERSISTENT_ENTRY_LEVELS.has(world):
+		return str(PERSISTENT_ENTRY_LEVELS[world])
+	var sep := world.find("__")
+	if sep > 0:
+		var base := world.substr(0, sep)
+		if PERSISTENT_ENTRY_LEVELS.has(base):
+			return str(PERSISTENT_ENTRY_LEVELS[base])
+	return current_level.strip_edges()
+
+
+## Realm share link: page address without query or fragment, plus ?level=<entry>. Never includes join=.
+## When `world_id` is non-empty, the shard is kept as ?world=<id>.
+static func realm_share_link(page_url: String, level_id: String, world_id: String = "") -> String:
+	var base := page_url.split("#")[0].split("?")[0]
+	var level := level_id.strip_edges()
+	if level.is_empty():
+		return base
+	var link := "%s?%s=%s" % [base, LEVEL_PARAM, level.uri_encode()]
+	var world := sanitize_world_id(world_id)
+	if not world.is_empty():
+		link += "&%s=%s" % [WORLD_PARAM, world.uri_encode()]
+	return link
 
 
 static func is_multiplayer(state: Dictionary) -> bool:
@@ -110,10 +208,13 @@ static func clock_offset(state: Dictionary, local_now_ms: int) -> int:
 
 
 ## The shared countdown line (the long live-clock wording).
-static func countdown_text(remaining: int) -> String:
+## `has_next_action` is true when this player already has a queued next action (empty Enter continues it).
+static func countdown_text(remaining: int, has_next_action: bool = false) -> String:
 	if remaining < 0:
 		return ""
 	var secs := maxi(ceili(remaining / 1000.0), 1)
+	if has_next_action:
+		return "The world moves in %ds. Press Enter to continue now, or type to change course." % secs
 	return "The world moves in %ds. Send your move now (Enter on an empty box to wait)." % secs
 
 
@@ -121,6 +222,12 @@ const WORLD_MOVING_TEXT := "The world is moving..."
 const JOINING_TEXT := "Joining... you'll appear on the next tick"
 const NAME_HINT := "Your name (up to 24 characters: letters, digits, spaces, - _ ' .)"
 const IDLE_TEXT := "Send your move now (Enter on an empty box to wait)."
+const IDLE_QUEUED_TEXT := "Press Enter to continue now, or type to change course."
+
+
+## Idle prompt when no tick is armed. Same queued/idle split as the countdown.
+static func idle_text(has_next_action: bool = false) -> String:
+	return IDLE_QUEUED_TEXT if has_next_action else IDLE_TEXT
 
 
 ## The object whose state says ControlledBy <name> ("" when none). Pure, for tests.
@@ -172,7 +279,7 @@ static func waiting_names(state: Dictionary, my_name: String) -> PackedStringArr
 ## The one status line, exactly one state at a time: the world is moving (a tick in flight), waiting
 ## on the others, joining (a guest not in the room yet; with the countdown once a tick is armed), the
 ## countdown asking for this player's move, or (no tick armed yet) the plain request for a move.
-static func status_text(remaining: int, moving: bool, waiting: PackedStringArray, joining: bool) -> String:
+static func status_text(remaining: int, moving: bool, waiting: PackedStringArray, joining: bool, has_next_action: bool = false) -> String:
 	if moving:
 		return WORLD_MOVING_TEXT
 	if joining and waiting.is_empty():
@@ -182,11 +289,11 @@ static func status_text(remaining: int, moving: bool, waiting: PackedStringArray
 	if remaining < 0:
 		if not waiting.is_empty():
 			return "Waiting for %s to move." % " and ".join(waiting)
-		return IDLE_TEXT
+		return idle_text(has_next_action)
 	var secs := maxi(ceili(remaining / 1000.0), 1)
 	if not waiting.is_empty():
 		return "Waiting for %s to move. The world moves in %ds." % [" and ".join(waiting), secs]
-	return countdown_text(remaining)
+	return countdown_text(remaining, has_next_action)
 
 
 ## "Waiting for <names>…" while this player's command waits for the others ("" otherwise).

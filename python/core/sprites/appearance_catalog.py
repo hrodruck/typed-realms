@@ -23,6 +23,15 @@ def normalize_description(text: str) -> str:
     return s.strip()
 
 
+def _fill_slot(key: str) -> bool:
+    """Fill-cell cache keys end with `_fill` so they do not share wording hits."""
+    return str(key).endswith("_fill")
+
+
+def _norm_slot(description: str, key: str) -> tuple[str, bool]:
+    return normalize_description(description), _fill_slot(key)
+
+
 @dataclass
 class CatalogEntry:
     key: str
@@ -52,8 +61,8 @@ class AppearanceCatalog:
         self._lock = asyncio.Lock()
         self.entries: dict[str, CatalogEntry] = {}
         self.aliases: dict[str, str] = {}
-        self.by_norm: dict[str, str] = {}
-        self.rejected_by_norm: dict[str, str] = {}
+        self.by_norm: dict[tuple[str, bool], str] = {}
+        self.rejected_by_norm: dict[tuple[str, bool], str] = {}
         self.futures: dict[str, asyncio.Future] = {}
         self._load()
 
@@ -98,9 +107,9 @@ class AppearanceCatalog:
         self.rejected_by_norm = {}
         for key, entry in self.entries.items():
             if entry.status == "ready":
-                self.by_norm.setdefault(entry.norm, key)
+                self.by_norm.setdefault((entry.norm, _fill_slot(key)), key)
             elif entry.status == "rejected":
-                self.rejected_by_norm.setdefault(entry.norm, key)
+                self.rejected_by_norm.setdefault((entry.norm, _fill_slot(key)), key)
 
     def _save(self) -> None:
         payload = {
@@ -168,7 +177,8 @@ class AppearanceCatalog:
             # Drawn before the catalog existed. Keep the caller's sentence.
             return CatalogHit(exact_key, description, None)
 
-        canon = self.by_norm.get(norm)
+        slot = (norm, _fill_slot(exact_key))
+        canon = self.by_norm.get(slot)
         if canon and canon != exact_key:
             hit = ready(canon)
             if hit is not None:
@@ -182,7 +192,7 @@ class AppearanceCatalog:
 
         # Same description already hit a provider guardrail (HTTP 422).
         # Reuse that fallback and do not start another Imagine call.
-        rejected = self.rejected_by_norm.get(norm)
+        rejected = self.rejected_by_norm.get(slot)
         if rejected and files_ready(rejected):
             entry = self.entries.get(rejected)
             if entry is not None:
@@ -211,7 +221,7 @@ class AppearanceCatalog:
             status="pending",
         )
         self.futures[key] = fut
-        self.by_norm.setdefault(normalize_description(description), key)
+        self.by_norm.setdefault(_norm_slot(description, key), key)
         return fut
 
     def complete(self, key: str, status: Literal["ready", "fallback", "rejected", "failed"]) -> None:
@@ -221,23 +231,23 @@ class AppearanceCatalog:
             if fut is not None and not fut.done():
                 fut.set_result(status)
             return
+        slot = (entry.norm, _fill_slot(key))
         if status == "ready":
             entry.status = "ready"
-            self.by_norm.setdefault(entry.norm, key)
-            self.rejected_by_norm.pop(entry.norm, None)
+            self.by_norm.setdefault(slot, key)
+            self.rejected_by_norm.pop(slot, None)
         else:
-            norm = entry.norm
             if status == "fallback":
                 entry.status = "fallback"
             elif status == "rejected":
                 entry.status = "rejected"
-                self.rejected_by_norm.setdefault(norm, key)
+                self.rejected_by_norm.setdefault(slot, key)
             else:
                 self.entries.pop(key, None)
-                if self.rejected_by_norm.get(norm) == key:
-                    self.rejected_by_norm.pop(norm, None)
-            if self.by_norm.get(norm) == key:
-                self.by_norm.pop(norm, None)
+                if self.rejected_by_norm.get(slot) == key:
+                    self.rejected_by_norm.pop(slot, None)
+            if self.by_norm.get(slot) == key:
+                self.by_norm.pop(slot, None)
             self.aliases = {src: dest for src, dest in self.aliases.items() if dest != key}
         try:
             self._save()
@@ -249,17 +259,17 @@ class AppearanceCatalog:
     def add_ready(self, key: str, description: str, object_name: str) -> None:
         """Mark files already written for `key` (an editor pick) as a ready sprite."""
         self.entries[key] = CatalogEntry(key=key, description=description, object_name=object_name, status="ready")
-        norm = normalize_description(description)
-        self.by_norm.setdefault(norm, key)
-        self.rejected_by_norm.pop(norm, None)
+        slot = _norm_slot(description, key)
+        self.by_norm.setdefault(slot, key)
+        self.rejected_by_norm.pop(slot, None)
         try:
             self._save()
         except Exception:
             pass
 
-    def is_rejected(self, description: str) -> bool:
+    def is_rejected(self, description: str, fill_cell: bool = False) -> bool:
         """True when this wording already received a provider guardrail (HTTP 422)."""
-        return normalize_description(description) in self.rejected_by_norm
+        return (normalize_description(description), bool(fill_cell)) in self.rejected_by_norm
 
     def add_alias(self, exact_key: str, canonical_key: str) -> None:
         if exact_key == canonical_key:
