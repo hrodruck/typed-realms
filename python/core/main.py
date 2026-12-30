@@ -751,6 +751,38 @@ def _get_repo() -> LevelRepository:
     return LevelRepository("levels")
 
 
+def _hidden_levels() -> set[str]:
+    """Levels hidden from public play by the comma-separated HIDDEN_ENTRYPOINTS env var."""
+    hidden = {
+        GameSession.normalize_level_stem(n.strip())
+        for n in os.getenv("HIDDEN_ENTRYPOINTS", "").split(",")
+        if n.strip()
+    }
+    hidden.discard("")
+    if not hidden:
+        return hidden
+    repo = _get_repo()
+    worlds = set()
+    for name in hidden:
+        data = repo.get_level(name) or {}
+        cfg = trusted_persistent_world_config(repo, name)
+        if cfg and data.get("Entrypoint"):
+            worlds.add(cfg["world"])
+    if worlds:
+        for name in repo.list_levels():
+            cfg = trusted_persistent_world_config(repo, name)
+            if cfg and cfg["world"] in worlds:
+                hidden.add(name)
+    return hidden
+
+
+def _require_visible_level(name: Any) -> None:
+    if os.getenv("HIDDEN_ENTRYPOINTS", "").strip() and (
+        GameSession.normalize_level_stem(str(name or "")) in _hidden_levels()
+    ):
+        raise HTTPException(status_code=403, detail="This realm is not available on this server.")
+
+
 def _validate_starting_level_config() -> None:
     if not DEFAULT_STARTING_LEVEL:
         return
@@ -1191,6 +1223,7 @@ async def _start_persistent_world(
     identity_src: Dict[str, Any],
     use_mock: bool,
 ) -> RenderState:
+    _require_visible_level(chosen_level)
     repo = _get_repo()
     cfg = trusted_persistent_world_config(repo, chosen_level)
     if not cfg:
@@ -1355,6 +1388,7 @@ async def start_session(
     if GAME_CLIENT_TOKEN and provided != GAME_CLIENT_TOKEN:
         raise HTTPException(status_code=401, detail="Invalid client token")
 
+    _require_visible_level((starting_level or DEFAULT_STARTING_LEVEL or "01_treasure_dungeon").strip())
     entry = _get_or_create_session(session_id)
     orchestrator: TurnOrchestrator = entry["orchestrator"]
     entry["last_activity"] = time.time()
@@ -3164,7 +3198,8 @@ async def get_levels_catalog(
     """List disk levels and entrypoint flags for the play picker."""
     _require_game_token(x_game_token, x_game_token_header)
     repo = _get_repo()
-    entries = [LevelCatalogEntry(**item) for item in repo.list_catalog()]
+    hidden = _hidden_levels()
+    entries = [LevelCatalogEntry(**item) for item in repo.list_catalog() if item["name"] not in hidden]
     return LevelCatalogResponse(levels=entries)
 
 
@@ -3285,6 +3320,7 @@ async def apply_level(
     of replacing it (see core.api.live_edit); a stale base returns 409.
     """
     _require_game_token(x_game_token, x_game_token_header)
+    _require_visible_level(body.level_name)
 
     if _find_session(session_id) is None:
         raise HTTPException(status_code=404, detail="Unknown session_id")
@@ -4807,6 +4843,8 @@ async def join_session(
         entry = _find_session(session_id)
         if entry is None:
             raise HTTPException(status_code=404, detail="That game is not running anymore. Ask for a new link.")
+        room = _room_entry(entry, session_id) or entry
+        _require_visible_level(room["orchestrator"].session.current_level_name)
         if _is_persistent_shared_room(entry):
             raise HTTPException(status_code=409, detail=PERSISTENT_JOIN_DISABLED_DETAIL)
         if entry.get("run_ended"):
