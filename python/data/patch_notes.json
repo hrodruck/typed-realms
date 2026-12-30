@@ -3,8 +3,9 @@
 	"entries": [
 		{
 			"version": "0.5.6",
-			"date": "2026-12-29",
+			"date": "2026-12-30",
 			"items": [
+				"Oakhaven: fixed little houses showing up in grass and road exit tiles.",
 				"Oakhaven: every 2 hours a new day begins and the whole town returns to how it started, while players keep their characters, belongings and places.",
 				"Oakhaven: leftovers like wet ground or smoke now wear off over time instead of lingering forever.",
 				"Oakhaven: changes like rain, scorch marks or frost now show more clearly on sprites, and town and forest art no longer forces sunny lighting.",

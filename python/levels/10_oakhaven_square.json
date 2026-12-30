@@ -2,7 +2,7 @@
   "Entrypoint": true,
   "LiveClock": true,
   "MaxTicks": 30,
-  "SpriteStyle": "medieval town, natural varied town colors, flat even tones, soft shadows",
+  "SpriteStyle": "natural varied colors, flat even tones, soft shadows",
   "LLM": {
     "provider": "cerebras",
     "model": "inkling-2-small",

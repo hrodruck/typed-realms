@@ -251,8 +251,7 @@ def test_every_scene_validates_and_keeps_town_rules(level_repo: LevelRepository)
     for banned in ("well", "forge", "tavern", "gate", "stall", "npc", "guard"):
         assert banned not in style
     assert _levels(level_repo)[WHEREABOUTS]["SpriteStyle"] == (
-        "medieval town and woodland, natural varied town and woodland colors, "
-        "flat even tones, soft shadows"
+        "natural varied colors, flat even tones, soft shadows"
     )
     forest_style = (
         "woodland, rich natural forest greens, warm earth and weathered stone, "
