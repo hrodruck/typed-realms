@@ -150,6 +150,8 @@ def test_telemetry_solo_turn_and_lifecycle(isolated_logs: Path, monkeypatch: pyt
     assert turn_rec["has_lost"] is False
     assert turn_rec["companion"] is None
     assert turn_rec["queued_input"] is None
+    assert "latency_ms" in turn_rec
+    assert turn_rec["latency_ms"] is None or isinstance(turn_rec["latency_ms"], (int, float))
 
     events = [ev["event"] for ev in lifecycles]
     assert "presence" in events
