@@ -77,6 +77,10 @@ services:
         # Generate a long random string once. Set it here in dashboard (as a secret)
         # AND bake the identical value into the thin Godot client (http_client.gd).
 
+      - key: PLAYTEST_LOGS_TOKEN
+        sync: false
+        # Website admin playtest logs. Distinct from GAME_CLIENT_TOKEN. Unset disables the API.
+
       - key: CELERIS_API_KEY
         sync: false
       - key: IMG_API_KEY

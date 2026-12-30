@@ -50,6 +50,7 @@ You are currently using **manual deployment** (not Blueprint). This is perfectly
    - `CELERIS_API_KEY` = your key (game turns with `LLM_PROVIDER=celeris`, and the content-safety check, which always uses Celeris `celeris-1`)
    - `IMG_API_KEY` = your key
    - `GAME_CLIENT_TOKEN` = a long random string (you must also bake this exact same value into `thin_godot/scripts/http_client.gd`)
+   - `PLAYTEST_LOGS_TOKEN` = a different long random string, shared only with the website admin page. Leave unset to keep `GET /playtest-logs/*` disabled (404). Do not reuse `GAME_CLIENT_TOKEN`.
 
    **Other variables:**
    - `ENV` = `production`
@@ -191,7 +192,7 @@ After creating the web service (or while editing it):
 
 The Python core will automatically put these under the persistent location:
 
-- `/data/llm_logs/` — raw simulator prompts + responses (priceless for debugging weird game behavior)
+- `/data/llm_logs/` — raw simulator prompts + responses (priceless for debugging weird game behavior). When `PLAYTEST_LOGS_TOKEN` is set, the website admin page can read playtest trajectories through `GET /playtest-logs/sessions` and `GET /playtest-logs/sessions/{session_id}/events` with `Authorization: Bearer <PLAYTEST_LOGS_TOKEN>`.
 - `/data/sprites/` — the generated PNG cache (avoids re-calling the paid Imagine API on every deploy, and keeps sprites fast for players)
 - `/data/obs/` — metrics snapshots + jsonl
 
