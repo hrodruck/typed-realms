@@ -128,6 +128,7 @@ async def stream_chat_completion(
     max_retries: int = 2,
     retry_base: float = 0.8,
     rate_limit_max_delay: Optional[float] = None,
+    on_rate_limit: Optional[Callable[[httpx.Response], None]] = None,
 ) -> LLMResult:
     body = {**body, "stream": True, "stream_options": {"include_usage": True}}
     attempt = 0
@@ -171,6 +172,11 @@ async def stream_chat_completion(
         except (httpx.HTTPStatusError, httpx.TimeoutException, httpx.ConnectError, httpx.ReadError,
                 httpx.WriteError, httpx.RemoteProtocolError) as e:
             status = e.response.status_code if isinstance(e, httpx.HTTPStatusError) and e.response is not None else 0
+            if status == 429 and on_rate_limit is not None and e.response is not None:
+                try:
+                    on_rate_limit(e.response)
+                except Exception:
+                    pass
             retryable = not isinstance(e, httpx.HTTPStatusError) or status == 429 or status >= 500
             # Retry only before any reply text was shown, so a narration never restarts mid-way.
             short_rate_limit = status == 429 and rate_limit_max_delay is not None

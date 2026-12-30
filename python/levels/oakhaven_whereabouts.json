@@ -2,6 +2,7 @@
   "Entrypoint": false,
   "LiveClock": true,
   "MaxTicks": 30,
+  "Hotkeys": ["Attack the nearest creature", "Dodge away from the nearest threat", "Hide in the nearest cover", "Look around"],
   "SpriteStyle": "natural varied colors, flat even tones, soft shadows",
   "LLM": {
     "provider": "cerebras",

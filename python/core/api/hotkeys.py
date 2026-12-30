@@ -45,12 +45,21 @@ def realm_slots(level: Optional[Dict[str, Any]]) -> List[str]:
     return normalize(value) if isinstance(value, list) and value else list(DEFAULT_SLOTS)
 
 
+def defaults_for(entry: Optional[Dict[str, Any]], level: Optional[Dict[str, Any]] = None) -> List[str]:
+    """Session defaults if set, else the realm's Hotkeys, else the global defaults."""
+    stored = (entry or {}).get("hotkey_defaults") if isinstance(entry, dict) else None
+    if isinstance(stored, list) and stored:
+        return normalize(stored)
+    if isinstance(level, dict):
+        return realm_slots(level)
+    return list(DEFAULT_SLOTS)
+
+
 def slots_for(member: Dict[str, Any], entry: Dict[str, Any]) -> List[str]:
     """This seat's slots, created from the session's defaults on first use."""
     slots = member.get("hotkeys")
     if not isinstance(slots, list) or len(slots) != SLOT_COUNT:
-        defaults = entry.get("hotkey_defaults")
-        slots = normalize(defaults) if isinstance(defaults, list) else list(DEFAULT_SLOTS)
+        slots = defaults_for(entry)
         member["hotkeys"] = slots
     return slots
 

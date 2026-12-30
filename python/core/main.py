@@ -4857,8 +4857,8 @@ async def set_hotkeys(
         raise HTTPException(status_code=404, detail="Unknown session_id")
     member = _member_or_403(entry, x_member_id)
     if body.reset:
-        defaults = entry.get("hotkey_defaults")
-        member["hotkeys"] = hk.normalize(defaults) if isinstance(defaults, list) else list(hk.DEFAULT_SLOTS)
+        session = entry["orchestrator"].session
+        member["hotkeys"] = hk.defaults_for(entry, session.current_level_template())
     else:
         member["hotkeys"] = hk.normalize(body.slots)
     return {"hotkeys": list(member["hotkeys"])}
