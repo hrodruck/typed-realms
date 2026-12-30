@@ -5,6 +5,8 @@
 			"version": "0.5.6",
 			"date": "2026-12-30",
 			"items": [
+				"One Tool: queued walking now continues after 2 seconds, even when you are in danger.",
+				"The arrow-key hint under the command box is larger and brighter.",
 				"One Tool: a second failed gaze now costs another 4 health as petrification worsens.",
 				"One Tool: holding a reflective surface in hand is enough to turn the gaze back.",
 				"One Tool: you can move diagonally. A straight step costs 1 tile and a diagonal step costs 2, up to 3 tiles.",
