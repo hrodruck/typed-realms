@@ -427,7 +427,7 @@ def test_scene_cap_survives_session_sync_and_snapshot(level_repo):
     session.load_level("10_oakhaven_square")
     oak = session.current_level_template()
     assert oak["LLM"]["max_completion_tokens"] == 32768
-    assert oak["TickArrival"]["max_completion_tokens"] == 32768
+    assert oak["TickArrival"]["max_completion_tokens"] == 16000
     session.load_level("00_one_tool")
     one = session.current_level_template()
     assert "max_completion_tokens" not in (one.get("LLM") or {})
