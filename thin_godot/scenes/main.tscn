@@ -50,7 +50,7 @@ offset_left = -118.0
 offset_top = 157.0
 offset_right = 296.0
 offset_bottom = 307.0
-placeholder_text = "Type an action, or use the arrow keys or 1-9 and press Enter"
+placeholder_text = "Type any action (e.g., look around, open door, talk, hide...)"
 wrap_mode = 1
 
 [node name="ArrowHint" type="Label" parent="."]
@@ -62,7 +62,7 @@ offset_bottom = 342.0
 mouse_filter = 2
 theme_override_colors/font_color = Color(0.96, 0.96, 0.96, 1)
 theme_override_font_sizes/font_size = 18
-text = "Arrows pick a tile, Enter moves"
+text = "Arrows pick a tile, 1-9 hotkeys, Enter sends"
 horizontal_alignment = 1
 vertical_alignment = 1
 
