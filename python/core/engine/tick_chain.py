@@ -17,6 +17,7 @@ Multiplayer later: one tick = one call per room, with every actor's next action 
 """
 
 from __future__ import annotations
+import math
 
 import asyncio
 import inspect
@@ -101,6 +102,44 @@ def _level_int(level: Optional[dict], key: str, low: int, high: int) -> Optional
         return max(low, min(high, int(value)))
     except (TypeError, ValueError):
         return None
+
+
+FIXED_TICK_MS = 3_000  # one fixed world tick every 3 real seconds, on a grid aligned to epoch time
+
+
+def fixed_tick(level: Optional[dict]) -> bool:
+    """Opt-in fixed tick (FixedTick: true or {"seconds": n}): updates land on one global grid."""
+    if not isinstance(level, dict):
+        return False
+    cfg = level.get("FixedTick")
+    if isinstance(cfg, dict):
+        return cfg.get("enabled", True) is not False
+    return cfg is True
+
+
+def fixed_tick_ms(level: Optional[dict]) -> int:
+    """Tick length in ms: FixedTick.seconds, else FIXED_TICK_MS."""
+    cfg = level.get("FixedTick") if isinstance(level, dict) else None
+    if isinstance(cfg, dict):
+        raw = cfg.get("seconds")
+        if raw is not None and not isinstance(raw, bool):
+            try:
+                return max(500, min(60_000, int(float(raw) * 1000)))
+            except (TypeError, ValueError):
+                pass
+    return FIXED_TICK_MS
+
+
+def next_grid_boundary(now: float, tick_ms: int = FIXED_TICK_MS, grace_s: float = 0.0) -> float:
+    """The next boundary of the global grid (epoch multiples of tick_ms), strictly after now - grace_s."""
+    period = tick_ms / 1000.0
+    k = math.floor((now - grace_s) / period + 1e-9) + 1
+    return k * period
+
+
+def grid_wait_s(now: float, tick_ms: int = FIXED_TICK_MS, grace_s: float = 0.0) -> float:
+    """Seconds from now until the next grid boundary (0 when now is within grace_s after one)."""
+    return max(0.0, next_grid_boundary(now, tick_ms, grace_s) - now)
 
 
 def live_clock(level: Optional[dict]) -> bool:

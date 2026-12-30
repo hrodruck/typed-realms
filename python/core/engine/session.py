@@ -501,6 +501,8 @@ class GameSession:
         if self.world_clock is not None:
             self._timed_reset_check()
         level_data = self._build_level_data_for_prompt()
+        from .tick_chain import fixed_tick as realm_fixed_tick
+        fixed = chain and realm_fixed_tick(self.current_level_template())
         if prompt_as_code_enabled():
             prompt = build_turn_prompt_pac(level_data, player_input, chain=chain)
         else:
@@ -510,11 +512,13 @@ class GameSession:
                     level_data, player_input, chain=chain,
                     persistent=bool(self.persistent_shared_room),
                     clock_line=clock_lines(self.world_clock)[0],
+                    fixed_tick=fixed,
                 )
             else:
                 prompt = build_turn_prompt_v2(
                     level_data, player_input, chain=chain,
                     persistent=bool(self.persistent_shared_room),
+                    fixed_tick=fixed,
                 )
         return self._order_for_cache(prompt)
 

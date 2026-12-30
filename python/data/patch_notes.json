@@ -5,6 +5,7 @@
 			"version": "0.5.6",
 			"date": "2026-12-30",
 			"items": [
+				"Prototype (not live): One Tool rooms can use a fixed 3-second tick that resolves up to 5 actions, or 1 in obvious danger.",
 				"The command box shows example actions again, and the hint below it also mentions the 1-9 hotkeys.",
 				"Most prototype realms are no longer listed in the public game.",
 				"One Tool: queued walking now continues after 2 seconds, even when you are in danger.",
