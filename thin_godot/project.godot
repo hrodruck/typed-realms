@@ -23,6 +23,8 @@ BackendClient="*res://scripts/http_client.gd"
 
 window/size/viewport_width=1600
 window/size/viewport_height=700
+window/stretch/mode="canvas_items"
+window/stretch/aspect="keep"
 
 [gui]
 

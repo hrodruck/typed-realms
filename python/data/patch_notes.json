@@ -5,6 +5,11 @@
 			"version": "0.5.6",
 			"date": "2026-12-30",
 			"items": [
+				"One Tool: a second failed gaze now costs another 4 health as petrification worsens.",
+				"One Tool: holding a reflective surface in hand is enough to turn the gaze back.",
+				"One Tool: you can move diagonally. A straight step costs 1 tile and a diagonal step costs 2, up to 3 tiles.",
+				"The game now scales to fit the browser window, so the map stays fully visible on smaller screens.",
+				"A short hint under the command box says arrows pick a tile and Enter moves.",
 				"One Tool: queued walking can now tick after 2 seconds when nothing else is left to do.",
 				"One Tool: a summoned item arrives ready in hand, and wearable items are worn.",
 				"One Tool: you can craft with materials and tools you find in the rooms.",

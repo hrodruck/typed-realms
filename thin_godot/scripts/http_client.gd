@@ -339,6 +339,7 @@ func session_create_body() -> Dictionary:
 	elif _resume_fallback_attempted:
 		body["resume_code"] = ""
 	_attach_world(body)
+	_attach_screen_metrics(body)
 	return body
 
 
@@ -352,7 +353,38 @@ func session_start_body() -> Dictionary:
 		# Bad URL/saved resume: rejoin with this browser's player_token only.
 		body["resume_code"] = ""
 	_attach_world(body)
+	_attach_screen_metrics(body)
 	return body
+
+
+## Browser viewport, screen size, and devicePixelRatio for the session trajectory log.
+func screen_metrics() -> Dictionary:
+	var viewport := DisplayServer.window_get_size()
+	var screen := DisplayServer.screen_get_size()
+	var dpr := float(DisplayServer.screen_get_scale())
+	if OS.has_feature("web"):
+		var inner_w = JavaScriptBridge.eval("window.innerWidth", true)
+		var inner_h = JavaScriptBridge.eval("window.innerHeight", true)
+		var screen_w = JavaScriptBridge.eval("window.screen.width", true)
+		var screen_h = JavaScriptBridge.eval("window.screen.height", true)
+		var ratio = JavaScriptBridge.eval("window.devicePixelRatio", true)
+		if typeof(inner_w) in [TYPE_INT, TYPE_FLOAT] and typeof(inner_h) in [TYPE_INT, TYPE_FLOAT]:
+			viewport = Vector2i(int(inner_w), int(inner_h))
+		if typeof(screen_w) in [TYPE_INT, TYPE_FLOAT] and typeof(screen_h) in [TYPE_INT, TYPE_FLOAT]:
+			screen = Vector2i(int(screen_w), int(screen_h))
+		if typeof(ratio) in [TYPE_INT, TYPE_FLOAT]:
+			dpr = float(ratio)
+	return {
+		"viewport_width": viewport.x,
+		"viewport_height": viewport.y,
+		"screen_width": screen.x,
+		"screen_height": screen.y,
+		"device_pixel_ratio": dpr,
+	}
+
+
+func _attach_screen_metrics(body: Dictionary) -> void:
+	body.merge(screen_metrics())
 
 
 func _attach_world(body: Dictionary) -> void:
