@@ -99,6 +99,7 @@ from .logging.trajectory import (
     parse_screen_metrics,
     warm_provenance_cache,
 )
+from .logging.model_errors import log_model_error, note_attempt, note_success
 from .api.session_store import SessionStore, restore_into as _session_store_restore
 from .api.models import PlayFromStartRequest, PlayFromStartResponse, SessionStartRequest, LanguageUpdateRequest
 from core.levels.dungeon import (
@@ -1446,14 +1447,41 @@ async def start_session(
 
     tags_token = ledger.set_ledger_tags(_cost_tags(session_id, entry, "start"))
     buf = ledger.start_ledger_buffer()
+    if is_telemetry_enabled():
+        log_session_meta(session_id, entry=entry)
+        note_attempt(session_id, entry=entry)
     try:
         result = await orchestrator.start_run(
             use_mock=use_mock,
             starting_level=chosen_level,
         )
+    except Exception as exc:
+        log_model_error(
+            session_id,
+            entry=entry,
+            turn=None,
+            level=chosen_level,
+            trigger="start",
+            commands=[],
+            exc=exc,
+        )
+        raise
     finally:
         ledger.flush_ledger_buffer(buf, arrival_room=str(orchestrator.session.current_level_name or ""))
         ledger.reset_ledger_tags(tags_token)
+    arrival = result.get("arrival") if isinstance(result, dict) else None
+    if isinstance(arrival, dict) and arrival.get("ok") is False:
+        log_model_error(
+            session_id,
+            entry=entry,
+            turn=None,
+            level=str(orchestrator.session.current_level_name or chosen_level),
+            trigger="start",
+            commands=[],
+            message=str(arrival.get("error") or "Arrival model call failed"),
+        )
+    elif is_telemetry_enabled():
+        note_success(session_id)
 
     entry["turn"] = 1
     entry["world_version"] = int(entry.get("world_version", 0)) + 1
@@ -1757,6 +1785,8 @@ async def _play_tick_inner(
     feed = _open_feed(session_id, body.request_id)
     publish = _narration_publisher(session_id, entry, feed, skip_member)
     orchestrator.arrival_client = _get_arrival_client()
+    if is_telemetry_enabled() and trigger == "command":
+        note_attempt(session_id, entry=entry)
     try:
         result = None
         if spec is not None:
@@ -1783,6 +1813,21 @@ async def _play_tick_inner(
                 on_narration=publish,
                 log_kind=log_kind,
             )
+    except Exception as exc:
+        tel_commands = telemetry_commands
+        if tel_commands is None:
+            tel_commands = [{"member": "Player", "text": command, "reaction_ms": None}]
+        log_model_error(
+            session_id,
+            entry=entry,
+            turn=int(room.get("turn", entry.get("turn", 0)) or 0) or None,
+            level=str(orchestrator.session.current_level_name or ""),
+            trigger=trigger,
+            commands=tel_commands,
+            queued_input=command if (body.continue_chain or trigger == "queued step") else None,
+            exc=exc,
+        )
+        raise
     finally:
         feed.finish()
 
@@ -1809,6 +1854,16 @@ async def _play_tick_inner(
         return state
 
     if result.get("parse_failed"):
+        log_model_error(
+            session_id,
+            entry=entry,
+            turn=int(room.get("turn", entry.get("turn", 0)) or 0) or None,
+            level=str(orchestrator.session.current_level_name or ""),
+            trigger=trigger,
+            commands=telemetry_commands or [{"member": "Player", "text": command}],
+            queued_input=command if (body.continue_chain or trigger == "queued step") else None,
+            parse_failed=True,
+        )
         session_data = orchestrator.session.get_render_data()
         state = build_render_state(
             session_id=session_id,
@@ -1930,6 +1985,18 @@ async def _play_tick_inner(
             has_lost=flags["has_lost"],
             latency_ms=result.get("game_llm_latency_ms"),
         )
+        note_success(session_id)
+        arrival = result.get("arrival") if isinstance(result, dict) else None
+        if isinstance(arrival, dict) and arrival.get("ok") is False:
+            log_model_error(
+                session_id,
+                entry=entry,
+                turn=int(room.get("turn", entry.get("turn", 0)) or 0) or None,
+                level=str(orchestrator.session.current_level_name or ""),
+                trigger=trigger,
+                commands=telemetry_commands or [],
+                message=str(arrival.get("error") or "Arrival model call failed"),
+            )
     hold = _chain_hold.get(session_id)
     if hold == "stop":  # stopped while this tick was in flight: the tick stands, the rest is dropped
         room["chain_pending"] = ""
