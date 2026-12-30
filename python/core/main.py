@@ -86,6 +86,7 @@ from .persistence.world_store import DuplicateDisplayNameError, get_world_store
 from .engine.session import ROOM_GAP_NOTE_SEC, is_room_gap_note, room_gap_note
 from .api.live_edit import compute_live_patch, designer_note as live_designer_note, remember_base as remember_live_base
 from .api.patch_notes import load_patch_notes
+from .api.playtest_logs import register_playtest_logs_routes
 from core.engine.player_debug import drain as _drain_debug
 from .logging.trajectory import (
     PLAYTEST_TAG_KEYS,
@@ -330,6 +331,7 @@ if DISABLE_DOCS:
     })
 
 app = FastAPI(**app_kwargs)
+register_playtest_logs_routes(app)
 
 # ------------------------------------------------------------------
 # Zero-downtime deploys: versioning, draining, per-request persistence
@@ -1926,6 +1928,7 @@ async def _play_tick_inner(
             has_ended=flags["has_ended"],
             has_won=flags["has_won"],
             has_lost=flags["has_lost"],
+            latency_ms=result.get("game_llm_latency_ms"),
         )
     hold = _chain_hold.get(session_id)
     if hold == "stop":  # stopped while this tick was in flight: the tick stands, the rest is dropped

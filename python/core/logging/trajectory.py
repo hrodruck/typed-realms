@@ -482,6 +482,7 @@ def log_turn_trajectory(
     has_won: bool,
     has_lost: bool,
     queued_input: Optional[str] = None,
+    latency_ms: Optional[float] = None,
 ) -> None:
     """Append one per-tick trajectory record if PLAYTEST_TELEMETRY is enabled."""
     if not is_telemetry_enabled():
@@ -516,6 +517,7 @@ def log_turn_trajectory(
             "has_won": bool(has_won),
             "has_lost": bool(has_lost),
             "companion": None,
+            "latency_ms": None if latency_ms is None else float(latency_ms),
         }
         _append_jsonl(session_id, record)
     except Exception:
