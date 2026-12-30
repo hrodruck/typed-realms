@@ -21,6 +21,7 @@ from core.api.persistent_world import (
     inventory_key_for_body,
     world_entrypoint_room,
     new_player_token,
+    place_body_on_authored_tile,
     new_resume_code,
     player_record,
     remove_body_from_grid,
@@ -247,6 +248,10 @@ def checkpoint_room(world_id: str, room_id: str, *, empty: bool = False, store: 
     session: GameSession = entry["session"]
     history = _history(sid)
     last_empty = time.time() if empty else None
+    clock = getattr(session, "world_clock", None)
+    if empty and clock is not None and clock.get("empty_since") is not None:
+        # Keep an unreported gap if the room is saved again before its catch-up tick.
+        last_empty = clock["empty_since"]
     db.save_room(world_id, room_id, snapshot_room(session, history), history, last_empty_at=last_empty)
     if not empty:
         db.clear_room_empty(world_id, room_id)
@@ -347,6 +352,117 @@ def _load_trusted_room(session: GameSession, repo: Any, room_id: str) -> bool:
     return True
 
 
+def _reset_ticks_for(repo: Any, room_id: str) -> Optional[int]:
+    """ResetTicks from the trusted level JSON: world ticks between timed resets. None: never."""
+    level = trusted_builtin_level(repo, room_id) or {}
+    raw = level.get("ResetTicks")
+    if raw is None or isinstance(raw, bool):
+        return None
+    try:
+        value = int(raw)
+    except (TypeError, ValueError):
+        return None
+    return value if value > 0 else None
+
+
+def _reset_meta_key(world_id: str, room_id: str) -> str:
+    return f"room_reset:{world_id}:{GameSession.normalize_level_stem(room_id)}"
+
+
+def _stored_reset_boundary(db: WorldStore, world_id: str, room_id: str) -> Optional[int]:
+    raw = db.get_meta(_reset_meta_key(world_id, room_id))
+    try:
+        return None if raw is None else int(raw)
+    except ValueError:
+        return None
+
+
+def _player_character_keys(session: GameSession) -> List[str]:
+    """Player bodies in the room plus their inventories."""
+    from core.domain.players import player_body_keys
+
+    objects = session.current_objects or {}
+    keys: List[str] = []
+    for body in player_body_keys(objects, on_grid_only=False):
+        keys.append(body)
+        for inv in (inventory_key_for_body(body), f"{body}_Inventory"):
+            if inv in objects and inv not in keys:
+                keys.append(inv)
+    return keys
+
+
+def _restore_room_keeping_characters(session: GameSession, repo: Any, room_id: str) -> None:
+    """Reload the room from its level JSON, carrying every player character over unchanged.
+
+    Bodies keep their grid cells; if a cell is now shared with something else, both stay
+    there and the model resolves it.
+    """
+    keep = _player_character_keys(session)
+    objects = session.current_objects or {}
+    kept_objects = {k: copy.deepcopy(objects[k]) for k in keep if k in objects}
+    kept_states = {k: copy.deepcopy(session.current_states[k]) for k in keep if k in session.current_states}
+    tiles = {body: body_tile(session.current_grid, body) for body in keep}
+
+    if not _load_trusted_room(session, repo, room_id):
+        return
+    from core.domain.players import level_body_key
+
+    starter = level_body_key(session.current_objects or {})
+    if starter and starter not in kept_objects:
+        remove_player_from_room(session, starter, "Inventory")
+    for key, obj in kept_objects.items():
+        session.current_objects[key] = obj
+    session.current_states.update(kept_states)
+    for body, tile in tiles.items():
+        if tile is not None and body in kept_objects:
+            place_body_on_authored_tile(session, body, tile)
+
+
+def check_timed_reset(session: GameSession, *, store: Optional[WorldStore] = None,
+                      now: Optional[float] = None) -> bool:
+    """Timed world reset, checked lazily before a room's prompt is built.
+
+    When a reset boundary (a multiple of the room's ResetTicks) has passed since the room
+    last saw one, the room returns to its level JSON while player characters stay as they are.
+    """
+    from core.prompts.world_clock import reset_boundary, world_tick
+
+    clock = getattr(session, "world_clock", None)
+    if not clock or not clock.get("reset_ticks") or not clock.get("world_id"):
+        return False
+    db = _store(store)
+    world_id, room_id = clock["world_id"], clock["room_id"]
+    now = time.time() if now is None else now
+    boundary = reset_boundary(world_tick(float(clock["created_at"]), now), int(clock["reset_ticks"]))
+    stored = _stored_reset_boundary(db, world_id, room_id)
+    if stored is None:
+        saved_at = clock.get("saved_updated_at")
+        from core.prompts.world_clock import tick_seconds
+
+        boundary_at = float(clock["created_at"]) + boundary * tick_seconds()
+        if not (saved_at is not None and boundary > 0 and float(saved_at) < boundary_at):
+            # Saved after the boundary (or never saved): nothing from before it to undo.
+            db.set_meta(_reset_meta_key(world_id, room_id), str(boundary))
+            clock["reset_boundary"] = boundary
+            return False
+        stored = 0
+    clock["reset_boundary"] = stored
+    if boundary <= stored:
+        return False
+    _restore_room_keeping_characters(session, session.level_repo, room_id)
+    db.set_meta(_reset_meta_key(world_id, room_id), str(boundary))
+    clock["reset_boundary"] = boundary
+    clock["new_day_pending"] = True
+    sid = _ROOM_SIDS.get((world_id, room_id))
+    entry = _ROOM_ENTRIES.get(sid or "")
+    if entry is not None and entry.get("session") is session:
+        entry["room_history"] = []
+    occupied = bool(sid and _OCCUPANTS.get(sid))
+    checkpoint_room(world_id, room_id, empty=not occupied, store=db)
+    bump_world_version()
+    return True
+
+
 def ensure_room(
     *,
     world_id: str,
@@ -405,6 +521,22 @@ def ensure_room(
         if starter:
             remove_player_from_room(session, starter, "Inventory")
         entry["fresh_empty"] = True
+    # Loading the room clears last_empty_at in SQLite; keep it until the next arrival or event.
+    restored = not bool(entry.get("fresh_empty"))
+    world = db.get_world(world_id)
+    reset_ticks = _reset_ticks_for(repo, room_id)
+    session.world_clock = {
+        "created_at": float(world["created_at"]),
+        "empty_since": saved.get("last_empty_at") if restored and saved else None,
+        "world_id": world_id,
+        "room_id": GameSession.normalize_level_stem(room_id),
+        "reset_ticks": reset_ticks,
+        "reset_boundary": _stored_reset_boundary(db, world_id, room_id) or 0,
+        "new_day_pending": False,
+        # Last save before this load (loading checkpoints and bumps updated_at).
+        "saved_updated_at": saved.get("updated_at") if saved else None,
+    }
+
     starter_key = ""
     try:
         from core.domain.players import level_body_key as _level_body_key
@@ -815,6 +947,12 @@ def leave_room(
     world_id, room_id = meta["world_id"], meta["room_id"]
     empty = not occ
     checkpoint_room(world_id, room_id, empty=empty, store=store)
+    if empty:
+        live_room = _ROOM_ENTRIES.get(room_sid)
+        clock = getattr(live_room["session"], "world_clock", None) if live_room else None
+        if clock is not None and clock.get("empty_since") is None:
+            saved_room = _store(store).get_room(world_id, room_id)
+            clock["empty_since"] = saved_room.get("last_empty_at") if saved_room else None
     if empty and hibernate:
         stop_empty_room_continuation(room_sid)
         _ROOM_ENTRIES.pop(room_sid, None)

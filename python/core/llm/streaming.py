@@ -76,6 +76,21 @@ def parse_retry_after_seconds(
     return max(0.0, (when - current).total_seconds())
 
 
+CEREBRAS_429_ATTEMPTS = 4
+
+
+def rate_limit_attempts(max_retries: int, enabled: bool) -> int:
+    # Total attempts allowed for a 429; disabled retries stay disabled.
+    if enabled and max_retries > 1:
+        return max(max_retries, CEREBRAS_429_ATTEMPTS)
+    return max_retries
+
+
+def short_rate_limit_delay(attempt: int, retry_base: float, cap: float) -> float:
+    # Short exponential backoff for 429, independent of Retry-After.
+    return min(max(0.0, retry_base * (2 ** (max(1, attempt) - 1))), cap)
+
+
 def retry_sleep_seconds(
     *,
     attempt: int,
@@ -112,6 +127,7 @@ async def stream_chat_completion(
     on_stop: Optional[TextCallback] = None,
     max_retries: int = 2,
     retry_base: float = 0.8,
+    rate_limit_max_delay: Optional[float] = None,
 ) -> LLMResult:
     body = {**body, "stream": True, "stream_options": {"include_usage": True}}
     attempt = 0
@@ -157,16 +173,21 @@ async def stream_chat_completion(
             status = e.response.status_code if isinstance(e, httpx.HTTPStatusError) and e.response is not None else 0
             retryable = not isinstance(e, httpx.HTTPStatusError) or status == 429 or status >= 500
             # Retry only before any reply text was shown, so a narration never restarts mid-way.
-            if retryable and not text_parts and attempt < max(1, max_retries):
+            short_rate_limit = status == 429 and rate_limit_max_delay is not None
+            attempts = rate_limit_attempts(max_retries, short_rate_limit)
+            if retryable and not text_parts and attempt < max(1, attempts):
                 resp_headers = e.response.headers if isinstance(e, httpx.HTTPStatusError) and e.response is not None else None
-                await asyncio.sleep(
-                    retry_sleep_seconds(
+                if short_rate_limit:
+                    delay = short_rate_limit_delay(attempt, retry_base, rate_limit_max_delay)
+                    delay = min(rate_limit_max_delay, delay + random.uniform(0.0, RETRY_JITTER_SECONDS))
+                else:
+                    delay = retry_sleep_seconds(
                         attempt=attempt,
                         retry_base=retry_base,
                         status=status,
                         headers=resp_headers,
                     )
-                )
+                await asyncio.sleep(delay)
                 continue
             raise
         text = "".join(text_parts)

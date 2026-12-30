@@ -60,8 +60,8 @@ TRADING = (
     "and stock. Haggling uses a Moderate check for a modest discount on success or a "
     "firmer refusal on failure."
 )
-LLM = {"provider": "cerebras", "model": "inkling-2-small", "reasoning_effort": "low"}
-LLM_FOREST = {"provider": "cerebras", "model": "inkling-2-small", "reasoning_effort": "medium"}
+LLM = {"provider": "cerebras", "model": "inkling-2-small", "reasoning_effort": "xhigh"}
+LLM_FOREST = {"provider": "cerebras", "model": "inkling-2-small", "reasoning_effort": "xhigh"}
 NO_WAITING = (
     "This realm does not wait for the player. A command that says the player made no new "
     "command this tick means they hesitated: they stand still, and the world goes on."
@@ -179,7 +179,7 @@ def test_every_scene_validates_and_keeps_town_rules(level_repo: LevelRepository)
         assert data["Behaviors"]["General"] == template["General"]
         assert ISOLATION in data["Behaviors"]["OtherCharacters"], name
         expected_llm = LLM_FOREST if name in FORESTS else LLM
-        expected_effort = "medium" if name in FORESTS else "low"
+        expected_effort = "xhigh"
         assert data["LLM"] == expected_llm
         assert data["TickSpeculate"] is False
         assert "worn or improvised blades" in data["Behaviors"]["Combat"]
@@ -251,12 +251,11 @@ def test_every_scene_validates_and_keeps_town_rules(level_repo: LevelRepository)
     for banned in ("well", "forge", "tavern", "gate", "stall", "npc", "guard"):
         assert banned not in style
     assert _levels(level_repo)[WHEREABOUTS]["SpriteStyle"] == (
-        "warm sunlit medieval daylight, natural varied town and woodland colors, "
-        "flat even tones, evenly lit, soft shadows"
+        "natural varied colors, flat even tones, soft shadows"
     )
     forest_style = (
-        "dappled woodland daylight, rich natural forest greens, warm earth and weathered stone, "
-        "flat even tones, evenly lit, soft shadows"
+        "woodland, rich natural forest greens, warm earth and weathered stone, "
+        "flat even tones, soft shadows"
     )
     for name in FORESTS:
         assert _levels(level_repo)[name]["SpriteStyle"] == forest_style

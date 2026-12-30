@@ -3,6 +3,8 @@ import os
 import random
 from typing import Any, Optional
 
+from .world_clock import clock_lines
+
 
 GRID_SIZE = 10
 
@@ -135,7 +137,8 @@ def build_arrival_prompt(level_data: dict, carried_message: str, persistency_key
                          initial_message: str, revisit: bool,
                          previous_level_id: Optional[str] = None,
                          shared_room: bool = False,
-                         event: bool = False) -> str:
+                         event: bool = False,
+                         world_clock: Optional[dict] = None) -> str:
     """Turn prompt for the destination room (saved state or template, carried data merged in)
     with the previous room's MessageToNewLevel and the room's opening text appended.
 
@@ -145,9 +148,11 @@ def build_arrival_prompt(level_data: dict, carried_message: str, persistency_key
     event=True is a non-player arrival or a pure cross-room signal.
     """
     command = EVENT_ARRIVAL_COMMAND if event else ARRIVAL_COMMAND
+    tick_line, gap_line = clock_lines(world_clock, arrival=True)
     prompt = build_turn_prompt_v2(
         level_data, command, chain=False, reasoning=None, reaction_window=True,
         persistent=bool(level_data.get("persistent_shared_room")),
+        clock_line=tick_line,
     )
     visit = "a return visit: the room is as they left it" if revisit else "their first visit"
     keys = ", ".join(str(k) for k in persistency_keys) or "none"
@@ -156,7 +161,6 @@ def build_arrival_prompt(level_data: dict, carried_message: str, persistency_key
     if origin and event:
         came_from = (
             f"This came from '{origin}'. "
-            f"Place anything that arrived at the exit that leads back to '{origin}'. "
         )
     elif origin:
         came_from = (
@@ -189,9 +193,13 @@ def build_arrival_prompt(level_data: dict, carried_message: str, persistency_key
     if event:
         arrival_rule = (
             f"This turn is an arrival or cross-room event from another room ({visit}), not a player action. "
-            f"{came_from}Use the carried context to place anything that arrived and belongs on the Grid; "
-            "remove any other copy of those objects from the Grid. If nothing physical arrived, apply the "
-            "carried message to this room. Exit names, directions and coordinates in the carried context "
+            f"{came_from}The carried context may describe things that physically arrived, an event "
+            "reaching this room, or both. "
+            + (f"Place what physically arrived at the exit that leads back to '{origin}', "
+               if origin else "Place what physically arrived at the exit it came through, ")
+            + "and remove any other copy of it from the Grid. An event is happening here now, across the "
+            "whole room: apply it at full strength and update every object it affects, as the Rules say. "
+            "Exit names, directions and coordinates in the carried context "
             "describe the room it left, not this one. Describe exits and objects from their current states, "
             "which take precedence over the opening text. The previous room's message is newer than this "
             "room's saved state; trust it. Apply whatever the Rules say happens on arrival or from this "
@@ -214,6 +222,8 @@ def build_arrival_prompt(level_data: dict, carried_message: str, persistency_key
             "continuing from how the player left; the opening text is only a source of facts. Leave NewLevel "
             "empty. Do NOT show the carried context to the player."
         )
+    if gap_line:
+        arrival_rule = gap_line + "\n" + arrival_rule
     return prompt + f"""
 ### CARRIED CONTEXT FROM PREVIOUS LEVEL:
 {carried_message or "(none)"}
@@ -277,6 +287,7 @@ Return a JSON object:
 def build_turn_prompt_v2(
     level_data: dict, player_input: str, chain: bool = False, reasoning: Optional[bool] = None,
     reaction_window: Optional[bool] = None, persistent: Optional[bool] = None,
+    clock_line: str = "",
 ) -> str:
     """
     V2 VERSION: For levels using Objects + Grid format.
@@ -338,7 +349,7 @@ Return a **valid JSON object** (not markdown, not bullet points). Example format
   }},
   ...
 }}
-Each entry must have: z_index (higher = on top), in_grid (bool), state (current condition), and sprite_description (visual only — UPDATE if appearance changed!). State should be concise: what matters for play. Sprite description shows only the lasting visible look, never wounds, blood, injuries, death or corpses (a defeated creature looks knocked out); keep health, wounds and death in state. A sprite description never names another object, even when the pose involves one: write 'crouched low, eyes shut', not 'crouched behind a crate'. Description should NOT mention any game term like "hp". Use exact object name as key.
+Each entry must have: z_index (higher = on top), in_grid (bool), state (current condition), and sprite_description (visual only — UPDATE if appearance changed!). State should be concise: what matters for play. Sprite description shows only the lasting visible look, never wounds, blood, injuries, death or corpses (a defeated creature looks knocked out); keep health, wounds and death in state. A sprite description never names another object, even when the pose involves one: write 'crouched low, eyes shut', not 'crouched behind a crate'. Each sprite description shows one core object as it looks on a single tile, never the place or scene around it. Description should NOT mention any game term like "hp". Use exact object name as key.
 Only include objects that changed or need to be updated. Remember to update inventory when needed.
 To remove an object entirely (it no longer exists), give it the value null, e.g. "Goblin_3": null; it then leaves every Grid cell too.
 An object is a player's body when its state says ControlledBy that player.
@@ -369,6 +380,8 @@ Data:
 - RandomData: {json.dumps(random_data)}
 """ + mode_tail
 
+    if clock_line:
+        prompt += clock_line + "\n"
     feedback_text = level_data.get("player_feedback", "")
     if feedback_text:
         prompt += f"Player wants this to be part of the game rules: {feedback_text}\n\n Treat it as a new SPECIFIC game rule, overriding other rules."

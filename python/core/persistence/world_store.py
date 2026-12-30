@@ -456,6 +456,22 @@ class WorldStore:
             )
             self._conn.commit()
 
+    def get_meta(self, key: str) -> Optional[str]:
+        with self._lock:
+            row = self._conn.execute("SELECT value FROM runtime_meta WHERE key = ?", (key,)).fetchone()
+        return None if row is None else str(row["value"])
+
+    def set_meta(self, key: str, value: str) -> None:
+        with self._lock:
+            self._conn.execute(
+                """
+                INSERT INTO runtime_meta(key, value) VALUES (?, ?)
+                ON CONFLICT(key) DO UPDATE SET value = excluded.value
+                """,
+                (key, str(value)),
+            )
+            self._conn.commit()
+
     def resume_code_taken(self, resume_code: str) -> bool:
         with self._lock:
             row = self._conn.execute(

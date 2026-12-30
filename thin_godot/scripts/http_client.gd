@@ -616,7 +616,7 @@ func send_player_command(text: String, continue_chain: bool = false) -> void:
 	_turn_in_flight = true
 	thinking_changed.emit(true)
 	var request_id := "%d-%d" % [Time.get_unix_time_from_system() * 1000, randi()]
-	var body := {"command": text.substr(0, 500), "request_id": request_id, "background_chain": true}
+	var body := {"command": text.substr(0, 4000), "request_id": request_id, "background_chain": true}
 	if continue_chain:
 		body["continue_chain"] = true
 	_enqueue_game_request("command", HTTPClient.METHOD_POST, "/sessions/%s/command" % session_id, body)

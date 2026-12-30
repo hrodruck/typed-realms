@@ -7,11 +7,12 @@ All prompts sent and responses received are logged by the orchestrator to
 per-session files under llm_logs/ (never printed to console, never sent to clients).
 
 Resilience: retries with backoff on transient errors, 5xx, and 429
-(with Retry-After respect). Timeouts are configured at construction. Non-retryable
+(short capped backoff for 429, ignoring longer Retry-After values). Timeouts are configured at construction. Non-retryable
 4xx (auth, bad request) fail fast. Metrics + structured events are emitted.
 """
 
 import asyncio
+import math
 import os
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -21,7 +22,12 @@ from typing import Any, Optional
 import httpx
 
 from .base import BaseLLMClient
-from .streaming import TextCallback, stream_chat_completion
+from .streaming import (
+    TextCallback,
+    rate_limit_attempts,
+    short_rate_limit_delay,
+    stream_chat_completion,
+)
 from .usage import LLMResult, usage_from_openai_response
 
 try:
@@ -150,6 +156,15 @@ def _extract_text(data: Any) -> tuple[str, str]:
     raise RuntimeError(f"Could not extract text from Cerebras response: {data}")
 
 
+def _read_429_max_delay() -> float:
+    raw = os.getenv("CEREBRAS_429_MAX_DELAY", "").strip()
+    try:
+        value = float(raw)
+    except ValueError:
+        return 5.0
+    return value if math.isfinite(value) and value >= 0 else 5.0
+
+
 class CerebrasClient(BaseLLMClient):
     """
     Client for the Cerebras OpenAI-compatible chat completions API.
@@ -161,6 +176,7 @@ class CerebrasClient(BaseLLMClient):
         CEREBRAS_REASONING_EFFORT (none | minimal | low | medium | high | xhigh | max;
             default medium). Sent as reasoning_effort with no alias remapping.
         CEREBRAS_TIMEOUT (seconds to wait for the completion body; default 120)
+        CEREBRAS_429_MAX_DELAY (cap in seconds on each 429 retry wait; default 5)
         CEREBRAS_MAX_COMPLETION_TOKENS (output cap, reasoning included; default 12288;
             0 or none omits it and leaves Cerebras's own default)
     """
@@ -193,6 +209,7 @@ class CerebrasClient(BaseLLMClient):
 
         self.max_retries: int = int(os.getenv("CEREBRAS_MAX_RETRIES", "2"))
         self.retry_base: float = float(os.getenv("CEREBRAS_RETRY_BASE", "0.8"))
+        self.rate_limit_max_delay: float = _read_429_max_delay()
 
         if not self.api_key:
             raise ValueError("CEREBRAS_API_KEY environment variable is required")
@@ -236,7 +253,8 @@ class CerebrasClient(BaseLLMClient):
             return LLMResult(text=text, usage=usage)
 
         last_err: Exception | None = None
-        for attempt in range(1, max(1, self.max_retries) + 1):
+        rate_attempts = rate_limit_attempts(self.max_retries, True)
+        for attempt in range(1, max(1, self.max_retries, rate_attempts) + 1):
             try:
                 result = await _do_post()
                 if attempt > 1:
@@ -249,16 +267,14 @@ class CerebrasClient(BaseLLMClient):
                 _inc(f"llm_status_{status}", 1)
 
                 retryable = status == 429 or status >= 500
-                if retryable and attempt < self.max_retries:
-                    delay = self.retry_base * (2 ** (attempt - 1))
-                    if status == 429 and e.response is not None:
-                        ra = e.response.headers.get("Retry-After") or e.response.headers.get("retry-after")
-                        if ra:
-                            try:
-                                delay = max(delay, float(ra))
-                            except Exception:
-                                pass
-                    await asyncio.sleep(delay + random.uniform(0.0, 0.2))
+                attempts = rate_attempts if status == 429 else self.max_retries
+                if retryable and attempt < attempts:
+                    if status == 429:
+                        delay = short_rate_limit_delay(attempt, self.retry_base, self.rate_limit_max_delay)
+                        await asyncio.sleep(min(self.rate_limit_max_delay, delay + random.uniform(0.0, 0.2)))
+                    else:
+                        delay = self.retry_base * (2 ** (attempt - 1))
+                        await asyncio.sleep(delay + random.uniform(0.0, 0.2))
                     _inc("llm_retries_total", 1)
                     _evt("llm_retry", attempt=attempt, status=status, delay=round(delay, 2))
                     continue
@@ -327,6 +343,7 @@ class CerebrasClient(BaseLLMClient):
             self._client, url, headers, body, model=model, prompt=prompt, on_text=on_text,
             should_stop=should_stop, on_stop=on_stop,
             max_retries=self.max_retries, retry_base=self.retry_base,
+            rate_limit_max_delay=self.rate_limit_max_delay,
         )
         self.last_usage = result.usage
         return result
