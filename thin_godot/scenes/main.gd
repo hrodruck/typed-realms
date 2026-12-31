@@ -746,6 +746,7 @@ func _hide_game_ui() -> void:
 	for node in _game_ui_nodes:
 		if node:
 			node.visible = false
+	_current_state.erase("queued_commands")
 	_show_live_countdown("")
 	_past_first_tick = false
 	if input_buffer:
@@ -1347,6 +1348,8 @@ func _apply_state_received(state: Dictionary) -> void:
 	_current_state = state
 	_last_world_version = int(state.get("world_version", _last_world_version))
 	_join_request_pending = false
+	if state.has("queued_commands"):
+		_render_status_line()
 	_reset_hotkey_target_for_turn()
 	if input_buffer:
 		input_buffer.placeholder_text = _prompt_placeholder_for(state)
@@ -1482,7 +1485,15 @@ func _render_status_line() -> void:
 		return
 	var busy: bool = _backend != null and _backend.has_method("is_turn_busy") and _backend.is_turn_busy()
 	var text := MP.WORLD_MOVING_TEXT if busy and not _current_state.is_empty() else _status_wanted
+	var queued_commands = _current_state.get("queued_commands", [])
+	var queue_lines: Array[String] = []
+	if queued_commands is Array and not bool(_current_state.get("has_ended", false)):
+		for command in queued_commands:
+			queue_lines.append("Queued: " + str(command).replace("\n", " "))
 	_place_live_countdown()
+	if not queue_lines.is_empty():
+		text = "\n".join(queue_lines)
+		live_countdown_label.offset_top = live_countdown_label.offset_bottom - maxf(64.0, 26.0 * queue_lines.size())
 	live_countdown_label.text = text
 	live_countdown_label.visible = not text.is_empty()
 

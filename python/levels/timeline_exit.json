@@ -46,7 +46,7 @@
     "Guard": {
       "z_index": 350,
       "in_grid": true,
-      "state": "watch sentry on duty, health 6/6, complacent about non-Medusa threats, not immediately hostile, sitting by the winch",
+      "state": "watch sentry on duty, health 6/6, complacent about non-Medusa threats, not immediately hostile, sitting by the winch; Speed: normal pace, each move takes about two seconds to finish",
       "sprite_description": "weary armored guard sitting on a wooden stool beside an iron winch"
     },
     "RaisedPlatform": {
@@ -82,13 +82,13 @@
     "DozingGuard": {
       "z_index": 400,
       "in_grid": true,
-      "state": "watchman dozing, health 6/6, complacent, not immediately hostile",
+      "state": "watchman dozing, health 6/6, complacent, not immediately hostile; Speed: sluggish, each move takes about three seconds to finish",
       "sprite_description": "armored guard slumped asleep on a wooden bench"
     },
     "CardGuard": {
       "z_index": 400,
       "in_grid": true,
-      "state": "watchman at cards, health 6/6, complacent, bored, not immediately hostile",
+      "state": "watchman at cards, health 6/6, complacent, bored, not immediately hostile; Speed: normal pace, each move takes about two seconds to finish",
       "sprite_description": "armored guard sitting at a small table, playing cards"
     },
     "Bench": {
@@ -252,6 +252,7 @@
     "Allies": "An ally may move through the player's tile but never stops there or where it blocks the way. Allies cooperate without a social check; other checks still apply. When an ally is freed or restored, it stands on its own.",
     "TextStyle": "You may highlight key words in Player View. Use these forms, and close them the same way: [color=orange]ram[/color], [b]door[/b], [i]whisper[/i]. Never use markdown asterisks or HTML. Color names: red, orange, yellow, green, cyan, blue, purple, pink, gray. Use sparingly. Meanings: orange danger, blue magic, yellow items, green exits, red health, gray other.",
     "Narration": "In Player View, describe only what is noteworthy; a routine action is barely more than \"You move.\" When the player looks, examines, searches, or asks, describe fully. Outside the required closing lines, use everyday words, never object keys, coordinates or rule terms. Don't remark on what stayed unchanged. Use a character's name only if the player has heard it, and note in that character's state when they learn it.",
+    "ActionDuration": "Every action takes time, according to the character's speed in its state. Every character, including the player character, acts again only once its last action has finished.",
     "CoreSystems": "A player's body and the three guards are RigidBodies and cannot share tiles. The player acts within each tick's action limit (OneAction).",
     "ActionValidity": "A disallowed or impossible action costs no action and fails immediately in narration. Pending wind-ups still resolve on time. Every player command yields a player action or refusal.",
     "Movement": "Move in any direction, diagonals included, up to 3 tiles per action; a straight step costs 1 tile and a diagonal step costs 2. A diagonal step is allowed even past the corner of an obstacle. Cannot pass through RigidBodies.",

@@ -5,6 +5,11 @@
 			"version": "0.5.6",
 			"date": "2026-12-31",
 			"items": [
+				"One Tool and One Tool 2: model calls start with a smaller output allowance and retry once with the full allowance if a reply is cut off.",
+				"One Tool 2 and Timeline are now marked as prototypes in the realm list.",
+				"Timeline: actions now take time according to each character's speed, and characters act again only after finishing their previous action.",
+				"Timeline: events the player would not notice as new can happen without narration.",
+				"Timeline: the command box shows the player character's upcoming actions, and queued commands stay visible until they begin.",
 				"Prototype realm \"Timeline\" added: real-time 0.5-second event schedule where commands echo immediately, input stays open while the model schedules ahead, and the debug panel shows model calls, the command queue, and upcoming events.",
 				"Prototype realm \"One Tool 2\": stances now cover only ongoing body conditions, repeated requested actions continue until they finish, and prepared reactions were removed.",
 				"Prototype realm \"One Tool 2\": rules were shortened, and Medusa's gaze rules were merged, without changing how the rooms play.",

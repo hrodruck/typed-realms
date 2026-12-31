@@ -99,7 +99,7 @@ class TimelineSessionRunner:
             or {
                 "z_index": 500,
                 "in_grid": True,
-                "state": "Healthy warrior (health 15/15); armored; ControlledBy: Player",
+                "state": "Healthy warrior (health 15/15); armored; ControlledBy: Player; Speed: normal pace, each move takes about two seconds to finish",
                 "sprite_description": "armored adventurer with flowing red cape. Their armor is dark.",
             }
         )
@@ -122,6 +122,7 @@ class TimelineSessionRunner:
         self.start_mono = time.monotonic()
         self.last_touch_mono = self.start_mono
         self.last_narrative: str = str(start_raw.get("InitialMessage") or "")
+        self.queued_display_commands: list[Any] = []
         self.has_ended: bool = False
         self.has_won: bool = False
         self.has_lost: bool = False
@@ -201,7 +202,8 @@ class TimelineSessionRunner:
         room_id = self.current_room_id()
         now_s = snap_time(self._elapsed_s(), self.config.tick_step_s)
         if cmd_text:
-            self.world.enqueue_command(room_id, "PlayerBody", cmd_text, send_time=now_s, kind="command")
+            entry_cmd = self.world.enqueue_command(room_id, "PlayerBody", cmd_text, send_time=now_s, kind="command")
+            self.queued_display_commands.append(entry_cmd)
             self.last_narrative = f"[i]> {cmd_text}[/i]"
             self.entry["turn"] = int(self.entry.get("turn", 1)) + 1
             self.entry["world_version"] = int(self.entry.get("world_version", 0)) + 1
@@ -221,6 +223,36 @@ class TimelineSessionRunner:
             )
             self._wake.set()
         return {"room_id": room_id, "send_time": now_s}
+
+    def pending_player_actions(self) -> str:
+        """Display-only plan from the player character's upcoming schedule."""
+        if self.has_ended:
+            return ""
+        room = self.current_room()
+        events = sorted(
+            (ev for ev in room.schedule if ev.actor == "PlayerBody"),
+            key=lambda ev: ev.at,
+        )
+        if not events:
+            return ""
+        lines: list[str] = []
+        for ev in events:
+            narration = ev.narration_for("PlayerBody")
+            if narration and narration.strip() and narration.strip() not in lines:
+                lines.append(narration.strip())
+        if not lines:
+            ids = {cid for ev in events for cid in ev.source_command_ids}
+            for other in self.world.rooms.values():
+                for cmd in other.command_queue:
+                    if cmd.id in ids and cmd.kind == "command" and cmd.actor == "PlayerBody":
+                        if cmd.text not in lines:
+                            lines.append(cmd.text)
+        return " ".join(lines) if lines else "Plan in progress"
+
+    def displayed_queued_commands(self) -> list[str]:
+        if self.has_ended:
+            return []
+        return [cmd.text for cmd in self.queued_display_commands if not cmd.cancelled]
 
     def drain_debug(self) -> list[dict[str, Any]]:
         out = list(self.pending_debug)
@@ -248,6 +280,11 @@ class TimelineSessionRunner:
                                 self.has_won = bool(end.get("HasWon"))
                                 self.has_lost = bool(end.get("HasLost"))
                                 self.entry["run_ended"] = True
+                            if rec.event.actor == "PlayerBody":
+                                ids = set(rec.event.source_command_ids)
+                                self.queued_display_commands = [
+                                    cmd for cmd in self.queued_display_commands if cmd.id not in ids
+                                ]
                             txt = rec.narrations.get("PlayerBody")
                             if txt:
                                 player_lines.append(txt)
@@ -347,6 +384,34 @@ class TimelineSessionRunner:
                 horizon_until=horizon or ctx.horizon_target,
                 returned_at=ret_s,
             )
+            # Keep earlier unplayed commands visible when a rewrite replaces their events.
+            if call_type == "reacting":
+                room = self.world.rooms[room_id]
+                returned = {ev.id for ev in events}
+                new_player_events = [
+                    ev for ev in room.schedule if ev.id in returned and ev.actor == "PlayerBody"
+                ]
+                linked = {
+                    cid for other in self.world.rooms.values() for ev in other.schedule
+                    if ev.actor == "PlayerBody" for cid in ev.source_command_ids
+                }
+                own = {cmd.id for cmd in ctx.pending_commands}
+                room_commands = {cmd.id for cmd in room.command_queue}
+                missing = [
+                    cmd for cmd in self.queued_display_commands
+                    if cmd.consumed and cmd.id not in linked
+                    and (cmd.id in own or cmd.id in room_commands)
+                ]
+                if new_player_events:
+                    carried = [cmd.id for cmd in missing]
+                    for ev in new_player_events:
+                        ev.source_command_ids = list(ev.source_command_ids) + carried
+                else:
+                    # Nothing will play for these commands (for example, both attempts failed).
+                    drop = {cmd.id for cmd in missing}
+                    self.queued_display_commands = [
+                        cmd for cmd in self.queued_display_commands if cmd.id not in drop
+                    ]
             cmd_label = "; ".join(c.text for c in ctx.pending_commands) or ("(pre-fill)" if ctx.call.prefill else "(refill)")
             header = (
                 f"Call: {call_type} ({ctx.profile.reasoning_effort})  "
