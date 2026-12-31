@@ -54,18 +54,18 @@ class TimelineConfig:
     profiles: dict[str, CallProfile] = field(
         default_factory=lambda: {
             "reacting": CallProfile(
-                reasoning_effort="medium",
-                cutoff_s=5.0,
+                reasoning_effort="low",
+                cutoff_s=3.5,
                 max_completion_tokens=12000,
-                horizon_s=16.0,
-                refill_threshold_s=8.5,
+                horizon_s=10.0,
+                refill_threshold_s=6.0,
             ),
             "refill": CallProfile(
                 reasoning_effort="low",
                 cutoff_s=3.0,
                 max_completion_tokens=7000,
-                horizon_s=16.0,
-                refill_threshold_s=8.5,
+                horizon_s=30.0,
+                refill_threshold_s=6.0,
             ),
         }
     )
@@ -80,16 +80,14 @@ class TimelineConfig:
             return cfg
         if isinstance(raw.get("tick_step_s"), (int, float)) and raw["tick_step_s"] > 0:
             cfg.tick_step_s = float(raw["tick_step_s"])
-        horizon = float(raw.get("horizon_s", 16.0))
-        threshold = float(raw.get("refill_threshold_s", 8.5))
-        react_cut = float(raw.get("reacting_cutoff_s", 5.0))
-        refill_cut = float(raw.get("refill_cutoff_s", 3.0))
-        cfg.profiles["reacting"].cutoff_s = react_cut
-        cfg.profiles["reacting"].horizon_s = horizon
-        cfg.profiles["reacting"].refill_threshold_s = threshold
-        cfg.profiles["refill"].cutoff_s = refill_cut
-        cfg.profiles["refill"].horizon_s = horizon
-        cfg.profiles["refill"].refill_threshold_s = threshold
+        reacting = cfg.profiles["reacting"]
+        refill = cfg.profiles["refill"]
+        reacting.cutoff_s = float(raw.get("reacting_cutoff_s", reacting.cutoff_s))
+        reacting.horizon_s = float(raw.get("reacting_horizon_s", reacting.horizon_s))
+        refill.cutoff_s = float(raw.get("refill_cutoff_s", refill.cutoff_s))
+        refill.horizon_s = float(raw.get("refill_horizon_s", refill.horizon_s))
+        refill.refill_threshold_s = float(raw.get("refill_threshold_s", refill.refill_threshold_s))
+        reacting.refill_threshold_s = refill.refill_threshold_s
         return cfg
 
     def profile_for(self, call_type: CallType) -> CallProfile:
@@ -462,7 +460,7 @@ class TimelineWorld:
             if room.players and not room.has_scheduled_departure():
                 prof = self.config.profile_for("refill")
                 remaining = room.horizon_until - self.now
-                if remaining <= prof.refill_threshold_s + 1e-9:
+                if remaining < prof.refill_threshold_s - 1e-9:
                     refills.append((remaining, room_id))
 
         if reacting:
@@ -501,11 +499,8 @@ class TimelineWorld:
             room.prefilled = True
             append_from = max(cutoff, snap_time(room.horizon_until, self.config.tick_step_s))
             reference_time = append_from
-            horizon_target = snap_up(reference_time + profile.horizon_s, self.config.tick_step_s)
-            horizon_target = max(
-                horizon_target,
-                snap_up(append_from + profile.refill_threshold_s, self.config.tick_step_s),
-            )
+            # Fixed window ahead of the current time; the model does not choose it.
+            horizon_target = snap_up(self.now + profile.horizon_s, self.config.tick_step_s)
 
         elapsed = 0.0
         if room.dormant:

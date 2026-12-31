@@ -3,7 +3,10 @@ from __future__ import annotations
 import asyncio
 import copy
 import json
+import math
 import time
+from contextlib import contextmanager
+from datetime import datetime, timezone
 from typing import Any, Awaitable, Callable, Optional
 
 from core.engine.timeline import (
@@ -133,6 +136,8 @@ class TimelineSessionRunner:
         self._clients: dict[tuple[str, str, int], CerebrasClient] = {}
         self._wake = asyncio.Event()
         self._lock = asyncio.Lock()
+        self._log_turn: Optional[int] = None
+        self._attempt_log: dict[str, Any] = {}
         self._stopped = False
         self._clock_task: Optional[asyncio.Task] = None
         self._sched_task: Optional[asyncio.Task] = None
@@ -186,18 +191,18 @@ class TimelineSessionRunner:
             )
         return self._clients[key]
 
-    def _client_for_cap(self, profile: CallProfile, max_completion_tokens: int) -> CerebrasClient:
-        key = (profile.model, profile.reasoning_effort, max_completion_tokens)
-        if key not in self._clients:
-            self._clients[key] = CerebrasClient(
-                default_model=profile.model,
-                reasoning_effort=profile.reasoning_effort,
-                max_completion_tokens=max_completion_tokens,
-            )
-        return self._clients[key]
-
     def _elapsed_s(self) -> float:
         return round(max(0.0, time.monotonic() - self.start_mono), 3)
+
+    @contextmanager
+    def _planning_time(self, at: float):
+        """Use an approximate time for scheduling without moving the playback clock."""
+        playback_now = self.world.now
+        self.world.now = at
+        try:
+            yield
+        finally:
+            self.world.now = playback_now
 
     def _sync_orchestrator_state(self) -> None:
         room = self.current_room()
@@ -277,16 +282,20 @@ class TimelineSessionRunner:
 
     async def _clock_loop(self) -> None:
         step = self.config.tick_step_s
+        tick = 1
         try:
             while not self._stopped and not self.has_ended:
-                await asyncio.sleep(step)
+                # Sleep until an absolute boundary so processing time does not accumulate.
+                delay = self.start_mono + tick * step - time.monotonic()
+                await asyncio.sleep(max(0.0, delay))
                 if self._stopped or self.has_ended:
                     break
+                elapsed = max(0.0, time.monotonic() - self.start_mono)
+                tick = max(tick + 1, math.floor(elapsed / step + 1e-9) + 1)
                 if (time.monotonic() - self.last_touch_mono) > IDLE_PAUSE_SEC:
                     continue
-                target_now = self._elapsed_s()
                 async with self._lock:
-                    played = self.world.advance_to(target_now)
+                    played = self.world.advance_to(self._elapsed_s())
                     if played:
                         player_lines: list[str] = []
                         for rec in played:
@@ -315,16 +324,13 @@ class TimelineSessionRunner:
         except asyncio.CancelledError:
             pass
 
-    async def _invoke_model(
-        self, ctx: CallContext, prompt: str, max_completion_tokens: int | None = None
-    ) -> tuple[str, dict[str, Any], float, str | None]:
+    async def _invoke_model(self, ctx: CallContext, prompt: str) -> tuple[str, dict[str, Any], float, str | None]:
         t0 = time.monotonic()
         if self.use_mock:
             await asyncio.sleep(0.05)
             cmds = ", ".join(c.text for c in ctx.pending_commands) or "ambient tick"
             mock_json = json.dumps(
                 {
-                    "horizon_until": ctx.horizon_target,
                     "events": [
                         {
                             "at": ctx.reference_time,
@@ -339,10 +345,7 @@ class TimelineSessionRunner:
             )
             return f"<response>\n{mock_json}\n</response>", {"input_tokens": 100, "output_tokens": 60, "reasoning_tokens": 0}, (time.monotonic() - t0) * 1000.0, "stop"
 
-        if max_completion_tokens is None:
-            client = self._client_for(ctx.profile)
-        else:
-            client = self._client_for_cap(ctx.profile, max_completion_tokens)
+        client = self._client_for(ctx.profile)
         res = await client.generate_with_usage(prompt)
         dt_ms = (time.monotonic() - t0) * 1000.0
         usage_dict = {
@@ -350,12 +353,57 @@ class TimelineSessionRunner:
             "output_tokens": int(getattr(res.usage, "output_tokens", 0) or 0),
             "reasoning_tokens": int(getattr(res.usage, "reasoning_tokens", 0) or 0),
         }
+        reasoning = getattr(res, "reasoning", "") or ""
+        self._attempt_log = {"reasoning": reasoning, "usage": res.usage}
         return res.text or "", usage_dict, dt_ms, getattr(res, "finish_reason", None)
+
+    def _log_attempt(self, ctx: CallContext, room_id: str, prompt: str, started_at: str,
+                     attempt: int, response: Optional[str], latency_ms: float,
+                     finish_reason: Optional[str], error: str) -> None:
+        """Append one attempt to the shared per-session LLM log. Never raises."""
+        if self.use_mock:
+            return
+        try:
+            from core.logging.llm_interactions import get_session_log_dir, log_llm_interaction
+            orch = self.entry.get("orchestrator")
+            if self._log_turn is None:
+                last = int(getattr(orch, "_llm_turn", 0) or 0)
+                turns = get_session_log_dir(self.session_id) / "turns"
+                if turns.is_dir():
+                    for f in turns.iterdir():
+                        head = f.name.split("_", 1)[0]
+                        if head.isdigit():
+                            last = max(last, int(head))
+                self._log_turn = last
+            self._log_turn += 1
+            if orch is not None and hasattr(orch, "_llm_turn"):
+                orch._llm_turn = max(int(orch._llm_turn or 0), self._log_turn)
+            cmd = "; ".join(c.text for c in ctx.pending_commands) or (
+                "pre-fill" if ctx.call.prefill else "refill")
+            log_llm_interaction(
+                self.session_id,
+                turn=self._log_turn,
+                prompt=prompt,
+                response=response,
+                command=cmd,
+                error=error or None,
+                model=ctx.profile.model,
+                kind=f"timeline_{ctx.call.call_type}",
+                started_at=started_at,
+                latency_ms=latency_ms,
+                role=f"timeline · {ctx.call.call_type} · {room_id} · attempt {attempt + 1}"
+                     + (f" · finish_reason={finish_reason}" if finish_reason else ""),
+                usage=self._attempt_log.get("usage"),
+                provider=ctx.profile.provider,
+                reasoning=self._attempt_log.get("reasoning", ""),
+            )
+        except Exception as exc:
+            print(f"[Timeline] WARNING: LLM interaction logging failed for session {self.session_id}: {exc!r}")
 
     async def _run_one_call(self, room_id: str, call_type: str) -> None:
         async with self._lock:
-            self.world.now = snap_time(self._elapsed_s(), self.config.tick_step_s)
-            ctx = self.world.start_call(room_id, call_type)  # type: ignore[arg-type]
+            with self._planning_time(snap_time(self._elapsed_s(), self.config.tick_step_s)):
+                ctx = self.world.start_call(room_id, call_type)  # type: ignore[arg-type]
             prompt = build_timeline_prompt(ctx, danger_lead_s=self.config.lead_s())
 
         raw_text = ""
@@ -368,27 +416,31 @@ class TimelineSessionRunner:
         error_msg = ""
 
         # Safety bound: on an empty or truncated reply, log it and retry once.
-        retry_cap: int | None = None
         for attempt in range(2):
+            raw_text = ""
+            usage = {}
+            finish_reason = None
+            self._attempt_log = {}
+            attempt_started = datetime.now(timezone.utc).isoformat(timespec="milliseconds")
+            attempt_t0 = time.monotonic()
             try:
-                raw_text, usage, dt_ms, finish_reason = await self._invoke_model(
-                    ctx, prompt, max_completion_tokens=retry_cap
-                )
+                raw_text, usage, dt_ms, finish_reason = await self._invoke_model(ctx, prompt)
                 events, horizon, parse_err = parse_timeline_response(
                     raw_text, source_command_ids=ctx.call.command_ids
                 )
                 truncated_empty = (finish_reason == "length" and not events) or (not raw_text.strip())
                 if parse_err is None and not truncated_empty:
                     error_msg = ""
+                    self._log_attempt(ctx, room_id, prompt, attempt_started, attempt,
+                                      raw_text, dt_ms, finish_reason, "")
                     break
                 error_msg = parse_err or f"truncated_or_empty(finish_reason={finish_reason})"
             except Exception as exc:
                 error_msg = f"model_error: {exc!r}"
                 events, horizon = [], None
 
-            if attempt == 0:
-                # A cut-off reply spent the allowance on reasoning. Retry once with more room.
-                retry_cap = max(int(ctx.profile.max_completion_tokens) * 2, 16000)
+            self._log_attempt(ctx, room_id, prompt, attempt_started, attempt, raw_text,
+                              (time.monotonic() - attempt_t0) * 1000.0, finish_reason, error_msg)
 
             if log_error is not None:
                 log_error(
@@ -405,29 +457,29 @@ class TimelineSessionRunner:
 
         ret_s = snap_time(self._elapsed_s(), self.config.tick_step_s)
         async with self._lock:
-            self.world.now = ret_s
-            failed = bool(error_msg) and not events
-            if failed and call_type == "reacting":
-                # A failed reaction must not replace the unplayed future with nothing.
-                room = self.world.rooms[room_id]
-                if room.in_flight is not None and room.in_flight.call_id == ctx.call.call_id:
-                    room.in_flight = None
-                comp = CallCompletionResult(
-                    status="applied",
-                    call_id=ctx.call.call_id,
-                    room_id=room_id,
-                    call_type=call_type,  # type: ignore[arg-type]
-                    cutoff=ctx.call.cutoff,
-                    returned_at=ret_s,
-                    events_applied=0,
-                )
-            else:
-                comp = self.world.complete_call(
-                    ctx.call,
-                    events,
-                    horizon_until=horizon or ctx.horizon_target,
-                    returned_at=ret_s,
-                )
+            with self._planning_time(ret_s):
+                failed = bool(error_msg) and not events
+                if failed and call_type == "reacting":
+                    # A failed reaction must not replace the unplayed future with nothing.
+                    room = self.world.rooms[room_id]
+                    if room.in_flight is not None and room.in_flight.call_id == ctx.call.call_id:
+                        room.in_flight = None
+                    comp = CallCompletionResult(
+                        status="applied",
+                        call_id=ctx.call.call_id,
+                        room_id=room_id,
+                        call_type=call_type,  # type: ignore[arg-type]
+                        cutoff=ctx.call.cutoff,
+                        returned_at=ret_s,
+                        events_applied=0,
+                    )
+                else:
+                    comp = self.world.complete_call(
+                        ctx.call,
+                        events,
+                        horizon_until=ctx.horizon_target,
+                        returned_at=ret_s,
+                    )
             # Keep earlier unplayed commands visible when a rewrite replaces their events.
             if call_type == "reacting":
                 room = self.world.rooms[room_id]
@@ -505,8 +557,8 @@ class TimelineSessionRunner:
                     await asyncio.sleep(1.0)
                     continue
                 async with self._lock:
-                    self.world.now = snap_time(self._elapsed_s(), self.config.tick_step_s)
-                    picked = self.world.pick_next_call()
+                    with self._planning_time(snap_time(self._elapsed_s(), self.config.tick_step_s)):
+                        picked = self.world.pick_next_call()
                 if picked is not None:
                     room_id, call_type = picked
                     await self._run_one_call(room_id, call_type)
