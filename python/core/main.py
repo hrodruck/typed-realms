@@ -35,6 +35,10 @@ from core.engine.tick_chain import (
     create_tick_router,
     LIVE_CLOCK_WAIT,
     live_clock as realm_live_clock,
+    live_clock_wait as realm_live_clock_wait,
+    fixed_tick as realm_fixed_tick,
+    fixed_tick_ms as realm_fixed_tick_ms,
+    grid_wait_s,
     next_reaction_window_ms,
     realm_max_ticks,
     recompute_enabled as realm_recompute_enabled,
@@ -1316,7 +1320,7 @@ async def _start_persistent_world_locked(
         room["last_narrative"] = intro
         pw.checkpoint_room(world_id, room_id)
         window = FIRST_LIVE_WINDOW_MS
-        room["chain_pending"] = LIVE_CLOCK_WAIT
+        room["chain_pending"] = realm_live_clock_wait(orchestrator.session.current_level_template())
         room["chain_tick"] = 0
         room["last_reaction_window_ms"] = window
         room["window_opened_at"] = time.time()
@@ -1524,10 +1528,11 @@ async def start_session(
         window = FIRST_LIVE_WINDOW_MS if not entry.get("live_opening_used") else \
             int(entry.get("last_reaction_window_ms", 0) or 0) or FIRST_LIVE_WINDOW_MS
         entry["live_opening_used"] = True
-        entry["chain_pending"] = LIVE_CLOCK_WAIT
+        idle_cmd = realm_live_clock_wait(orchestrator.session.current_level_template())
+        entry["chain_pending"] = idle_cmd
         entry["chain_tick"] = 0
         entry["last_reaction_window_ms"] = window
-        state.pending_actions = LIVE_CLOCK_WAIT
+        state.pending_actions = idle_cmd
         state.chain_tick = 0
         state.reaction_window_ms = window
         now_ts = time.time()
@@ -1764,7 +1769,8 @@ async def _play_tick_inner(
 
     # Important: the thin client only sends normal game commands here.
     # Meta commands (snapshot, load, status, etc.) are intentionally unavailable.
-    live = realm_live_clock(orchestrator.session.current_level_template())
+    level_tpl = orchestrator.session.current_level_template()
+    live = realm_live_clock(level_tpl)
     chain = tick_chain_enabled() or live  # a live-clock realm always plays in ticks
     command = body.command
     tick = 1
@@ -1777,6 +1783,14 @@ async def _play_tick_inner(
         tick = int(room.get("chain_tick", 0)) + 1
     room["chain_pending"] = ""
     room["chain_tick"] = 0
+    fixed = realm_fixed_tick(level_tpl)
+    fixed_ms = realm_fixed_tick_ms(level_tpl)
+    if fixed and not use_mock and log_kind != "multiplayer":
+        # Single player: a tick starts on the global grid. A command waits for the next boundary;
+        # a chain tick that arrives just after its boundary (grace) starts at once.
+        wait = grid_wait_s(time.time(), fixed_ms, grace_s=0.25 if body.continue_chain else 0.0)
+        if wait > 0:
+            await asyncio.sleep(wait)
     # What a recompute needs to replay this tick as it was played (see recompute()).
     room["recompute_tick"] = {"continue_chain": body.continue_chain, "tick": tick}
 
@@ -1784,6 +1798,8 @@ async def _play_tick_inner(
     accepted_speculation = False
     feed = _open_feed(session_id, body.request_id)
     publish = _narration_publisher(session_id, entry, feed, skip_member)
+    if fixed:
+        publish = None  # nothing shows before the boundary; the padded state carries the result
     orchestrator.arrival_client = _get_arrival_client()
     if is_telemetry_enabled() and trigger == "command":
         note_attempt(session_id, entry=entry)
@@ -1911,7 +1927,7 @@ async def _play_tick_inner(
         state.live_clock = realm_live_clock(level)
         next_actions = (result.get("next_actions") or "").strip()
         if not next_actions and state.live_clock:
-            next_actions = LIVE_CLOCK_WAIT  # the world does not wait for the player
+            next_actions = realm_live_clock_wait(level)  # the world does not wait for the player
         tick_cap = 10**9 if entry.get("persistent") or getattr(orchestrator.session, "persistent_shared_room", False) else realm_max_ticks(level)
         room_continues = not flags["has_ended"]
         if entry.get("persistent"):
@@ -1931,6 +1947,9 @@ async def _play_tick_inner(
             if arrival_window is not None:
                 window_ms = arrival_window
             state.reaction_window_ms = next_reaction_window_ms(window_ms)
+            if realm_fixed_tick(level):
+                # The next tick starts on the next boundary of the global grid.
+                state.reaction_window_ms = max(0, int(grid_wait_s(time.time(), realm_fixed_tick_ms(level)) * 1000))
             room["last_reaction_window_ms"] = state.reaction_window_ms
             next_opened_at = time.time()
             room["window_opened_at"] = next_opened_at
@@ -1945,6 +1964,18 @@ async def _play_tick_inner(
                 _start_speculation(session_id, orchestrator, next_actions)
     if not chain:
         room["window_opened_at"] = time.time()
+    if fixed and not use_mock:
+        # Updates land on the grid: an early result waits for the next boundary; a result that
+        # missed its boundary (normal turn or arrival) waits for the following one.
+        landing_level = orchestrator.session.current_level_template()
+        if realm_fixed_tick(landing_level):
+            pad = grid_wait_s(time.time(), realm_fixed_tick_ms(landing_level))
+            if pad > 0:
+                await asyncio.sleep(pad)
+            if chain:
+                state.reaction_window_ms = max(0, int(grid_wait_s(time.time() + 0.01, realm_fixed_tick_ms(landing_level)) * 1000))
+                room["last_reaction_window_ms"] = state.reaction_window_ms
+                room["sp_deadline"] = time.time() + state.reaction_window_ms / 1000.0
     if is_telemetry_enabled():
         tel = result.get("_telemetry") or {}
         timed_out = (trigger == "timer")
@@ -4121,6 +4152,7 @@ def _mp_sync_party(entry: Dict[str, Any]) -> None:
         multi = len(members) > 1
     session.multiplayer_section = mp.multiplayer_rules(
         mp.party(members), persistent=bool(entry.get("persistent") or entry.get("persistent_room")),
+        fixed_tick=realm_fixed_tick(session.current_level_template()),
     ) if multi else ""
 
 
@@ -4331,6 +4363,18 @@ def _mp_reset(session_id: str, entry: Dict[str, Any]) -> None:
 
 def _mp_arm(session_id: str, delay: float) -> None:
     """Run a multiplayer tick after delay seconds; an earlier deadline already set wins."""
+    fixed_entry = _find_session(session_id)
+    if fixed_entry is not None:
+        fixed_level = fixed_entry["orchestrator"].session.current_level_template()
+        if realm_fixed_tick(fixed_level):
+            # Fixed tick: the deadline is a boundary of the global grid.
+            tick_s = realm_fixed_tick_ms(fixed_level) / 1000.0
+            if delay <= tick_s + 0.5:
+                # A normal tick deadline: the next boundary after now (a landing sits on one).
+                delay = grid_wait_s(time.time(), realm_fixed_tick_ms(fixed_level))
+            else:
+                # A longer window (e.g. the opening window) ends on the first boundary after it.
+                delay += grid_wait_s(time.time() + delay, realm_fixed_tick_ms(fixed_level))
     deadline = time.monotonic() + max(delay, 0.0)
     key, room = _clock_key(session_id)
     timer = _mp_timers.get(key)
@@ -4853,6 +4897,8 @@ async def _mp_command(session_id: str, entry: Dict[str, Any], body: CommandReque
         pending_now = room.get("mp_pending") or {}
         everyone_ready = bool(not playing and connected and all(m["member_id"] in pending_now for m in connected))
         play_now = everyone_ready or (not playing and not _mp_armed(session_id))
+        if realm_fixed_tick(live["orchestrator"].session.current_level_template()) and _mp_armed(session_id):
+            play_now = False  # fixed tick: commands wait for the tick deadline
         seq = int(room.get("mp_seq", 0))
     if play_now:
         # Everybody has moved: the others see it now, even if a tick still holds the lock.
