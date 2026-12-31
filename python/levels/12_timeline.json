@@ -15,7 +15,7 @@
   },
   "SpriteStyle": "base palette #2B2B2E, #4A4A4F, #6E6A63, #8C7B63, #5A4632, #3E4A3A, #C9B98A, #B23A2E for stone, wood, metal and cloth; living things and magic keep their natural colors, slightly muted to sit with the palette; flat tones, even lighting",
   "InitialMessage": "You stand in a bare stone cell. A heavy iron door blocks the way north, its rusted latch bolted shut with a narrow gap along the frame. A slate is fixed to the wall. A calm voice in your mind says: \"You can summon one ordinary object at a time—like a rope or a lantern. When you summon another, the first vanishes.\"",
-  "PlayerInstructions": "This realm runs on a real-time timeline. Type commands anytime; they echo right away and take effect a few seconds later while the world keeps moving.\nIn calm moments you can do up to 5 things per 3 seconds, or only 1 in obvious danger; a move covers up to 3 tiles. Click a tile to put its coordinates in your command.\n[b]Special power:[/b] summon one ordinary, non-magical object at a time. A new summon makes the previous one vanish.",
+  "PlayerInstructions": "This realm runs on a real-time timeline. Type commands anytime; they echo right away and take effect a few seconds later while the world keeps moving.\nEach movement event moves one tile, at the pace given by your character's speed. Click a tile to put its coordinates in your command.\n[b]Special power:[/b] summon one ordinary, non-magical object at a time. A new summon makes the previous one vanish.",
   "Objects": {
     "DangerMark": {
       "z_index": 30,
@@ -26,7 +26,7 @@
     "PlayerBody": {
       "z_index": 500,
       "in_grid": true,
-      "state": "Healthy warrior (health 15/15); armored; ControlledBy: Player; Speed: normal pace, each move takes about two seconds to finish",
+      "state": "Healthy warrior (health 15/15); armored; ControlledBy: Player; Speed: normal pace, about 0.7 s per tile",
       "sprite_description": "armored adventurer with flowing red cape. Their armor is dark."
     },
     "Inventory": {
@@ -64,7 +64,7 @@
     "Rat": {
       "z_index": 350,
       "in_grid": true,
-      "state": "a small brown rat, harmless, scurrying, health 1/1. Afraid of other creatures. Speed: quick, each move takes about one and a half seconds to finish",
+      "state": "a small brown rat, harmless, scurrying, health 1/1; RigidBody. Afraid of other creatures. Speed: quick, about 0.5 s per tile",
       "sprite_description": "small brown rat"
     },
     "Cot": {
@@ -198,7 +198,7 @@
   ],
   "Behaviors": {
     "General": "When a specific rule and a general rule disagree, follow the specific rule. Keep the grid, the states, and ObjectKey consistent.",
-    "OneAction": "The world runs on a continuous timeline in seconds (0.5 s steps). Schedule multi-step or repeated player commands across future timestamps up to the horizon. A player character only changes rooms when the command says so. Opening, unlocking, or breaking a passage does not itself move a character through it.",
+    "Timeline": "The world runs on a continuous timeline in seconds (0.1 s steps). Schedule multi-step or repeated player commands across future timestamps up to the horizon. A player character only changes rooms when the command says so. Opening, unlocking, or breaking a passage does not itself move a character through it.",
     "NoWaiting": "This realm does not wait for the player. Without a new player command, the player takes no new action, keeps any active stance, and the world goes on along the timeline. Repeated requested actions continue as scheduled events until finished or impossible; asking to keep acting until a stated end is not cancelled by damage or new threats.",
     "SeveralPlayers": "There may be several players. Every rule about the player applies to each player.",
     "DangerMarkers": "A danger marker is an object named DangerMark: a thin hollow red square outline with an empty transparent center, z_index just above the terrain and below every object, listed in each threatened tile's grid cell; add it if missing. Markers are only a UI overlay: nothing can touch, block or be blocked by them, and Neither Player View nor narration describes or mentions the markers themselves. As threatened tiles change, move existing markers onto the new tiles; add one only where none is. When markers appear and clear follows WindUps and Aggression. For a melee threat, the threatened tiles are those next to the threat.",
@@ -222,10 +222,10 @@
     "Allies": "An ally may move through the player's tile but never stops there or where it blocks the way. Allies cooperate without a social check; other checks still apply. When an ally is freed or restored, it stands on its own.",
     "TextStyle": "You may highlight key words in Player View. Use these forms, and close them the same way: [color=orange]ram[/color], [b]door[/b], [i]whisper[/i]. Never use markdown asterisks or HTML. Color names: red, orange, yellow, green, cyan, blue, purple, pink, gray. Use sparingly. Meanings: orange danger, blue magic, yellow items, green exits, red health, gray other.",
     "Narration": "In Player View, describe only what is noteworthy; a routine action is barely more than \"You move.\" When the player looks, examines, searches, or asks, describe fully. Outside the required closing lines, use everyday words, never object keys, coordinates or rule terms. Don't remark on what stayed unchanged. Use a character's name only if the player has heard it, and note in that character's state when they learn it.",
-    "Movement": "Move in any direction, diagonals included, up to 3 tiles per action; every step to an adjacent tile counts as one, diagonals included. A diagonal step may pass the corner of an obstacle. Write a moving RigidBody only where it stops, never on two coordinates. Movement cannot pass through another RigidBody.",
+    "Movement": "Each movement event moves one tile to an adjacent tile, diagonals included; every step takes the time per tile given by the character's Speed. A diagonal step may pass the corner of an obstacle. Write a moving RigidBody only where it stops, never on two coordinates. Movement cannot pass through another RigidBody.",
     "ActionDuration": "Every action takes time, according to the character's speed in its state. Every character, including the player character, acts again only once its last action has finished.",
     "CoreSystems": "A player's body is a RigidBody. The player acts according to ActionDuration.",
-    "Rat": "The Rat is harmless: it never attacks or deals damage, and is not a RigidBody, so it does not block movement. It proactively scurries up to 2 tiles per action across open Floor, but never onto a player's tile.",
+    "Rat": "The Rat is harmless: it never attacks or deals damage. It proactively scurries across open Floor, avoiding tiles occupied by other RigidBodies.",
     "ActionValidity": "A disallowed or impossible action costs no action and fails immediately in narration. Pending wind-ups still resolve on time. Every player command yields a player action or refusal.",
     "Interaction": "An interaction generally affects adjacent tiles (Chebyshev distance of 1 or less).",
     "RigidBody": "A rigid body cannot share a tile with another rigid body, unless one is atop the other. A player's body is a rigid body.",
@@ -235,12 +235,11 @@
     "IronDoor": "The IronDoor can be opened with a sensible summoned tool via an Interact action on an Easy (5+) or Moderate (10+) check depending on fit. Once opened, change its state and allow passage north to the next level 'timeline_medusa'. Include every player's body and inventory in PersistencyKeys. In MessageToNewLevel note each player's summoned object.",
     "NoOtherExits": "There are no other exits until the door is opened.",
     "Observation": "This is the player's holding cell. When the JailerSlate is read, quote in Player View only: 'Subject appeared from elsewhere. Calls forth ordinary objects, one at a time. Hold until it is decided what is to be done with him.' Do not reveal this unprompted.",
-    "SplitObjects": "Objects are shared: changing Floor changes every Floor cell. When an action changes one tile only, create a new object for it in Optional Object Updates, such as Floor_cracked_4_5, and swap that cell's name in Grid Delta.",
-    "Routing": "Escalate to a better model only when the outcome is unclear or a check may be needed, such as the iron door or a creative use of a summoned tool. Walking, looking, reading the slate, watching the rat, and summoning are clear."
+    "SplitObjects": "Objects are shared: changing Floor changes every Floor cell. When an action changes one tile only, create a new object for it in Optional Object Updates, such as Floor_cracked_4_5, and swap that cell's name in Grid Delta."
   },
   "Timeline": {
     "enabled": true,
-    "tick_step_s": 0.5,
+    "tick_step_s": 0.1,
     "reacting_cutoff_s": 3.5,
     "refill_cutoff_s": 3.0,
     "reacting_horizon_s": 10.0,

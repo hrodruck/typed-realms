@@ -15,7 +15,7 @@
   },
   "SpriteStyle": "base palette #2B2B2E, #4A4A4F, #6E6A63, #8C7B63, #5A4632, #3E4A3A, #C9B98A, #B23A2E for stone, wood, metal and cloth; living things and magic keep their natural colors, slightly muted to sit with the palette; flat tones, even lighting",
   "InitialMessage": "You step into a stone side chamber that looks empty at first. Dust lies thick on the floor. A stool, a rusted cup, and a torn blanket are the only signs anyone was held here. The air is cold, and something about the quiet feels watched. The passage west leads back to the Medusa's hall.",
-  "PlayerInstructions": "This realm does not wait for you. After your first command the world acts every 3 seconds, whether you type or not.\nEach action takes time according to your character's speed; a move covers up to 3 tiles. Click a tile to put its coordinates in your command, like \"move to 3,5\".\n[b]Special power:[/b] summon one ordinary, non-magical object, such as a rope, crowbar or lantern. Type e.g. \"summon a rope\". A new summon makes the previous one vanish.",
+  "PlayerInstructions": "This realm does not wait for you. After your first command the world acts every 3 seconds, whether you type or not.\nEach movement event moves one tile, at the pace given by your character's speed. Click a tile to put its coordinates in your command, like \"move to 3,5\".\n[b]Special power:[/b] summon one ordinary, non-magical object, such as a rope, crowbar or lantern. Type e.g. \"summon a rope\". A new summon makes the previous one vanish.",
   "Objects": {
     "DangerMark": {
       "z_index": 30,
@@ -52,7 +52,7 @@
     "Poltergeist": {
       "z_index": 1,
       "in_grid": true,
-      "state": "hidden, invisible restless spirit, health 8/8, mischievous, not immediately hostile, contained here; Speed: quick, each move takes about one and a half seconds to finish",
+      "state": "hidden, invisible restless spirit, health 8/8, mischievous, not immediately hostile, contained here; Speed: quick, about 0.5 s per tile",
       "sprite_description": "almost invisible shimmer in otherwise empty air"
     },
     "Stool": {
@@ -210,7 +210,7 @@
   ],
   "Behaviors": {
     "General": "When a specific rule and a general rule disagree, follow the specific rule. Keep the grid, the states, and ObjectKey consistent.",
-    "OneAction": "The world runs on a continuous timeline in seconds (0.5 s steps). Schedule multi-step or repeated player commands across future timestamps up to the horizon. A player character only changes rooms when the command says so. Opening, unlocking, or breaking a passage does not itself move a character through it.",
+    "Timeline": "The world runs on a continuous timeline in seconds (0.1 s steps). Schedule multi-step or repeated player commands across future timestamps up to the horizon. A player character only changes rooms when the command says so. Opening, unlocking, or breaking a passage does not itself move a character through it.",
     "NoWaiting": "This realm does not wait for the player. Without a new player command, the player takes no new action, keeps any active stance, and the world goes on along the timeline. Repeated requested actions continue as scheduled events until finished or impossible; asking to keep acting until a stated end is not cancelled by damage or new threats.",
     "SeveralPlayers": "There may be several players. Every rule about the player applies to each player.",
     "DangerMarkers": "A danger marker is an object named DangerMark: a thin hollow red square outline with an empty transparent center, z_index just above the terrain and below every object, listed in each threatened tile's grid cell; add it if missing. Markers are only a UI overlay: nothing can touch, block or be blocked by them, and Neither Player View nor narration describes or mentions the markers themselves. As threatened tiles change, move existing markers onto the new tiles; add one only where none is. When markers appear and clear follows WindUps and Aggression. For a melee threat, the threatened tiles are those next to the threat.",
@@ -234,12 +234,12 @@
     "Allies": "An ally may move through the player's tile but never stops there or where it blocks the way. Allies cooperate without a social check; other checks still apply. When an ally is freed or restored, it stands on its own.",
     "TextStyle": "You may highlight key words in Player View. Use these forms, and close them the same way: [color=orange]ram[/color], [b]door[/b], [i]whisper[/i]. Never use markdown asterisks or HTML. Color names: red, orange, yellow, green, cyan, blue, purple, pink, gray. Use sparingly. Meanings: orange danger, blue magic, yellow items, green exits, red health, gray other.",
     "Narration": "In Player View, describe only what is noteworthy; a routine action is barely more than \"You move.\" When the player looks, examines, searches, or asks, describe fully. Outside the required closing lines, use everyday words, never object keys, coordinates or rule terms. Don't remark on what stayed unchanged. Use a character's name only if the player has heard it, and note in that character's state when they learn it.",
-    "Movement": "Move in any direction, diagonals included, up to 3 tiles per action; every step to an adjacent tile counts as one, diagonals included. A diagonal step may pass the corner of an obstacle. Write a moving RigidBody only where it stops, never on two coordinates. Movement cannot pass through another RigidBody.",
+    "Movement": "Each movement event moves one tile to an adjacent tile, diagonals included; every step takes the time per tile given by the character's Speed. A diagonal step may pass the corner of an obstacle. Write a moving RigidBody only where it stops, never on two coordinates. Movement cannot pass through another RigidBody.",
     "ActionDuration": "Every action takes time, according to the character's speed in its state. Every character, including the player character, acts again only once its last action has finished.",
     "CoreSystems": "A player's body is a RigidBody. The player acts according to ActionDuration. The Poltergeist is not a RigidBody.",
     "ActionValidity": "A disallowed or impossible action costs no action and fails immediately in narration. Pending wind-ups still resolve on time. Every player command yields a player action or refusal.",
     "Interaction": "Generally adjacent only (Chebyshev = 1).",
-    "RigidBody": "A player's body is a RigidBody.",
+    "RigidBody": "A rigid body cannot share a tile with another rigid body, unless one is atop the other. A player's body is a RigidBody.",
     "RandomSystem": "Consume RandomData sequentially. Easy 5+, Moderate 10+, Hard 15+. On a failed check, narrate a slip this time, not an impossibility; the player may try again unless a rule spends that chance. Use \"can't\", \"impossible\", \"won't work\", and \"too heavy/sturdy\" only for ActionValidity rejects, which consume no roll.",
     "SummonRule": "Each player may have one summoned object at a time, tagged '(summoned by <player>)' wherever it is. A new summon removes that player's previous one. It is a common, non-magical, everyday item, mundane weapons included, and starts in that player's inventory, ready in hand or worn if meant to be worn. Summoning costs one Interact action. It works by real-world physics. Reject clearly magical, legendary, or modern high-tech items. A specific item cannot be summoned; a generic version appears instead. A destroyed or lost summoned object is gone. A player whose summoned object is in another room cannot summon a new one until they return there. The stone-to-flesh serum cannot be summoned.",
     "Serum": "A carried stone-to-flesh serum is one dose. On anyone petrifying or fully petrified, it ends the petrification and restores full health. On StoneStatue, Maren returns: living, grateful, sharp, a non-hostile ally — not meek. If a ghost was possessing that statue, evict it (it may take a petrified Medusa instead). Remove the serum from Inventory. It cannot be summoned. The ghost is never Maren.",
@@ -247,12 +247,11 @@
     "Exit": "WestExit leads back to 'timeline_medusa' and is not blocked. On any transition, persist every player's body and inventory; if a stone-to-flesh serum is carried, also persist the Serum behavior; persist any allied creatures traveling with the player (including an allied poltergeist or a possessed statue).",
     "Poltergeist": "This room is optional and less dangerous than the Medusa. A poltergeist is here, invisible at first, and can be talked to. If it is still present and neither allied nor banished, on arrival and when the player interacts with an object here it speaks one short quoted mocking line to the player, not continuously. When the player speaks to it, it answers in character, and early on lets slip that it is bored and open to a bargain. It may also act on its own according to ActionDuration, also when the player only waits, with mischief: rattling, sliding or scattering objects to show itself, or throwing a small object. Befriend (talk, company, or an offering) is a Moderate social check, easier with a fitting offering. Success: it becomes a grateful, mischievous ally, and wants a body as described under Possession. Banish (salt, iron, a rite, or a fitting summoned object) is Moderate or Hard; on success it leaves, and there is no possession. Fight is worse: it is invisible, throws objects, and is Hard to hit (Moderate once revealed). At 0 health it is dispersed. Ignoring it and leaving is fine. A failed social or banish check may be retried. Keep its z_index below the Floor.",
     "Possession": "If an allied poltergeist is present, it will possess a stone statue when asked or when one is at hand: a petrified Medusa, or Maren's StoneStatue if she is still stone. A petrified Medusa is a statue, not a dead remnant; only a Medusa slain by damage cannot be possessed. Update the possessed object's state and sprite: the statue moves and talks as the ghost, a clumsy comic impression, non-hostile, an ally. This is the ghost, not the original person. The ally may travel with the player. While still a spirit, keep its z_index below the Floor.",
-    "SplitObjects": "Objects are shared: changing Floor changes every Floor cell. When an action changes one tile only, create a new object for it in Optional Object Updates, such as Floor_cracked_4_5, and swap that cell's name in Grid Delta.",
-    "Routing": "Escalate to a better model when the poltergeist could react or a check is needed, including talking, offering, banishing, attacking, possession, the serum, or anything unclear. Walking, looking, examining or taking props, and summoning while nothing has stirred are clear."
+    "SplitObjects": "Objects are shared: changing Floor changes every Floor cell. When an action changes one tile only, create a new object for it in Optional Object Updates, such as Floor_cracked_4_5, and swap that cell's name in Grid Delta."
   },
   "Timeline": {
     "enabled": true,
-    "tick_step_s": 0.5,
+    "tick_step_s": 0.1,
     "reacting_cutoff_s": 3.5,
     "refill_cutoff_s": 3.0,
     "reacting_horizon_s": 10.0,

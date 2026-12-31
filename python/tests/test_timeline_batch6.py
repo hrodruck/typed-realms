@@ -64,7 +64,7 @@ async def test_scheduling_does_not_advance_playback_and_attempts_are_logged(tmp_
     assert len(profiles) == 2 and profiles[0] is profiles[1]
     assert profiles[0].reasoning_effort == "low"
     assert profiles[0].max_completion_tokens == 12000
-    assert room.horizon_until == 16.5
+    assert room.horizon_until == 16.3
     turns = tmp_path / "timeline-batch6" / "turns"
     assert "first reasoning" in next(turns.glob("001_*_reasoning.txt")).read_text()
     assert "second reasoning" in next(turns.glob("002_*_reasoning.txt")).read_text()
