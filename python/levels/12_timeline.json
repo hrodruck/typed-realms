@@ -64,7 +64,7 @@
     "Rat": {
       "z_index": 350,
       "in_grid": true,
-      "state": "a small brown rat, harmless, scurrying, health 1/1. Afraid of other creatures. Speed: quick, each move takes about one and a half seconds to finish",
+      "state": "a small brown rat, harmless, scurrying, health 1/1; RigidBody. Afraid of other creatures. Speed: quick, each move takes about one and a half seconds to finish",
       "sprite_description": "small brown rat"
     },
     "Cot": {
@@ -225,7 +225,7 @@
     "Movement": "Move in any direction, diagonals included, up to 3 tiles per action; every step to an adjacent tile counts as one, diagonals included. A diagonal step may pass the corner of an obstacle. Write a moving RigidBody only where it stops, never on two coordinates. Movement cannot pass through another RigidBody.",
     "ActionDuration": "Every action takes time, according to the character's speed in its state. Every character, including the player character, acts again only once its last action has finished.",
     "CoreSystems": "A player's body is a RigidBody. The player acts according to ActionDuration.",
-    "Rat": "The Rat is harmless: it never attacks or deals damage, and is not a RigidBody, so it does not block movement. It proactively scurries up to 2 tiles per action across open Floor, but never onto a player's tile.",
+    "Rat": "The Rat is harmless: it never attacks or deals damage. It proactively scurries up to 2 tiles per action across open Floor, but never onto a player's tile.",
     "ActionValidity": "A disallowed or impossible action costs no action and fails immediately in narration. Pending wind-ups still resolve on time. Every player command yields a player action or refusal.",
     "Interaction": "An interaction generally affects adjacent tiles (Chebyshev distance of 1 or less).",
     "RigidBody": "A rigid body cannot share a tile with another rigid body, unless one is atop the other. A player's body is a rigid body.",

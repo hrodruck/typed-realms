@@ -107,8 +107,8 @@ def test_merge_from_first_timestamp_and_cutoff_enforcement():
     _prefill(w)
     w.rooms["12_timeline"].schedule = [
         TimelineEvent(id="locked_ev", at=2.0, kind="consequence", actor="Rat", narration="Rat scurries.", grid_delta={"0,0": "Floor;Rat"}),
-        TimelineEvent(id="mid_ev", at=5.5, kind="intent", actor="Rat", narration="Before new answer."),
-        TimelineEvent(id="old_future", at=7.0, kind="intent", actor="Rat", narration="Old future plan."),
+        TimelineEvent(id="mid_ev", at=5.5, kind="intent", actor="PlayerBody", narration="Before new answer."),
+        TimelineEvent(id="old_future", at=7.0, kind="intent", actor="PlayerBody", narration="Old future plan."),
     ]
     w.enqueue_command("12_timeline", "PlayerBody", "wait", send_time=0.0)
     ctx = w.start_call("12_timeline", "reacting")

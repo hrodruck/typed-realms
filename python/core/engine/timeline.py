@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from typing import Any, Literal, Optional
 
 CallType = Literal["reacting", "refill"]
-EventKind = Literal["intent", "consequence"]
+EventKind = Literal["intent", "consequence", "cancel"]
 CommandKind = Literal["command", "arrival", "message"]
 
 
@@ -618,10 +618,21 @@ class TimelineWorld:
         new_horizon: float,
         merge_from: float,
     ) -> None:
+        starts: dict[str, float] = {}
+        for e in events:
+            if call.call_type == "reacting" or e.kind == "cancel":
+                starts[e.actor] = min(starts.get(e.actor, e.at), e.at)
+        kept = [
+            e for e in room.schedule
+            if e.actor not in starts or e.at < starts[e.actor] - 1e-9
+        ]
+        added = [e for e in events if e.kind != "cancel"]
+        room.schedule = sorted(kept + added, key=lambda e: e.at)
         if call.call_type == "reacting":
-            kept = [e for e in room.schedule if e.at < merge_from - 1e-9]
-            room.schedule = sorted(kept + events, key=lambda e: e.at)
-            room.horizon_until = max(new_horizon, merge_from)
+            horizon = max(new_horizon, merge_from)
+            # Preserve the planned window of actors whose future events remain.
+            if any(e.actor not in starts and e.at > call.cutoff - 1e-9 for e in kept):
+                horizon = max(horizon, room.horizon_until)
+            room.horizon_until = horizon
         else:
-            room.schedule = sorted(room.schedule + events, key=lambda e: e.at)
             room.horizon_until = max(room.horizon_until, new_horizon)

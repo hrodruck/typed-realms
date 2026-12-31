@@ -18,7 +18,7 @@ Output JSON schema inside <response> ... </response>:
   "events": [
     {
       "at": number,
-      "kind": "intent" | "consequence",
+      "kind": "intent" | "consequence" | "cancel",
       "actor": string,
       "perceivers": ["all"] | [actor_key, ...],
       "dangerous": boolean,
@@ -36,6 +36,7 @@ Scheduling contract:
 - State below is already projected to reference_time (all locked events at or before reference_time are applied). Each event's object_updates and grid_delta are incremental deltas applied in timestamp order on top of that state. When moving an object, clear it from its previous cell and add it to its new cell.
 - Omit empty object_updates, grid_delta, ending_status, and cross_room fields.
 - "kind": "intent" for an actor's chosen plan that may be rethought if the situation changes; "consequence" for a physical result already set in motion.
+- A reacting reply replaces each included actor's unplayed events from that actor's first time in the reply and keeps other actors' events; use "kind": "cancel" with no other changes to remove an actor's plan.
 - "perceivers": ["all"] if everyone in the room can perceive the event, or the list of actor keys who can.
 - "dangerous": true when an event telegraphs or lands actual harm; false otherwise. Schedule any dangerous event's telegraph at least danger_lead_s seconds before its harm lands, and follow the Rules for longer wind-ups.
 - A result may arrive late and be placed later than planned, after other events have played. Keep the timeline consistent with everything that has already played and with the current state; if earlier scheduled events no longer fit what has played, continue from the current state instead.
@@ -43,6 +44,7 @@ Scheduling contract:
 - Follow the Rules for action pacing, validity, multi-step or repeated commands, and what narration should contain. Keep narration concise and in-world, with no rules, rolls, coordinates, or meta-commentary.
 - Narrate only what the player would notice as new; otherwise leave narration empty while still applying the event's changes. A continuation of the same routine activity is not new, including on later calls.
 - An event's narration is not a full Player View. Do not append the closing status lines unless that event changes those values.
+- Refills plan every active actor through the whole window up to horizon_target.
 - Use RandomData numbers in order for rolls.
 """
 
@@ -100,9 +102,8 @@ def build_timeline_prompt(
         mode_instruction = (
             f"CALL MODE: REACTING (rewrite from cutoff={ctx.cutoff}s to horizon_target={ctx.horizon_target}s).\n"
             f"Rewrite the near future from reference_time={ctx.reference_time}s through horizon_target={ctx.horizon_target}s "
-            f"to resolve everything new in Pending Commands while the world acts alongside it. You may replace unlocked "
-            f"'intent' events in Existing Future Schedule; keep or resolve unlocked 'consequence' events already set in "
-            f"motion unless physically interrupted. Queued entries take effect at or after cutoff={ctx.cutoff}s."
+            f"to resolve everything new in Pending Commands while the world acts alongside it. "
+            f"Keep your changes consistent with the preserved events of other actors. Queued entries take effect at or after cutoff={ctx.cutoff}s."
         )
     else:
         mode_instruction = (
@@ -189,7 +190,7 @@ def parse_timeline_response(
         if not isinstance(at_val, (int, float)):
             continue
         kind_raw = str(item.get("kind") or "intent").strip().lower()
-        kind = "consequence" if kind_raw == "consequence" else "intent"
+        kind = kind_raw if kind_raw in ("consequence", "cancel") else "intent"
         actor = str(item.get("actor") or "World")
         perc = item.get("perceivers")
         perceivers = [str(p) for p in perc] if isinstance(perc, list) and perc else ["all"]

@@ -5,6 +5,8 @@
 			"version": "0.5.6",
 			"date": "2026-12-31",
 			"items": [
+				"Timeline: the rat is now a rigid body and blocks movement.",
+				"Timeline: a new reply replaces future events only for the actors it includes, and refills plan every active actor through the whole window.",
 				"Timeline: scheduled events play at a steady rate, even while new commands or refills are being processed.",
 				"Timeline: refills schedule about 30 seconds ahead when fewer than 6 seconds remain; reactions use low reasoning and schedule about 10 seconds ahead.",
 				"Timeline: action pacing depends only on action duration and character speed, and only a real threat of harm counts as danger.",
