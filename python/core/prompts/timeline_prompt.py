@@ -15,7 +15,6 @@ You write timestamped delta events onto a room's future event schedule (0.5 s re
 
 Output JSON schema inside <response> ... </response>:
 {
-  "horizon_until": number,
   "events": [
     {
       "at": number,
@@ -34,17 +33,16 @@ Output JSON schema inside <response> ... </response>:
 
 Scheduling contract:
 - Every event MUST have reference_time <= "at" <= horizon_target, on 0.5 s steps. Never schedule before reference_time.
-- State below is already projected to reference_time (all locked events before reference_time are applied). Each event's object_updates and grid_delta are incremental deltas applied in timestamp order on top of that state. When moving an object, clear it from its previous cell and add it to its new cell.
+- State below is already projected to reference_time (all locked events at or before reference_time are applied). Each event's object_updates and grid_delta are incremental deltas applied in timestamp order on top of that state. When moving an object, clear it from its previous cell and add it to its new cell.
 - Omit empty object_updates, grid_delta, ending_status, and cross_room fields.
 - "kind": "intent" for an actor's chosen plan that may be rethought if the situation changes; "consequence" for a physical result already set in motion.
 - "perceivers": ["all"] if everyone in the room can perceive the event, or the list of actor keys who can.
-- "dangerous": true when an event telegraphs or lands harm or danger; false otherwise. Schedule any dangerous event's telegraph at least danger_lead_s seconds before its harm lands, and follow the Rules for longer wind-ups.
+- "dangerous": true when an event telegraphs or lands actual harm; false otherwise. Schedule any dangerous event's telegraph at least danger_lead_s seconds before its harm lands, and follow the Rules for longer wind-ups.
 - A result may arrive late and be placed later than planned, after other events have played. Keep the timeline consistent with everything that has already played and with the current state; if earlier scheduled events no longer fit what has played, continue from the current state instead.
 - Anything that enters the room is placed where the Rules say it enters, or on a nearby open place if that place is taken.
 - Follow the Rules for action pacing, validity, multi-step or repeated commands, and what narration should contain. Keep narration concise and in-world, with no rules, rolls, coordinates, or meta-commentary.
 - Narrate only what the player would notice as new; otherwise leave narration empty while still applying the event's changes. A continuation of the same routine activity is not new, including on later calls.
 - An event's narration is not a full Player View. Do not append the closing status lines unless that event changes those values.
-- Set "horizon_until" to horizon_target.
 - Use RandomData numbers in order for rolls.
 """
 
@@ -110,7 +108,7 @@ def build_timeline_prompt(
         mode_instruction = (
             f"CALL MODE: REFILL (append from reference_time={ctx.reference_time}s to horizon_target={ctx.horizon_target}s).\n"
             f"Do not rewrite anything before reference_time={ctx.reference_time}s. Append only new future events with "
-            f"reference_time <= at <= horizon_target, and set horizon_until={ctx.horizon_target}."
+            f"reference_time <= at <= horizon_target."
         )
     if ctx.elapsed_dormant_s > 0:
         mode_instruction += (
@@ -133,8 +131,8 @@ def build_timeline_prompt(
 
 ## Timeline Context
 - Played Since The Previous Call (already happened; do not contradict): {played_summary}
-- Locked Events (scheduled before reference_time and still to play; do not contradict): {locked_summary}
-- Existing Future Schedule (at >= reference_time): {future_summary}
+- Locked Events (scheduled at or before reference_time, already included in the state above and still to play; do not contradict): {locked_summary}
+- Existing Future Schedule (at > reference_time): {future_summary}
 - Pending Commands: {json.dumps(cmds_payload, ensure_ascii=False)}
 - RandomData (d20 rolls, use sequentially): {json.dumps(rolls)}
 

@@ -5,6 +5,10 @@
 			"version": "0.5.6",
 			"date": "2026-12-31",
 			"items": [
+				"Timeline: scheduled events play at a steady rate, even while new commands or refills are being processed.",
+				"Timeline: refills schedule about 30 seconds ahead when fewer than 6 seconds remain; reactions use low reasoning and schedule about 10 seconds ahead.",
+				"Timeline: action pacing depends only on action duration and character speed, and only a real threat of harm counts as danger.",
+				"Timeline: retries keep the same output allowance, and prompts and replies are saved to the session logs.",
 				"Timeline: the command box placeholder shows the commands still being carried out, not the narration of upcoming events.",
 				"Default hotkeys now fill slots 1-4, and the Hotkeys window closes with Esc, a click outside it, or its always-visible Close button.",
 				"Narration no longer replays its typing animation when an update brings the same text.",

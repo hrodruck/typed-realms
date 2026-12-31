@@ -405,6 +405,7 @@ def log_llm_interaction(
     program_sha256: Optional[str] = None,
     escalation_reason: Optional[str] = None,
     router_decision: Optional[str] = None,
+    reasoning: Optional[str] = None,
 ) -> None:
     """
     Record one complete (or failed) round-trip with the game LLM.
@@ -491,6 +492,11 @@ def log_llm_interaction(
         block += f"\n--- RESPONSE (len={len(resp_text)}) ---\n"
         block += resp_text.rstrip() + "\n"
 
+    if reasoning:
+        block += f"\n--- REASONING (len={len(reasoning)}) ---\n" + reasoning.rstrip() + "\n"
+    if error and response and reasoning is not None:
+        block += f"\n--- RESPONSE (len={len(response)}) ---\n" + response.rstrip() + "\n"
+
     block += "--- END INTERACTION ---\n"
 
     totals = _update_session_totals(log_dir, usage)
@@ -506,6 +512,12 @@ def log_llm_interaction(
     if error:
         _write_text_safely(prefix.with_name(prefix.name + "_error.txt"), error + "\n")
     elif response is not None:
+        _write_text_safely(prefix.with_name(prefix.name + "_response.txt"), response + "\n")
+
+    if reasoning:
+        _write_text_safely(prefix.with_name(prefix.name + "_reasoning.txt"), reasoning + "\n")
+    if error and response and reasoning is not None:
+        # Keep unparseable replies that were requested alongside their errors.
         _write_text_safely(prefix.with_name(prefix.name + "_response.txt"), response + "\n")
 
     # Tiny sidecar for quick lookup (no JSON dep needed)

@@ -106,10 +106,10 @@ async def test_other_realms_keep_caps(monkeypatch, name, arrival, expected):
 
 def test_timeline_action_duration_and_silent_parsing():
     rooms = [level("12_timeline")] + [level(p.stem) for p in sorted(LEVELS.glob("timeline_*.json"))]
-    prefix = list(rooms[0]["Behaviors"].items())[:26]
+    prefix = list(rooms[0]["Behaviors"].items())[:27]
     assert prefix[-1][0] == "ActionDuration"
     for room in rooms:
-        assert list(room["Behaviors"].items())[:26] == prefix
+        assert list(room["Behaviors"].items())[:27] == prefix
     assert "Speed:" in rooms[0]["Objects"]["PlayerBody"]["state"]
     for narration in ({}, {"narration": ""}, {"narration": None}):
         events, _, err = parse_timeline_response(json.dumps({
@@ -145,8 +145,8 @@ def test_timeline_plan_and_queued_commands(monkeypatch):
             TimelineEvent(id="p2", at=4, kind="intent", actor="PlayerBody", narration="", source_command_ids=[second.id]),
         ]
         state = client.get(f"/sessions/{sid}/state").json()
-        assert state["pending_actions"] == "You look around."
-        assert state["suggestion"] == "You look around."
+        assert state["pending_actions"] == "look around; summon crowbar"
+        assert state["suggestion"] == "look around; summon crowbar"
 
         room.schedule = [room.schedule[-1]]
         assert client.get(f"/sessions/{sid}/state").json()["pending_actions"] == "summon crowbar"

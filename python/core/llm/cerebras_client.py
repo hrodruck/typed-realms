@@ -312,7 +312,7 @@ class CerebrasClient(BaseLLMClient):
             finish_reason = choices[0].get("finish_reason") if choices else (
                 data.get("finish_reason") if isinstance(data, dict) else None
             )
-            return LLMResult(text=text, usage=usage, finish_reason=finish_reason)
+            return LLMResult(text=text, usage=usage, finish_reason=finish_reason, reasoning=reasoning)
 
         last_err: Exception | None = None
         rate_attempts = rate_limit_attempts(self.max_retries, True)
