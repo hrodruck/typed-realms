@@ -3,8 +3,9 @@
 	"entries": [
 		{
 			"version": "0.5.6",
-			"date": "2026-12-30",
+			"date": "2026-12-31",
 			"items": [
+				"Prototype realm \"One Tool 2\" added with a fixed 3-second synchronized tick, stances, prepared reactions, and wind-up combat.",
 				"The command box shows example actions again, and the hint below it also mentions the 1-9 hotkeys.",
 				"Most prototype realms are no longer listed in the public game.",
 				"One Tool: queued walking now continues after 2 seconds, even when you are in danger.",

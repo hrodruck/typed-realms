@@ -316,7 +316,7 @@ def replaced_note(players: List[Dict[str, str]]) -> str:
     )
 
 
-def multiplayer_rules(players: List[Dict[str, str]], persistent: bool = False) -> str:
+def multiplayer_rules(players: List[Dict[str, str]], persistent: bool = False, fixed_tick: bool = False) -> str:
     """The engine's multiplayer prompt section, used only when more than one player is in the session."""
     who = "; ".join(f"{p['name']} controls {p['body']} (inventory {p['inventory']})" for p in players)
     if persistent:
@@ -335,7 +335,8 @@ def multiplayer_rules(players: List[Dict[str, str]], persistent: bool = False) -
     return (
         f"Multiplayer: {len(players)} players share this world. {who}. Each line of the Command "
         "starts with the acting player's name and body; a player controls only their own body, and a "
-        "line that says wait means that body holds still. Player View describes what happens to every "
+        + ("line that says wait means that body takes no new action. " if fixed_tick else "line that says wait means that body holds still. ")
+        + "Player View describes what happens to every "
         "player in the third person, naming each player by name (for example \u201cAna opens the chest; Bo waits by the door\u201d), never as \u201cyou\u201d. Show players by their names only, never by body or object names such as PlayerBody: the health line lists each player by name (for example \u201cHealth: Ana 20/20, Bo 10/10\u201d), and each inventory line uses the player's name (for example \u201cAna's inventory now has: pebble\u201d), never \u201cyour\u201d. "
         + leave
         + "When several players act in the same tick, use the first RandomData number to choose who acts "

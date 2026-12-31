@@ -103,6 +103,21 @@ CHAIN_TICK_INSTRUCTION = (
     "or mob takes at most one action during the tick. Under ### Next Actions, list only the remaining steps the player's Command explicitly asked for, in short plain player-facing words. Something the player only talks about, wonders about or supposes is not a step. Never invent new steps or workarounds, and never include rules, checks, or hidden details. Leave ### Next Actions empty when the Command is done, or when this tick hits a new obstacle, warning, threat, failure, or damage (unless the player explicitly asked to keep retrying). Leaving the room does not end them.\n\n"
 )
 
+# Fixed-tick mode: the chain's one-action rule would contradict a tick that holds several actions,
+# so it is replaced. How many actions fit in a tick is set by the room's Rules.
+FIXED_TICK_INSTRUCTION = (
+    "This turn is one fixed tick of 3 seconds. Resolve the whole Command for this tick, as far as the "
+    "Rules allow actions in one tick, and let the rest of the world act alongside it as the Rules say. "
+    "When an action needs the player somewhere else first, such as next to an object, move toward it "
+    "first, then do the action in the same tick if the Rules still allow; anything left goes under "
+    "### Next Actions. Under ### Next Actions, list only the remaining steps the player's Command "
+    "explicitly asked for, in short plain player-facing words. Something the player only talks about, "
+    "wonders about or supposes is not a step. Never invent new steps or workarounds, and never include "
+    "rules, checks, or hidden details. Leave ### Next Actions empty when the Command is done, or when "
+    "this tick hits a new obstacle, warning, threat, failure, or damage (unless the player explicitly "
+    "asked to keep retrying). Leaving the room does not end them.\n\n"
+)
+
 NEXT_ACTIONS_SECTION = """### Next Actions
 [The rest of the Command still to do after this tick, as plain text, or empty.]
 
@@ -287,7 +302,7 @@ Return a JSON object:
 def build_turn_prompt_v2(
     level_data: dict, player_input: str, chain: bool = False, reasoning: Optional[bool] = None,
     reaction_window: Optional[bool] = None, persistent: Optional[bool] = None,
-    clock_line: str = "",
+    clock_line: str = "", fixed_tick: bool = False,
 ) -> str:
     """
     V2 VERSION: For levels using Objects + Grid format.
@@ -323,7 +338,7 @@ def build_turn_prompt_v2(
     # RandomData, so tick and arrival prompts share one prefix through the static rules and Data.
     mode_tail = (REASONING_SECTIONS if reasoning else NO_REASONING_RULE)
     mode_tail += REACTION_WINDOW_SECTION if reaction_window else ""
-    mode_tail += (CHAIN_TICK_INSTRUCTION + NEXT_ACTIONS_SECTION) if chain else ""
+    mode_tail += ((FIXED_TICK_INSTRUCTION if fixed_tick else CHAIN_TICK_INSTRUCTION) + NEXT_ACTIONS_SECTION) if chain else ""
     if mode_tail.strip():
         mode_tail = (
             "\nAdditional instructions and response sections for this call. Any ### section listed "
