@@ -236,7 +236,11 @@ class TimelineSessionRunner:
         return {"room_id": room_id, "send_time": now_s}
 
     def pending_player_actions(self) -> str:
-        """Display-only plan from the player character's upcoming schedule."""
+        """Display-only plan: the player's commands that still have upcoming events.
+
+        Shows what the player asked for (e.g. "chase the rat"), never the narration of
+        events that have not played yet.
+        """
         if self.has_ended:
             return ""
         room = self.current_room()
@@ -244,21 +248,22 @@ class TimelineSessionRunner:
             (ev for ev in room.schedule if ev.actor == "PlayerBody"),
             key=lambda ev: ev.at,
         )
-        if not events:
-            return ""
-        lines: list[str] = []
+        ids: list[str] = []
         for ev in events:
-            narration = ev.narration_for("PlayerBody")
-            if narration and narration.strip() and narration.strip() not in lines:
-                lines.append(narration.strip())
-        if not lines:
-            ids = {cid for ev in events for cid in ev.source_command_ids}
-            for other in self.world.rooms.values():
-                for cmd in other.command_queue:
-                    if cmd.id in ids and cmd.kind == "command" and cmd.actor == "PlayerBody":
-                        if cmd.text not in lines:
-                            lines.append(cmd.text)
-        return " ".join(lines) if lines else "Plan in progress"
+            for cid in ev.source_command_ids:
+                if cid not in ids:
+                    ids.append(cid)
+        texts: dict[str, str] = {}
+        for other in self.world.rooms.values():
+            for cmd in other.command_queue:
+                if cmd.kind == "command" and cmd.actor == "PlayerBody":
+                    texts[cmd.id] = cmd.text
+        lines: list[str] = []
+        for cid in ids:
+            text = (texts.get(cid) or "").strip()
+            if text and text not in lines:
+                lines.append(text)
+        return "; ".join(lines)
 
     def displayed_queued_commands(self) -> list[str]:
         if self.has_ended:
