@@ -15,11 +15,13 @@ You write timestamped delta events onto a room's future event schedule (0.1 s re
 
 Output JSON schema inside <response> ... </response>:
 {
+  "done_commands": ["cmd_..."],
   "events": [
     {
       "at": number,
       "kind": "intent" | "consequence" | "cancel",
       "actor": string,
+      "command_id": string,
       "perceivers": ["all"] | [actor_key, ...],
       "dangerous": boolean,
       "narration": string,
@@ -39,10 +41,11 @@ Scheduling contract:
 - "object_updates" merges only the fields given into an object, or creates it if the key is new; null deletes it and removes it from the grid. "z_index" is drawing order (higher on top), "in_grid" marks objects on the map, "state" is its full current condition, and "sprite_description" is its appearance; unchanged objects need no update.
 - Omit empty object_updates, grid_delta, ending_status, and cross_room fields.
 - "kind": "intent" for an actor's chosen plan that may be rethought if the situation changes; "consequence" for a physical result already set in motion. The engine plays, replaces, and cancels both the same way.
-- "actor" is the key of whoever performs the event, or "World". A reacting reply removes all of each included actor's previous events from that actor's first time in the reply, so write that actor's full plan from then on; refills only add. One "kind": "cancel" event removes that actor's previous events at and after its time, in either mode; other actors' events stay.
+- "actor" is the key of whoever performs the event, or "World". Every call removes all of each included actor's previous events from that actor's first time in the reply, so write that actor's full plan from then on (refills do not replace events from player_fast or reacting calls). One "kind": "cancel" event removes that actor's previous events at and after its time; other actors' events stay.
 - "HasEnded" is true only when the whole game ends; a room move sets only "NewLevel". Use either "NewLevel" or "cross_room" for a move, not both.
 - "NewLevel" and "target_room" name a destination room exactly. "PersistencyKeys" and "persistency_keys" list the objects copied there with their current state; "MessageToNewLevel" and "message" deliver text to that room without showing it to the player.
-- In Pending Commands, "command" is a player's request made at "send_time", "arrival" brings a character or objects from "from_room", and "message" only delivers information. Carried objects are already in Objects; place arrivals with "grid_delta", keeping each object in one cell, and do not show arrival or message text directly.
+- In Open Commands, "command" is a player's open request made at "send_time" (with its age and events already played or scheduled; "replaced_older_commands" notes it superseded earlier orders from that player), "arrival" brings a character or objects from "from_room" (or a joining player), and "message" delivers information. Carried objects are already in Objects; place arrivals with "grid_delta", keeping each object in one cell, and do not show arrival or message text directly.
+- "done_commands": list of open command ids that are now finished (either already completed or finished by the events in this reply); omit open commands that still have steps left. Events may include "command_id" for the open command they serve.
 - "perceivers" decides only who receives the event's narration and closing status; use ["all"] unless some characters should not receive them.
 - "dangerous": true when an event telegraphs or lands actual harm; false otherwise. Schedule any dangerous event's telegraph at least danger_lead_s seconds before its harm lands, and follow the Rules for longer wind-ups. This flag only labels the event; write any warnings as separate grid or object changes according to the Rules.
 - A result may arrive late and be placed later than planned, after other events have played. Keep the timeline consistent with everything that has already played and with the current state; if earlier scheduled events no longer fit what has played, continue from the current state instead.
@@ -94,7 +97,7 @@ def build_timeline_prompt(
         [{"played_at": t, **item} for (t, ev) in ctx.played_since_last_call for item in _compact_events([ev])],
         ensure_ascii=False,
     )
-    cmds_payload = [
+    open_cmds_payload = ctx.open_commands if ctx.open_commands else [
         {
             "id": c.id,
             "kind": c.kind,
@@ -110,10 +113,11 @@ def build_timeline_prompt(
         actor = ctx.target_actor or ctx.call.target_actor or "PlayerBody"
         mode_instruction = (
             f"CALL MODE: PLAYER_FAST (plan only {actor} from cutoff={ctx.cutoff}s to horizon_target={ctx.horizon_target}s).\n"
-            f'Write events ONLY with "actor": "{actor}" to resolve {actor}\'s Pending Commands from '
+            f'Write events ONLY with "actor": "{actor}" to advance {actor}\'s Open Commands from '
             f"reference_time={ctx.reference_time}s through horizon_target={ctx.horizon_target}s. "
-            f"Do not emit events for any other actor; their existing events stay untouched and a follow-up call will update them. "
+            f"Never move or emit events for any other actor or player's body; their events stay untouched. "
             f"Keep {actor}'s plan consistent with the projected state and Existing Future Schedule. "
+            f"List {actor}'s command id in done_commands only if the command is finished within this window. "
             f"Queued entries take effect at or after cutoff={ctx.cutoff}s."
         )
     elif ctx.call.call_type == "reacting" and ctx.excluded_actors:
@@ -121,32 +125,25 @@ def build_timeline_prompt(
         mode_instruction = (
             f"CALL MODE: REACTING (rewrite from cutoff={ctx.cutoff}s to horizon_target={ctx.horizon_target}s).\n"
             f"Rewrite the near future from reference_time={ctx.reference_time}s through horizon_target={ctx.horizon_target}s "
-            f"so creatures and the world react to Pending Commands. "
+            f"so creatures and the world react to Open Commands. "
             f"Events for {excl} come from a separate call; do not write events for {excl}. "
-            f"Continue any unfinished player order. "
+            f"Continue any other open commands, and list finished command ids in done_commands. "
             f"Keep your changes consistent with the preserved events of other actors. Queued entries take effect at or after cutoff={ctx.cutoff}s."
-        )
-    elif ctx.call.call_type == "reacting" and ctx.followup and not ctx.pending_commands:
-        mode_instruction = (
-            f"CALL MODE: REACTING FOLLOW-UP (rewrite from cutoff={ctx.cutoff}s to horizon_target={ctx.horizon_target}s).\n"
-            f"A player's plan was just updated and appears in Existing Future Schedule. "
-            f"Update other actors to react from reference_time={ctx.reference_time}s through horizon_target={ctx.horizon_target}s, "
-            f"and resolve any interactions or conflicts. Continue any unfinished player order. "
-            f"Keep unchanged player plans consistent unless an interaction or conflict changes them."
         )
     elif ctx.call.call_type == "reacting":
         mode_instruction = (
             f"CALL MODE: REACTING (rewrite from cutoff={ctx.cutoff}s to horizon_target={ctx.horizon_target}s).\n"
             f"Rewrite the near future from reference_time={ctx.reference_time}s through horizon_target={ctx.horizon_target}s "
-            f"to resolve everything new in Pending Commands while the world acts alongside it. "
-            f"Continue any unfinished player order. "
+            f"to resolve Open Commands while the world acts alongside them. "
+            f"Continue any open commands, and list finished command ids in done_commands. "
             f"Keep your changes consistent with the preserved events of other actors. Queued entries take effect at or after cutoff={ctx.cutoff}s."
         )
     else:
         mode_instruction = (
-            f"CALL MODE: REFILL (append from reference_time={ctx.reference_time}s to horizon_target={ctx.horizon_target}s).\n"
-            f"Do not rewrite anything before reference_time={ctx.reference_time}s. Append only new future events with "
-            f"reference_time <= at <= horizon_target. Continue any unfinished player order."
+            f"CALL MODE: REFILL (rewrite from cutoff={ctx.cutoff}s to horizon_target={ctx.horizon_target}s).\n"
+            f"Write each active actor's full plan from reference_time={ctx.reference_time}s through "
+            f"horizon_target={ctx.horizon_target}s (reference_time <= at <= horizon_target). "
+            f"Continue any open commands, and list finished command ids in done_commands."
         )
     if ctx.first_visit:
         mode_instruction += "\n- This is the first visit to this room; begin from the state shown."
@@ -156,12 +153,6 @@ def build_timeline_prompt(
             f"catch up that elapsed time naturally in the scheduled events."
         )
     mode_instruction += f" danger_lead_s={danger_lead_s:.1f}s."
-    latest_cmds_line = (
-        f"\n- Latest Player Commands: {json.dumps(ctx.latest_player_commands, ensure_ascii=False)}"
-        if ctx.call.call_type in ("reacting", "refill")
-        else ""
-    )
-
     return f"""{TIMELINE_SYSTEM_HEADER}
 
 ## Rules (Behaviors)
@@ -179,7 +170,7 @@ def build_timeline_prompt(
 - Locked Events (scheduled at or before reference_time, already included in the state above and still to play; do not contradict): {locked_summary}
 - Existing Future Schedule (at > reference_time): {future_summary}
 - Closing Status at reference_time: {json.dumps(ctx.closing_status, ensure_ascii=False)}
-- Pending Commands: {json.dumps(cmds_payload, ensure_ascii=False)}{latest_cmds_line}
+- Open Commands: {json.dumps(open_cmds_payload, ensure_ascii=False)}
 - RandomData (d20 rolls, use sequentially): {json.dumps(rolls)}
 
 ## Call Instructions
@@ -187,13 +178,13 @@ def build_timeline_prompt(
 """
 
 
-def parse_timeline_response(
+def parse_timeline_reply(
     raw_content: str,
     source_command_ids: list[str] | None = None,
-) -> tuple[list[TimelineEvent], float | None, str | None]:
-    """Parse model JSON inside <response>...</response> into TimelineEvent objects.
+) -> tuple[list[TimelineEvent], float | None, list[str], str | None]:
+    """Parse model JSON inside <response>...</response> into TimelineEvent objects and done_commands.
 
-    Returns (events, horizon_until, error_message). Zero string matching on narration.
+    Returns (events, horizon_until, done_commands, error_message). Zero string matching on narration.
     """
     text = (raw_content or "").strip()
     m = re.search(r"<response>\s*(.*?)\s*</response>", text, re.DOTALL)
@@ -212,22 +203,25 @@ def parse_timeline_response(
             try:
                 data = json.loads(body[start : end + 1])
             except json.JSONDecodeError:
-                return [], None, f"json_decode_error: {e}"
+                return [], None, [], f"json_decode_error: {e}"
         else:
-            return [], None, f"json_decode_error: {e}"
+            return [], None, [], f"json_decode_error: {e}"
 
     if not isinstance(data, dict):
-        return [], None, "root_not_object"
+        return [], None, [], "root_not_object"
 
     horizon_raw = data.get("horizon_until")
     horizon_until = float(horizon_raw) if isinstance(horizon_raw, (int, float)) else None
 
+    raw_done = data.get("done_commands")
+    done_commands = [str(cid).strip() for cid in raw_done if isinstance(cid, str) and cid.strip()] if isinstance(raw_done, list) else []
+
     raw_events = data.get("events")
     if not isinstance(raw_events, list):
-        return [], horizon_until, "events_not_list"
+        return [], horizon_until, done_commands, "events_not_list"
 
     events: list[TimelineEvent] = []
-    cmd_ids = list(source_command_ids or [])
+    default_cmd_ids = list(source_command_ids or [])
     for item in raw_events:
         if not isinstance(item, dict):
             continue
@@ -244,6 +238,13 @@ def parse_timeline_response(
             narr = ""
         elif not isinstance(narr, (str, dict)):
             narr = str(narr)
+        ev_cmd_ids: list[str] = []
+        if isinstance(item.get("command_id"), str) and item["command_id"].strip():
+            ev_cmd_ids = [item["command_id"].strip()]
+        elif isinstance(item.get("command_ids"), list):
+            ev_cmd_ids = [str(c).strip() for c in item["command_ids"] if isinstance(c, str) and c.strip()]
+        else:
+            ev_cmd_ids = list(default_cmd_ids)
         events.append(
             TimelineEvent(
                 id=f"ev_{uuid.uuid4().hex[:8]}",
@@ -256,7 +257,7 @@ def parse_timeline_response(
                 grid_delta=item.get("grid_delta") if isinstance(item.get("grid_delta"), dict) else {},
                 ending_status=item.get("ending_status") if isinstance(item.get("ending_status"), dict) else {},
                 cross_room=item.get("cross_room") if isinstance(item.get("cross_room"), list) else [],
-                source_command_ids=cmd_ids,
+                source_command_ids=ev_cmd_ids,
                 dangerous=bool(item.get("dangerous", False)),
                 closing_status=("\n".join(str(v) for v in item["closing_status"])
                                 if isinstance(item.get("closing_status"), list)
@@ -265,4 +266,13 @@ def parse_timeline_response(
         )
 
     events.sort(key=lambda e: e.at)
-    return events, horizon_until, None
+    return events, horizon_until, done_commands, None
+
+
+def parse_timeline_response(
+    raw_content: str,
+    source_command_ids: list[str] | None = None,
+) -> tuple[list[TimelineEvent], float | None, str | None]:
+    """Backward-compatible 3-tuple wrapper around parse_timeline_reply."""
+    events, horizon_until, _, err = parse_timeline_reply(raw_content, source_command_ids=source_command_ids)
+    return events, horizon_until, err

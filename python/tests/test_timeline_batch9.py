@@ -35,27 +35,32 @@ def _world():
     return w
 
 
-def test_latest_player_commands_visible_in_later_refill_and_reacting():
+def test_open_commands_stay_visible_until_done_commands_marks_them():
     w = _world()
     w.advance_to(3.0)
-    w.enqueue_command("12_timeline", "PlayerBody", "summon crowbar, pry door, summon greatsword, go north", send_time=3.0)
+    cmd = w.enqueue_command("12_timeline", "PlayerBody", "summon crowbar, pry door, summon greatsword, go north", send_time=3.0)
 
-    # Consume with both player_fast and parallel reacting
     ctx_f = w.start_call("12_timeline", "player_fast", target_actor="PlayerBody")
     ctx_r = w.start_call("12_timeline", "reacting")
-    w.complete_call(ctx_f.call, [TimelineEvent(id="p1", at=4.5, kind="intent", actor="PlayerBody")], horizon_until=ctx_f.horizon_target, returned_at=3.5)
+    w.complete_call(ctx_f.call, [TimelineEvent(id="p1", at=4.5, kind="intent", actor="PlayerBody", source_command_ids=[cmd.id]), TimelineEvent(id="p2", at=6.5, kind="intent", actor="PlayerBody", source_command_ids=[cmd.id])], horizon_until=ctx_f.horizon_target, returned_at=3.5)
     w.complete_call(ctx_r.call, [], horizon_until=ctx_r.horizon_target, returned_at=4.0)
 
-    # Later refill still receives latest player command + send_time and prompt wording
     w.advance_to(5.0)
     ctx_refill = w.start_call("12_timeline", "refill")
-    assert ctx_refill.latest_player_commands == [
-        {"actor": "PlayerBody", "send_time": 3.0, "text": "summon crowbar, pry door, summon greatsword, go north"}
-    ]
+    assert len(ctx_refill.open_commands) == 1
+    assert ctx_refill.open_commands[0]["id"] == cmd.id
+    assert ctx_refill.open_commands[0]["age_s"] == 2.0
+    assert len(ctx_refill.open_commands[0]["events_played"]) == 1
+    assert len(ctx_refill.open_commands[0]["events_scheduled"]) == 1
     prompt = build_timeline_prompt(ctx_refill)
-    assert "Latest Player Commands" in prompt
-    assert "summon crowbar, pry door, summon greatsword, go north" in prompt
-    assert "Continue any unfinished player order." in prompt
+    assert "Open Commands" in prompt
+    assert "done_commands" in prompt
+    assert "Continue any open commands" in prompt
+
+    res = w.complete_call(ctx_refill.call, [], horizon_until=ctx_refill.horizon_target, returned_at=6.0, done_commands=[cmd.id])
+    assert res.done_commands_marked == [cmd.id]
+    assert cmd.done is True
+    assert w.rooms["12_timeline"].open_commands(6.0) == []
 
 
 def test_queued_reacting_when_reacting_already_in_flight_never_blocks_fast():
@@ -105,10 +110,12 @@ def test_live_timeline_levels_have_new_nowaiting_and_reacting_settings():
     names = ["12_timeline", "timeline_medusa", "timeline_east", "timeline_west", "timeline_exit"]
     for name in names:
         d = json.loads((LEVELS_DIR / f"{name}.json").read_text(encoding="utf-8"))
-        assert "Continuing an unfinished player order is not a new action." in d["Behaviors"]["NoWaiting"]
+        assert "Continuing an open command is not a new action." in d["Behaviors"]["NoWaiting"]
         cfg = TimelineConfig.from_level(d)
         assert cfg.profiles["reacting"].reasoning_effort == "medium"
         assert cfg.profiles["reacting"].cutoff_s == 4.5
         assert cfg.profiles["reacting"].max_completion_tokens == 12000
         assert cfg.profiles["reacting"].horizon_s == 10.0
+        assert cfg.profiles["refill"].cutoff_s == 16.0
         assert cfg.arrival_horizon_s == 28.0
+        assert cfg.arrival_max_completion_tokens == 16000

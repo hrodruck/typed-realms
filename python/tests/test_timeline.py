@@ -99,7 +99,8 @@ def test_prefill_then_overwrite_cancel_and_batching():
 
     assert w.pick_next_call() == ("12_timeline", "reacting")
     ctx2 = w.start_call("12_timeline", "reacting")
-    assert [c.text for c in ctx2.pending_commands] == ["open door", "walk north"]
+    assert [c.text for c in ctx2.pending_commands] == ["walk north"]
+    assert ctx2.pending_commands[0].superseded_count >= 1
 
 
 def test_merge_from_first_timestamp_and_cutoff_enforcement():

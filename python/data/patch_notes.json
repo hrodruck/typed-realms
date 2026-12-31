@@ -5,6 +5,7 @@
 			"version": "0.5.6",
 			"date": "2026-12-31",
 			"items": [
+				"Timeline: commands now stay open in a persistent queue until marked done by the model (or superseded by a newer command), refills rewrite from a 16 s cutoff without overwriting player or reaction plans, joining players get their own character body, and arrival calls have a 16,000-token cap.",
 				"Timeline: reactions now run in parallel with fast player calls at medium reasoning (4.5 s cutoff), arrivals plan 28 s ahead so refills stay ahead of playback, and later calls keep seeing each player's latest command so multi-step orders continue across calls.",
 				"Timeline: refills now run on Kimi K3.2 Flash with low reasoning, start when about 20 seconds of plan remain, and plan about 38 seconds ahead; the refill provider and model stay configurable.",
 				"Timeline: player commands now start with a fast player-only call (~1.5 s offset) followed by a creature reaction call, supporting concurrent multiplayer commands.",
