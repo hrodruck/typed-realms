@@ -4502,7 +4502,7 @@ async def _timeline_render_state(
         session_id=session_id,
         turn_number=int(entry.get("turn", 1) or 1),
         session_data=session_data,
-        narrative=runner.last_narrative,
+        narrative=runner.displayed_narrative(),
         has_ended=runner.has_ended,
         has_won=runner.has_won,
         has_lost=runner.has_lost,

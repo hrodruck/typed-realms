@@ -123,6 +123,7 @@ class TimelineEvent:
     cross_room: list[dict[str, Any]] = field(default_factory=list)
     source_command_ids: list[str] = field(default_factory=list)
     dangerous: bool = False
+    closing_status: str = ""
 
     def narration_for(self, actor: str) -> Optional[str]:
         if "all" not in self.perceivers and actor not in self.perceivers:
@@ -175,6 +176,7 @@ class CallContext:
     horizon_target: float
     elapsed_dormant_s: float = 0.0
     played_since_last_call: list[tuple[float, TimelineEvent]] = field(default_factory=list)
+    closing_status: str = ""
 
 
 @dataclass
@@ -284,6 +286,7 @@ class TimelineWorld:
     def __init__(self, config: Optional[TimelineConfig] = None):
         self.config = config or TimelineConfig()
         self.now: float = 0.0
+        self.closing_status: str = ""
         self.rooms: dict[str, RoomState] = {}
         self.playback_log: list[PlaybackRecord] = []
         self.empty_schedule_ticks: int = 0
@@ -409,6 +412,12 @@ class TimelineWorld:
                 apply_delta_to_state(room.objects, room.grid, ev)
                 room.played_history.append((self.now, ev))
                 narrations: dict[str, str] = {}
+                visible_to = {
+                    p for p in room.players
+                    if "all" in ev.perceivers or p in ev.perceivers
+                }
+                if ev.closing_status and "PlayerBody" in visible_to:
+                    self.closing_status = ev.closing_status
                 for p in room.players:
                     txt = ev.narration_for(p)
                     if txt:
@@ -530,7 +539,14 @@ class TimelineWorld:
         )
         room.in_flight = call
 
+        closing_status = self.closing_status
+        if "PlayerBody" in room.players:
+            for ev in locked_events:
+                if ev.closing_status and ("all" in ev.perceivers or "PlayerBody" in ev.perceivers):
+                    closing_status = ev.closing_status
+
         return CallContext(
+            closing_status=closing_status,
             call=call,
             profile=profile,
             projected_objects=proj_objects,
