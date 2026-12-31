@@ -63,8 +63,8 @@ class TimelineConfig:
             "refill": CallProfile(
                 reasoning_effort="low",
                 cutoff_s=3.0,
-                max_completion_tokens=7000,
-                horizon_s=30.0,
+                max_completion_tokens=12000,
+                horizon_s=12.0,
                 refill_threshold_s=6.0,
             ),
         }
