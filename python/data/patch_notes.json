@@ -5,6 +5,7 @@
 			"version": "0.5.6",
 			"date": "2026-12-31",
 			"items": [
+				"Timeline: reactions now run in parallel with fast player calls at medium reasoning (4.5 s cutoff), arrivals plan 28 s ahead so refills stay ahead of playback, and later calls keep seeing each player's latest command so multi-step orders continue across calls.",
 				"Timeline: refills now run on Kimi K3.2 Flash with low reasoning, start when about 20 seconds of plan remain, and plan about 38 seconds ahead; the refill provider and model stay configurable.",
 				"Timeline: player commands now start with a fast player-only call (~1.5 s offset) followed by a creature reaction call, supporting concurrent multiplayer commands.",
 				"Timeline: scheduled events now include full grid and object deltas, ongoing player orders are kept in character state, rules carry across rooms via persistence keys, and player/rat speeds are now 1.4 s and 1.0 s per tile.",

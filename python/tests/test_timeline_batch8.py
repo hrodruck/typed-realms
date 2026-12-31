@@ -79,7 +79,17 @@ def test_fast_player_calls_multiplayer_and_followup():
     assert ctx1.cutoff == 1.5 and ctx2.cutoff == 1.5
     assert ctx1.profile.max_completion_tokens == 3000
     assert w.pick_next_fast_calls() == []
-    assert w.pick_next_call() is None
+    # Room-wide reacting starts in parallel with both fast calls and gets the same commands.
+    assert w.pick_next_call() == ("12_timeline", "reacting")
+    ctx_react = w.start_call("12_timeline", "reacting")
+    assert ctx_react.cutoff == 4.5
+    assert ctx_react.profile.reasoning_effort == "medium"
+    assert ctx_react.profile.max_completion_tokens == 12000
+    assert sorted(ctx_react.excluded_actors) == ["PlayerBody", "PlayerBody_2"]
+    react_prompt = build_timeline_prompt(ctx_react)
+    assert "do not write events for PlayerBody, PlayerBody_2" in react_prompt
+    assert "Continue any unfinished player order." in react_prompt
+    assert "Latest Player Commands" in react_prompt
 
     # Accidental event for another actor inside player_fast is ignored.
     w.complete_call(
@@ -91,20 +101,24 @@ def test_fast_player_calls_multiplayer_and_followup():
         horizon_until=ctx1.horizon_target,
         returned_at=0.8,
     )
-    assert w.pick_next_call() is None  # still waiting for PlayerBody_2's fast call
     w.complete_call(
         ctx2.call,
         [TimelineEvent(id="p2", at=1.6, kind="intent", actor="PlayerBody_2")],
         horizon_until=ctx2.horizon_target,
         returned_at=0.9,
     )
-    assert [e.id for e in room.schedule] == ["p1", "p2", "rat1", "rat2"]
-
-    # Follow-up reacting call runs after fast calls land so creatures react.
-    assert w.pick_next_call() == ("12_timeline", "reacting")
-    ctx_fu = w.start_call("12_timeline", "reacting")
-    assert ctx_fu.followup is True
-    assert "CALL MODE: REACTING FOLLOW-UP" in build_timeline_prompt(ctx_fu)
+    # Any player event returned by the parallel reacting call is dropped by actor key.
+    res_react = w.complete_call(
+        ctx_react.call,
+        [
+            TimelineEvent(id="bad_p1", at=4.5, kind="intent", actor="PlayerBody"),
+            TimelineEvent(id="rat3", at=4.5, kind="intent", actor="Rat"),
+        ],
+        horizon_until=ctx_react.horizon_target,
+        returned_at=2.0,
+    )
+    assert res_react.dropped_excluded_events == 1
+    assert [e.id for e in room.schedule] == ["p1", "p2", "rat1", "rat3"]
 
 
 def test_persistency_keys_carry_behaviors_between_rooms():

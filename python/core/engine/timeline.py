@@ -52,6 +52,7 @@ class CallProfile:
 class TimelineConfig:
     tick_step_s: float = 0.1
     danger_lead_s: float = 0.0  # 0: use the reacting cutoff
+    arrival_horizon_s: float = 28.0
     profiles: dict[str, CallProfile] = field(
         default_factory=lambda: {
             "player_fast": CallProfile(
@@ -59,14 +60,14 @@ class TimelineConfig:
                 cutoff_s=1.5,
                 max_completion_tokens=3000,
                 horizon_s=6.0,
-                refill_threshold_s=6.0,
+                refill_threshold_s=20.0,
             ),
             "reacting": CallProfile(
-                reasoning_effort="low",
-                cutoff_s=3.5,
+                reasoning_effort="medium",
+                cutoff_s=4.5,
                 max_completion_tokens=12000,
                 horizon_s=10.0,
-                refill_threshold_s=6.0,
+                refill_threshold_s=20.0,
             ),
             "refill": CallProfile(
                 provider="openrouter",
@@ -99,6 +100,10 @@ class TimelineConfig:
             player_fast.max_completion_tokens = int(raw["player_fast_max_completion_tokens"])
         reacting.cutoff_s = float(raw.get("reacting_cutoff_s", reacting.cutoff_s))
         reacting.horizon_s = float(raw.get("reacting_horizon_s", reacting.horizon_s))
+        if isinstance(raw.get("reacting_reasoning_effort"), str) and raw["reacting_reasoning_effort"].strip():
+            reacting.reasoning_effort = raw["reacting_reasoning_effort"].strip().lower()
+        if isinstance(raw.get("arrival_horizon_s"), (int, float)) and raw["arrival_horizon_s"] > 0:
+            cfg.arrival_horizon_s = float(raw["arrival_horizon_s"])
         refill.cutoff_s = float(raw.get("refill_cutoff_s", refill.cutoff_s))
         if isinstance(raw.get("refill_provider"), str) and raw["refill_provider"].strip():
             refill.provider = raw["refill_provider"].strip().lower()
@@ -128,6 +133,7 @@ class CommandEntry:
     kind: CommandKind = "command"
     payload: dict[str, Any] = field(default_factory=dict)
     consumed: bool = False
+    fast_consumed: bool = False
     cancelled: bool = False
 
 
@@ -183,6 +189,7 @@ class InFlightCall:
     prefill: bool = False
     target_actor: Optional[str] = None
     followup: bool = False
+    excluded_actors: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -205,6 +212,8 @@ class CallContext:
     closing_status: str = ""
     target_actor: Optional[str] = None
     followup: bool = False
+    excluded_actors: list[str] = field(default_factory=list)
+    latest_player_commands: list[dict[str, Any]] = field(default_factory=list)
 
 
 @dataclass
@@ -227,6 +236,7 @@ class CallCompletionResult:
     cutoff_violations: int = 0
     events_applied: int = 0
     events_played_in_gap: int = 0
+    dropped_excluded_events: int = 0
 
 
 def apply_delta_to_state(
@@ -297,6 +307,13 @@ class RoomState:
             if not c.consumed and not c.cancelled and c.send_time <= now + 1e-9
         ]
 
+    def pending_fast_commands(self, now: float) -> list[CommandEntry]:
+        return [
+            c
+            for c in self.command_queue
+            if c.kind == "command" and not c.fast_consumed and not c.cancelled and c.send_time <= now + 1e-9
+        ]
+
     def has_scheduled_departure(self) -> bool:
         return any(ev.ends_or_departs() for ev in self.schedule)
 
@@ -319,6 +336,7 @@ class TimelineWorld:
         self.now: float = 0.0
         self.closing_status: str = ""
         self.rooms: dict[str, RoomState] = {}
+        self.latest_player_commands: dict[str, CommandEntry] = {}
         self.playback_log: list[PlaybackRecord] = []
         self.empty_schedule_ticks: int = 0
         self.occupied_ticks: int = 0
@@ -364,6 +382,8 @@ class TimelineWorld:
             payload=dict(payload or {}),
         )
         room.command_queue.append(entry)
+        if kind == "command":
+            self.latest_player_commands[actor] = entry
         return entry
 
     def overwrite_command(
@@ -517,9 +537,7 @@ class TimelineWorld:
         picks: list[tuple[str, str]] = []
         for room_id, room in self.rooms.items():
             actors_seen: set[str] = set()
-            for cmd in room.pending_commands(self.now):
-                if cmd.kind != "command":
-                    continue
+            for cmd in room.pending_fast_commands(self.now):
                 if cmd.actor in room.fast_in_flight or cmd.actor in actors_seen:
                     continue
                 actors_seen.add(cmd.actor)
@@ -527,13 +545,13 @@ class TimelineWorld:
         return picks
 
     def pick_next_call(self) -> Optional[tuple[str, CallType]]:
-        """Choose the next room-wide call: arrivals/messages or follow-up reactions,
-        then pre-fill of a freshly started room, then refills.
+        """Choose the next room-wide call: reactions (commands, arrivals, messages, or
+        queued follow-ups), then pre-fill of a freshly started room, then refills.
 
         One room-wide call in flight per room; empty rooms never refill; no refill past
-        a scheduled departure or level end.
+        a scheduled departure or level end. A room-wide reacting call can start in
+        parallel with player_fast calls for the same commands.
         """
-        has_fast = "player_fast" in self.config.profiles
         reacting: list[str] = []
         prefills: list[str] = []
         refills: list[tuple[float, str]] = []
@@ -542,15 +560,14 @@ class TimelineWorld:
             if room.in_flight is not None:
                 continue
             pending = room.pending_commands(self.now)
-            non_player = [c for c in pending if c.kind != "command"]
-            if non_player or (pending and not has_fast):
+            if pending:
                 reacting.append(room_id)
-                continue
-            if room.fast_in_flight:
-                # Let active player_fast calls land before follow-up reacting or refill.
                 continue
             if room.needs_followup_react:
                 reacting.append(room_id)
+                continue
+            if room.fast_in_flight:
+                # Let active player_fast calls land before starting a refill.
                 continue
             if self._needs_prefill(room):
                 prefills.append(room_id)
@@ -592,14 +609,15 @@ class TimelineWorld:
         pending: list[CommandEntry] = []
         prefill = False
         followup = False
+        excluded_actors: list[str] = []
 
         if call_type == "player_fast":
             fresh = [
-                c for c in room.pending_commands(self.now)
-                if c.kind == "command" and c.actor == actor_key
+                c for c in room.pending_fast_commands(self.now)
+                if c.actor == actor_key
             ]
             for c in fresh:
-                c.consumed = True
+                c.fast_consumed = True
             pending.extend(fresh)
             room.prefilled = True
             append_from = cutoff
@@ -607,10 +625,7 @@ class TimelineWorld:
             horizon_target = snap_up(reference_time + profile.horizon_s, self.config.tick_step_s)
         elif call_type == "reacting":
             has_fast = "player_fast" in self.config.profiles
-            fresh = [
-                c for c in room.pending_commands(self.now)
-                if c.kind != "command" or not has_fast
-            ]
+            fresh = list(room.pending_commands(self.now))
             for c in fresh:
                 c.consumed = True
                 for k, v in (c.payload.get("carried_objects") or {}).items():
@@ -622,13 +637,17 @@ class TimelineWorld:
                         dest_beh[k] = copy.deepcopy(v)
                     room.behaviors = json.dumps(dest_beh, ensure_ascii=False)
             pending.extend(fresh)
+            if has_fast:
+                excluded_actors = sorted({c.actor for c in fresh if c.kind == "command"})
             if room.needs_followup_react:
                 followup = True
                 room.needs_followup_react = False
             room.prefilled = True
             append_from = cutoff
             reference_time = cutoff
-            horizon_target = snap_up(reference_time + profile.horizon_s, self.config.tick_step_s)
+            is_arrival = any(c.kind in ("arrival", "message") for c in pending)
+            react_horizon_s = self.config.arrival_horizon_s if is_arrival else profile.horizon_s
+            horizon_target = snap_up(reference_time + react_horizon_s, self.config.tick_step_s)
         else:
             prefill = self._needs_prefill(room)
             room.prefilled = True
@@ -671,6 +690,7 @@ class TimelineWorld:
             prefill=prefill,
             target_actor=actor_key,
             followup=followup,
+            excluded_actors=excluded_actors,
         )
         if call_type == "player_fast":
             room.fast_in_flight[actor_key] = call  # type: ignore[index]
@@ -682,6 +702,19 @@ class TimelineWorld:
             for ev in locked_events:
                 if ev.closing_status and ("all" in ev.perceivers or "PlayerBody" in ev.perceivers):
                     closing_status = ev.closing_status
+
+        latest_cmds: list[dict[str, Any]] = []
+        if call_type in ("reacting", "refill"):
+            for actor in sorted(room.players):
+                entry = self.latest_player_commands.get(actor)
+                if entry is not None and not entry.cancelled:
+                    latest_cmds.append(
+                        {
+                            "actor": entry.actor,
+                            "send_time": entry.send_time,
+                            "text": entry.text,
+                        }
+                    )
 
         return CallContext(
             closing_status=closing_status,
@@ -702,6 +735,8 @@ class TimelineWorld:
             played_since_last_call=played_since,
             target_actor=actor_key,
             followup=followup,
+            excluded_actors=excluded_actors,
+            latest_player_commands=latest_cmds,
         )
 
     def complete_call(
@@ -727,9 +762,14 @@ class TimelineWorld:
 
         valid_events: list[TimelineEvent] = []
         cutoff_violations = 0
+        dropped_excluded = 0
+        excluded_set = set(call.excluded_actors or ())
         min_at = call.append_from if call.call_type == "refill" else call.cutoff
         for ev in events:
             if call.call_type == "player_fast" and call.target_actor and ev.actor != call.target_actor:
+                continue
+            if excluded_set and ev.actor in excluded_set:
+                dropped_excluded += 1
                 continue
             ev.at = snap_time(ev.at, self.config.tick_step_s)
             if ev.at < min_at - 1e-9:
@@ -762,6 +802,7 @@ class TimelineWorld:
                 cutoff_violations=cutoff_violations,
                 events_applied=len(valid_events),
                 events_played_in_gap=gap,
+                dropped_excluded_events=dropped_excluded,
             )
 
         self._write_schedule(room, call, valid_events, new_horizon, merge_from=first_ts)
@@ -774,6 +815,7 @@ class TimelineWorld:
             returned_at=ret,
             cutoff_violations=cutoff_violations,
             events_applied=len(valid_events),
+            dropped_excluded_events=dropped_excluded,
         )
 
     def _write_schedule(
@@ -795,10 +837,8 @@ class TimelineWorld:
         added = [e for e in events if e.kind != "cancel"]
         room.schedule = sorted(kept + added, key=lambda e: e.at)
         if call.call_type == "player_fast":
-            # Keep existing room horizon for other actors; trigger follow-up so creatures react.
+            # Keep existing room horizon for other actors; reacting runs in parallel (or queued via pending_commands).
             room.horizon_until = max(room.horizon_until, new_horizon)
-            if not (room.has_scheduled_departure() and len(room.players) <= 1):
-                room.needs_followup_react = True
         elif call.call_type == "reacting":
             horizon = max(new_horizon, merge_from)
             # Preserve the planned window of actors whose future events remain.

@@ -39,7 +39,7 @@ async def test_scheduling_does_not_advance_playback_and_attempts_are_logged(tmp_
     replies = [
         LLMResult("", LLMUsage("inkling-2-small", 1, 1), finish_reason="length", reasoning="first reasoning"),
         LLMResult(
-            json.dumps({"horizon_until": 99, "events": [{"at": 6.5, "actor": "Rat", "narration": ""}]}),
+            json.dumps({"horizon_until": 99, "events": [{"at": 7.5, "actor": "Rat", "narration": ""}]}),
             LLMUsage("inkling-2-small", 1, 1),
             finish_reason="stop",
             reasoning="second reasoning",
@@ -63,9 +63,9 @@ async def test_scheduling_does_not_advance_playback_and_attempts_are_logged(tmp_
 
     assert r.world.now == 3.0
     assert len(profiles) == 2 and profiles[0] is profiles[1]
-    assert profiles[0].reasoning_effort == "low"
+    assert profiles[0].reasoning_effort == "medium"
     assert profiles[0].max_completion_tokens == 12000
-    assert room.horizon_until == 16.3
+    assert room.horizon_until == 17.3
     turns = tmp_path / "timeline-batch6" / "turns"
     assert "first reasoning" in next(turns.glob("001_*_reasoning.txt")).read_text()
     assert "second reasoning" in next(turns.glob("002_*_reasoning.txt")).read_text()
