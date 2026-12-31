@@ -27,10 +27,14 @@ func _scroll_to_top() -> void:
 
 ## Call this instead of setting .text directly when you want the typing animation.
 func set_text_with_typing(new_text: String) -> void:
+	var sanitized := RichText.sanitize(new_text)
+	# Same text again (e.g. a world update with no new narration): keep it as is, no replay.
+	if sanitized == text:
+		return
 	if _typing_tween and _typing_tween.is_valid():
 		_typing_tween.kill()
 	
-	text = RichText.sanitize(new_text)
+	text = sanitized
 	_scroll_to_top()
 	call_deferred("_scroll_to_top")
 	
