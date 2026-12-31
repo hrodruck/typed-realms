@@ -7,6 +7,7 @@ import time
 from typing import Any, Awaitable, Callable, Optional
 
 from core.engine.timeline import (
+    CallCompletionResult,
     CallContext,
     CallProfile,
     TimelineConfig,
@@ -185,6 +186,16 @@ class TimelineSessionRunner:
             )
         return self._clients[key]
 
+    def _client_for_cap(self, profile: CallProfile, max_completion_tokens: int) -> CerebrasClient:
+        key = (profile.model, profile.reasoning_effort, max_completion_tokens)
+        if key not in self._clients:
+            self._clients[key] = CerebrasClient(
+                default_model=profile.model,
+                reasoning_effort=profile.reasoning_effort,
+                max_completion_tokens=max_completion_tokens,
+            )
+        return self._clients[key]
+
     def _elapsed_s(self) -> float:
         return round(max(0.0, time.monotonic() - self.start_mono), 3)
 
@@ -299,7 +310,9 @@ class TimelineSessionRunner:
         except asyncio.CancelledError:
             pass
 
-    async def _invoke_model(self, ctx: CallContext, prompt: str) -> tuple[str, dict[str, Any], float, str | None]:
+    async def _invoke_model(
+        self, ctx: CallContext, prompt: str, max_completion_tokens: int | None = None
+    ) -> tuple[str, dict[str, Any], float, str | None]:
         t0 = time.monotonic()
         if self.use_mock:
             await asyncio.sleep(0.05)
@@ -321,7 +334,10 @@ class TimelineSessionRunner:
             )
             return f"<response>\n{mock_json}\n</response>", {"input_tokens": 100, "output_tokens": 60, "reasoning_tokens": 0}, (time.monotonic() - t0) * 1000.0, "stop"
 
-        client = self._client_for(ctx.profile)
+        if max_completion_tokens is None:
+            client = self._client_for(ctx.profile)
+        else:
+            client = self._client_for_cap(ctx.profile, max_completion_tokens)
         res = await client.generate_with_usage(prompt)
         dt_ms = (time.monotonic() - t0) * 1000.0
         usage_dict = {
@@ -347,9 +363,12 @@ class TimelineSessionRunner:
         error_msg = ""
 
         # Safety bound: on an empty or truncated reply, log it and retry once.
+        retry_cap: int | None = None
         for attempt in range(2):
             try:
-                raw_text, usage, dt_ms, finish_reason = await self._invoke_model(ctx, prompt)
+                raw_text, usage, dt_ms, finish_reason = await self._invoke_model(
+                    ctx, prompt, max_completion_tokens=retry_cap
+                )
                 events, horizon, parse_err = parse_timeline_response(
                     raw_text, source_command_ids=ctx.call.command_ids
                 )
@@ -361,6 +380,10 @@ class TimelineSessionRunner:
             except Exception as exc:
                 error_msg = f"model_error: {exc!r}"
                 events, horizon = [], None
+
+            if attempt == 0:
+                # A cut-off reply spent the allowance on reasoning. Retry once with more room.
+                retry_cap = max(int(ctx.profile.max_completion_tokens) * 2, 16000)
 
             if log_error is not None:
                 log_error(
@@ -378,12 +401,28 @@ class TimelineSessionRunner:
         ret_s = snap_time(self._elapsed_s(), self.config.tick_step_s)
         async with self._lock:
             self.world.now = ret_s
-            comp = self.world.complete_call(
-                ctx.call,
-                events,
-                horizon_until=horizon or ctx.horizon_target,
-                returned_at=ret_s,
-            )
+            failed = bool(error_msg) and not events
+            if failed and call_type == "reacting":
+                # A failed reaction must not replace the unplayed future with nothing.
+                room = self.world.rooms[room_id]
+                if room.in_flight is not None and room.in_flight.call_id == ctx.call.call_id:
+                    room.in_flight = None
+                comp = CallCompletionResult(
+                    status="applied",
+                    call_id=ctx.call.call_id,
+                    room_id=room_id,
+                    call_type=call_type,  # type: ignore[arg-type]
+                    cutoff=ctx.call.cutoff,
+                    returned_at=ret_s,
+                    events_applied=0,
+                )
+            else:
+                comp = self.world.complete_call(
+                    ctx.call,
+                    events,
+                    horizon_until=horizon or ctx.horizon_target,
+                    returned_at=ret_s,
+                )
             # Keep earlier unplayed commands visible when a rewrite replaces their events.
             if call_type == "reacting":
                 room = self.world.rooms[room_id]
