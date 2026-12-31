@@ -5,6 +5,7 @@
 			"version": "0.5.6",
 			"date": "2026-12-31",
 			"items": [
+				"Timeline: health and inventory lines stay visible under the current narration and update when they change.",
 				"Timeline: each movement event moves one tile, and character speed is now stated as time per tile.",
 				"Timeline: the clock runs in 0.1-second steps; removed the unused Routing rule.",
 				"Timeline: the rat is now a rigid body and blocks movement.",

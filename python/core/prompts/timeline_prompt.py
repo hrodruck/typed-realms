@@ -23,6 +23,7 @@ Output JSON schema inside <response> ... </response>:
       "perceivers": ["all"] | [actor_key, ...],
       "dangerous": boolean,
       "narration": string,
+      "closing_status": string,
       "object_updates": { "<ObjectKey>": { "z_index": int, "in_grid": bool, "state": string, "sprite_description": string } | null },
       "grid_delta": { "<row>,<col>": "Tile;ObjA;ObjB" },
       "ending_status": { "HasEnded": bool, "HasWon": bool, "HasLost": bool, "NewLevel": string, "PersistencyKeys": [string], "MessageToNewLevel": string },
@@ -43,7 +44,7 @@ Scheduling contract:
 - Anything that enters the room is placed where the Rules say it enters, or on a nearby open place if that place is taken.
 - Follow the Rules for action pacing, validity, multi-step or repeated commands, and what narration should contain. Keep narration concise and in-world, with no rules, rolls, coordinates, or meta-commentary.
 - Narrate only what the player would notice as new; otherwise leave narration empty while still applying the event's changes. A continuation of the same routine activity is not new, including on later calls.
-- An event's narration is not a full Player View. Do not append the closing status lines unless that event changes those values.
+- An event's narration must not contain closing status lines. Put the full closing lines required by the Rules in "closing_status" when no status is shown yet and whenever those lines change; otherwise omit it.
 - Refills plan every active actor through the whole window up to horizon_target.
 - Use RandomData numbers in order for rolls.
 """
@@ -60,6 +61,8 @@ def _compact_events(events: list[TimelineEvent]) -> list[dict[str, Any]]:
         }
         if ev.narration:
             item["narration"] = ev.narration
+        if ev.closing_status:
+            item["closing_status"] = ev.closing_status
         if ev.object_updates:
             item["updated_objects"] = list(ev.object_updates.keys())
         if ev.grid_delta:
@@ -134,6 +137,7 @@ def build_timeline_prompt(
 - Played Since The Previous Call (already happened; do not contradict): {played_summary}
 - Locked Events (scheduled at or before reference_time, already included in the state above and still to play; do not contradict): {locked_summary}
 - Existing Future Schedule (at > reference_time): {future_summary}
+- Closing Status at reference_time: {json.dumps(ctx.closing_status, ensure_ascii=False)}
 - Pending Commands: {json.dumps(cmds_payload, ensure_ascii=False)}
 - RandomData (d20 rolls, use sequentially): {json.dumps(rolls)}
 
@@ -213,6 +217,9 @@ def parse_timeline_response(
                 cross_room=item.get("cross_room") if isinstance(item.get("cross_room"), list) else [],
                 source_command_ids=cmd_ids,
                 dangerous=bool(item.get("dangerous", False)),
+                closing_status=("\n".join(str(v) for v in item["closing_status"])
+                                if isinstance(item.get("closing_status"), list)
+                                else item.get("closing_status", "") if isinstance(item.get("closing_status"), str) else ""),
             )
         )
 

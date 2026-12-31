@@ -270,6 +270,12 @@ class TimelineSessionRunner:
                 lines.append(text)
         return "; ".join(lines)
 
+    def displayed_narrative(self) -> str:
+        status = self.world.closing_status
+        if not status:
+            return self.last_narrative
+        return f"{self.last_narrative}\n\n{status}" if self.last_narrative else status
+
     def displayed_queued_commands(self) -> list[str]:
         if self.has_ended:
             return []
