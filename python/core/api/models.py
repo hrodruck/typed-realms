@@ -158,6 +158,8 @@ class RenderState(BaseModel):
     server_time_ms: int = 0
     # Playing together: this player's own line of the model's Next Actions (the command box hint).
     suggestion: str = ""
+    # Timeline: player commands shown until their first scheduled action plays.
+    queued_commands: List[str] = Field(default_factory=list)
     render_state_version: str = "0.9-phase3"
     # Player-facing language and identity (canonical objects stay English).
     language: str = "English"

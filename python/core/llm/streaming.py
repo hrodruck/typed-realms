@@ -138,6 +138,7 @@ async def stream_chat_completion(
         reasoning_parts: list[str] = []
         usage_data: dict[str, Any] = {}
         stopped = False
+        finish_reason = None
         try:
             async with http.stream("POST", url, json=body, headers=headers) as response:
                 if response.status_code >= 400:
@@ -157,6 +158,8 @@ async def stream_chat_completion(
                     if isinstance(chunk.get("usage"), dict):
                         usage_data = {"usage": chunk["usage"], "model": chunk.get("model") or model}
                     for choice in chunk.get("choices") or []:
+                        if choice.get("finish_reason"):
+                            finish_reason = choice.get("finish_reason")
                         delta = choice.get("delta") or {}
                         if isinstance(delta.get("reasoning"), str):
                             reasoning_parts.append(delta["reasoning"])
@@ -202,4 +205,4 @@ async def stream_chat_completion(
             usage = usage_from_openai_response(usage_data, model, prompt, text, reasoning)
         else:
             usage = estimate_usage(model, prompt, text, reasoning)
-        return LLMResult(text=text, usage=usage, stopped=stopped)
+        return LLMResult(text=text, usage=usage, stopped=stopped, finish_reason=finish_reason)

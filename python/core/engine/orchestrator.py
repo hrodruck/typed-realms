@@ -14,6 +14,7 @@ import json
 import random
 import re
 import time
+from contextlib import contextmanager
 from datetime import datetime, timezone
 
 import httpx
@@ -28,7 +29,7 @@ from ..prompt_as_code import enabled as prompt_as_code_enabled
 from ..prompts.prompt_builder import ARRIVAL_RETRY_NOTE, ROUTER_INSTRUCTION, build_arrival_prompt
 from ..llm import BaseLLMClient, create_llm_client, llm_provider, provider_of_client
 from ..llm.mercury_client import SafetyGuardrailError
-from ..llm.cerebras_client import prompt_cache_key_scope
+from ..llm.cerebras_client import prompt_cache_key_scope, output_cap_retry_scope
 from ..llm.scene_config import runtime_scene_llm, runtime_scene_tick_arrival
 from ..llm.streaming import RETRY_AFTER_CAP_SECONDS, parse_retry_after_seconds
 from ..logging import log_llm_interaction
@@ -512,12 +513,47 @@ class TurnOrchestrator:
         """One simulator call for compute_turn (mock, router, or main model)."""
         started_at = datetime.now(timezone.utc).isoformat(timespec="milliseconds")
         tick_info: Dict[str, Any] = {}
-        with prompt_cache_key_scope(self._prompt_cache_key()):
+        with prompt_cache_key_scope(self._prompt_cache_key()), self._one_tool_output_cap(command=player_input):
             return await self._generate_turn_reply_call(
                 player_input, prompt, use_mock=use_mock, chain=chain, tick_router=tick_router,
                 narration=narration, on_narration=on_narration, log_kind=log_kind, t0=t0,
                 started_at=started_at, tick_info=tick_info,
             )
+
+    @contextmanager
+    def _one_tool_output_cap(self, *, arrival: bool = False, command: Optional[str] = None):
+        name = self._prompt_cache_key()
+        target = (
+            name in ("00_one_tool", "11_one_tool_2")
+            or name.startswith("one_tool_")
+        )
+        if not target:
+            yield
+            return
+        level = self.session.current_level_template() or {}
+        cfg = (runtime_scene_tick_arrival(level) if arrival else runtime_scene_llm(level)) if target else None
+        if not target or level.get("Timeline") or (cfg is not None and cfg.max_completion_tokens is not None):
+            yield
+            return
+
+        started_at = datetime.now(timezone.utc).isoformat(timespec="milliseconds")
+        t0 = time.perf_counter()
+
+        def log_truncated(result):
+            self._log_llm_interaction(
+                self._last_prompt_sent,
+                result.text,
+                command="(arrival)" if arrival else command,
+                error="Output cut off at 7000 tokens; retrying once at 12288",
+                kind="arrival" if arrival else "tick",
+                started_at=started_at,
+                latency_ms=round((time.perf_counter() - t0) * 1000, 2),
+                usage=result.usage,
+                provider="cerebras",
+            )
+
+        with output_cap_retry_scope(log_truncated):
+            yield
 
     def _prompt_cache_key(self) -> str:
         """Cerebras prompt_cache_key: the current level, shared by every player in that level."""
@@ -1071,7 +1107,7 @@ class TurnOrchestrator:
                 call_started = datetime.now(timezone.utc).isoformat(timespec="milliseconds")
                 call_t0 = time.perf_counter()
                 try:
-                    with prompt_cache_key_scope(self._prompt_cache_key()):
+                    with prompt_cache_key_scope(self._prompt_cache_key()), self._one_tool_output_cap(arrival=True):
                         text = await generate_text(client, prompt, on_text=relay.feed if on_narration else None)
                     self._consume_notes(prompt)  # the model has seen them once
                     call_ms = round((time.perf_counter() - call_t0) * 1000, 2)

@@ -42,6 +42,7 @@ Scheduling contract:
 - A result may arrive late and be placed later than planned, after other events have played. Keep the timeline consistent with everything that has already played and with the current state; if earlier scheduled events no longer fit what has played, continue from the current state instead.
 - Anything that enters the room is placed where the Rules say it enters, or on a nearby open place if that place is taken.
 - Follow the Rules for action pacing, validity, multi-step or repeated commands, and what narration should contain. Keep narration concise and in-world, with no rules, rolls, coordinates, or meta-commentary.
+- Narrate only what the player would notice as new; otherwise leave narration empty while still applying the event's changes.
 - Set "horizon_until" to horizon_target.
 - Use RandomData numbers in order for rolls.
 """
@@ -194,7 +195,9 @@ def parse_timeline_response(
         perc = item.get("perceivers")
         perceivers = [str(p) for p in perc] if isinstance(perc, list) and perc else ["all"]
         narr = item.get("narration", "")
-        if not isinstance(narr, (str, dict)):
+        if narr is None:
+            narr = ""
+        elif not isinstance(narr, (str, dict)):
             narr = str(narr)
         events.append(
             TimelineEvent(

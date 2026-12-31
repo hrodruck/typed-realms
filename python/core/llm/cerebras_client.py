@@ -86,6 +86,23 @@ _CONNECT_TIMEOUT = 10.0
 _DEFAULT_MAX_COMPLETION_TOKENS = 12288
 _MAX_PROMPT_CACHE_KEY = 1024
 
+# Per-call policy: clients are shared between scenes and concurrent sessions.
+_output_cap_retry: ContextVar[Optional[Any]] = ContextVar("cerebras_output_cap_retry", default=None)
+_request_cap: ContextVar[Optional[int]] = ContextVar("cerebras_request_cap", default=None)
+FIRST_TRY_OUTPUT_CAP = 7000
+FULL_OUTPUT_CAP = 12288
+OUTPUT_CAP_RETRY_WAIT_SECONDS = 0.8
+
+
+@contextmanager
+def output_cap_retry_scope(on_truncated=None):
+    token = _output_cap_retry.set(on_truncated if on_truncated is not None else (lambda result: None))
+    try:
+        yield
+    finally:
+        _output_cap_retry.reset(token)
+
+
 # Set per game call by the orchestrator (see prompt_cache_key_scope). A ContextVar
 # keeps concurrent sessions apart even when they share the router/arrival clients.
 _prompt_cache_key: ContextVar[str] = ContextVar("cerebras_prompt_cache_key", default="")
@@ -242,7 +259,28 @@ class CerebrasClient(BaseLLMClient):
         """Send a single user prompt and return the assistant's text response."""
         return (await self.generate_with_usage(prompt, model=model)).text
 
+    async def _call_with_output_cap_retry(self, call) -> LLMResult:
+        on_truncated = _output_cap_retry.get()
+        if on_truncated is None:
+            return await call()
+        token = _request_cap.set(FIRST_TRY_OUTPUT_CAP)
+        try:
+            result = await call()
+            if result.finish_reason != "length" or result.stopped:
+                return result
+            on_truncated(result)
+            _inc("llm_retries_total", 1)
+            _evt("llm_output_cap_retry", first_cap=FIRST_TRY_OUTPUT_CAP, retry_cap=FULL_OUTPUT_CAP)
+            await asyncio.sleep(OUTPUT_CAP_RETRY_WAIT_SECONDS)
+            _request_cap.set(FULL_OUTPUT_CAP)
+            return await call()
+        finally:
+            _request_cap.reset(token)
+
     async def generate_with_usage(self, prompt: str, model: Optional[str] = None) -> LLMResult:
+        return await self._call_with_output_cap_retry(lambda: self._generate_with_usage_once(prompt, model))
+
+    async def _generate_with_usage_once(self, prompt: str, model: Optional[str] = None) -> LLMResult:
         """Like generate(), but also return token usage (estimated if the API omits it)."""
         self.last_usage = None
         model = model or self.default_model
@@ -269,7 +307,11 @@ class CerebrasClient(BaseLLMClient):
             data = response.json()
             text, reasoning = _extract_text(data)
             usage = usage_from_openai_response(data, model, prompt, text, reasoning)
-            return LLMResult(text=text, usage=usage)
+            choices = data.get("choices") if isinstance(data, dict) else None
+            finish_reason = choices[0].get("finish_reason") if choices else (
+                data.get("finish_reason") if isinstance(data, dict) else None
+            )
+            return LLMResult(text=text, usage=usage, finish_reason=finish_reason)
 
         last_err: Exception | None = None
         rate_attempts = rate_limit_attempts(self.max_retries, True)
@@ -330,14 +372,33 @@ class CerebrasClient(BaseLLMClient):
             "messages": [{"role": "user", "content": prompt}],
             "reasoning_effort": self.reasoning_effort,
         }
-        if self.max_completion_tokens is not None:
-            body["max_completion_tokens"] = self.max_completion_tokens
+        cap = _request_cap.get()
+        if cap is None:
+            cap = self.max_completion_tokens
+        if cap is not None:
+            body["max_completion_tokens"] = cap
         cache_key = self.prompt_cache_key or _prompt_cache_key.get()
         if cache_key:
             body["prompt_cache_key"] = cache_key[:_MAX_PROMPT_CACHE_KEY]
         return body
 
     async def generate_stream(
+        self,
+        prompt: str,
+        model: Optional[str] = None,
+        *,
+        on_text: Optional[TextCallback] = None,
+        should_stop: Optional[Any] = None,
+        on_stop: Optional[Any] = None,
+    ) -> LLMResult:
+        kwargs = {"on_text": on_text, "should_stop": should_stop}
+        if on_stop is not None:
+            kwargs["on_stop"] = on_stop
+        return await self._call_with_output_cap_retry(
+            lambda: self._generate_stream_once(prompt, model, **kwargs)
+        )
+
+    async def _generate_stream_once(
         self,
         prompt: str,
         model: Optional[str] = None,
