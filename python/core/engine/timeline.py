@@ -1,0 +1,632 @@
+from __future__ import annotations
+
+import copy
+import math
+import uuid
+from dataclasses import dataclass, field
+from typing import Any, Literal, Optional
+
+CallType = Literal["reacting", "refill"]
+EventKind = Literal["intent", "consequence"]
+CommandKind = Literal["command", "arrival", "message"]
+
+
+def snap_time(t: float, step: float = 0.5) -> float:
+    """Round a timestamp to the nearest clock step (default 0.5 s)."""
+    return round(round(t / step) * step, 4)
+
+
+def snap_up(t: float, step: float = 0.5) -> float:
+    """Round a timestamp up to the next clock step."""
+    return round(math.ceil((t - 1e-9) / step) * step, 4)
+
+
+def is_timeline_level(level: Optional[dict[str, Any]]) -> bool:
+    """True when a level opts into the Timeline architecture via its top-level Timeline setting."""
+    if not isinstance(level, dict):
+        return False
+    cfg = level.get("Timeline")
+    if isinstance(cfg, bool):
+        return cfg
+    if isinstance(cfg, dict):
+        return bool(cfg.get("enabled", True))
+    return False
+
+
+@dataclass
+class CallProfile:
+    """Per-call-type model settings. cutoff_s is a fixed offset after call start;
+    max_completion_tokens is a safety bound (not used to inflate the cutoff)."""
+
+    provider: str = "cerebras"
+    model: str = "inkling-2-small"
+    reasoning_effort: str = "medium"
+    cutoff_s: float = 5.0
+    max_completion_tokens: int = 12000
+    horizon_s: float = 16.0
+    refill_threshold_s: float = 8.5
+
+
+@dataclass
+class TimelineConfig:
+    tick_step_s: float = 0.5
+    danger_lead_s: float = 0.0  # 0: use the reacting cutoff
+    profiles: dict[str, CallProfile] = field(
+        default_factory=lambda: {
+            "reacting": CallProfile(
+                reasoning_effort="medium",
+                cutoff_s=5.0,
+                max_completion_tokens=12000,
+                horizon_s=16.0,
+                refill_threshold_s=8.5,
+            ),
+            "refill": CallProfile(
+                reasoning_effort="low",
+                cutoff_s=3.0,
+                max_completion_tokens=7000,
+                horizon_s=16.0,
+                refill_threshold_s=8.5,
+            ),
+        }
+    )
+
+    @classmethod
+    def from_level(cls, level: Optional[dict[str, Any]]) -> "TimelineConfig":
+        cfg = cls()
+        if not isinstance(level, dict):
+            return cfg
+        raw = level.get("Timeline")
+        if not isinstance(raw, dict):
+            return cfg
+        if isinstance(raw.get("tick_step_s"), (int, float)) and raw["tick_step_s"] > 0:
+            cfg.tick_step_s = float(raw["tick_step_s"])
+        horizon = float(raw.get("horizon_s", 16.0))
+        threshold = float(raw.get("refill_threshold_s", 8.5))
+        react_cut = float(raw.get("reacting_cutoff_s", 5.0))
+        refill_cut = float(raw.get("refill_cutoff_s", 3.0))
+        cfg.profiles["reacting"].cutoff_s = react_cut
+        cfg.profiles["reacting"].horizon_s = horizon
+        cfg.profiles["reacting"].refill_threshold_s = threshold
+        cfg.profiles["refill"].cutoff_s = refill_cut
+        cfg.profiles["refill"].horizon_s = horizon
+        cfg.profiles["refill"].refill_threshold_s = threshold
+        return cfg
+
+    def profile_for(self, call_type: CallType) -> CallProfile:
+        return self.profiles[call_type]
+
+    def lead_s(self) -> float:
+        return self.danger_lead_s or self.profile_for("reacting").cutoff_s
+
+
+@dataclass
+class CommandEntry:
+    id: str
+    send_time: float
+    actor: str
+    text: str
+    kind: CommandKind = "command"
+    payload: dict[str, Any] = field(default_factory=dict)
+    consumed: bool = False
+    cancelled: bool = False
+
+
+@dataclass
+class TimelineEvent:
+    id: str
+    at: float
+    kind: EventKind
+    actor: str
+    perceivers: list[str] = field(default_factory=lambda: ["all"])
+    narration: str | dict[str, str] = ""
+    object_updates: dict[str, Any] = field(default_factory=dict)
+    grid_delta: dict[str, str] = field(default_factory=dict)
+    ending_status: dict[str, Any] = field(default_factory=dict)
+    cross_room: list[dict[str, Any]] = field(default_factory=list)
+    source_command_ids: list[str] = field(default_factory=list)
+    dangerous: bool = False
+
+    def narration_for(self, actor: str) -> Optional[str]:
+        if "all" not in self.perceivers and actor not in self.perceivers:
+            return None
+        if isinstance(self.narration, dict):
+            return self.narration.get(actor) or self.narration.get("all") or ""
+        return self.narration
+
+    def ends_or_departs(self) -> bool:
+        """Structural check: this event moves someone to another room or ends the level."""
+        end = self.ending_status or {}
+        if str(end.get("NewLevel") or "").strip():
+            return True
+        if end.get("HasEnded") is True:
+            return True
+        for msg in self.cross_room or []:
+            if isinstance(msg, dict) and msg.get("kind") == "arrival":
+                return True
+        return False
+
+
+@dataclass
+class InFlightCall:
+    call_id: str
+    room_id: str
+    call_type: CallType
+    started_at: float
+    cutoff: float
+    append_from: float
+    horizon_target: float
+    command_ids: list[str]
+    commands: list[CommandEntry]
+    elapsed_dormant_s: float = 0.0
+    prefill: bool = False
+
+
+@dataclass
+class CallContext:
+    call: InFlightCall
+    profile: CallProfile
+    projected_objects: dict[str, Any]
+    projected_grid: list[list[str]]
+    behaviors: str
+    locked_events: list[TimelineEvent]
+    existing_future_events: list[TimelineEvent]
+    pending_commands: list[CommandEntry]
+    now: float
+    reference_time: float
+    cutoff: float
+    horizon_target: float
+    elapsed_dormant_s: float = 0.0
+    played_since_last_call: list[tuple[float, TimelineEvent]] = field(default_factory=list)
+
+
+@dataclass
+class PlaybackRecord:
+    room_id: str
+    played_at: float
+    event: TimelineEvent
+    narrations: dict[str, str]
+
+
+@dataclass
+class CallCompletionResult:
+    status: Literal["applied", "late_shifted"]
+    call_id: str
+    room_id: str
+    call_type: CallType
+    cutoff: float
+    returned_at: float
+    shift_s: float = 0.0
+    cutoff_violations: int = 0
+    events_applied: int = 0
+    events_played_in_gap: int = 0
+
+
+def apply_delta_to_state(
+    objects: dict[str, Any],
+    grid: list[list[str]],
+    event: TimelineEvent,
+) -> tuple[dict[str, Any], list[list[str]]]:
+    """Pure, deterministic delta application; server makes no world decisions."""
+    removed: list[str] = []
+    if isinstance(event.object_updates, dict):
+        for name, val in event.object_updates.items():
+            if val is None:
+                objects.pop(name, None)
+                removed.append(name)
+            elif isinstance(val, dict):
+                if name in objects and isinstance(objects[name], dict):
+                    objects[name].update(val)
+                else:
+                    objects[name] = copy.deepcopy(val)
+
+    if isinstance(event.grid_delta, dict):
+        for coord, cell_val in event.grid_delta.items():
+            try:
+                parts = [int(p.strip()) for p in str(coord).strip("()[] ").split(",")]
+                if len(parts) == 2:
+                    r, c = parts
+                    if 0 <= r < len(grid) and 0 <= c < len(grid[r]):
+                        grid[r][c] = str(cell_val)
+            except (ValueError, TypeError):
+                continue
+
+    if removed:
+        gone = set(removed)
+        for r, row in enumerate(grid):
+            for c, cell in enumerate(row):
+                tokens = [t for t in str(cell).split(";") if t]
+                if any(t in gone for t in tokens):
+                    kept = [t for t in tokens if t not in gone]
+                    grid[r][c] = ";".join(kept) if kept else "Floor"
+
+    return objects, grid
+
+
+@dataclass
+class RoomState:
+    room_id: str
+    objects: dict[str, Any]
+    grid: list[list[str]]
+    behaviors: str
+    players: set[str] = field(default_factory=set)
+    last_active_at: float = 0.0
+    dormant: bool = False
+    prefilled: bool = False
+    command_queue: list[CommandEntry] = field(default_factory=list)
+    schedule: list[TimelineEvent] = field(default_factory=list)
+    played_history: list[tuple[float, TimelineEvent]] = field(default_factory=list)
+    horizon_until: float = 0.0
+    in_flight: Optional[InFlightCall] = None
+    last_call_started_at: float = 0.0
+
+    def pending_commands(self, now: float) -> list[CommandEntry]:
+        return [
+            c
+            for c in self.command_queue
+            if not c.consumed and not c.cancelled and c.send_time <= now + 1e-9
+        ]
+
+    def has_scheduled_departure(self) -> bool:
+        return any(ev.ends_or_departs() for ev in self.schedule)
+
+    def project_state_at(self, t: float) -> tuple[dict[str, Any], list[list[str]], list[TimelineEvent]]:
+        objs = copy.deepcopy(self.objects)
+        grid = copy.deepcopy(self.grid)
+        locked: list[TimelineEvent] = []
+        for ev in sorted(self.schedule, key=lambda e: e.at):
+            if ev.at <= t + 1e-9:
+                apply_delta_to_state(objs, grid, ev)
+                locked.append(ev)
+        return objs, grid, locked
+
+
+class TimelineWorld:
+    """Global shared-clock coordinator for timeline rooms."""
+
+    def __init__(self, config: Optional[TimelineConfig] = None):
+        self.config = config or TimelineConfig()
+        self.now: float = 0.0
+        self.rooms: dict[str, RoomState] = {}
+        self.playback_log: list[PlaybackRecord] = []
+        self.empty_schedule_ticks: int = 0
+        self.occupied_ticks: int = 0
+
+    def add_room(
+        self,
+        room_id: str,
+        objects: dict[str, Any],
+        grid: list[list[str]],
+        behaviors: str,
+        players: Optional[set[str]] = None,
+    ) -> RoomState:
+        room = RoomState(
+            room_id=room_id,
+            objects=copy.deepcopy(objects),
+            grid=copy.deepcopy(grid),
+            behaviors=behaviors,
+            players=set(players or set()),
+            last_active_at=self.now,
+            dormant=not players,
+            horizon_until=self.now,
+        )
+        self.rooms[room_id] = room
+        return room
+
+    def enqueue_command(
+        self,
+        room_id: str,
+        actor: str,
+        text: str,
+        send_time: Optional[float] = None,
+        kind: CommandKind = "command",
+        payload: Optional[dict[str, Any]] = None,
+    ) -> CommandEntry:
+        room = self.rooms[room_id]
+        entry = CommandEntry(
+            id=f"cmd_{uuid.uuid4().hex[:8]}",
+            send_time=self.now if send_time is None else float(send_time),
+            actor=actor,
+            text=text,
+            kind=kind,
+            payload=dict(payload or {}),
+        )
+        room.command_queue.append(entry)
+        return entry
+
+    def overwrite_command(
+        self,
+        room_id: str,
+        actor: str,
+        new_text: str,
+        send_time: Optional[float] = None,
+    ) -> CommandEntry:
+        """Overwrite any unconsumed command from actor in this room with a new one."""
+        self.cancel_command(room_id, actor)
+        return self.enqueue_command(room_id, actor, new_text, send_time=send_time, kind="command")
+
+    def cancel_command(self, room_id: str, actor: str) -> int:
+        """Cancel all unconsumed, uncancelled commands from actor in this room."""
+        room = self.rooms[room_id]
+        n = 0
+        for c in room.command_queue:
+            if c.actor == actor and not c.consumed and not c.cancelled and c.kind == "command":
+                c.cancelled = True
+                n += 1
+        return n
+
+    def _route_cross_room(self, source_room: RoomState, ev: TimelineEvent, played_at: float) -> None:
+        for msg in ev.cross_room or []:
+            if not isinstance(msg, dict):
+                continue
+            target = str(msg.get("target_room") or "").replace(".json", "").strip()
+            if not target or target not in self.rooms:
+                continue
+            deliver_at = float(msg.get("deliver_at", played_at))
+            kind: CommandKind = "arrival" if msg.get("kind") == "arrival" else "message"
+            actor = str(msg.get("actor") or ev.actor or "PlayerBody")
+            text = str(msg.get("message") or "")
+            carried = {}
+            for k in msg.get("persistency_keys") or []:
+                if k in source_room.objects:
+                    carried[k] = copy.deepcopy(source_room.objects[k])
+            if kind == "arrival" and actor in source_room.players:
+                source_room.players.discard(actor)
+                self.rooms[target].players.add(actor)
+            self.enqueue_command(
+                target,
+                actor=actor,
+                text=text,
+                send_time=max(played_at, deliver_at),
+                kind=kind,
+                payload={"from_room": source_room.room_id, "carried_objects": carried},
+            )
+
+        end = ev.ending_status or {}
+        new_level = str(end.get("NewLevel") or "").replace(".json", "").strip()
+        if new_level and new_level in self.rooms:
+            keys = list(end.get("PersistencyKeys") or [])
+            carried = {k: copy.deepcopy(source_room.objects[k]) for k in keys if k in source_room.objects}
+            actor = ev.actor if ev.actor in source_room.players else (next(iter(source_room.players), "PlayerBody"))
+            source_room.players.discard(actor)
+            self.rooms[new_level].players.add(actor)
+            self.enqueue_command(
+                new_level,
+                actor=actor,
+                text=str(end.get("MessageToNewLevel") or f"{actor} arrived from {source_room.room_id}."),
+                send_time=played_at,
+                kind="arrival",
+                payload={"from_room": source_room.room_id, "carried_objects": carried, "persistency_keys": keys},
+            )
+
+    def step_clock(self) -> list[PlaybackRecord]:
+        """Advance the global clock by one tick_step_s and play all due events."""
+        self.now = round(self.now + self.config.tick_step_s, 4)
+        played: list[PlaybackRecord] = []
+        for room in self.rooms.values():
+            due = [e for e in room.schedule if e.at <= self.now + 1e-9]
+            due.sort(key=lambda e: e.at)
+            if due:
+                room.schedule = [e for e in room.schedule if e.at > self.now + 1e-9]
+            for ev in due:
+                apply_delta_to_state(room.objects, room.grid, ev)
+                room.played_history.append((self.now, ev))
+                narrations: dict[str, str] = {}
+                for p in room.players:
+                    txt = ev.narration_for(p)
+                    if txt:
+                        narrations[p] = txt
+                rec = PlaybackRecord(room_id=room.room_id, played_at=self.now, event=ev, narrations=narrations)
+                played.append(rec)
+                self.playback_log.append(rec)
+                self._route_cross_room(room, ev, self.now)
+
+            if room.players:
+                if not room.dormant:
+                    room.last_active_at = self.now
+                self.occupied_ticks += 1
+                if room.horizon_until < self.now - 1e-9 and not room.schedule:
+                    self.empty_schedule_ticks += 1
+            elif not room.dormant:
+                room.dormant = True
+        return played
+
+    def advance_to(self, target_now: float) -> list[PlaybackRecord]:
+        all_played: list[PlaybackRecord] = []
+        while self.now + self.config.tick_step_s <= target_now + 1e-9:
+            all_played.extend(self.step_clock())
+        return all_played
+
+    def _needs_prefill(self, room: RoomState) -> bool:
+        return bool(room.players) and not room.prefilled and not room.schedule
+
+    def pick_next_call(self) -> Optional[tuple[str, CallType]]:
+        """Choose the next call: any room with something new in its queue (reacting), then
+        pre-fill of a freshly started room, then refills.
+
+        One call in flight per room; empty rooms never refill; no refill past a scheduled
+        departure or level end.
+        """
+        reacting: list[str] = []
+        prefills: list[str] = []
+        refills: list[tuple[float, str]] = []
+
+        for room_id, room in self.rooms.items():
+            if room.in_flight is not None:
+                continue
+            if room.pending_commands(self.now):
+                reacting.append(room_id)
+                continue
+            if self._needs_prefill(room):
+                prefills.append(room_id)
+                continue
+            if room.players and not room.has_scheduled_departure():
+                prof = self.config.profile_for("refill")
+                remaining = room.horizon_until - self.now
+                if remaining <= prof.refill_threshold_s + 1e-9:
+                    refills.append((remaining, room_id))
+
+        if reacting:
+            return (reacting[0], "reacting")
+        if prefills:
+            return (prefills[0], "refill")
+        if refills:
+            refills.sort()
+            return (refills[0][1], "refill")
+        return None
+
+    def start_call(self, room_id: str, call_type: CallType) -> CallContext:
+        room = self.rooms[room_id]
+        if room.in_flight is not None:
+            raise RuntimeError(f"Room {room_id} already has a call in flight")
+
+        profile = self.config.profile_for(call_type)
+        cutoff = snap_up(self.now + profile.cutoff_s, self.config.tick_step_s)
+
+        pending: list[CommandEntry] = []
+        prefill = False
+
+        if call_type == "reacting":
+            fresh = room.pending_commands(self.now)
+            for c in fresh:
+                c.consumed = True
+                for k, v in (c.payload.get("carried_objects") or {}).items():
+                    room.objects[k] = copy.deepcopy(v)
+            pending.extend(fresh)
+            room.prefilled = True
+            append_from = cutoff
+            reference_time = cutoff
+            horizon_target = snap_up(reference_time + profile.horizon_s, self.config.tick_step_s)
+        else:
+            prefill = self._needs_prefill(room)
+            room.prefilled = True
+            append_from = max(cutoff, snap_time(room.horizon_until, self.config.tick_step_s))
+            reference_time = append_from
+            horizon_target = snap_up(reference_time + profile.horizon_s, self.config.tick_step_s)
+            horizon_target = max(
+                horizon_target,
+                snap_up(append_from + profile.refill_threshold_s, self.config.tick_step_s),
+            )
+
+        elapsed = 0.0
+        if room.dormant:
+            elapsed = max(0.0, self.now - room.last_active_at)
+            room.dormant = False
+            room.last_active_at = self.now
+
+        proj_objects, proj_grid, locked_events = room.project_state_at(reference_time)
+        existing_future = [
+            ev for ev in sorted(room.schedule, key=lambda e: e.at) if ev.at > reference_time + 1e-9
+        ]
+        played_since = [(t, ev) for (t, ev) in room.played_history if t > room.last_call_started_at - 1e-9]
+        room.last_call_started_at = self.now
+
+        call = InFlightCall(
+            call_id=f"call_{uuid.uuid4().hex[:8]}",
+            room_id=room_id,
+            call_type=call_type,
+            started_at=self.now,
+            cutoff=cutoff,
+            append_from=append_from,
+            horizon_target=horizon_target,
+            command_ids=[c.id for c in pending],
+            commands=list(pending),
+            elapsed_dormant_s=elapsed,
+            prefill=prefill,
+        )
+        room.in_flight = call
+
+        return CallContext(
+            call=call,
+            profile=profile,
+            projected_objects=proj_objects,
+            projected_grid=proj_grid,
+            behaviors=room.behaviors,
+            locked_events=locked_events,
+            existing_future_events=existing_future,
+            pending_commands=pending,
+            now=self.now,
+            reference_time=reference_time,
+            cutoff=cutoff,
+            horizon_target=horizon_target,
+            elapsed_dormant_s=elapsed,
+            played_since_last_call=played_since,
+        )
+
+    def complete_call(
+        self,
+        call: InFlightCall,
+        events: list[TimelineEvent],
+        horizon_until: Optional[float] = None,
+        returned_at: Optional[float] = None,
+    ) -> CallCompletionResult:
+        room = self.rooms[call.room_id]
+        if room.in_flight is None or room.in_flight.call_id != call.call_id:
+            raise RuntimeError(f"Unexpected call completion {call.call_id} for room {call.room_id}")
+        room.in_flight = None
+
+        ret = self.now if returned_at is None else float(returned_at)
+
+        valid_events: list[TimelineEvent] = []
+        cutoff_violations = 0
+        min_at = call.append_from if call.call_type == "refill" else call.cutoff
+        for ev in events:
+            ev.at = snap_time(ev.at, self.config.tick_step_s)
+            if ev.at < min_at - 1e-9:
+                cutoff_violations += 1
+                continue
+            valid_events.append(ev)
+        valid_events.sort(key=lambda e: e.at)
+
+        first_ts = valid_events[0].at if valid_events else min_at
+        inferred_horizon = max([ev.at for ev in valid_events], default=min_at)
+        new_horizon = max(inferred_horizon, float(horizon_until or 0.0), min_at)
+
+        # If the answer arrived after its own first timestamp, shift it by the overrun.
+        if ret > first_ts + 1e-9:
+            shift = snap_up(ret - first_ts, self.config.tick_step_s)
+            for ev in valid_events:
+                ev.at = snap_time(ev.at + shift, self.config.tick_step_s)
+            new_horizon = snap_time(new_horizon + shift, self.config.tick_step_s)
+            merge_from = snap_time(first_ts + shift, self.config.tick_step_s)
+            gap = len([1 for (t, _) in room.played_history if first_ts - 1e-9 < t <= ret + 1e-9])
+            self._write_schedule(room, call, valid_events, new_horizon, merge_from=merge_from)
+            return CallCompletionResult(
+                status="late_shifted",
+                call_id=call.call_id,
+                room_id=call.room_id,
+                call_type=call.call_type,
+                cutoff=call.cutoff,
+                returned_at=ret,
+                shift_s=shift,
+                cutoff_violations=cutoff_violations,
+                events_applied=len(valid_events),
+                events_played_in_gap=gap,
+            )
+
+        self._write_schedule(room, call, valid_events, new_horizon, merge_from=first_ts)
+        return CallCompletionResult(
+            status="applied",
+            call_id=call.call_id,
+            room_id=call.room_id,
+            call_type=call.call_type,
+            cutoff=call.cutoff,
+            returned_at=ret,
+            cutoff_violations=cutoff_violations,
+            events_applied=len(valid_events),
+        )
+
+    def _write_schedule(
+        self,
+        room: RoomState,
+        call: InFlightCall,
+        events: list[TimelineEvent],
+        new_horizon: float,
+        merge_from: float,
+    ) -> None:
+        if call.call_type == "reacting":
+            kept = [e for e in room.schedule if e.at < merge_from - 1e-9]
+            room.schedule = sorted(kept + events, key=lambda e: e.at)
+            room.horizon_until = max(new_horizon, merge_from)
+        else:
+            room.schedule = sorted(room.schedule + events, key=lambda e: e.at)
+            room.horizon_until = max(room.horizon_until, new_horizon)
