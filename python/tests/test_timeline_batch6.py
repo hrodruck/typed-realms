@@ -78,4 +78,7 @@ def test_live_timeline_refill_settings():
     for name in ["12_timeline", "timeline_east", "timeline_west", "timeline_medusa", "timeline_exit"]:
         cfg = TimelineConfig.from_level(json.loads((levels / (name + ".json")).read_text()))
         refill = cfg.profiles["refill"]
-        assert (refill.horizon_s, refill.refill_threshold_s, refill.max_completion_tokens) == (12.0, 6.0, 12000)
+        assert (refill.horizon_s, refill.refill_threshold_s, refill.max_completion_tokens) == (38.0, 20.0, 12000)
+        assert (refill.provider, refill.model, refill.reasoning_effort) == ("openrouter", "moonshotai/kimi-k3.2-flash", "low")
+        for other in ("reacting", "player_fast"):
+            assert cfg.profiles[other].provider == "cerebras"

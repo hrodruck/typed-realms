@@ -69,11 +69,13 @@ class TimelineConfig:
                 refill_threshold_s=6.0,
             ),
             "refill": CallProfile(
+                provider="openrouter",
+                model="moonshotai/kimi-k3.2-flash",
                 reasoning_effort="low",
                 cutoff_s=3.0,
                 max_completion_tokens=12000,
-                horizon_s=12.0,
-                refill_threshold_s=6.0,
+                horizon_s=38.0,
+                refill_threshold_s=20.0,
             ),
         }
     )
@@ -98,6 +100,12 @@ class TimelineConfig:
         reacting.cutoff_s = float(raw.get("reacting_cutoff_s", reacting.cutoff_s))
         reacting.horizon_s = float(raw.get("reacting_horizon_s", reacting.horizon_s))
         refill.cutoff_s = float(raw.get("refill_cutoff_s", refill.cutoff_s))
+        if isinstance(raw.get("refill_provider"), str) and raw["refill_provider"].strip():
+            refill.provider = raw["refill_provider"].strip().lower()
+        if isinstance(raw.get("refill_model"), str) and raw["refill_model"].strip():
+            refill.model = raw["refill_model"].strip()
+        if isinstance(raw.get("refill_reasoning_effort"), str) and raw["refill_reasoning_effort"].strip():
+            refill.reasoning_effort = raw["refill_reasoning_effort"].strip().lower()
         refill.horizon_s = float(raw.get("refill_horizon_s", refill.horizon_s))
         refill.refill_threshold_s = float(raw.get("refill_threshold_s", refill.refill_threshold_s))
         reacting.refill_threshold_s = refill.refill_threshold_s
