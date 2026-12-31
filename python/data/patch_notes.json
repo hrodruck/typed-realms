@@ -5,6 +5,7 @@
 			"version": "0.5.6",
 			"date": "2026-12-31",
 			"items": [
+				"Timeline: the command box placeholder shows the commands still being carried out, not the narration of upcoming events.",
 				"Default hotkeys now fill slots 1-4, and the Hotkeys window closes with Esc, a click outside it, or its always-visible Close button.",
 				"Narration no longer replays its typing animation when an update brings the same text.",
 				"Timeline: a reply cut off before any answer is treated as empty and retried once with a larger output allowance; a failed reaction no longer clears the unplayed schedule.",
