@@ -5105,7 +5105,14 @@ async def join_session(
         _mp_sync_party(entry)
         host = mp.ensure_members(entry)[0]
         start = mp.starting_states(session.current_level_template())
-        _open_note(entry, "join", mp.join_note(member["name"], member["body"], member["inventory"], host["body"], start),
+        join_text = mp.join_note(member["name"], member["body"], member["inventory"], host["body"], start)
+        if entry.get("timeline_runner") is not None:
+            entry["timeline_runner"].add_joined_player(member, join_text)
+            state = await _timeline_render_state(session_id, entry, member)
+            _ws_push(session_id, skip=member["member_id"])
+            return {"session_id": session_id, "member_id": member["member_id"], "name": member["name"],
+                    "body": member["body"], "state": state.model_dump()}
+        _open_note(entry, "join", join_text,
                    name=member["name"], body=member["body"], member_id=member["member_id"])
         # From now on only the server plays ticks: no client chain, no background play, no speculation.
         _cancel_speculation(session_id)

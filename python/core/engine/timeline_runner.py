@@ -22,7 +22,7 @@ from core.engine.timeline import (
 from core.levels.dungeon import level_links, reachable_from
 from core.llm.cerebras_client import CerebrasClient
 from core.llm.openrouter_client import OpenRouterClient
-from core.prompts.timeline_prompt import build_timeline_prompt, parse_timeline_response
+from core.prompts.timeline_prompt import build_timeline_prompt, parse_timeline_reply
 
 try:
     from core.logging.metrics import log_error, log_structured
@@ -50,8 +50,8 @@ def _format_timeline_debug(
             lines.append("  (empty)")
         else:
             for c in recent_cmds:
-                st = "cancelled" if c.cancelled else ("read" if c.consumed else "queued")
-                lines.append(f"  [{c.send_time:5.1f}s] ({st}, {c.kind}) {c.actor}: {c.text}")
+                st = "cancelled" if c.cancelled else ("done" if c.done else ("superseded" if c.superseded else "open"))
+                lines.append(f"  [{c.send_time:5.1f}s] ({st}, {c.kind}, {c.id}) {c.actor}: {c.text}")
         lines.append("")
         lines.append(f"── Event Schedule (horizon={room.horizon_until:.1f}s, {len(room.schedule)} upcoming) ──")
         if not room.schedule:
@@ -228,15 +228,33 @@ class TimelineSessionRunner:
                 return rid
         return self.current_room_id()
 
+    def add_joined_player(self, member: dict[str, Any], join_note: str) -> None:
+        """Register a joining multiplayer member in the active Timeline room and ask the model to place them."""
+        self.touch()
+        rid = self.current_room_id()
+        room = self.world.rooms[rid]
+        body = str(member.get("body") or "PlayerBody2")
+        room.players.add(body)
+        now_s = snap_time(self._elapsed_s(), self.config.tick_step_s)
+        self.world.enqueue_command(rid, body, join_note, send_time=now_s, kind="arrival")
+        self.entry["world_version"] = int(self.entry.get("world_version", 0)) + 1
+        self._wake.set()
+
     def enqueue_player_command(self, text: str, actor: str = "PlayerBody") -> dict[str, Any]:
         """Enqueue a player command and return immediately with an echoed intent."""
         self.touch()
         cmd_text = (text or "").strip()
         actor_key = (actor or "PlayerBody").strip() or "PlayerBody"
         room_id = self.room_id_for_actor(actor_key)
+        room = self.world.rooms[room_id]
+        if actor_key not in room.players:
+            room.players.add(actor_key)
         now_s = snap_time(self._elapsed_s(), self.config.tick_step_s)
         if cmd_text:
             entry_cmd = self.world.enqueue_command(room_id, actor_key, cmd_text, send_time=now_s, kind="command")
+            self.queued_display_commands = [
+                c for c in self.queued_display_commands if not (c.actor == actor_key and c.superseded)
+            ]
             self.queued_display_commands.append(entry_cmd)
             self.last_narrative = f"[i]> {cmd_text}[/i]"
             self.entry["turn"] = int(self.entry.get("turn", 1)) + 1
@@ -444,6 +462,7 @@ class TimelineSessionRunner:
         dt_ms = 0.0
         finish_reason: str | None = None
         events: list[TimelineEvent] = []
+        done_commands: list[str] = []
         horizon: float | None = None
         parse_err: str | None = None
         error_msg = ""
@@ -453,13 +472,15 @@ class TimelineSessionRunner:
             raw_text = ""
             usage = {}
             finish_reason = None
+            done_commands = []
             self._attempt_log = {}
             attempt_started = datetime.now(timezone.utc).isoformat(timespec="milliseconds")
             attempt_t0 = time.monotonic()
             try:
                 raw_text, usage, dt_ms, finish_reason = await self._invoke_model(ctx, prompt)
-                events, horizon, parse_err = parse_timeline_response(
-                    raw_text, source_command_ids=ctx.call.command_ids
+                default_cids = ctx.call.command_ids if call_type == "player_fast" else []
+                events, horizon, done_commands, parse_err = parse_timeline_reply(
+                    raw_text, source_command_ids=default_cids
                 )
                 truncated_empty = (finish_reason == "length" and not events) or (not raw_text.strip())
                 if parse_err is None and not truncated_empty:
@@ -516,6 +537,7 @@ class TimelineSessionRunner:
                         events,
                         horizon_until=ctx.horizon_target,
                         returned_at=ret_s,
+                        done_commands=done_commands,
                     )
             # Keep earlier unplayed commands visible when a rewrite replaces their events.
             tracked_actor = ctx.call.target_actor or "PlayerBody"
@@ -533,7 +555,7 @@ class TimelineSessionRunner:
                 room_commands = {cmd.id for cmd in room.command_queue}
                 missing = [
                     cmd for cmd in self.queued_display_commands
-                    if (cmd.fast_consumed if call_type == "player_fast" else cmd.consumed)
+                    if (cmd.fast_triggered if call_type == "player_fast" else cmd.react_triggered)
                     and cmd.id not in linked
                     and (cmd.id in own or cmd.id in room_commands)
                 ]
@@ -554,7 +576,9 @@ class TimelineSessionRunner:
                 f"Returned: {ret_s:.1f}s ({dt_ms:.0f} ms)  Status: {comp.status}"
                 + (f" (+{comp.shift_s:.1f}s shift)" if comp.shift_s else "")
                 + f"  Events: {comp.events_applied}"
+                + (f"  Done: {','.join(comp.done_commands_marked)}" if comp.done_commands_marked else "")
                 + (f"  DroppedExcluded: {comp.dropped_excluded_events}" if comp.dropped_excluded_events else "")
+                + (f"  DroppedRefillOverwrites: {comp.dropped_refill_overwrites}" if comp.dropped_refill_overwrites else "")
             )
             dbg = {
                 "role": f"timeline · {call_type}",

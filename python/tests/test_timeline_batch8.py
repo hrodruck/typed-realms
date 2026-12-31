@@ -88,8 +88,8 @@ def test_fast_player_calls_multiplayer_and_followup():
     assert sorted(ctx_react.excluded_actors) == ["PlayerBody", "PlayerBody_2"]
     react_prompt = build_timeline_prompt(ctx_react)
     assert "do not write events for PlayerBody, PlayerBody_2" in react_prompt
-    assert "Continue any unfinished player order." in react_prompt
-    assert "Latest Player Commands" in react_prompt
+    assert "Continue any other open commands" in react_prompt
+    assert "Open Commands" in react_prompt
 
     # Accidental event for another actor inside player_fast is ignored.
     w.complete_call(
