@@ -744,6 +744,18 @@ def _find_session(session_id: str) -> Dict[str, Any] | None:
         return None
     entry = {**fields, "session": session, "orchestrator": orchestrator, "last_activity": time.time()}
     _sessions[session_id] = entry
+    if entry.get("timeline_session") and entry.get("timeline_runner") is None:
+        level = str(entry.get("timeline_level") or getattr(session, "current_level_name", "") or "")
+        if level and is_timeline_level(_get_repo().get_level(level)):
+            runner = TimelineSessionRunner(
+                session_id=session_id,
+                entry=entry,
+                start_level=level,
+                use_mock=bool(entry.get("use_mock")),
+                on_state_changed=_timeline_push,
+            )
+            entry["timeline_runner"] = runner
+            runner.start()
     try:
         if log_structured is not None:
             log_structured("session_restored", session_id=session_id, turn=entry.get("turn", 0))

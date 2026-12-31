@@ -163,9 +163,10 @@ def _extract_text(data: Any) -> tuple[str, str]:
         if data.get("choices"):
             choice = data["choices"][0]
             message = choice.get("message") if isinstance(choice, dict) else None
-            if isinstance(message, dict) and "content" in message:
+            if isinstance(message, dict) and ("content" in message or "reasoning" in message):
                 reasoning = message.get("reasoning")
-                return message["content"] or "", reasoning if isinstance(reasoning, str) else ""
+                content = message.get("content")
+                return content or "", reasoning if isinstance(reasoning, str) else ""
         if "content" in data:
             return data["content"], ""
         if "text" in data:

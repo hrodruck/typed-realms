@@ -5,6 +5,10 @@
 			"version": "0.5.6",
 			"date": "2026-12-31",
 			"items": [
+				"Timeline: a reply cut off before any answer is treated as empty and retried once with a larger output allowance; a failed reaction no longer clears the unplayed schedule.",
+				"Timeline: saving a session no longer fails, and a restored Timeline session stays on the Timeline runner.",
+				"Timeline: routine activity is left unnarrated on later calls too, and closing status lines are not repeated on every event.",
+				"Timeline: opening or breaking a passage does not itself move a character through it.",
 				"One Tool and One Tool 2: model calls start with a smaller output allowance and retry once with the full allowance if a reply is cut off.",
 				"One Tool 2 and Timeline are now marked as prototypes in the realm list.",
 				"Timeline: actions now take time according to each character's speed, and characters act again only after finishing their previous action.",
