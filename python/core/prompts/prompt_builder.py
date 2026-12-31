@@ -113,9 +113,10 @@ FIXED_TICK_INSTRUCTION = (
     "### Next Actions. Under ### Next Actions, list only the remaining steps the player's Command "
     "explicitly asked for, in short plain player-facing words. Something the player only talks about, "
     "wonders about or supposes is not a step. Never invent new steps or workarounds, and never include "
-    "rules, checks, or hidden details. Leave ### Next Actions empty when the Command is done, or when "
+    "rules, checks, or hidden details. If the player asked for a repeated action, keep that full request "
+    "under ### Next Actions while it is unfinished. Leave ### Next Actions empty when the Command is done or impossible, or when "
     "this tick hits a new obstacle, warning, threat, failure, or damage (unless the player explicitly "
-    "asked to keep retrying). Leaving the room does not end them.\n\n"
+    "asked to keep going or keep retrying, including asking to continue until a stated end). Leaving the room does not end them.\n\n"
 )
 
 NEXT_ACTIONS_SECTION = """### Next Actions
