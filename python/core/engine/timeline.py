@@ -49,7 +49,7 @@ class CallProfile:
 
 @dataclass
 class TimelineConfig:
-    tick_step_s: float = 0.5
+    tick_step_s: float = 0.1
     danger_lead_s: float = 0.0  # 0: use the reacting cutoff
     profiles: dict[str, CallProfile] = field(
         default_factory=lambda: {

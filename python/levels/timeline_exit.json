@@ -15,7 +15,7 @@
   },
   "SpriteStyle": "base palette #2B2B2E, #4A4A4F, #6E6A63, #8C7B63, #5A4632, #3E4A3A, #C9B98A, #B23A2E for stone, wood, metal and cloth; living things and magic keep their natural colors, slightly muted to sit with the palette; flat tones, even lighting",
   "InitialMessage": "You step into a final antechamber, the prison's surface gate. An elevated stone platform rises toward a high archway, sealed by a heavy iron grate. A guard sits beside an iron winch, the chain running up to the grate. Two other watchmen are nearby: one dozing on a bench, one playing cards. They look bored.",
-  "PlayerInstructions": "This realm does not wait for you. After your first command the world acts every 3 seconds, whether you type or not.\nEach action takes time according to your character's speed; a move covers up to 3 tiles. Click a tile to put its coordinates in your command, like \"move to 3,5\".\n[b]Special power:[/b] summon one ordinary, non-magical object, such as a rope, crowbar or lantern. Type e.g. \"summon a rope\". A new summon makes the previous one vanish.",
+  "PlayerInstructions": "This realm does not wait for you. After your first command the world acts every 3 seconds, whether you type or not.\nEach movement event moves one tile, at the pace given by your character's speed. Click a tile to put its coordinates in your command, like \"move to 3,5\".\n[b]Special power:[/b] summon one ordinary, non-magical object, such as a rope, crowbar or lantern. Type e.g. \"summon a rope\". A new summon makes the previous one vanish.",
   "Objects": {
     "DangerMark": {
       "z_index": 30,
@@ -46,7 +46,7 @@
     "Guard": {
       "z_index": 350,
       "in_grid": true,
-      "state": "watch sentry on duty, health 6/6, complacent about non-Medusa threats, not immediately hostile, sitting by the winch; Speed: normal pace, each move takes about two seconds to finish",
+      "state": "watch sentry on duty, health 6/6, complacent about non-Medusa threats, not immediately hostile, sitting by the winch; Speed: normal pace, about 0.7 s per tile",
       "sprite_description": "weary armored guard sitting on a wooden stool beside an iron winch"
     },
     "RaisedPlatform": {
@@ -82,13 +82,13 @@
     "DozingGuard": {
       "z_index": 400,
       "in_grid": true,
-      "state": "watchman dozing, health 6/6, complacent, not immediately hostile; Speed: sluggish, each move takes about three seconds to finish",
+      "state": "watchman dozing, health 6/6, complacent, not immediately hostile; Speed: sluggish, about 1.1 s per tile",
       "sprite_description": "armored guard slumped asleep on a wooden bench"
     },
     "CardGuard": {
       "z_index": 400,
       "in_grid": true,
-      "state": "watchman at cards, health 6/6, complacent, bored, not immediately hostile; Speed: normal pace, each move takes about two seconds to finish",
+      "state": "watchman at cards, health 6/6, complacent, bored, not immediately hostile; Speed: normal pace, about 0.7 s per tile",
       "sprite_description": "armored guard sitting at a small table, playing cards"
     },
     "Bench": {
@@ -228,7 +228,7 @@
   ],
   "Behaviors": {
     "General": "When a specific rule and a general rule disagree, follow the specific rule. Keep the grid, the states, and ObjectKey consistent.",
-    "OneAction": "The world runs on a continuous timeline in seconds (0.5 s steps). Schedule multi-step or repeated player commands across future timestamps up to the horizon. A player character only changes rooms when the command says so. Opening, unlocking, or breaking a passage does not itself move a character through it.",
+    "Timeline": "The world runs on a continuous timeline in seconds (0.1 s steps). Schedule multi-step or repeated player commands across future timestamps up to the horizon. A player character only changes rooms when the command says so. Opening, unlocking, or breaking a passage does not itself move a character through it.",
     "NoWaiting": "This realm does not wait for the player. Without a new player command, the player takes no new action, keeps any active stance, and the world goes on along the timeline. Repeated requested actions continue as scheduled events until finished or impossible; asking to keep acting until a stated end is not cancelled by damage or new threats.",
     "SeveralPlayers": "There may be several players. Every rule about the player applies to each player.",
     "DangerMarkers": "A danger marker is an object named DangerMark: a thin hollow red square outline with an empty transparent center, z_index just above the terrain and below every object, listed in each threatened tile's grid cell; add it if missing. Markers are only a UI overlay: nothing can touch, block or be blocked by them, and Neither Player View nor narration describes or mentions the markers themselves. As threatened tiles change, move existing markers onto the new tiles; add one only where none is. When markers appear and clear follows WindUps and Aggression. For a melee threat, the threatened tiles are those next to the threat.",
@@ -252,7 +252,7 @@
     "Allies": "An ally may move through the player's tile but never stops there or where it blocks the way. Allies cooperate without a social check; other checks still apply. When an ally is freed or restored, it stands on its own.",
     "TextStyle": "You may highlight key words in Player View. Use these forms, and close them the same way: [color=orange]ram[/color], [b]door[/b], [i]whisper[/i]. Never use markdown asterisks or HTML. Color names: red, orange, yellow, green, cyan, blue, purple, pink, gray. Use sparingly. Meanings: orange danger, blue magic, yellow items, green exits, red health, gray other.",
     "Narration": "In Player View, describe only what is noteworthy; a routine action is barely more than \"You move.\" When the player looks, examines, searches, or asks, describe fully. Outside the required closing lines, use everyday words, never object keys, coordinates or rule terms. Don't remark on what stayed unchanged. Use a character's name only if the player has heard it, and note in that character's state when they learn it.",
-    "Movement": "Move in any direction, diagonals included, up to 3 tiles per action; every step to an adjacent tile counts as one, diagonals included. A diagonal step may pass the corner of an obstacle. Write a moving RigidBody only where it stops, never on two coordinates. Movement cannot pass through another RigidBody.",
+    "Movement": "Each movement event moves one tile to an adjacent tile, diagonals included; every step takes the time per tile given by the character's Speed. A diagonal step may pass the corner of an obstacle. Write a moving RigidBody only where it stops, never on two coordinates. Movement cannot pass through another RigidBody.",
     "ActionDuration": "Every action takes time, according to the character's speed in its state. Every character, including the player character, acts again only once its last action has finished.",
     "CoreSystems": "A player's body and the three guards are RigidBodies and cannot share tiles. The player acts according to ActionDuration.",
     "ActionValidity": "A disallowed or impossible action costs no action and fails immediately in narration. Pending wind-ups still resolve on time. Every player command yields a player action or refusal.",
@@ -266,12 +266,11 @@
     "Serum": "A carried stone-to-flesh serum is one dose. On anyone petrifying or fully petrified, it ends the petrification and restores full health. On StoneStatue, Maren returns: living, grateful, sharp, a non-hostile ally — not meek. If a ghost was possessing that statue, evict it (it may take a petrified Medusa instead). Remove the serum from Inventory. It cannot be summoned. The ghost is never Maren.",
     "Maren": "Maren is an alchemist this prison held for her craft. She finished a stone-to-flesh serum, hid it in the cold wash basin of her lab west of the Medusa's hall, then faced the Medusa without it and was petrified. She knows her lab, that the way out lies north past the watch, and that the prison holds strange or dangerous beings. Otherwise she says plainly when she doesn't know.",
     "Possession": "If an allied poltergeist is present, it will possess a stone statue when asked or when one is at hand: a petrified Medusa, or Maren's StoneStatue if she is still stone. A petrified Medusa is a statue, not a dead remnant; only a Medusa slain by damage cannot be possessed. Update the possessed object's state and sprite: the statue moves and talks as the ghost, a clumsy comic impression, non-hostile, an ally. This is the ghost, not the original person. The ally may travel with the player. While still a spirit, keep its z_index below the Floor.",
-    "SplitObjects": "Objects are shared: changing an object changes every cell that lists it. When an action changes only one tile of a shared object, create a new object for that tile in Optional Object Updates, named after the original plus a short change and its row and column, and swap that cell's name in Grid Delta. Change the shared object only when the change applies to all its tiles.",
-    "Routing": "Escalate when a guard could react or a check is needed, such as talking, persuading or bluffing the guards, climbing, forcing the grate, using the Winch, fighting, or anything unclear. Plain walks, looking, examining props, and summoning are clear."
+    "SplitObjects": "Objects are shared: changing an object changes every cell that lists it. When an action changes only one tile of a shared object, create a new object for that tile in Optional Object Updates, named after the original plus a short change and its row and column, and swap that cell's name in Grid Delta. Change the shared object only when the change applies to all its tiles."
   },
   "Timeline": {
     "enabled": true,
-    "tick_step_s": 0.5,
+    "tick_step_s": 0.1,
     "reacting_cutoff_s": 3.5,
     "refill_cutoff_s": 3.0,
     "reacting_horizon_s": 10.0,

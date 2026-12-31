@@ -196,7 +196,7 @@ def test_perceivers_and_prompt_parser_and_levels():
         assert is_timeline_level(d) is True
         assert list(d["Behaviors"].items())[:25] == ref
         assert "Every player command yields" in d["Behaviors"]["ActionValidity"]
-        assert "only changes rooms when" in d["Behaviors"]["OneAction"]
+        assert "only changes rooms when" in d["Behaviors"]["Timeline"]
 
 
 def test_timeline_session_http_mock_flow():

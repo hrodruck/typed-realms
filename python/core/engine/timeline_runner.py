@@ -70,7 +70,7 @@ def _format_timeline_debug(
 
 
 class TimelineSessionRunner:
-    """Real-time 0.5 s server clock + background LLM scheduler for a Timeline realm session."""
+    """Real-time 0.1 s server clock + background LLM scheduler for a Timeline realm session."""
 
     def __init__(
         self,
@@ -103,7 +103,7 @@ class TimelineSessionRunner:
             or {
                 "z_index": 500,
                 "in_grid": True,
-                "state": "Healthy warrior (health 15/15); armored; ControlledBy: Player; Speed: normal pace, each move takes about two seconds to finish",
+                "state": "Healthy warrior (health 15/15); armored; ControlledBy: Player; Speed: normal pace, about 0.7 s per tile",
                 "sprite_description": "armored adventurer with flowing red cape. Their armor is dark.",
             }
         )

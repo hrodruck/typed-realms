@@ -11,7 +11,7 @@ from core.prompts.prompt_builder import _objects_for_prompt, _pretty_json, gener
 
 TIMELINE_SYSTEM_HEADER = """Respond ONLY with valid JSON inside <response> ... </response>.
 
-You write timestamped delta events onto a room's future event schedule (0.5 s resolution). The server clock plays due events verbatim without making world decisions.
+You write timestamped delta events onto a room's future event schedule (0.1 s resolution). The server clock plays due events verbatim without making world decisions.
 
 Output JSON schema inside <response> ... </response>:
 {
@@ -32,7 +32,7 @@ Output JSON schema inside <response> ... </response>:
 }
 
 Scheduling contract:
-- Every event MUST have reference_time <= "at" <= horizon_target, on 0.5 s steps. Never schedule before reference_time.
+- Every event MUST have reference_time <= "at" <= horizon_target, on 0.1 s steps. Never schedule before reference_time.
 - State below is already projected to reference_time (all locked events at or before reference_time are applied). Each event's object_updates and grid_delta are incremental deltas applied in timestamp order on top of that state. When moving an object, clear it from its previous cell and add it to its new cell.
 - Omit empty object_updates, grid_delta, ending_status, and cross_room fields.
 - "kind": "intent" for an actor's chosen plan that may be rethought if the situation changes; "consequence" for a physical result already set in motion.
