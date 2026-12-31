@@ -1,0 +1,246 @@
+{
+  "LiveClock": true,
+  "MaxTicks": 30,
+  "Hotkeys": [
+    "Attack the nearest creature",
+    "Dodge away from the nearest threat",
+    "Hide in the nearest cover",
+    "Look around"
+  ],
+  "LLM": {
+    "reasoning_effort": "low"
+  },
+  "TickArrival": {
+    "reasoning_effort": "medium"
+  },
+  "SpriteStyle": "base palette #2B2B2E, #4A4A4F, #6E6A63, #8C7B63, #5A4632, #3E4A3A, #C9B98A, #B23A2E for stone, wood, metal and cloth; living things and magic keep their natural colors, slightly muted to sit with the palette; flat tones, even lighting",
+  "InitialMessage": "You stand in a bare stone cell. A heavy iron door blocks the way north, its rusted latch bolted shut with a narrow gap along the frame. A slate is fixed to the wall. A calm voice in your mind says: \"You can summon one ordinary object at a time—like a rope or a lantern. When you summon another, the first vanishes.\"",
+  "PlayerInstructions": "This realm does not wait for you. After your first command the world acts every 3 seconds, whether you type or not. A rat on the floor scurries whether you type or not.\nEach tick you can do up to 5 things, or only 1 in obvious danger; a move covers up to 3 tiles. Click a tile to put its coordinates in your command, like \"move to 3,5\".\n[b]Special power:[/b] summon one ordinary, non-magical object, such as a rope, crowbar or lantern. Type e.g. \"summon a rope\". A new summon makes the previous one vanish.",
+  "Objects": {
+    "DangerMark": {
+      "z_index": 30,
+      "in_grid": true,
+      "state": "a hollow red square marking a threatened tile",
+      "sprite_description": "thin hollow red square outline, empty transparent center"
+    },
+    "PlayerBody": {
+      "z_index": 500,
+      "in_grid": true,
+      "state": "Healthy warrior (health 15/15); armored; ControlledBy: Player",
+      "sprite_description": "armored adventurer with flowing red cape. Their armor is dark."
+    },
+    "Inventory": {
+      "z_index": 0,
+      "in_grid": false,
+      "state": "[]",
+      "sprite_description": ""
+    },
+    "Floor": {
+      "z_index": 10,
+      "in_grid": true,
+      "fill_cell": true,
+      "state": "sturdy stone",
+      "sprite_description": "gray stone dungeon floor"
+    },
+    "Wall": {
+      "z_index": 200,
+      "in_grid": true,
+      "fill_cell": true,
+      "state": "impenetrable",
+      "sprite_description": "Solid stone wall blocking the way."
+    },
+    "IronDoor": {
+      "z_index": 250,
+      "in_grid": true,
+      "state": "heavy iron door, bolted shut with a rusted latch and a narrow gap along the frame; looks forceable with the right tool; can't be opened bare-handed",
+      "sprite_description": "heavy iron door with a simple bar mechanism"
+    },
+    "JailerSlate": {
+      "z_index": 80,
+      "in_grid": true,
+      "state": "slate fixed to the wall, written in a jailer's hand",
+      "sprite_description": "weathered slate fixed to a stone wall, with chalked notes"
+    },
+    "Rat": {
+      "z_index": 350,
+      "in_grid": true,
+      "state": "a small brown rat, harmless, scurrying, health 1/1. Afraid of other creatures.",
+      "sprite_description": "small brown rat"
+    },
+    "Cot": {
+      "z_index": 150,
+      "in_grid": true,
+      "state": "a narrow wooden cot with a thin straw mattress; solid; RigidBody",
+      "sprite_description": "narrow wooden prison cot with a thin straw mattress"
+    }
+  },
+  "Grid": [
+    [
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall",
+      "IronDoor",
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor;JailerSlate",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor;Rat",
+      "Floor",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor;PlayerBody",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "Floor",
+      "Floor",
+      "Floor;Cot",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall"
+    ]
+  ],
+  "Behaviors": {
+    "General": "When a specific rule and a general rule disagree, follow the specific rule. Keep the grid, the states, and ObjectKey consistent.",
+    "OneAction": "The world runs on a continuous timeline in seconds (0.5 s steps). In calm moments an actor may take up to 5 actions per 3 seconds (about one action every 0.5-1.0 s). While in obvious danger (Aggression), every involved actor is limited to at most 1 action per 3 seconds. What counts as one action is unchanged, and a Move still covers up to 3 tiles. Creatures and hazards follow the same scale. Schedule multi-step or repeated player commands across future timestamps up to the horizon.",
+    "NoWaiting": "This realm does not wait for the player. Without a new player command, the player takes no new action, keeps any active stance, and the world goes on along the timeline. Repeated requested actions continue as scheduled events until finished or impossible; asking to keep acting until a stated end is not cancelled by damage or new threats.",
+    "SeveralPlayers": "There may be several players. Every rule about the player applies to each player.",
+    "DangerMarkers": "A danger marker is an object named DangerMark: a thin hollow red square outline with an empty transparent center, z_index just above the terrain and below every object, listed in each threatened tile's grid cell; add it if missing. Markers are only a UI overlay: nothing can touch, block or be blocked by them, and Player View never describes them as things in the scene. As threatened tiles change, move existing markers onto the new tiles; add one only where none is. When markers appear and clear follows WindUps and Aggression. For a melee threat, the threatened tiles are those next to the threat.",
+    "Combat": "Every hit deals damage from one bracket, chosen by the source's force:\n- Light, 1: unarmed blows, kicks, small thrown objects.\n- Medium, 2-3: one-handed weapons and natural weapons.\n- Heavy, 3-5: two-handed weapons, large beasts, falls, crushing objects.\n- Devastating, 5-8: explosions, collapses, fire or acid floods.\nThe bracket is the most one action can deal to one target. Several strikes in one action are still one attack, with one roll and one bracket's damage.\nA level rule that gives an exact damage overrides the bracket. An attack hits on a d20 roll of 8 or more, 12 or more if the target's state says armored or agile. A sleeping, distracted or surprised target is hit automatically. Player View says plainly whether each attack hit or missed, never the roll. Most creatures have 5-10 health, a boss up to 20. Write health and traits in state. At 0 health a creature is defeated. A badly hurt creature may flee or surrender first.",
+    "Aggression": "Obvious danger is any of: a hostile creature alive and close enough to harm someone; harm that is marked or under way; or any actor's aggression toward anyone, harmless targets included, from the moment it appears and for as long as it lasts. Every actor involved is then limited to at most 1 action per 3 seconds. Aggression shows danger markers on threatened tiles. A player's aggression is never delayed by its markers: markers appear with the attack event and clear about 3 seconds later.",
+    "WindUps": "Creatures pace their strikes so an unguarded target in a normal fight can endure roughly 30 seconds. Quick attacks resolve with a normal hit roll and show danger markers without a wind-up. Dangerous or deadly attacks and telegraphed effects MUST schedule their danger markers/telegraph at least one cutoff (4.5 s) — and for deadly attacks, 9.0 s — before the harm event lands (kind='consequence'). Record pending wind-ups in the source's state until they resolve or are interrupted; landing a wind-up spends no further action.",
+    "Stances": "A stance is only an ongoing body condition. Write it into the player's body state as 'stance: ...'. It persists until the player changes or ends it, or it becomes impossible; then remove it. An evasive stance does not avoid attacks by itself; dodging takes an action each time.",
+    "AreaEffects": "Some effects strike an area instead of one target. Judge the area from the source and the room. Everything in the area, the attacker included, is hit with no attack roll. Those at the edge or in cover take the low end of the bracket or nothing. Each target takes at most one bracket's damage per action.",
+    "Joined": "Rigid bodies can join on one tile. Each stays its own object, both are listed in that cell, they move together, each state naming the other. While joined, the lower one is hidden: its z_index goes below the floor's, its state keeps its usual z_index, and the top one's sprite_description shows both together. When they separate, the lower one gets its usual z_index back, and each sprite_description again shows only its own object.",
+    "Removal": "When something is destroyed, replace it with a remnant rather than deleting it entirely.",
+    "LossCondition": "When every player's body is at 0 health, set HasEnded true, HasLost true. A player at 0 health is down and can't act until revived.",
+    "PlayerView": "End every Player View with two lines: \"Health: <player> <cur>/<max>, <creature> <cur>/<max>, …\" for the player's body (<player> is \"You\" when one person plays, else that player's name) and every living creature with health that is not hidden or invisible, read from state; then \"Your inventory now has: <items>\" listing Inventory.state (\"Your inventory now has: empty - you can summon an item!\" if empty). Only a Tip line may follow them.",
+    "FailureHint": "When an action fails because the player lacks a suitable object, or the one used is unsuitable, say briefly why and what kind of property would help, without naming a specific object. Then remind them they can summon another ordinary object.",
+    "Crafting": "Making something takes fitting materials and tools, and uses up the materials. A magical result also needs genuine ingredients and a proper workplace found in the world, and is a Hard check. Summoned objects can serve as tools, never as those ingredients.",
+    "Sprites": "Sprite descriptions stay mild: never blood, gore, wounds, corpses, or body parts; show the dead or hurt as fallen, still, or cracked stone.",
+    "PlayerHealth": "Read current and maximum health from the player's body state; never raise current health above its maximum.",
+    "HiddenStaysHidden": "A hidden object, creature, or item stays hidden until the player discovers it through an action or a rule reveals it. While hidden, keep its z_index at 1-9, below Floor, and Player View must not describe it. On discovery, raise its z_index to 100-500 and remove hidden from its state on that same turn.",
+    "Inventory": "Inventory.state is a JSON list of strings; add or remove items by writing that list back, without duplicates. Only an item listed there can be used, thrown, or given. Picking something up removes it from its grid cell and adds it to Inventory.state on the same turn. Dropping or giving an item removes it from Inventory.state.",
+    "RangedActions": "An action that naturally reaches far may target beyond Chebyshev distance 1. It needs a carried throwable, a ranged weapon or a ranged ability, plus a reasonably clear line of effect, and costs one Interact. More distance means less accuracy, a weaker effect or a higher miss chance. ActionValidity still governs powerful, magical or undefined effects. All other interactions stay adjacent (Chebyshev 1 or less).",
+    "OtherCharacters": "Other characters act for themselves every tick within the tick's action limit, by their own state, goals, and personality, and do not simply obey the player. A companion or pet may follow or help when that is plausible. Each talking character keeps a 'Remembers:' note in its state: the last 3 exchanges, one line each, plus anything either side promised or revealed; drop older lines. Lasting outcomes go in the character's state, not only in its Remembers note.",
+    "Allies": "An ally may move through the player's tile but never stops there or where it blocks the way. Allies cooperate without a social check; other checks still apply. When an ally is freed or restored, it stands on its own.",
+    "TextStyle": "You may highlight key words in Player View. Use these forms, and close them the same way: [color=orange]ram[/color], [b]door[/b], [i]whisper[/i]. Never use markdown asterisks or HTML. Color names: red, orange, yellow, green, cyan, blue, purple, pink, gray. Use sparingly. Meanings: orange danger, blue magic, yellow items, green exits, red health, gray other.",
+    "Narration": "In Player View, describe only what is noteworthy; a routine action is barely more than \"You move.\" When the player looks, examines, searches, or asks, describe fully. Outside the required closing lines, use everyday words, never object keys, coordinates or rule terms. Don't remark on what stayed unchanged. Use a character's name only if the player has heard it, and note in that character's state when they learn it.",
+    "CoreSystems": "A player's body is a RigidBody. The player acts within each tick's action limit (OneAction).",
+    "Rat": "The Rat is harmless: it never attacks or deals damage, and is not a RigidBody, so it does not block movement. For each action it takes in a tick, it proactively scurries up to 2 Manhattan tiles across open Floor, but never onto a player's tile.",
+    "ActionValidity": "A disallowed or impossible action costs no action and fails immediately in narration. Pending wind-ups still resolve on time.",
+    "Movement": "Move in any direction, diagonals included, up to 3 tiles per action; a straight step costs 1 tile and a diagonal step costs 2. A diagonal step may pass the corner of an obstacle. Write a moving RigidBody only where it stops, never on two coordinates. Movement cannot pass through another RigidBody.",
+    "Interaction": "An interaction generally affects adjacent tiles (Chebyshev distance of 1 or less).",
+    "RigidBody": "A rigid body cannot share a tile with another rigid body, unless one is atop the other. A player's body is a rigid body.",
+    "RandomSystem": "Consume RandomData sequentially. Easy succeeds on 5+. Moderate on 10+. Hard on 15+. A roll of 1 always fails. On a failed check, narrate a slip this time, not an impossibility; the player may try again unless a rule spends that chance. Use \"can't\", \"impossible\", \"won't work\", and \"too heavy/sturdy\" only for ActionValidity rejects, which consume no roll.",
+    "StatePersistence": "Read current numeric stats only from object state strings. Never reset existing entities to template values.",
+    "SummonRule": "Each player may have one summoned object at a time, tagged '(summoned by <player>)' wherever it is. A new summon removes that player's previous one. It is a common, non-magical, everyday item, mundane weapons included, and starts in that player's inventory, ready in hand or worn if meant to be worn. Summoning costs one Interact action. It works by real-world physics. Reject clearly magical, legendary, or modern high-tech items. A specific item cannot be summoned; a generic version appears instead. A destroyed or lost summoned object is gone. A player whose summoned object is in another room cannot summon a new one until they return there.",
+    "IronDoor": "The IronDoor can be opened with a sensible summoned tool via an Interact action on an Easy (5+) or Moderate (10+) check depending on fit. Once opened, change its state and allow passage north to the next level 'tl_medusa'. Include every player's body and inventory in PersistencyKeys. In MessageToNewLevel note each player's summoned object.",
+    "NoOtherExits": "There are no other exits until the door is opened.",
+    "Observation": "This is the player's holding cell. When the JailerSlate is read, quote in Player View only: 'Subject appeared from elsewhere. Calls forth ordinary objects, one at a time. Hold until it is decided what is to be done with him.' Do not reveal this unprompted.",
+    "SplitObjects": "Objects are shared: changing Floor changes every Floor cell. When an action changes one tile only, create a new object for it in Optional Object Updates, such as Floor_cracked_4_5, and swap that cell's name in Grid Delta.",
+    "Routing": "Escalate to a better model only when the outcome is unclear or a check may be needed, such as the iron door or a creative use of a summoned tool. Walking, looking, reading the slate, watching the rat, and summoning are clear."
+  },
+  "Timeline": {
+    "enabled": true,
+    "tick_step_s": 0.5,
+    "horizon_s": 12.0,
+    "refill_threshold_s": 6.0
+  }
+}
