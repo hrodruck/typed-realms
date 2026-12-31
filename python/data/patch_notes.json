@@ -5,6 +5,8 @@
 			"version": "0.5.6",
 			"date": "2026-12-31",
 			"items": [
+				"Default hotkeys now fill slots 1-4, and the Hotkeys window closes with Esc, a click outside it, or its always-visible Close button.",
+				"Narration no longer replays its typing animation when an update brings the same text.",
 				"Timeline: a reply cut off before any answer is treated as empty and retried once with a larger output allowance; a failed reaction no longer clears the unplayed schedule.",
 				"Timeline: saving a session no longer fails, and a restored Timeline session stays on the Timeline runner.",
 				"Timeline: routine activity is left unnarrated on later calls too, and closing status lines are not repeated on every event.",

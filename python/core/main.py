@@ -4537,6 +4537,7 @@ async def _start_timeline_session(
     entry["shared"] = True
     _mp_sync_party(entry)
     member["in_room"] = True
+    hk.reset_session(entry, mp.ensure_members(entry), _get_repo().get_level(chosen_level))  # the realm's hotkeys
     entry["turn"] = 1
     entry["world_version"] = int(entry.get("world_version", 0)) + 1
     entry["adopted_world_version"] = 0

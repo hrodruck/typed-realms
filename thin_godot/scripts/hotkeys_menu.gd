@@ -24,6 +24,7 @@ func _ready() -> void:
 	var dimmer := ColorRect.new()
 	dimmer.color = Color(0, 0, 0, 0.6)
 	dimmer.set_anchors_preset(Control.PRESET_FULL_RECT)
+	dimmer.gui_input.connect(_on_dimmer_input)  # a click outside the panel closes it
 	add_child(dimmer)
 
 	var center := CenterContainer.new()
@@ -31,37 +32,47 @@ func _ready() -> void:
 	add_child(center)
 
 	var panel := PanelContainer.new()
-	panel.custom_minimum_size = Vector2(640, 0)
+	panel.custom_minimum_size = Vector2(min(520.0, get_viewport_rect().size.x - 40.0), 0)
 	var box := StyleBoxFlat.new()
 	box.bg_color = Color(0.1, 0.09, 0.07)
 	box.border_color = Color(1, 0.84, 0.35)
 	box.set_border_width_all(2)
 	box.set_corner_radius_all(10)
-	box.set_content_margin_all(18)
+	box.set_content_margin_all(12)
 	panel.add_theme_stylebox_override("panel", box)
 	center.add_child(panel)
 
 	var col := VBoxContainer.new()
-	col.add_theme_constant_override("separation", 8)
+	col.add_theme_constant_override("separation", 6)
 	panel.add_child(col)
 
 	var title := Label.new()
 	title.text = "Hotkeys"
-	title.add_theme_font_size_override("font_size", 30)
+	title.add_theme_font_size_override("font_size", 22)
 	title.add_theme_color_override("font_color", Color(1, 0.84, 0.35))
 	col.add_child(title)
 
 	var arrows := Label.new()
 	arrows.text = "↑ ↓ ← →  Move the target tile (fixed). The prompt shows its coordinate; Enter sends it, Esc clears it."
 	arrows.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	arrows.add_theme_font_size_override("font_size", 18)
+	arrows.add_theme_font_size_override("font_size", 14)
 	col.add_child(arrows)
 
 	var note := Label.new()
 	note.text = "Number keys 1-9 fill the prompt with the text below; press Enter to send it. They act while the prompt is empty, holds a target coordinate, or holds another slot's text. Empty slots are ignored. They last for this game."
 	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	note.add_theme_font_size_override("font_size", 18)
+	note.add_theme_font_size_override("font_size", 14)
 	col.add_child(note)
+
+	# The slot list scrolls on short windows, so the buttons below always stay on screen.
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.custom_minimum_size = Vector2(0, min(400.0, max(160.0, get_viewport_rect().size.y - 300.0)))
+	col.add_child(scroll)
+	var rows := VBoxContainer.new()
+	rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	rows.add_theme_constant_override("separation", 4)
+	scroll.add_child(rows)
 
 	for i in 9:
 		var row := HBoxContainer.new()
@@ -69,15 +80,15 @@ func _ready() -> void:
 		var num := Label.new()
 		num.text = str(i + 1)
 		num.custom_minimum_size = Vector2(24, 0)
-		num.add_theme_font_size_override("font_size", 20)
+		num.add_theme_font_size_override("font_size", 15)
 		row.add_child(num)
 		var field := LineEdit.new()
 		field.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		field.placeholder_text = "(empty)"
-		field.add_theme_font_size_override("font_size", 18)
+		field.add_theme_font_size_override("font_size", 14)
 		row.add_child(field)
 		_fields.append(field)
-		col.add_child(row)
+		rows.add_child(row)
 
 	var buttons := HBoxContainer.new()
 	buttons.alignment = BoxContainer.ALIGNMENT_END
@@ -106,6 +117,18 @@ func open() -> void:
 
 func close_menu() -> void:
 	visible = false
+
+
+## Esc closes the menu even while one of its fields has focus.
+func _input(event: InputEvent) -> void:
+	if visible and event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
+		close_menu()
+		get_viewport().set_input_as_handled()
+
+
+func _on_dimmer_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.pressed:
+		close_menu()
 
 
 func _fill_fields() -> void:
