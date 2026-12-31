@@ -39,6 +39,8 @@ Scheduling contract:
 - "kind": "intent" for an actor's chosen plan that may be rethought if the situation changes; "consequence" for a physical result already set in motion.
 - "perceivers": ["all"] if everyone in the room can perceive the event, or the list of actor keys who can.
 - "dangerous": true when an event telegraphs or lands harm or danger; false otherwise. Schedule any dangerous event's telegraph at least danger_lead_s seconds before its harm lands, and follow the Rules for longer wind-ups.
+- A result may arrive late and be placed later than planned, after other events have played. Keep the timeline consistent with everything that has already played and with the current state; if earlier scheduled events no longer fit what has played, continue from the current state instead.
+- Anything that enters the room is placed where the Rules say it enters, or on a nearby open place if that place is taken.
 - Follow the Rules for action pacing, validity, multi-step or repeated commands, and what narration should contain. Keep narration concise and in-world, with no rules, rolls, coordinates, or meta-commentary.
 - Set "horizon_until" to horizon_target.
 - Use RandomData numbers in order for rolls.
@@ -55,7 +57,7 @@ def _compact_events(events: list[TimelineEvent]) -> list[dict[str, Any]]:
             "dangerous": ev.dangerous,
         }
         if ev.narration:
-            item["narration"] = ev.narration if isinstance(ev.narration, str) else ev.narration
+            item["narration"] = ev.narration
         if ev.object_updates:
             item["updated_objects"] = list(ev.object_updates.keys())
         if ev.grid_delta:
@@ -66,10 +68,10 @@ def _compact_events(events: list[TimelineEvent]) -> list[dict[str, Any]]:
 
 def build_timeline_prompt(
     ctx: CallContext,
-    danger_lead_s: float = 4.5,
+    danger_lead_s: float = 8.0,
     random_data: list[int] | None = None,
 ) -> str:
-    """Build a KV-cache friendly prompt: static header + Rules first, per-call state/times/mode last."""
+    """Static header + Rules first, per-call state/times/mode last (KV cache)."""
     rolls = random_data if random_data is not None else generate_random_array()
     objs = _objects_for_prompt(ctx.projected_objects)
     object_names = list(objs.keys())
@@ -78,6 +80,10 @@ def build_timeline_prompt(
 
     locked_summary = json.dumps(_compact_events(ctx.locked_events), ensure_ascii=False)
     future_summary = json.dumps(_compact_events(ctx.existing_future_events), ensure_ascii=False)
+    played_summary = json.dumps(
+        [{"played_at": t, **item} for (t, ev) in ctx.played_since_last_call for item in _compact_events([ev])],
+        ensure_ascii=False,
+    )
     cmds_payload = [
         {
             "id": c.id,
@@ -90,30 +96,26 @@ def build_timeline_prompt(
         for c in ctx.pending_commands
     ]
 
-    call_type = ctx.call.call_type
-    if call_type == "command":
+    if ctx.call.call_type == "reacting":
         mode_instruction = (
-            f"CALL MODE: COMMAND (rewrite from cutoff={ctx.cutoff}s to horizon_target={ctx.horizon_target}s).\n"
+            f"CALL MODE: REACTING (rewrite from cutoff={ctx.cutoff}s to horizon_target={ctx.horizon_target}s).\n"
             f"Rewrite the near future from reference_time={ctx.reference_time}s through horizon_target={ctx.horizon_target}s "
-            f"to resolve Pending Commands while the world acts alongside them. You may replace unlocked 'intent' events "
-            f"in Existing Future Schedule; preserve or resolve unlocked 'consequence' events already set in motion unless "
-            f"physically interrupted. Commands take effect at or after cutoff={ctx.cutoff}s. danger_lead_s={danger_lead_s}s."
-        )
-    elif call_type == "arrival":
-        mode_instruction = (
-            f"CALL MODE: ARRIVAL (rewrite from cutoff={ctx.cutoff}s to horizon_target={ctx.horizon_target}s; "
-            f"elapsed_since_room_last_active={ctx.elapsed_since_active_s:.1f}s).\n"
-            f"Place the arriving actor at the appropriate entrance tile (or a nearby open tile if occupied) at "
-            f"at={ctx.cutoff}s, catch up elapsed time naturally, and schedule events through "
-            f"horizon_target={ctx.horizon_target}s. danger_lead_s={danger_lead_s}s."
+            f"to resolve everything new in Pending Commands while the world acts alongside it. You may replace unlocked "
+            f"'intent' events in Existing Future Schedule; keep or resolve unlocked 'consequence' events already set in "
+            f"motion unless physically interrupted. Queued entries take effect at or after cutoff={ctx.cutoff}s."
         )
     else:
         mode_instruction = (
             f"CALL MODE: REFILL (append from reference_time={ctx.reference_time}s to horizon_target={ctx.horizon_target}s).\n"
             f"Do not rewrite anything before reference_time={ctx.reference_time}s. Append only new future events with "
-            f"reference_time <= at <= horizon_target, and set horizon_until={ctx.horizon_target}. "
-            f"danger_lead_s={danger_lead_s}s."
+            f"reference_time <= at <= horizon_target, and set horizon_until={ctx.horizon_target}."
         )
+    if ctx.elapsed_dormant_s > 0:
+        mode_instruction += (
+            f"\nThis room was dormant for {ctx.elapsed_dormant_s:.1f}s before this call; "
+            f"catch up that elapsed time naturally in the scheduled events."
+        )
+    mode_instruction += f" danger_lead_s={danger_lead_s:.1f}s."
 
     return f"""{TIMELINE_SYSTEM_HEADER}
 
@@ -128,7 +130,8 @@ def build_timeline_prompt(
 {pretty_grid}
 
 ## Timeline Context
-- Locked Events (already playing/locked before reference_time; do not contradict): {locked_summary}
+- Played Since The Previous Call (already happened; do not contradict): {played_summary}
+- Locked Events (scheduled before reference_time and still to play; do not contradict): {locked_summary}
 - Existing Future Schedule (at >= reference_time): {future_summary}
 - Pending Commands: {json.dumps(cmds_payload, ensure_ascii=False)}
 - RandomData (d20 rolls, use sequentially): {json.dumps(rolls)}
@@ -189,19 +192,10 @@ def parse_timeline_response(
         kind = "consequence" if kind_raw == "consequence" else "intent"
         actor = str(item.get("actor") or "World")
         perc = item.get("perceivers")
-        if isinstance(perc, list) and perc:
-            perceivers = [str(p) for p in perc]
-        else:
-            perceivers = ["all"]
+        perceivers = [str(p) for p in perc] if isinstance(perc, list) and perc else ["all"]
         narr = item.get("narration", "")
         if not isinstance(narr, (str, dict)):
             narr = str(narr)
-        obj_upd = item.get("object_updates") if isinstance(item.get("object_updates"), dict) else {}
-        grid_d = item.get("grid_delta") if isinstance(item.get("grid_delta"), dict) else {}
-        end_st = item.get("ending_status") if isinstance(item.get("ending_status"), dict) else {}
-        xroom = item.get("cross_room") if isinstance(item.get("cross_room"), list) else []
-        dangerous = bool(item.get("dangerous", False))
-
         events.append(
             TimelineEvent(
                 id=f"ev_{uuid.uuid4().hex[:8]}",
@@ -210,12 +204,12 @@ def parse_timeline_response(
                 actor=actor,
                 perceivers=perceivers,
                 narration=narr,
-                object_updates=obj_upd,
-                grid_delta=grid_d,
-                ending_status=end_st,
-                cross_room=xroom,
+                object_updates=item.get("object_updates") if isinstance(item.get("object_updates"), dict) else {},
+                grid_delta=item.get("grid_delta") if isinstance(item.get("grid_delta"), dict) else {},
+                ending_status=item.get("ending_status") if isinstance(item.get("ending_status"), dict) else {},
+                cross_room=item.get("cross_room") if isinstance(item.get("cross_room"), list) else [],
                 source_command_ids=cmd_ids,
-                dangerous=dangerous,
+                dangerous=bool(item.get("dangerous", False)),
             )
         )
 
