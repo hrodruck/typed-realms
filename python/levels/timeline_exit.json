@@ -275,7 +275,10 @@
     "reacting_cutoff_s": 3.5,
     "refill_cutoff_s": 3.0,
     "reacting_horizon_s": 10.0,
-    "refill_horizon_s": 12.0,
-    "refill_threshold_s": 6.0
+    "refill_horizon_s": 38.0,
+    "refill_threshold_s": 20.0,
+    "refill_provider": "openrouter",
+    "refill_model": "moonshotai/kimi-k3.2-flash",
+    "refill_reasoning_effort": "low"
   }
 }

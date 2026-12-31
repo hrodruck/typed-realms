@@ -21,6 +21,7 @@ from core.engine.timeline import (
 )
 from core.levels.dungeon import level_links, reachable_from
 from core.llm.cerebras_client import CerebrasClient
+from core.llm.openrouter_client import OpenRouterClient
 from core.prompts.timeline_prompt import build_timeline_prompt, parse_timeline_response
 
 try:
@@ -133,7 +134,7 @@ class TimelineSessionRunner:
         self.pending_debug: list[dict[str, Any]] = []
         self.recent_calls: list[dict[str, Any]] = []
 
-        self._clients: dict[tuple[str, str, int], CerebrasClient] = {}
+        self._clients: dict[tuple[str, str, str, int], Any] = {}
         self._wake = asyncio.Event()
         self._lock = asyncio.Lock()
         self._log_turn: Optional[int] = None
@@ -183,14 +184,22 @@ class TimelineSessionRunner:
                 pass
         self._clients.clear()
 
-    def _client_for(self, profile: CallProfile) -> CerebrasClient:
-        key = (profile.model, profile.reasoning_effort, profile.max_completion_tokens)
+    def _client_for(self, profile: CallProfile) -> Any:
+        key = (profile.provider, profile.model, profile.reasoning_effort, profile.max_completion_tokens)
         if key not in self._clients:
-            self._clients[key] = CerebrasClient(
-                default_model=profile.model,
-                reasoning_effort=profile.reasoning_effort,
-                max_completion_tokens=profile.max_completion_tokens,
-            )
+            if profile.provider == "openrouter":
+                self._clients[key] = OpenRouterClient(
+                    default_model=profile.model,
+                    reasoning_effort=profile.reasoning_effort,
+                )
+            elif profile.provider == "cerebras":
+                self._clients[key] = CerebrasClient(
+                    default_model=profile.model,
+                    reasoning_effort=profile.reasoning_effort,
+                    max_completion_tokens=profile.max_completion_tokens,
+                )
+            else:
+                raise ValueError(f"Unsupported Timeline provider: {profile.provider}")
         return self._clients[key]
 
     def _elapsed_s(self) -> float:
