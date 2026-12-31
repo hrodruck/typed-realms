@@ -169,11 +169,36 @@ def test_queued_arrival_is_reacting_and_dormant_catch_up_and_no_refill_past_depa
     assert "PlayerBody" in w.rooms["timeline_medusa"].players
     assert w.pick_next_call() == ("timeline_medusa", "reacting")
     ctx = w.start_call("timeline_medusa", "reacting")
-    assert ctx.elapsed_dormant_s == 1.0
+    assert ctx.first_visit is True
+    assert ctx.elapsed_dormant_s == 0.0
     assert "PlayerBody" in ctx.projected_objects
     prompt = build_timeline_prompt(ctx)
     assert "CALL MODE: REACTING" in prompt
-    assert "dormant for 1.0s" in prompt
+    assert "This is the first visit to this room; begin from the state shown." in prompt
+    assert "dormant for" not in prompt
+
+    # Returning to a previously visited room after time away triggers dormant catch-up.
+    w.complete_call(
+        ctx.call,
+        [
+            TimelineEvent(
+                id="back",
+                at=6.0,
+                kind="intent",
+                actor="PlayerBody",
+                ending_status={"NewLevel": "12_timeline", "PersistencyKeys": ["PlayerBody"]},
+            )
+        ],
+        horizon_until=16.0,
+        returned_at=1.0,
+    )
+    w.advance_to(6.0)
+    assert w.pick_next_call() == ("12_timeline", "reacting")
+    ctx_back = w.start_call("12_timeline", "reacting")
+    assert ctx_back.first_visit is False
+    assert ctx_back.elapsed_dormant_s == 5.5
+    prompt_back = build_timeline_prompt(ctx_back)
+    assert "dormant for 5.5s" in prompt_back
 
 
 def test_perceivers_and_prompt_parser_and_levels():

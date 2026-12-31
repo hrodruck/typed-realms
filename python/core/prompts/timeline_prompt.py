@@ -33,13 +33,18 @@ Output JSON schema inside <response> ... </response>:
 }
 
 Scheduling contract:
+- All times are absolute seconds on one clock shared by all rooms; "now" is the time of this call, "cutoff" is the earliest time a new decision can take effect, and "reference_time" is where your new events start.
 - Every event MUST have reference_time <= "at" <= horizon_target, on 0.1 s steps. Never schedule before reference_time.
-- State below is already projected to reference_time (all locked events at or before reference_time are applied). Each event's object_updates and grid_delta are incremental deltas applied in timestamp order on top of that state. When moving an object, clear it from its previous cell and add it to its new cell.
+- State below is already projected to reference_time (all locked events at or before reference_time are applied). Each event's object_updates and grid_delta are incremental deltas applied in timestamp order on top of that state. Each "grid_delta" value replaces the whole cell, so keep every object that remains in it. When moving an object, clear it from its previous cell and add it to its new cell.
+- "object_updates" merges only the fields given into an object, or creates it if the key is new; null deletes it and removes it from the grid. "z_index" is drawing order (higher on top), "in_grid" marks objects on the map, "state" is its full current condition, and "sprite_description" is its appearance; unchanged objects need no update.
 - Omit empty object_updates, grid_delta, ending_status, and cross_room fields.
-- "kind": "intent" for an actor's chosen plan that may be rethought if the situation changes; "consequence" for a physical result already set in motion.
-- A reacting reply replaces each included actor's unplayed events from that actor's first time in the reply and keeps other actors' events; use "kind": "cancel" with no other changes to remove an actor's plan.
-- "perceivers": ["all"] if everyone in the room can perceive the event, or the list of actor keys who can.
-- "dangerous": true when an event telegraphs or lands actual harm; false otherwise. Schedule any dangerous event's telegraph at least danger_lead_s seconds before its harm lands, and follow the Rules for longer wind-ups.
+- "kind": "intent" for an actor's chosen plan that may be rethought if the situation changes; "consequence" for a physical result already set in motion. The engine plays, replaces, and cancels both the same way.
+- "actor" is the key of whoever performs the event, or "World". A reacting reply removes all of each included actor's previous events from that actor's first time in the reply, so write that actor's full plan from then on; refills only add. One "kind": "cancel" event removes that actor's previous events at and after its time, in either mode; other actors' events stay.
+- "HasEnded" is true only when the whole game ends; a room move sets only "NewLevel". Use either "NewLevel" or "cross_room" for a move, not both.
+- "NewLevel" and "target_room" name a destination room exactly. "PersistencyKeys" and "persistency_keys" list the objects copied there with their current state; "MessageToNewLevel" and "message" deliver text to that room without showing it to the player.
+- In Pending Commands, "command" is a player's request made at "send_time", "arrival" brings a character or objects from "from_room", and "message" only delivers information. Carried objects are already in Objects; place arrivals with "grid_delta", keeping each object in one cell, and do not show arrival or message text directly.
+- "perceivers" decides only who receives the event's narration and closing status; use ["all"] unless some characters should not receive them.
+- "dangerous": true when an event telegraphs or lands actual harm; false otherwise. Schedule any dangerous event's telegraph at least danger_lead_s seconds before its harm lands, and follow the Rules for longer wind-ups. This flag only labels the event; write any warnings as separate grid or object changes according to the Rules.
 - A result may arrive late and be placed later than planned, after other events have played. Keep the timeline consistent with everything that has already played and with the current state; if earlier scheduled events no longer fit what has played, continue from the current state instead.
 - Anything that enters the room is placed where the Rules say it enters, or on a nearby open place if that place is taken.
 - Follow the Rules for action pacing, validity, multi-step or repeated commands, and what narration should contain. Keep narration concise and in-world, with no rules, rolls, coordinates, or meta-commentary.
@@ -64,9 +69,9 @@ def _compact_events(events: list[TimelineEvent]) -> list[dict[str, Any]]:
         if ev.closing_status:
             item["closing_status"] = ev.closing_status
         if ev.object_updates:
-            item["updated_objects"] = list(ev.object_updates.keys())
+            item["object_updates"] = ev.object_updates
         if ev.grid_delta:
-            item["grid_cells_changed"] = len(ev.grid_delta)
+            item["grid_delta"] = ev.grid_delta
         out.append(item)
     return out
 
@@ -101,7 +106,24 @@ def build_timeline_prompt(
         for c in ctx.pending_commands
     ]
 
-    if ctx.call.call_type == "reacting":
+    if ctx.call.call_type == "player_fast":
+        actor = ctx.target_actor or ctx.call.target_actor or "PlayerBody"
+        mode_instruction = (
+            f"CALL MODE: PLAYER_FAST (plan only {actor} from cutoff={ctx.cutoff}s to horizon_target={ctx.horizon_target}s).\n"
+            f'Write events ONLY with "actor": "{actor}" to resolve {actor}\'s Pending Commands from '
+            f"reference_time={ctx.reference_time}s through horizon_target={ctx.horizon_target}s. "
+            f"Do not emit events for any other actor; their existing events stay untouched and a follow-up call will update them. "
+            f"Keep {actor}'s plan consistent with the projected state and Existing Future Schedule. "
+            f"Queued entries take effect at or after cutoff={ctx.cutoff}s."
+        )
+    elif ctx.call.call_type == "reacting" and ctx.followup and not ctx.pending_commands:
+        mode_instruction = (
+            f"CALL MODE: REACTING FOLLOW-UP (rewrite from cutoff={ctx.cutoff}s to horizon_target={ctx.horizon_target}s).\n"
+            f"A player's plan was just updated and appears in Existing Future Schedule. "
+            f"Update other actors to react from reference_time={ctx.reference_time}s through horizon_target={ctx.horizon_target}s, "
+            f"and resolve any interactions or conflicts. Keep unchanged player plans consistent unless an interaction or conflict changes them."
+        )
+    elif ctx.call.call_type == "reacting":
         mode_instruction = (
             f"CALL MODE: REACTING (rewrite from cutoff={ctx.cutoff}s to horizon_target={ctx.horizon_target}s).\n"
             f"Rewrite the near future from reference_time={ctx.reference_time}s through horizon_target={ctx.horizon_target}s "
@@ -114,7 +136,9 @@ def build_timeline_prompt(
             f"Do not rewrite anything before reference_time={ctx.reference_time}s. Append only new future events with "
             f"reference_time <= at <= horizon_target."
         )
-    if ctx.elapsed_dormant_s > 0:
+    if ctx.first_visit:
+        mode_instruction += "\n- This is the first visit to this room; begin from the state shown."
+    elif ctx.elapsed_dormant_s > 0:
         mode_instruction += (
             f"\nThis room was dormant for {ctx.elapsed_dormant_s:.1f}s before this call; "
             f"catch up that elapsed time naturally in the scheduled events."
