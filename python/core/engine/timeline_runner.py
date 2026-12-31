@@ -103,7 +103,7 @@ class TimelineSessionRunner:
             or {
                 "z_index": 500,
                 "in_grid": True,
-                "state": "Healthy warrior (health 15/15); armored; ControlledBy: Player; Speed: normal pace, about 0.7 s per tile",
+                "state": "Healthy warrior (health 15/15); armored; ControlledBy: Player; Speed: normal pace, about 1.4 s per tile",
                 "sprite_description": "armored adventurer with flowing red cape. Their armor is dark.",
             }
         )
@@ -141,6 +141,7 @@ class TimelineSessionRunner:
         self._stopped = False
         self._clock_task: Optional[asyncio.Task] = None
         self._sched_task: Optional[asyncio.Task] = None
+        self._call_tasks: set[asyncio.Task] = set()
 
         self._sync_orchestrator_state()
 
@@ -167,13 +168,14 @@ class TimelineSessionRunner:
     async def stop(self) -> None:
         self._stopped = True
         self._wake.set()
-        for task in (self._clock_task, self._sched_task):
+        for task in (self._clock_task, self._sched_task, *list(self._call_tasks)):
             if task is not None and not task.done():
                 task.cancel()
                 try:
                     await task
-                except asyncio.CancelledError:
+                except (asyncio.CancelledError, Exception):
                     pass
+        self._call_tasks.clear()
         for client in self._clients.values():
             try:
                 await client.aclose()
@@ -211,14 +213,21 @@ class TimelineSessionRunner:
         sess.current_objects = copy.deepcopy(room.objects)
         sess.current_grid = copy.deepcopy(room.grid)
 
-    def enqueue_player_command(self, text: str) -> dict[str, Any]:
+    def room_id_for_actor(self, actor: str) -> str:
+        for rid, room in self.world.rooms.items():
+            if actor in room.players:
+                return rid
+        return self.current_room_id()
+
+    def enqueue_player_command(self, text: str, actor: str = "PlayerBody") -> dict[str, Any]:
         """Enqueue a player command and return immediately with an echoed intent."""
         self.touch()
         cmd_text = (text or "").strip()
-        room_id = self.current_room_id()
+        actor_key = (actor or "PlayerBody").strip() or "PlayerBody"
+        room_id = self.room_id_for_actor(actor_key)
         now_s = snap_time(self._elapsed_s(), self.config.tick_step_s)
         if cmd_text:
-            entry_cmd = self.world.enqueue_command(room_id, "PlayerBody", cmd_text, send_time=now_s, kind="command")
+            entry_cmd = self.world.enqueue_command(room_id, actor_key, cmd_text, send_time=now_s, kind="command")
             self.queued_display_commands.append(entry_cmd)
             self.last_narrative = f"[i]> {cmd_text}[/i]"
             self.entry["turn"] = int(self.entry.get("turn", 1)) + 1
@@ -406,10 +415,19 @@ class TimelineSessionRunner:
         except Exception as exc:
             print(f"[Timeline] WARNING: LLM interaction logging failed for session {self.session_id}: {exc!r}")
 
-    async def _run_one_call(self, room_id: str, call_type: str) -> None:
-        async with self._lock:
-            with self._planning_time(snap_time(self._elapsed_s(), self.config.tick_step_s)):
-                ctx = self.world.start_call(room_id, call_type)  # type: ignore[arg-type]
+    async def _run_one_call(
+        self,
+        room_id: str,
+        call_type: str,
+        target_actor: Optional[str] = None,
+        ctx: Optional[CallContext] = None,
+    ) -> None:
+        if ctx is None:
+            async with self._lock:
+                with self._planning_time(snap_time(self._elapsed_s(), self.config.tick_step_s)):
+                    ctx = self.world.start_call(room_id, call_type, target_actor=target_actor)  # type: ignore[arg-type]
+                prompt = build_timeline_prompt(ctx, danger_lead_s=self.config.lead_s())
+        else:
             prompt = build_timeline_prompt(ctx, danger_lead_s=self.config.lead_s())
 
         raw_text = ""
@@ -465,10 +483,14 @@ class TimelineSessionRunner:
         async with self._lock:
             with self._planning_time(ret_s):
                 failed = bool(error_msg) and not events
-                if failed and call_type == "reacting":
-                    # A failed reaction must not replace the unplayed future with nothing.
+                if failed and call_type in ("reacting", "player_fast"):
+                    # A failed reaction or fast call must not replace the unplayed future with nothing.
                     room = self.world.rooms[room_id]
-                    if room.in_flight is not None and room.in_flight.call_id == ctx.call.call_id:
+                    if call_type == "player_fast":
+                        akey = ctx.call.target_actor or "PlayerBody"
+                        if room.fast_in_flight.get(akey) is not None and room.fast_in_flight[akey].call_id == ctx.call.call_id:
+                            room.fast_in_flight.pop(akey, None)
+                    elif room.in_flight is not None and room.in_flight.call_id == ctx.call.call_id:
                         room.in_flight = None
                     comp = CallCompletionResult(
                         status="applied",
@@ -487,15 +509,16 @@ class TimelineSessionRunner:
                         returned_at=ret_s,
                     )
             # Keep earlier unplayed commands visible when a rewrite replaces their events.
-            if call_type == "reacting":
+            if call_type in ("reacting", "player_fast"):
                 room = self.world.rooms[room_id]
+                tracked_actor = ctx.call.target_actor or "PlayerBody"
                 returned = {ev.id for ev in events}
                 new_player_events = [
-                    ev for ev in room.schedule if ev.id in returned and ev.actor == "PlayerBody"
+                    ev for ev in room.schedule if ev.id in returned and ev.actor == tracked_actor
                 ]
                 linked = {
                     cid for other in self.world.rooms.values() for ev in other.schedule
-                    if ev.actor == "PlayerBody" for cid in ev.source_command_ids
+                    if ev.actor == tracked_actor for cid in ev.source_command_ids
                 }
                 own = {cmd.id for cmd in ctx.pending_commands}
                 room_commands = {cmd.id for cmd in room.command_queue}
@@ -552,9 +575,22 @@ class TimelineSessionRunner:
             if len(self.recent_calls) > MAX_RECENT_CALLS:
                 self.recent_calls = self.recent_calls[-MAX_RECENT_CALLS:]
             self.entry["world_version"] = int(self.entry.get("world_version", 0)) + 1
+            self._wake.set()
 
         if self.on_state_changed is not None:
             await self.on_state_changed(self.session_id)
+
+    def _spawn_call(self, ctx: CallContext) -> None:
+        task = asyncio.create_task(
+            self._run_one_call(
+                ctx.call.room_id,
+                ctx.call.call_type,
+                target_actor=ctx.call.target_actor,
+                ctx=ctx,
+            )
+        )
+        self._call_tasks.add(task)
+        task.add_done_callback(self._call_tasks.discard)
 
     async def _scheduler_loop(self) -> None:
         try:
@@ -562,13 +598,18 @@ class TimelineSessionRunner:
                 if (time.monotonic() - self.last_touch_mono) > IDLE_PAUSE_SEC:
                     await asyncio.sleep(1.0)
                     continue
+                to_launch: list[CallContext] = []
                 async with self._lock:
                     with self._planning_time(snap_time(self._elapsed_s(), self.config.tick_step_s)):
+                        for rid, actor in self.world.pick_next_fast_calls():
+                            to_launch.append(self.world.start_call(rid, "player_fast", target_actor=actor))
                         picked = self.world.pick_next_call()
-                if picked is not None:
-                    room_id, call_type = picked
-                    await self._run_one_call(room_id, call_type)
-                    continue
+                        if picked is not None:
+                            rid, ctype = picked
+                            to_launch.append(self.world.start_call(rid, ctype))
+                if to_launch:
+                    for ctx in to_launch:
+                        self._spawn_call(ctx)
                 self._wake.clear()
                 try:
                     await asyncio.wait_for(self._wake.wait(), timeout=0.5)

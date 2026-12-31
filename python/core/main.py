@@ -1662,7 +1662,8 @@ async def send_command(
         member = _member_or_403(first, x_member_id)
         first["last_activity"] = arrived_at
         if not body.continue_chain:
-            runner.enqueue_player_command(body.command)
+            actor_key = (member or {}).get("body") or "PlayerBody"
+            runner.enqueue_player_command(body.command, actor=actor_key)
         return await _timeline_render_state(session_id, first, member)
     if mp.is_multiplayer(first):
         return await _mp_command(session_id, first, body, use_mock, x_member_id, arrived_at=arrived_at)
