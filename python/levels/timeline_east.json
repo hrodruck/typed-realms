@@ -211,7 +211,7 @@
   "Behaviors": {
     "General": "When a specific rule and a general rule disagree, follow the specific rule. Keep the grid, the states, and ObjectKey consistent.",
     "Timeline": "The world runs on a continuous timeline in seconds (0.1 s steps). Schedule multi-step or repeated player commands across future timestamps up to the horizon. A player character only changes rooms when the command says so. Opening, unlocking, or breaking a passage does not itself move a character through it.",
-    "NoWaiting": "This realm does not wait for the player. Without a new player command, the player takes no new action, keeps any active stance, and the world goes on along the timeline. Repeated requested actions continue as scheduled events until finished or impossible; asking to keep acting until a stated end is not cancelled by damage or new threats.",
+    "NoWaiting": "This realm does not wait for the player. Without a new player command, the player takes no new action, keeps any active stance, and the world goes on along the timeline. Continuing an unfinished player order is not a new action. Repeated requested actions continue as scheduled events until finished or impossible; asking to keep acting until a stated end is not cancelled by damage or new threats.",
     "OngoingOrders": "Record ongoing player orders in the character's state, and remove them when they finish or change.",
     "SeveralPlayers": "There may be several players. Every rule about the player applies to each player.",
     "DangerMarkers": "A danger marker is an object named DangerMark: a thin hollow red square outline with an empty transparent center, z_index just above the terrain and below every object, listed in each threatened tile's grid cell; add it if missing. Markers are only a UI overlay: nothing can touch, block or be blocked by them, and Neither Player View nor narration describes or mentions the markers themselves. As threatened tiles change, move existing markers onto the new tiles; add one only where none is. When markers appear and clear follows WindUps and Aggression. For a melee threat, the threatened tiles are those next to the threat.",
@@ -253,9 +253,11 @@
   "Timeline": {
     "enabled": true,
     "tick_step_s": 0.1,
-    "reacting_cutoff_s": 3.5,
+    "reacting_cutoff_s": 4.5,
+    "reacting_reasoning_effort": "medium",
     "refill_cutoff_s": 3.0,
     "reacting_horizon_s": 10.0,
+    "arrival_horizon_s": 28.0,
     "refill_horizon_s": 38.0,
     "refill_threshold_s": 20.0,
     "refill_provider": "openrouter",

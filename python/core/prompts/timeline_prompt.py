@@ -116,25 +116,37 @@ def build_timeline_prompt(
             f"Keep {actor}'s plan consistent with the projected state and Existing Future Schedule. "
             f"Queued entries take effect at or after cutoff={ctx.cutoff}s."
         )
+    elif ctx.call.call_type == "reacting" and ctx.excluded_actors:
+        excl = ", ".join(ctx.excluded_actors)
+        mode_instruction = (
+            f"CALL MODE: REACTING (rewrite from cutoff={ctx.cutoff}s to horizon_target={ctx.horizon_target}s).\n"
+            f"Rewrite the near future from reference_time={ctx.reference_time}s through horizon_target={ctx.horizon_target}s "
+            f"so creatures and the world react to Pending Commands. "
+            f"Events for {excl} come from a separate call; do not write events for {excl}. "
+            f"Continue any unfinished player order. "
+            f"Keep your changes consistent with the preserved events of other actors. Queued entries take effect at or after cutoff={ctx.cutoff}s."
+        )
     elif ctx.call.call_type == "reacting" and ctx.followup and not ctx.pending_commands:
         mode_instruction = (
             f"CALL MODE: REACTING FOLLOW-UP (rewrite from cutoff={ctx.cutoff}s to horizon_target={ctx.horizon_target}s).\n"
             f"A player's plan was just updated and appears in Existing Future Schedule. "
             f"Update other actors to react from reference_time={ctx.reference_time}s through horizon_target={ctx.horizon_target}s, "
-            f"and resolve any interactions or conflicts. Keep unchanged player plans consistent unless an interaction or conflict changes them."
+            f"and resolve any interactions or conflicts. Continue any unfinished player order. "
+            f"Keep unchanged player plans consistent unless an interaction or conflict changes them."
         )
     elif ctx.call.call_type == "reacting":
         mode_instruction = (
             f"CALL MODE: REACTING (rewrite from cutoff={ctx.cutoff}s to horizon_target={ctx.horizon_target}s).\n"
             f"Rewrite the near future from reference_time={ctx.reference_time}s through horizon_target={ctx.horizon_target}s "
             f"to resolve everything new in Pending Commands while the world acts alongside it. "
+            f"Continue any unfinished player order. "
             f"Keep your changes consistent with the preserved events of other actors. Queued entries take effect at or after cutoff={ctx.cutoff}s."
         )
     else:
         mode_instruction = (
             f"CALL MODE: REFILL (append from reference_time={ctx.reference_time}s to horizon_target={ctx.horizon_target}s).\n"
             f"Do not rewrite anything before reference_time={ctx.reference_time}s. Append only new future events with "
-            f"reference_time <= at <= horizon_target."
+            f"reference_time <= at <= horizon_target. Continue any unfinished player order."
         )
     if ctx.first_visit:
         mode_instruction += "\n- This is the first visit to this room; begin from the state shown."
@@ -144,6 +156,11 @@ def build_timeline_prompt(
             f"catch up that elapsed time naturally in the scheduled events."
         )
     mode_instruction += f" danger_lead_s={danger_lead_s:.1f}s."
+    latest_cmds_line = (
+        f"\n- Latest Player Commands: {json.dumps(ctx.latest_player_commands, ensure_ascii=False)}"
+        if ctx.call.call_type in ("reacting", "refill")
+        else ""
+    )
 
     return f"""{TIMELINE_SYSTEM_HEADER}
 
@@ -162,7 +179,7 @@ def build_timeline_prompt(
 - Locked Events (scheduled at or before reference_time, already included in the state above and still to play; do not contradict): {locked_summary}
 - Existing Future Schedule (at > reference_time): {future_summary}
 - Closing Status at reference_time: {json.dumps(ctx.closing_status, ensure_ascii=False)}
-- Pending Commands: {json.dumps(cmds_payload, ensure_ascii=False)}
+- Pending Commands: {json.dumps(cmds_payload, ensure_ascii=False)}{latest_cmds_line}
 - RandomData (d20 rolls, use sequentially): {json.dumps(rolls)}
 
 ## Call Instructions

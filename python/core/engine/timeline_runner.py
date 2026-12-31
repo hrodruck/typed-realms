@@ -518,9 +518,9 @@ class TimelineSessionRunner:
                         returned_at=ret_s,
                     )
             # Keep earlier unplayed commands visible when a rewrite replaces their events.
-            if call_type in ("reacting", "player_fast"):
+            tracked_actor = ctx.call.target_actor or "PlayerBody"
+            if call_type in ("reacting", "player_fast") and tracked_actor not in (ctx.call.excluded_actors or ()):
                 room = self.world.rooms[room_id]
-                tracked_actor = ctx.call.target_actor or "PlayerBody"
                 returned = {ev.id for ev in events}
                 new_player_events = [
                     ev for ev in room.schedule if ev.id in returned and ev.actor == tracked_actor
@@ -533,7 +533,8 @@ class TimelineSessionRunner:
                 room_commands = {cmd.id for cmd in room.command_queue}
                 missing = [
                     cmd for cmd in self.queued_display_commands
-                    if cmd.consumed and cmd.id not in linked
+                    if (cmd.fast_consumed if call_type == "player_fast" else cmd.consumed)
+                    and cmd.id not in linked
                     and (cmd.id in own or cmd.id in room_commands)
                 ]
                 if new_player_events:
@@ -553,6 +554,7 @@ class TimelineSessionRunner:
                 f"Returned: {ret_s:.1f}s ({dt_ms:.0f} ms)  Status: {comp.status}"
                 + (f" (+{comp.shift_s:.1f}s shift)" if comp.shift_s else "")
                 + f"  Events: {comp.events_applied}"
+                + (f"  DroppedExcluded: {comp.dropped_excluded_events}" if comp.dropped_excluded_events else "")
             )
             dbg = {
                 "role": f"timeline · {call_type}",
