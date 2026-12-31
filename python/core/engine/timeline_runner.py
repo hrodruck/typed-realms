@@ -178,7 +178,7 @@ class TimelineSessionRunner:
         key = (profile.model, profile.reasoning_effort, profile.max_completion_tokens)
         if key not in self._clients:
             self._clients[key] = CerebrasClient(
-                model=profile.model,
+                default_model=profile.model,
                 reasoning_effort=profile.reasoning_effort,
                 max_completion_tokens=profile.max_completion_tokens,
             )
@@ -285,7 +285,7 @@ class TimelineSessionRunner:
             return f"<response>\n{mock_json}\n</response>", {"input_tokens": 100, "output_tokens": 60, "reasoning_tokens": 0}, (time.monotonic() - t0) * 1000.0, "stop"
 
         client = self._client_for(ctx.profile)
-        res = await client.generate(prompt)
+        res = await client.generate_with_usage(prompt)
         dt_ms = (time.monotonic() - t0) * 1000.0
         usage_dict = {
             "input_tokens": int(getattr(res.usage, "input_tokens", 0) or 0),
