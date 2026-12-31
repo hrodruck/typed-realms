@@ -34,8 +34,8 @@ async def _started(client, level="98_magic_template"):
 
 
 def test_defaults_and_realm_override():
-    assert hk.DEFAULT_SLOTS[:2] == ["", ""] and hk.DEFAULT_SLOTS[2] == "Attack the nearest creature"
-    assert hk.DEFAULT_SLOTS[5] == "Look around" and hk.DEFAULT_SLOTS[6:] == ["", "", ""]
+    assert hk.DEFAULT_SLOTS[0] == "Attack the nearest creature"
+    assert hk.DEFAULT_SLOTS[3] == "Look around" and hk.DEFAULT_SLOTS[4:] == [""] * 5
     assert hk.realm_slots({"Hotkeys": ["Sing"]}) == ["Sing"] + [""] * 8
     assert hk.realm_slots({}) == hk.DEFAULT_SLOTS
     one_tool = json.loads((LEVELS_DIR / "00_one_tool.json").read_text(encoding="utf-8"))
@@ -104,6 +104,12 @@ def _set_class(sid, cls):
     main_module._hotkeys_after_tick(main_module._sessions[sid])
 
 
+def _with_first_empty(slots, text):
+    out = list(slots)
+    out[out.index("")] = text
+    return out
+
+
 async def _cmd(client, sid, host, text="look"):
     r = await client.post(f"/sessions/{sid}/command?use_mock=true", json={"command": text}, headers=host)
     assert r.status_code == 200, r.text
@@ -117,7 +123,7 @@ async def test_starter_chant_fills_first_empty_slot_only_after_class_pick_once()
         assert (await _cmd(client, sid, host))["hotkeys"] == hk.DEFAULT_SLOTS  # still Class: none
         _set_class(sid, "Artificer")
         slots = (await client.get(f"/sessions/{sid}/state", headers=host)).json()["hotkeys"]
-        assert slots == [_starter("Artificer")] + hk.DEFAULT_SLOTS[1:]
+        assert slots == _with_first_empty(hk.DEFAULT_SLOTS, _starter("Artificer"))
         # Repeated state updates and ticks do not add it again.
         main_module._hotkeys_after_tick(main_module._sessions[sid])
         await _cmd(client, sid, host)
@@ -128,7 +134,7 @@ async def test_starter_chant_fills_first_empty_slot_only_after_class_pick_once()
         assert r.json()["hotkeys"] == hk.DEFAULT_SLOTS
         _set_class(sid, "Daynight mage")
         slots = (await client.get(f"/sessions/{sid}/state", headers=host)).json()["hotkeys"]
-        assert slots == [_starter("Daynight mage")] + hk.DEFAULT_SLOTS[1:]
+        assert slots == _with_first_empty(hk.DEFAULT_SLOTS, _starter("Daynight mage"))
 
 
 async def test_starter_chant_skips_a_slot_the_player_already_filled():
@@ -138,7 +144,7 @@ async def test_starter_chant_skips_a_slot_the_player_already_filled():
         await client.post(f"/sessions/{sid}/hotkeys", json={"slots": mine}, headers=host)
         _set_class(sid, "Elementalist")
         slots = (await client.get(f"/sessions/{sid}/state", headers=host)).json()["hotkeys"]
-        assert slots == ["my own chant", _starter("Elementalist")] + hk.DEFAULT_SLOTS[2:]
+        assert slots == _with_first_empty(mine, _starter("Elementalist"))
 
 
 @pytest.mark.asyncio

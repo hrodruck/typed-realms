@@ -15,12 +15,12 @@ from typing import Any, Dict, List, Optional
 SLOT_COUNT = 9
 SLOT_MAX_LEN = 2000
 DEFAULT_SLOTS: List[str] = [
-    "",
-    "",
     "Attack the nearest creature",
     "Dodge away from the nearest threat",
     "Hide in the nearest cover",
     "Look around",
+    "",
+    "",
     "",
     "",
     "",
