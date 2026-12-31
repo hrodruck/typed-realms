@@ -30,6 +30,8 @@ from fastapi.responses import JSONResponse, Response, StreamingResponse
 
 from core.levels import LevelRepository
 from core.engine import GameSession, TurnOrchestrator
+from core.engine.timeline import is_timeline_level
+from core.engine.timeline_runner import TimelineSessionRunner
 from core.engine.tick_chain import (
     create_arrival_client,
     create_tick_router,
@@ -1431,6 +1433,13 @@ async def start_session(
         return await _start_persistent_world(
             session_id, entry, chosen_level=chosen_preview, identity_src=identity_src, use_mock=use_mock
         )
+    if is_timeline_level(_get_repo().get_level(chosen_preview)):
+        return await _start_timeline_session(
+            session_id, entry, chosen_level=chosen_preview, member=member, use_mock=use_mock
+        )
+    old_tl = entry.pop("timeline_runner", None)
+    if old_tl is not None:
+        await old_tl.stop()
     _mp_reset(session_id, entry)
     orchestrator.session.prompt_notes = []
     entry["open_notes"] = []
@@ -1592,6 +1601,12 @@ async def close_session(
     closed_entry = _sessions.pop(session_id, None)
     closed = closed_entry is not None
     if closed_entry is not None:
+        tl_runner = closed_entry.pop("timeline_runner", None)
+        if tl_runner is not None:
+            try:
+                await asyncio.wait_for(tl_runner.stop(), timeout=2.0)
+            except Exception:
+                pass
         orch = closed_entry.get("orchestrator")
         # Shared room LLM clients stay open while other occupants remain.
         if not (persistent_close and remaining_occupants) and orch is not None and hasattr(orch, "close_llm_clients"):
@@ -1630,6 +1645,13 @@ async def send_command(
     first = _find_session(session_id)
     if first is None:
         raise HTTPException(status_code=404, detail="Unknown session_id. Create one first.")
+    if first.get("timeline_runner") is not None:
+        runner: TimelineSessionRunner = first["timeline_runner"]
+        member = _member_or_403(first, x_member_id)
+        first["last_activity"] = arrived_at
+        if not body.continue_chain:
+            runner.enqueue_player_command(body.command)
+        return await _timeline_render_state(session_id, first, member)
     if mp.is_multiplayer(first):
         return await _mp_command(session_id, first, body, use_mock, x_member_id, arrived_at=arrived_at)
 
@@ -2491,6 +2513,9 @@ async def get_state(
 
     entry = _sessions[session_id]
     entry["last_activity"] = time.time()
+    if entry.get("timeline_runner") is not None:
+        entry["timeline_runner"].touch()
+        return await _timeline_render_state(session_id, entry, _member_or_403(entry, x_member_id))
     arrival_state: RenderState | None = None
     if entry.get("persistent") and entry.get("pending_join_arrival"):
         async with _turn_lock(_persistent_room_lock_id(session_id)):
@@ -4445,11 +4470,82 @@ async def _ws_send(ws: WebSocket, message: Dict[str, Any]) -> bool:
         return False
 
 
+async def _timeline_push(session_id: str) -> None:
+    _ws_push(session_id)
+
+
+async def _timeline_render_state(
+    session_id: str,
+    entry: Dict[str, Any],
+    member: Dict[str, Any],
+) -> RenderState:
+    runner: TimelineSessionRunner = entry["timeline_runner"]
+    orchestrator: TurnOrchestrator = entry["orchestrator"]
+    version = _entry_world_version(entry)
+    if entry.get("adopted_world_version") != version:
+        await _adopt_sprite_descriptions(orchestrator)
+        entry["adopted_world_version"] = version
+    session_data = orchestrator.session.get_render_data()
+    state = build_render_state(
+        session_id=session_id,
+        turn_number=int(entry.get("turn", 1) or 1),
+        session_data=session_data,
+        narrative=runner.last_narrative,
+        has_ended=runner.has_ended,
+        has_won=runner.has_won,
+        has_lost=runner.has_lost,
+        new_level="",
+    )
+    state.live_clock = False
+    state.multiplayer = True
+    state.tick_deadline_ms = 0
+    state.thinking = False
+    state.queued = False
+    state.debug = runner.drain_debug()
+    return await _apply_player_language(_stamp_versions(state, entry, member), entry, member)
+
+
+async def _start_timeline_session(
+    session_id: str,
+    entry: Dict[str, Any],
+    chosen_level: str,
+    member: Dict[str, Any],
+    use_mock: bool = False,
+) -> RenderState:
+    prev = entry.pop("timeline_runner", None)
+    if prev is not None:
+        await prev.stop()
+    _mp_reset(session_id, entry)
+    _reset_run_flags(entry)
+    entry["shared"] = True
+    _mp_sync_party(entry)
+    member["in_room"] = True
+    entry["turn"] = 1
+    entry["world_version"] = int(entry.get("world_version", 0)) + 1
+    entry["adopted_world_version"] = 0
+    runner = TimelineSessionRunner(
+        session_id=session_id,
+        entry=entry,
+        start_level=chosen_level,
+        use_mock=use_mock,
+        on_state_changed=_timeline_push,
+    )
+    entry["timeline_runner"] = runner
+    runner.start()
+    log_session_meta(session_id, entry=entry)
+    log_screen_size(session_id, entry=entry)
+    return await _timeline_render_state(session_id, entry, member)
+
+
 async def _ws_state_message(session_id: str, member_id: str) -> Dict[str, Any] | None:
     entry = _find_session(session_id)
     member = mp.find_member(entry, member_id or None) if entry is not None else None
     if member is None:
         return None
+    if entry.get("timeline_runner") is not None:
+        entry["timeline_runner"].touch()
+        state = await _timeline_render_state(session_id, entry, member)
+        return {"type": "state", "state": state.model_dump()}
     state = await _mp_member_state(session_id, entry, member)
     return {"type": "state", "state": state.model_dump()}
 

@@ -1,0 +1,411 @@
+from __future__ import annotations
+
+import asyncio
+import copy
+import json
+import time
+from typing import Any, Awaitable, Callable, Optional
+
+from core.engine.timeline import (
+    CallContext,
+    CallProfile,
+    TimelineConfig,
+    TimelineEvent,
+    TimelineWorld,
+    is_timeline_level,
+    snap_time,
+)
+from core.levels.dungeon import level_links, reachable_from
+from core.llm.cerebras_client import CerebrasClient
+from core.prompts.timeline_prompt import build_timeline_prompt, parse_timeline_response
+
+try:
+    from core.logging.metrics import log_error, log_structured
+except Exception:  # pragma: no cover
+    log_error = None  # type: ignore
+    log_structured = None  # type: ignore
+
+IDLE_PAUSE_SEC = 120.0
+MAX_RECENT_CALLS = 20
+
+
+def _format_timeline_debug(
+    world: TimelineWorld,
+    room_id: str,
+    header: str,
+    raw_reply: str = "",
+) -> str:
+    """Pleasant, compact view of the timeline state for the Debug panel (Timeline realm only)."""
+    room = world.rooms.get(room_id)
+    lines = [header, ""]
+    if room is not None:
+        lines.append(f"── Command Queue ({room_id}, t={world.now:.1f}s) ──")
+        recent_cmds = room.command_queue[-8:]
+        if not recent_cmds:
+            lines.append("  (empty)")
+        else:
+            for c in recent_cmds:
+                st = "cancelled" if c.cancelled else ("read" if c.consumed else "queued")
+                lines.append(f"  [{c.send_time:5.1f}s] ({st}, {c.kind}) {c.actor}: {c.text}")
+        lines.append("")
+        lines.append(f"── Event Schedule (horizon={room.horizon_until:.1f}s, {len(room.schedule)} upcoming) ──")
+        if not room.schedule:
+            lines.append("  (empty)")
+        else:
+            for ev in room.schedule[:14]:
+                flag = "!" if ev.dangerous else " "
+                narr = str(ev.narration or "").replace("\n", " ").strip()
+                if len(narr) > 90:
+                    narr = narr[:87] + "..."
+                lines.append(f"  [{ev.at:5.1f}s]{flag} {ev.kind[:4]:4s} {ev.actor}: {narr}")
+    if raw_reply:
+        lines.append("")
+        lines.append("── Raw Model Reply ──")
+        lines.append(raw_reply)
+    return "\n".join(lines)
+
+
+class TimelineSessionRunner:
+    """Real-time 0.5 s server clock + background LLM scheduler for a Timeline realm session."""
+
+    def __init__(
+        self,
+        session_id: str,
+        entry: dict[str, Any],
+        start_level: str,
+        use_mock: bool = False,
+        on_state_changed: Optional[Callable[[str], Awaitable[None]]] = None,
+    ):
+        self.session_id = session_id
+        self.entry = entry
+        self.start_level = start_level
+        self.use_mock = use_mock
+        self.on_state_changed = on_state_changed
+
+        orch = entry["orchestrator"]
+        repo = orch.session.level_repo
+        start_raw = repo.get_level(start_level) or {}
+        self.config = TimelineConfig.from_level(start_raw)
+        self.world = TimelineWorld(self.config)
+
+        # Load every room in this Timeline dungeon into the shared-clock world.
+        all_raw = {n: repo.get_level(n) for n in repo.list_levels() if repo.get_level(n)}
+        names = sorted(reachable_from(start_level, level_links(all_raw))) if start_level in all_raw else [start_level]
+        if start_level not in names:
+            names.insert(0, start_level)
+
+        player_body_tpl = copy.deepcopy(
+            (start_raw.get("Objects") or {}).get("PlayerBody")
+            or {
+                "z_index": 500,
+                "in_grid": True,
+                "state": "Healthy warrior (health 15/15); armored; ControlledBy: Player",
+                "sprite_description": "armored adventurer with flowing red cape. Their armor is dark.",
+            }
+        )
+        for name in names:
+            raw = all_raw.get(name)
+            if not raw or not is_timeline_level(raw):
+                continue
+            objs = copy.deepcopy(raw.get("Objects") or {})
+            grid = copy.deepcopy(raw.get("Grid") or [])
+            if name == start_level:
+                objs.setdefault("PlayerBody", copy.deepcopy(player_body_tpl))
+            self.world.add_room(
+                room_id=name,
+                objects=objs,
+                grid=grid,
+                behaviors=json.dumps(raw.get("Behaviors") or {}, ensure_ascii=False),
+                players={"PlayerBody"} if name == start_level else set(),
+            )
+
+        self.start_mono = time.monotonic()
+        self.last_touch_mono = self.start_mono
+        self.last_narrative: str = str(start_raw.get("InitialMessage") or "")
+        self.has_ended: bool = False
+        self.has_won: bool = False
+        self.has_lost: bool = False
+        self.pending_debug: list[dict[str, Any]] = []
+        self.recent_calls: list[dict[str, Any]] = []
+
+        self._clients: dict[tuple[str, str, int], CerebrasClient] = {}
+        self._wake = asyncio.Event()
+        self._lock = asyncio.Lock()
+        self._stopped = False
+        self._clock_task: Optional[asyncio.Task] = None
+        self._sched_task: Optional[asyncio.Task] = None
+
+        self._sync_orchestrator_state()
+
+    def current_room_id(self) -> str:
+        for rid, room in self.world.rooms.items():
+            if "PlayerBody" in room.players:
+                return rid
+        return self.start_level
+
+    def current_room(self):
+        return self.world.rooms[self.current_room_id()]
+
+    def touch(self) -> None:
+        self.last_touch_mono = time.monotonic()
+        self._wake.set()
+
+    def start(self) -> None:
+        if self._clock_task is None:
+            self._clock_task = asyncio.create_task(self._clock_loop())
+        if self._sched_task is None:
+            self._sched_task = asyncio.create_task(self._scheduler_loop())
+        self._wake.set()
+
+    async def stop(self) -> None:
+        self._stopped = True
+        self._wake.set()
+        for task in (self._clock_task, self._sched_task):
+            if task is not None and not task.done():
+                task.cancel()
+                try:
+                    await task
+                except asyncio.CancelledError:
+                    pass
+        for client in self._clients.values():
+            try:
+                await client.aclose()
+            except Exception:
+                pass
+        self._clients.clear()
+
+    def _client_for(self, profile: CallProfile) -> CerebrasClient:
+        key = (profile.model, profile.reasoning_effort, profile.max_completion_tokens)
+        if key not in self._clients:
+            self._clients[key] = CerebrasClient(
+                model=profile.model,
+                reasoning_effort=profile.reasoning_effort,
+                max_completion_tokens=profile.max_completion_tokens,
+            )
+        return self._clients[key]
+
+    def _elapsed_s(self) -> float:
+        return round(max(0.0, time.monotonic() - self.start_mono), 3)
+
+    def _sync_orchestrator_state(self) -> None:
+        room = self.current_room()
+        sess = self.entry["orchestrator"].session
+        sess.current_level_name = room.room_id
+        sess.current_objects = copy.deepcopy(room.objects)
+        sess.current_grid = copy.deepcopy(room.grid)
+
+    def enqueue_player_command(self, text: str) -> dict[str, Any]:
+        """Enqueue a player command and return immediately with an echoed intent."""
+        self.touch()
+        cmd_text = (text or "").strip()
+        room_id = self.current_room_id()
+        now_s = snap_time(self._elapsed_s(), self.config.tick_step_s)
+        if cmd_text:
+            self.world.enqueue_command(room_id, "PlayerBody", cmd_text, send_time=now_s, kind="command")
+            self.last_narrative = f"[i]> {cmd_text}[/i]"
+            self.entry["turn"] = int(self.entry.get("turn", 1)) + 1
+            self.entry["world_version"] = int(self.entry.get("world_version", 0)) + 1
+            self.pending_debug.append(
+                {
+                    "role": "timeline · queue",
+                    "kind": "queue",
+                    "command": cmd_text,
+                    "model": "timeline-clock",
+                    "response": _format_timeline_debug(
+                        self.world,
+                        room_id,
+                        f"Queued player command at t={now_s:.1f}s (input remains open while model schedules).",
+                    ),
+                    "prompt": "",
+                }
+            )
+            self._wake.set()
+        return {"room_id": room_id, "send_time": now_s}
+
+    def drain_debug(self) -> list[dict[str, Any]]:
+        out = list(self.pending_debug)
+        self.pending_debug.clear()
+        return out
+
+    async def _clock_loop(self) -> None:
+        step = self.config.tick_step_s
+        try:
+            while not self._stopped and not self.has_ended:
+                await asyncio.sleep(step)
+                if self._stopped or self.has_ended:
+                    break
+                if (time.monotonic() - self.last_touch_mono) > IDLE_PAUSE_SEC:
+                    continue
+                target_now = self._elapsed_s()
+                async with self._lock:
+                    played = self.world.advance_to(target_now)
+                    if played:
+                        player_lines: list[str] = []
+                        for rec in played:
+                            end = rec.event.ending_status or {}
+                            if end.get("HasEnded") is True:
+                                self.has_ended = True
+                                self.has_won = bool(end.get("HasWon"))
+                                self.has_lost = bool(end.get("HasLost"))
+                                self.entry["run_ended"] = True
+                            txt = rec.narrations.get("PlayerBody")
+                            if txt:
+                                player_lines.append(txt)
+                        if player_lines:
+                            self.last_narrative = "\n\n".join(player_lines)
+                        self._sync_orchestrator_state()
+                        self.entry["turn"] = int(self.entry.get("turn", 1)) + 1
+                        self.entry["world_version"] = int(self.entry.get("world_version", 0)) + 1
+                        self._wake.set()
+                if played and self.on_state_changed is not None:
+                    await self.on_state_changed(self.session_id)
+        except asyncio.CancelledError:
+            pass
+
+    async def _invoke_model(self, ctx: CallContext, prompt: str) -> tuple[str, dict[str, Any], float, str | None]:
+        t0 = time.monotonic()
+        if self.use_mock:
+            await asyncio.sleep(0.05)
+            cmds = ", ".join(c.text for c in ctx.pending_commands) or "ambient tick"
+            mock_json = json.dumps(
+                {
+                    "horizon_until": ctx.horizon_target,
+                    "events": [
+                        {
+                            "at": ctx.reference_time,
+                            "kind": "intent",
+                            "actor": "PlayerBody" if ctx.pending_commands else "World",
+                            "perceivers": ["all"],
+                            "dangerous": False,
+                            "narration": f"You act on: {cmds}.",
+                        }
+                    ],
+                }
+            )
+            return f"<response>\n{mock_json}\n</response>", {"input_tokens": 100, "output_tokens": 60, "reasoning_tokens": 0}, (time.monotonic() - t0) * 1000.0, "stop"
+
+        client = self._client_for(ctx.profile)
+        res = await client.generate(prompt)
+        dt_ms = (time.monotonic() - t0) * 1000.0
+        usage_dict = {
+            "input_tokens": int(getattr(res.usage, "input_tokens", 0) or 0),
+            "output_tokens": int(getattr(res.usage, "output_tokens", 0) or 0),
+            "reasoning_tokens": int(getattr(res.usage, "reasoning_tokens", 0) or 0),
+        }
+        return res.text or "", usage_dict, dt_ms, getattr(res, "finish_reason", None)
+
+    async def _run_one_call(self, room_id: str, call_type: str) -> None:
+        async with self._lock:
+            self.world.now = snap_time(self._elapsed_s(), self.config.tick_step_s)
+            ctx = self.world.start_call(room_id, call_type)  # type: ignore[arg-type]
+            prompt = build_timeline_prompt(ctx, danger_lead_s=self.config.lead_s())
+
+        raw_text = ""
+        usage: dict[str, Any] = {}
+        dt_ms = 0.0
+        finish_reason: str | None = None
+        events: list[TimelineEvent] = []
+        horizon: float | None = None
+        parse_err: str | None = None
+        error_msg = ""
+
+        # Safety bound: on an empty or truncated reply, log it and retry once.
+        for attempt in range(2):
+            try:
+                raw_text, usage, dt_ms, finish_reason = await self._invoke_model(ctx, prompt)
+                events, horizon, parse_err = parse_timeline_response(
+                    raw_text, source_command_ids=ctx.call.command_ids
+                )
+                truncated_empty = (finish_reason == "length" and not events) or (not raw_text.strip())
+                if parse_err is None and not truncated_empty:
+                    error_msg = ""
+                    break
+                error_msg = parse_err or f"truncated_or_empty(finish_reason={finish_reason})"
+            except Exception as exc:
+                error_msg = f"model_error: {exc!r}"
+                events, horizon = [], None
+
+            if log_error is not None:
+                log_error(
+                    "timeline_model_retry" if attempt == 0 else "timeline_model_failed",
+                    error_msg,
+                    session_id=self.session_id,
+                    room_id=room_id,
+                    call_type=call_type,
+                    attempt=attempt + 1,
+                    finish_reason=finish_reason,
+                )
+            else:
+                print(f"[Timeline] {room_id} {call_type} attempt {attempt + 1} failed: {error_msg}")
+
+        ret_s = snap_time(self._elapsed_s(), self.config.tick_step_s)
+        async with self._lock:
+            self.world.now = ret_s
+            comp = self.world.complete_call(
+                ctx.call,
+                events,
+                horizon_until=horizon or ctx.horizon_target,
+                returned_at=ret_s,
+            )
+            cmd_label = "; ".join(c.text for c in ctx.pending_commands) or ("(pre-fill)" if ctx.call.prefill else "(refill)")
+            header = (
+                f"Call: {call_type} ({ctx.profile.reasoning_effort})  "
+                f"Room: {room_id}  Started: {ctx.call.started_at:.1f}s  Cutoff: {ctx.call.cutoff:.1f}s  "
+                f"Returned: {ret_s:.1f}s ({dt_ms:.0f} ms)  Status: {comp.status}"
+                + (f" (+{comp.shift_s:.1f}s shift)" if comp.shift_s else "")
+                + f"  Events: {comp.events_applied}"
+            )
+            dbg = {
+                "role": f"timeline · {call_type}",
+                "kind": call_type,
+                "command": cmd_label,
+                "model": f"{ctx.profile.provider}/{ctx.profile.model} ({ctx.profile.reasoning_effort})",
+                "latency_ms": round(dt_ms, 1),
+                "usage": usage,
+                "error": error_msg,
+                "response": _format_timeline_debug(self.world, room_id, header, raw_reply=raw_text),
+                "prompt": prompt,
+            }
+            self.pending_debug.append(dbg)
+            self.recent_calls.append(
+                {
+                    "call_type": call_type,
+                    "room_id": room_id,
+                    "started_at": ctx.call.started_at,
+                    "cutoff": ctx.call.cutoff,
+                    "returned_at": ret_s,
+                    "latency_ms": round(dt_ms, 1),
+                    "status": comp.status,
+                    "shift_s": comp.shift_s,
+                    "events_applied": comp.events_applied,
+                    "error": error_msg,
+                    "commands": [c.text for c in ctx.pending_commands],
+                }
+            )
+            if len(self.recent_calls) > MAX_RECENT_CALLS:
+                self.recent_calls = self.recent_calls[-MAX_RECENT_CALLS:]
+            self.entry["world_version"] = int(self.entry.get("world_version", 0)) + 1
+
+        if self.on_state_changed is not None:
+            await self.on_state_changed(self.session_id)
+
+    async def _scheduler_loop(self) -> None:
+        try:
+            while not self._stopped and not self.has_ended:
+                if (time.monotonic() - self.last_touch_mono) > IDLE_PAUSE_SEC:
+                    await asyncio.sleep(1.0)
+                    continue
+                async with self._lock:
+                    self.world.now = snap_time(self._elapsed_s(), self.config.tick_step_s)
+                    picked = self.world.pick_next_call()
+                if picked is not None:
+                    room_id, call_type = picked
+                    await self._run_one_call(room_id, call_type)
+                    continue
+                self._wake.clear()
+                try:
+                    await asyncio.wait_for(self._wake.wait(), timeout=0.5)
+                except asyncio.TimeoutError:
+                    pass
+        except asyncio.CancelledError:
+            pass

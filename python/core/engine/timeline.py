@@ -21,26 +21,30 @@ def snap_up(t: float, step: float = 0.5) -> float:
     return round(math.ceil((t - 1e-9) / step) * step, 4)
 
 
+def is_timeline_level(level: Optional[dict[str, Any]]) -> bool:
+    """True when a level opts into the Timeline architecture via its top-level Timeline setting."""
+    if not isinstance(level, dict):
+        return False
+    cfg = level.get("Timeline")
+    if isinstance(cfg, bool):
+        return cfg
+    if isinstance(cfg, dict):
+        return bool(cfg.get("enabled", True))
+    return False
+
+
 @dataclass
 class CallProfile:
-    """Per-call-type model settings. The cutoff is a guarantee: time to first token plus
-    the time to emit the whole output cap at the measured throughput."""
+    """Per-call-type model settings. cutoff_s is a fixed offset after call start;
+    max_completion_tokens is a safety bound (not used to inflate the cutoff)."""
 
     provider: str = "cerebras"
     model: str = "inkling-2-small"
     reasoning_effort: str = "medium"
-    max_completion_tokens: int = 7000
-    ttft_s: float = 0.3
-    tokens_per_s: float = 950.0
+    cutoff_s: float = 5.0
+    max_completion_tokens: int = 12000
     horizon_s: float = 16.0
     refill_threshold_s: float = 8.5
-    cutoff_override_s: Optional[float] = None
-
-    @property
-    def cutoff_s(self) -> float:
-        if self.cutoff_override_s is not None:
-            return self.cutoff_override_s
-        return self.ttft_s + self.max_completion_tokens / self.tokens_per_s
 
 
 @dataclass
@@ -49,25 +53,44 @@ class TimelineConfig:
     danger_lead_s: float = 0.0  # 0: use the reacting cutoff
     profiles: dict[str, CallProfile] = field(
         default_factory=lambda: {
-            # Round 1 measured: medium slowest 951 tok/s, fit TTFT 0.24 s; low slowest ~902 tok/s, TTFT 0.13 s.
             "reacting": CallProfile(
                 reasoning_effort="medium",
-                max_completion_tokens=16000,
-                ttft_s=0.3,
-                tokens_per_s=950.0,
+                cutoff_s=5.0,
+                max_completion_tokens=12000,
                 horizon_s=16.0,
                 refill_threshold_s=8.5,
             ),
             "refill": CallProfile(
                 reasoning_effort="low",
+                cutoff_s=3.0,
                 max_completion_tokens=7000,
-                ttft_s=0.2,
-                tokens_per_s=900.0,
                 horizon_s=16.0,
                 refill_threshold_s=8.5,
             ),
         }
     )
+
+    @classmethod
+    def from_level(cls, level: Optional[dict[str, Any]]) -> "TimelineConfig":
+        cfg = cls()
+        if not isinstance(level, dict):
+            return cfg
+        raw = level.get("Timeline")
+        if not isinstance(raw, dict):
+            return cfg
+        if isinstance(raw.get("tick_step_s"), (int, float)) and raw["tick_step_s"] > 0:
+            cfg.tick_step_s = float(raw["tick_step_s"])
+        horizon = float(raw.get("horizon_s", 16.0))
+        threshold = float(raw.get("refill_threshold_s", 8.5))
+        react_cut = float(raw.get("reacting_cutoff_s", 5.0))
+        refill_cut = float(raw.get("refill_cutoff_s", 3.0))
+        cfg.profiles["reacting"].cutoff_s = react_cut
+        cfg.profiles["reacting"].horizon_s = horizon
+        cfg.profiles["reacting"].refill_threshold_s = threshold
+        cfg.profiles["refill"].cutoff_s = refill_cut
+        cfg.profiles["refill"].horizon_s = horizon
+        cfg.profiles["refill"].refill_threshold_s = threshold
+        return cfg
 
     def profile_for(self, call_type: CallType) -> CallProfile:
         return self.profiles[call_type]
@@ -332,7 +355,6 @@ class TimelineWorld:
         return n
 
     def _route_cross_room(self, source_room: RoomState, ev: TimelineEvent, played_at: float) -> None:
-        # Explicit cross-room timed messages and arrivals
         for msg in ev.cross_room or []:
             if not isinstance(msg, dict):
                 continue
@@ -359,7 +381,6 @@ class TimelineWorld:
                 payload={"from_room": source_room.room_id, "carried_objects": carried},
             )
 
-        # ending_status.NewLevel transitions become a queued entry in the destination room
         end = ev.ending_status or {}
         new_level = str(end.get("NewLevel") or "").replace(".json", "").strip()
         if new_level and new_level in self.rooms:
@@ -425,8 +446,8 @@ class TimelineWorld:
         One call in flight per room; empty rooms never refill; no refill past a scheduled
         departure or level end.
         """
-        prefills: list[str] = []
         reacting: list[str] = []
+        prefills: list[str] = []
         refills: list[tuple[float, str]] = []
 
         for room_id, room in self.rooms.items():
@@ -468,7 +489,6 @@ class TimelineWorld:
             fresh = room.pending_commands(self.now)
             for c in fresh:
                 c.consumed = True
-                # Carried objects travel with the queued entry; merge them before projection.
                 for k, v in (c.payload.get("carried_objects") or {}).items():
                     room.objects[k] = copy.deepcopy(v)
             pending.extend(fresh)
@@ -479,7 +499,6 @@ class TimelineWorld:
         else:
             prefill = self._needs_prefill(room)
             room.prefilled = True
-            # Refill appends from the end of the current schedule (at least cutoff)
             append_from = max(cutoff, snap_time(room.horizon_until, self.config.tick_step_s))
             reference_time = append_from
             horizon_target = snap_up(reference_time + profile.horizon_s, self.config.tick_step_s)
@@ -488,7 +507,6 @@ class TimelineWorld:
                 snap_up(append_from + profile.refill_threshold_s, self.config.tick_step_s),
             )
 
-        # Catch-up: the first call in a dormant room, whatever woke it.
         elapsed = 0.0
         if room.dormant:
             elapsed = max(0.0, self.now - room.last_active_at)
@@ -548,7 +566,6 @@ class TimelineWorld:
 
         ret = self.now if returned_at is None else float(returned_at)
 
-        # Present lock: drop model events scheduled before the call's reference time.
         valid_events: list[TimelineEvent] = []
         cutoff_violations = 0
         min_at = call.append_from if call.call_type == "refill" else call.cutoff
@@ -558,19 +575,21 @@ class TimelineWorld:
                 cutoff_violations += 1
                 continue
             valid_events.append(ev)
+        valid_events.sort(key=lambda e: e.at)
 
+        first_ts = valid_events[0].at if valid_events else min_at
         inferred_horizon = max([ev.at for ev in valid_events], default=min_at)
         new_horizon = max(inferred_horizon, float(horizon_until or 0.0), min_at)
 
-        if ret > call.cutoff + 1e-9:
-            # Late result (provider hiccup or truncation): apply it shifted later by the overrun.
-            # Whatever played meanwhile stays; the next call sees it and the model reconciles.
-            shift = snap_up(ret - call.cutoff, self.config.tick_step_s)
+        # If the answer arrived after its own first timestamp, shift it by the overrun.
+        if ret > first_ts + 1e-9:
+            shift = snap_up(ret - first_ts, self.config.tick_step_s)
             for ev in valid_events:
                 ev.at = snap_time(ev.at + shift, self.config.tick_step_s)
             new_horizon = snap_time(new_horizon + shift, self.config.tick_step_s)
-            gap = len([1 for (t, _) in room.played_history if call.cutoff - 1e-9 < t <= ret + 1e-9])
-            self._write_schedule(room, call, valid_events, new_horizon, replace_from=ret)
+            merge_from = snap_time(first_ts + shift, self.config.tick_step_s)
+            gap = len([1 for (t, _) in room.played_history if first_ts - 1e-9 < t <= ret + 1e-9])
+            self._write_schedule(room, call, valid_events, new_horizon, merge_from=merge_from)
             return CallCompletionResult(
                 status="late_shifted",
                 call_id=call.call_id,
@@ -584,7 +603,7 @@ class TimelineWorld:
                 events_played_in_gap=gap,
             )
 
-        self._write_schedule(room, call, valid_events, new_horizon, replace_from=call.cutoff)
+        self._write_schedule(room, call, valid_events, new_horizon, merge_from=first_ts)
         return CallCompletionResult(
             status="applied",
             call_id=call.call_id,
@@ -602,12 +621,12 @@ class TimelineWorld:
         call: InFlightCall,
         events: list[TimelineEvent],
         new_horizon: float,
-        replace_from: float,
+        merge_from: float,
     ) -> None:
         if call.call_type == "reacting":
-            kept = [e for e in room.schedule if e.at < replace_from - 1e-9]
+            kept = [e for e in room.schedule if e.at < merge_from - 1e-9]
             room.schedule = sorted(kept + events, key=lambda e: e.at)
-            room.horizon_until = max(new_horizon, replace_from)
+            room.horizon_until = max(new_horizon, merge_from)
         else:
             room.schedule = sorted(room.schedule + events, key=lambda e: e.at)
             room.horizon_until = max(room.horizon_until, new_horizon)
