@@ -440,6 +440,7 @@
     "DangerMarkers": "Use mark with danger or gaze_cone to highlight threatened tiles, and clear_mark when the threat ends. Marks are a UI overlay only: nothing collides with them, and narration never mentions marks or overlays.",
     "Combat": "Damage brackets: Light 1, Medium 2-3, Heavy 3-5, Devastating 5-8. Most creatures have 5-10 health; bosses up to 20. Write health and conditions in state. At 0 health a creature is defeated; at 0 health a player is defeated.",
     "WindUps": "Telegraph dangerous attacks with a visible wind-up in narration and marks before they resolve, giving players time to react.",
+    "Recovery": "After an attack, the attacker needs time to recover before attacking again; write in its state when it can act again.",
     "SummonRule": "Each player may have one summoned object at a time, tagged '(summoned by <player>)' in their Inventory state. A new summon removes that player's previous one. It must be an ordinary, non-magical everyday object or mundane weapon, working by real-world physics. Reject clearly magical, legendary, or modern high-tech items.",
     "Narration": "Write concise, vivid second-person narration. Use salience 'high' for urgent events, 'normal' for ordinary outcomes, and 'ambient' for quiet background movement. Do not include Health or Inventory closing lines.",
     "SplitObjects": "Shared objects affect every tile they occupy. To change one tile of a shared object, create a new object with set_state and place it there.",
