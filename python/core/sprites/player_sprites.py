@@ -72,6 +72,29 @@ def saved_player_sprite(player_token: str) -> Optional[Dict[str, str]]:
     return rec if isinstance(rec, dict) and rec.get("sprite_id") else None
 
 
+def forget_player_sprite(player_token: str) -> None:
+    """A dead player's next character gets a new generated knight."""
+    if not player_token:
+        return
+    path = _store_path()
+    data = _load_all()
+    data[player_token] = {"regen": True}
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+        os.replace(tmp, path)
+    except Exception:
+        log.warning("player_sprite_forget_failed token=%s", player_token[:6])
+
+
+def player_sprite_regen_pending(player_token: str) -> bool:
+    if not player_token:
+        return False
+    rec = _load_all().get(player_token)
+    return isinstance(rec, dict) and bool(rec.get("regen"))
+
+
 def _save_player_sprite(player_token: str, sprite_id: str, description: str) -> None:
     path = _store_path()
     data = _load_all()

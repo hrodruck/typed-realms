@@ -83,6 +83,7 @@ from .api import multiplayer as mp
 from .api.models import MAX_COMMAND_CHARS
 from .api import hotkeys as hk
 from .api import persistent_runtime as pw
+from .api import persistent_world as pw_world
 from .api.language import is_english, normalize_language, translate_render_fields
 from .api.persistent_world import (
     ENTRY_FALLBACK_ROOM,
@@ -889,6 +890,26 @@ def _mark_persistent_deaths(entry: Dict[str, Any], result: Dict[str, Any], sessi
             meta = other.get("persistent") or pw.player_meta(sid) or {}
             if meta:
                 pw.reset_lost_character(meta)
+            _remove_dead_character(sid, other)
+
+
+def _remove_dead_character(sid: str, other: Dict[str, Any]) -> None:
+    """Take the dead character's body and inventory off the room and the board, and drop its sprite."""
+    try:
+        room = _room_entry(other, sid) or other
+        session = room.get("session")
+        member = (mp.ensure_members(other) or [{}])[0]
+        body = str(member.get("body") or "")
+        inventory = str(member.get("inventory") or "")
+        if session is not None and body:
+            pw_world.remove_player_from_room(session, body, inventory)
+        token = str((other.get("persistent") or {}).get("player_token") or "")
+        if token:
+            from core.sprites import player_sprites
+
+            player_sprites.forget_player_sprite(token)
+    except Exception:
+        print("[PromptWarrior] dead character removal failed")
 
 
 def _apply_run_result(entry: Dict[str, Any], result: Dict[str, Any], session_id: str = "") -> None:
@@ -1462,6 +1483,12 @@ async def start_session(
         tok = str(identity_src.get("player_token") or "").strip()
         code = str(identity_src.get("resume_code") or "").strip().upper()
         known = bool((code and store.get_player_by_resume_code(code)) or (tok and store.get_player(tok)))
+        if known:
+            from core.sprites import player_sprites as _player_sprites
+
+            saved_tok = tok or str((store.get_player_by_resume_code(code) or {}).get("player_token") or "")
+            if _player_sprites.player_sprite_regen_pending(saved_tok):
+                known = False
         state = await _start_persistent_world(
             session_id, entry, chosen_level=chosen_preview, identity_src=identity_src, use_mock=use_mock
         )
@@ -3920,6 +3947,15 @@ def _stamp_versions(state: RenderState, entry: Dict[str, Any],
     room = _room_entry(entry, session_id) or entry
     state.edit_version = int(room.get("edit_version", 0) or 0)
     members = _all_room_members(entry, session_id)
+    if entry.get("persistent"):
+        # Dead players are not listed, so nobody is shown as waiting for them.
+        dead_ids = {
+            m.get("member_id")
+            for _, other in pw.occupant_entries(_room_id(session_id, entry), _sessions.get)
+            if other.get("run_ended")
+            for m in mp.ensure_members(other)
+        }
+        members = [m for m in members if m.get("member_id") not in dead_ids]
     state.members = [{"name": m.get("name", ""), "body": m.get("body", ""), "host": bool(m.get("host"))}
                      for m in members]
     state.multiplayer = bool(mp.is_multiplayer(entry) or len(members) > 1)
@@ -4348,8 +4384,8 @@ def _mp_connected(session_id: str, entry: Dict[str, Any], requester: str | None 
     out = []
     if entry.get("persistent"):
         for sid, other in pw.occupant_entries(_room_id(session_id, entry), _sessions.get):
-            if other.get("run_ended") and sid != session_id:
-                continue
+            if other.get("run_ended"):
+                continue  # a dead player no longer counts toward the room's tick
             seen = _client_seen.get(sid) or {}
             for m in mp.ensure_members(other):
                 key = "host" if m.get("host") else m["member_id"]
@@ -5225,7 +5261,10 @@ async def _mp_command(session_id: str, entry: Dict[str, Any], body: CommandReque
     state.queued = True
     _ws_push_persistent(session_id, skip=member["member_id"])  # the others see who they are waiting for
     pending = room.get("mp_pending") or {}
-    state.waiting_for = [m["name"] for m in members if m["member_id"] not in pending]
+    waiting_ids = {m["member_id"] for m in connected}
+    state.waiting_for = [
+        m["name"] for m in members if m["member_id"] not in pending and m["member_id"] in waiting_ids
+    ]
     return state
 
 
