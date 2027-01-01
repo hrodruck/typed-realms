@@ -5259,7 +5259,7 @@ class SpritePreviewRequest(BaseModel):
     # True for the editor's large view: return the existing 256 px sprite, never draw (404 if none).
     existing_only: bool = False
     # Scene SpriteStyle. Used only when this call draws a new image; not part of the cache key.
-    sprite_style: str = Field(default="", max_length=256)
+    sprite_style: str = Field(default="", max_length=512)
     # True when the object is a full-bleed tile: dedicated prompt, cache suffix, no chroma key.
     fill_cell: bool = False
 
