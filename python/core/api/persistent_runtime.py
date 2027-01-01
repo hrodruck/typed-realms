@@ -885,7 +885,7 @@ def join_room(
             "message_to_new_level": (
                 f"{host['body']} returns where they left off."
                 if returning
-                else f"{host['body']} enters the town."
+                else f"{host['body']} arrives."
             ),
             "dest": room_id,
             "join": True,
