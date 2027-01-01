@@ -5,6 +5,7 @@
 			"version": "0.5.6",
 			"date": "2027-01-01",
 			"items": [
+				"One Tool: updated sprite style so each sprite uses only the colors of its own described material, with clean, uniform surfaces.",
 				"Lockstep hybrid (13_lockstep): added dormant/scheduled phases (instant arrow steps while dormant, queued takeover steps with ghost hint while scheduled, explicit open=false sleep), inbox re-queue on failed calls, and bounded single-retry 429 freeze protection.",
 				"Sprites: small grid sprites and cropped sprites now use smooth resizing for less jagged edges.",
 				"Chess (03_chess): updated sprite style so each sprite uses only the colors of its own described material, with clean, uniform surfaces.",
