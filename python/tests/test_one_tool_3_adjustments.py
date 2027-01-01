@@ -30,9 +30,9 @@ def test_one_tool_3_prompt_is_json_and_other_realms_keep_headers():
     assert "Respond **ONLY** with one JSON object" in flagged
     assert "<response>" not in flagged
     assert "### Player View" not in flagged
-    assert "\nmoves\n" in flagged
-    assert "You decide whether the path is walkable and choose the destination" in flagged
-    assert "Cells changed by moves are handled by the engine; never repeat them in grid_delta." in flagged
+    assert "\nmoves\n" not in flagged
+    assert "Use moves to relocate objects" not in flagged
+    assert "\ngrid_delta\n" in flagged
     assert flagged.index("player_view") < flagged.index("Data:")
 
     arrival = build_arrival_prompt(_level("00_prompt_warrior", True), "", [], "hello", False)
@@ -54,7 +54,6 @@ def test_json_reply_maps_to_header_sections_and_header_parser_is_unchanged():
         "reasoning": "checked the path",
         "player_view": "You cross the room.",
         "object_updates": {"Rat": None},
-        "moves": [{"object": "PlayerBody", "to": [1, 8]}],
         "grid_delta": {"2,2": "Floor;Rope"},
         "ending_status": {"HasEnded": False, "HasWon": False, "HasLost": False},
         "next_actions": "",
@@ -65,7 +64,6 @@ def test_json_reply_maps_to_header_sections_and_header_parser_is_unchanged():
     assert sections["parse_failed"] is False
     assert sections["player_view"] == "You cross the room."
     assert sections["object_updates"] == {"Rat": None}
-    assert sections["moves"] == [{"object": "PlayerBody", "to": [1, 8]}]
     assert sections["grid_delta"] == {"2,2": "Floor;Rope"}
     assert sections["reaction_window_ms"] == 8000
     assert sections["raw_reasoning"] == "checked the path"
@@ -78,7 +76,6 @@ def test_json_reply_maps_to_header_sections_and_header_parser_is_unchanged():
     old = parser.parse_response_sections(header)
     assert old["player_view"] == "You wait."
     assert old["parse_failed"] is False
-    assert "moves" not in old or not old.get("moves")
 
 
 def _state():
@@ -97,13 +94,13 @@ def _state():
     }
 
 
-def test_moves_teleport_keeps_other_layers_and_grid_delta_and_null_delete():
+def test_grid_delta_relocates_and_null_delete_still_works():
     parser = ResponseParser()
     sections = parser.parse_response_sections(json.dumps({
         "player_view": "You arrive beside the chest.",
         "object_updates": {"Rat": None},
-        "moves": [{"object": "PlayerBody", "to": [1, 8]}],
-        "grid_delta": {"6,6": "Floor;Rope"},
+        "moves": [{"object": "PlayerBody", "to": [8, 8]}],
+        "grid_delta": {"4,1": "Floor", "1,8": "Floor;Chest;PlayerBody", "6,6": "Floor;Rope"},
         "ending_status": {},
     }), json_reply=True)
     state = _state()
@@ -112,22 +109,7 @@ def test_moves_teleport_keeps_other_layers_and_grid_delta_and_null_delete():
     grid = out["current_grid"]
     assert "PlayerBody" not in grid[4][1]
     assert grid[1][8] == "Floor;Chest;PlayerBody"
+    assert "PlayerBody" not in grid[8][8]
     assert grid[6][6] == "Floor;Rope"
     assert "Rat" not in out["current_objects"]
     assert "Rat" not in grid[7][7]
-
-
-def test_moves_are_ignored_without_the_flag():
-    parser = ResponseParser()
-    sections = {
-        "player_view": "You wait.",
-        "object_updates": {},
-        "grid_delta": {},
-        "ending_status": {},
-        "moves": [{"object": "PlayerBody", "to": [1, 8]}],
-    }
-    state = _state()
-    state["one_tool_3"] = False
-    out = parser.process_response_data(state, sections)
-    assert out["current_grid"][4][1] == "Floor;PlayerBody"
-    assert "PlayerBody" not in out["current_grid"][1][8]

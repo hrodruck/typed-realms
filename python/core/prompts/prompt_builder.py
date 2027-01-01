@@ -304,14 +304,6 @@ Return a JSON object:
 
 
 
-MOVES_GUIDANCE = (
-    "moves\n"
-    "[Use moves to relocate objects: a list of {\"object\": \"<key>\", \"to\": [row, col]}. "
-    "You decide whether the path is walkable and choose the destination; the engine places the "
-    "object on that cell. Use grid_delta for other cell changes, such as spawning or terrain. "
-    "Use [] when nothing is relocated. Cells changed by moves are handled by the engine; never repeat them in grid_delta.]\n"
-)
-
 _JSON_SECTION_NAMES = (
     ("### Optional Object Updates", "object_updates"),
     ("### Player View", "player_view"),
@@ -340,7 +332,7 @@ def as_one_tool_3_json_prompt(prompt: str) -> str:
     """Rewrite a header-format turn prompt as the One Tool 3 JSON reply format.
 
     The static instructions stay first. Section guidance is kept and only the
-    section names become snake_case keys. moves is inserted before grid_delta.
+    section names become snake_case keys.
     """
     prompt = prompt.replace(
         "Respond **ONLY** inside <response> ... </response> using the exact headers below.",
@@ -355,7 +347,7 @@ def as_one_tool_3_json_prompt(prompt: str) -> str:
     )
     prompt = prompt.replace(
         "### Grid Delta\n",
-        MOVES_GUIDANCE + "\ngrid_delta\n",
+        "grid_delta\n",
         1,
     )
     prompt = prompt.replace("\n</response>\n", "\n", 1)

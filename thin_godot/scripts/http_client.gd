@@ -121,6 +121,8 @@ const SPRITE_LIMIT_MESSAGE := "New sprites can't be drawn right now. Try again t
 @export var game_client_token: String = GAME_CLIENT_TOKEN
 
 var session_id: String = ""
+## Name typed before a direct start (sent as display_name). Empty: the server picks a default.
+var start_display_name := ""
 ## This player's id in the session (X-Member-Id). "" means the host of an older run.
 var member_id: String = ""
 ## Playtest tags from the page query, cached for the lifetime of the tab so a later
@@ -345,6 +347,8 @@ func session_create_body() -> Dictionary:
 
 func session_start_body() -> Dictionary:
 	var body := PlayerPrefs.identity_payload()
+	if not start_display_name.strip_edges().is_empty():
+		body["display_name"] = start_display_name.strip_edges()
 	if resume_switch_in_progress and not _resume_switch_code.is_empty():
 		body["resume_code"] = _resume_switch_code
 	elif not _resume_fallback_attempted and not page_resume.strip_edges().is_empty():
@@ -1126,6 +1130,10 @@ func _on_request_completed(result: int, response_code: int, headers: PackedStrin
 		_finish_game_request(req_type)
 		if response_code == 200 and json is Dictionary and json.has("member_id"):
 			member_id = str(json["member_id"])
+			# A shared persistent world gives the invitee their own player session.
+			var joined_id := str(json.get("session_id", "")).strip_edges()
+			if not joined_id.is_empty():
+				session_id = joined_id
 			save_session_id(session_id)
 			save_member_id(member_id)
 			_update_heartbeat()

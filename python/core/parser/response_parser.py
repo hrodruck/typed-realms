@@ -9,7 +9,7 @@ import json
 import re
 from typing import Any
 
-from core.engine.state_apply import apply_ending_status, apply_object_updates, remove_token_from_grid, teleport_token
+from core.engine.state_apply import apply_ending_status, apply_object_updates, remove_token_from_grid
 from core.parser.rich_text import strip_markup
 
 
@@ -136,7 +136,6 @@ class ResponseParser:
             "raw_reasoning": "",
             "next_actions": "",
             "reaction_window_ms": None,
-            "moves": [],
         }
         text = (response_text or "").strip()
         if self.is_bare_true(text):
@@ -167,8 +166,6 @@ class ResponseParser:
         sections["ending_status"] = ending if isinstance(ending, dict) else {}
         full = data.get("full_grid", [])
         sections["full_grid"] = full if isinstance(full, list) else []
-        moves = data.get("moves", [])
-        sections["moves"] = moves if isinstance(moves, list) else []
 
         reasoning = data.get("reasoning", "")
         if isinstance(reasoning, str):
@@ -376,26 +373,6 @@ class ResponseParser:
                                 grid[y][x] = new_value
                 except (ValueError, IndexError):
                     pass
-
-        if (
-            isinstance(level_data, dict)
-            and level_data.get("one_tool_3") is True
-            and isinstance(grid, list)
-        ):
-            for move in sections.get("moves") or []:
-                if not isinstance(move, dict):
-                    continue
-                obj_key = move.get("object")
-                dest = move.get("to")
-                if not isinstance(obj_key, str) or not obj_key or obj_key in removed:
-                    continue
-                if not isinstance(dest, (list, tuple)) or len(dest) != 2:
-                    continue
-                try:
-                    row, col = int(dest[0]), int(dest[1])
-                except (TypeError, ValueError):
-                    continue
-                teleport_token(grid, obj_key, row, col)
 
         if removed and isinstance(grid, list):
             for obj_name in removed:

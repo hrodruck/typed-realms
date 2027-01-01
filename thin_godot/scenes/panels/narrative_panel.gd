@@ -8,6 +8,7 @@ class_name NarrativePanel
 const HISTORY_MAX := 200
 const ARROW_SIZE := Vector2(20, 28)
 const ARROW_INSET := 2.0
+const SCROLLBAR_ROOM := 12.0
 const LATEST_HEIGHT := 22.0
 const LATEST_INSET := 4.0
 const PlayerPrefs := preload("res://scripts/player_prefs.gd")
@@ -38,14 +39,16 @@ func _ready() -> void:
 
 
 ## Narrow the text area so the arrows and Latest sit beside the text, not over it.
+## RichTextLabel draws its text inside the "normal" style box, so every style it can show gets the room.
 func _make_room_for_arrows() -> void:
-	var base := get_theme_stylebox("normal")
-	var box: StyleBox = base.duplicate() if base != null else StyleBoxEmpty.new()
 	var room := ARROW_SIZE.x + ARROW_INSET + 2.0
-	box.content_margin_left = maxf(box.content_margin_left, 0.0) + room
-	box.content_margin_right = maxf(box.content_margin_right, 0.0) + room
-	box.content_margin_bottom = maxf(box.content_margin_bottom, 0.0) + LATEST_HEIGHT + LATEST_INSET + 8.0
-	add_theme_stylebox_override("normal", box)
+	for style_name in ["normal", "focus", "read_only"]:
+		var base := get_theme_stylebox(style_name)
+		var box: StyleBox = base.duplicate() if base != null else StyleBoxEmpty.new()
+		box.content_margin_left = maxf(box.content_margin_left, 0.0) + room
+		box.content_margin_right = maxf(box.content_margin_right, 0.0) + room + SCROLLBAR_ROOM
+		box.content_margin_bottom = maxf(box.content_margin_bottom, 0.0) + LATEST_HEIGHT + LATEST_INSET + 8.0
+		add_theme_stylebox_override(style_name, box)
 
 
 func _make_arrow(label: String, tip: String) -> Button:
