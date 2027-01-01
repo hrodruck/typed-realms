@@ -118,7 +118,7 @@ async def main():
              "If provided, uses HttpAgentClient instead of local LLM.",
     )
     parser.add_argument("--starting-level", "--level", default=None,
-                        help="Starting level (e.g. 03_chess). Defaults to 01_treasure_dungeon. "
+                        help="Starting level (e.g. 03_chess). Defaults to 00_prompt_warrior. "
                              "With --play-from, overrides the chosen dungeon start.")
     parser.add_argument("--play-from", default=None, metavar="LEVEL",
                         help="Play from start: begin at the Entrypoint level whose dungeon contains LEVEL, "

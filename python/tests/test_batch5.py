@@ -61,12 +61,10 @@ async def run_call(name, reasons, *, arrival=False, streamed=False):
 @pytest.mark.asyncio
 @pytest.mark.parametrize("streamed", [False, True])
 @pytest.mark.parametrize("name,arrival", [
-    ("00_one_tool", False),
-    ("one_tool_east", True),
-    ("11_one_tool_2", False),
-    ("one_tool_2_medusa", True),
-    ("14_one_tool_3", False),
-    ("one_tool_3_medusa", True),
+    ("00_prompt_warrior", False),
+    ("prompt_warrior_east", True),
+    ("00_prompt_warrior", False),
+    ("prompt_warrior_medusa", True),
 ])
 async def test_one_tool_retries_cut_off_reply(monkeypatch, name, arrival, streamed):
     waits = []
@@ -88,9 +86,9 @@ async def test_one_tool_success_and_only_one_retry(monkeypatch):
         pass
 
     monkeypatch.setattr(cerebras_client.asyncio, "sleep", sleep)
-    _, caps, logged = await run_call("00_one_tool", ["stop"])
+    _, caps, logged = await run_call("00_prompt_warrior", ["stop"])
     assert caps == [7000] and logged.call_count == 0
-    _, caps, logged = await run_call("00_one_tool", ["length", "length", "stop"])
+    _, caps, logged = await run_call("00_prompt_warrior", ["length", "length", "stop"])
     assert caps == [7000, 12288] and logged.call_count == 1
 
 

@@ -3,8 +3,8 @@
 Runs requests through the real POST /sessions/{id}/assistant route (in-process) on a
 published level and verifies that any returned patch applies and validates.
 
-    uv run python -m core.headless.assistant_live --level one_tool_east
-    uv run python -m core.headless.assistant_live --level 00_one_tool --message "Add a rat"
+    uv run python -m core.headless.assistant_live --level prompt_warrior_east
+    uv run python -m core.headless.assistant_live --level 00_prompt_warrior --message "Add a rat"
 
 Needs CELERIS_API_KEY. Spending is charged to a throwaway quota file unless
 --real-quota is given, and is printed at the end.
@@ -43,7 +43,7 @@ def _changed_cells(before: list, after: list) -> list[tuple[int, int, str, str]]
 
 async def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--level", default="one_tool_east")
+    parser.add_argument("--level", default="prompt_warrior_east")
     parser.add_argument("--message", action="append", help="Ask this instead of the default three (repeatable).")
     parser.add_argument("--real-quota", action="store_true", help="Charge the configured shared quota file.")
     args = parser.parse_args()

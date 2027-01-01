@@ -165,8 +165,8 @@ From the editor, a "Play from start" button should run the whole dungeon with th
 edited level. It saves the current level as a version if there are unsaved changes, opens a new session,
 syncs the library (which already overlays library levels on the published ones,
 `POST /sessions/{id}/levels/sync`), and starts at the dungeon's entrypoint, not at the edited room.
-The entrypoint is the Entrypoint level whose exits reach the edited level (for example `00_one_tool`
-when editing `one_tool_east`). If none is found, or several are, it uses the last entrypoint played, and
+The entrypoint is the Entrypoint level whose exits reach the edited level (for example `00_prompt_warrior`
+when editing `prompt_warrior_east`). If none is found, or several are, it uses the last entrypoint played, and
 the designer can change it in a small dropdown next to the button. Returning to the editor reopens the
 same level. The headless tests use the same path, so the assistant's changes can be playtested from the
 first room.
@@ -176,8 +176,8 @@ other level names as whole words, and picks the start (`resolve_play_from_start`
 its own dungeon. `POST /levels/play-from-start` (`{level, levels, last_entrypoint}`, no session needed)
 returns `{entrypoint, reason, candidates, entrypoints}` for the editor's dropdown. The library sync logic
 moved to `core/api/level_sync.py` so headless runs share it:
-`python -m core.headless.run --play-from one_tool_east --library level_library.json` syncs the library and
-starts at `00_one_tool` (`--starting-level` overrides the start). Note: the `02_*` rooms have no
+`python -m core.headless.run --play-from prompt_warrior_east --library level_library.json` syncs the library and
+starts at `00_prompt_warrior` (`--starting-level` overrides the start). Note: the `02_*` rooms have no
 Entrypoint level, so playing them from start falls back to the last entrypoint.
 
 Client (step 5): the editor toolbar has "Play from start" and a start dropdown, filled from

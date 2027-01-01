@@ -110,7 +110,7 @@ async def run_one(
         starting_level=starting_level,
     )
 
-    level_display = starting_level or "01_treasure_dungeon (default)"
+    level_display = starting_level or "00_prompt_warrior (default)"
     print("=== AI Player starting ===")
     print(f"Run dir: {run_dir}")
     print(f"Starting level: {level_display}")
@@ -134,7 +134,7 @@ async def run_one(
         (run_dir / "goals.txt").write_text("\n".join(goals) + "\n", encoding="utf-8")
 
         # starting_level.txt (for paper-metrics traceability when using custom levels like chess)
-        effective_start = starting_level or "01_treasure_dungeon"
+        effective_start = starting_level or "00_prompt_warrior"
         (run_dir / "starting_level.txt").write_text(effective_start + "\n", encoding="utf-8")
 
         # final_report.json (augmented with harness metadata)
@@ -222,7 +222,7 @@ async def run_one(
     print("\n=== AI Player finished ===")
     print(f"Turns played: {result.get('turns_played', '?')}")
     print(f"Final goal index: {result.get('final_goal_index', '?')}")
-    print(f"Starting level: {result.get('starting_level', starting_level or '01_treasure_dungeon')}")
+    print(f"Starting level: {result.get('starting_level', starting_level or '00_prompt_warrior')}")
     total_l = result.get("total_game_llm_latency_ms")
     avg_l = result.get("avg_game_llm_latency_per_turn_ms")
     if total_l is not None:
@@ -248,7 +248,7 @@ async def main():
     parser.add_argument("--base-url", default=None, help="Optional custom base URL for the brain LLM")
     parser.add_argument("--starting-level", "--level", default=None,
                         help="Starting level name (e.g. 03_chess, level_stones_1_v2). "
-                             "Defaults to 01_treasure_dungeon for backward compatibility.")
+                             "Defaults to 00_prompt_warrior for backward compatibility.")
     parser.add_argument("--num-runs", type=int, default=1, help="Convenience: run this many sequential instances (different sub-ids)")
 
     args = parser.parse_args()

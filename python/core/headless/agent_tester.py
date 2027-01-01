@@ -67,7 +67,7 @@ class AgentTester:
     async def run(self, max_turns: int = 15) -> Dict[str, Any]:
         """Run the agent through the game while pursuing goals sequentially."""
         print("=== Agent Tester Starting ===")
-        level_note = self.starting_level or "01_treasure_dungeon (default)"
+        level_note = self.starting_level or "00_prompt_warrior (default)"
         print(f"Starting level: {level_note}")
         print(f"Total goals: {len(self.goals)}")
         if self.goals:
@@ -252,7 +252,7 @@ class AgentTester:
             "turns_played": len(self.transcript),
             "final_goal_index": self.current_goal_index,
             "final_level": self.session.current_level_name,
-            "starting_level": self.starting_level or "01_treasure_dungeon",
+            "starting_level": self.starting_level or "00_prompt_warrior",
             "issues": list(set(all_issues)),  # dedup
             "transcript": self.transcript,
             "decisions": self.decisions,

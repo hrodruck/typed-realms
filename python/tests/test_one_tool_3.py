@@ -6,11 +6,11 @@ from core.levels.repository import LevelRepository
 
 LEVELS = Path(__file__).resolve().parents[1] / "levels"
 MAP = {
-    "00_one_tool": "14_one_tool_3",
-    "one_tool_medusa": "one_tool_3_medusa",
-    "one_tool_west": "one_tool_3_west",
-    "one_tool_east": "one_tool_3_east",
-    "one_tool_exit": "one_tool_3_exit",
+    "00_one_tool": "00_prompt_warrior",
+    "one_tool_medusa": "prompt_warrior_medusa",
+    "one_tool_west": "prompt_warrior_west",
+    "one_tool_east": "prompt_warrior_east",
+    "one_tool_exit": "prompt_warrior_exit",
 }
 
 
@@ -21,6 +21,8 @@ def test_one_tool_3_is_a_separate_copy_of_original_one_tool():
     repo = LevelRepository(LEVELS)
     catalog = {e["name"]: e for e in repo.list_catalog()}
     links = level_links({n: repo.get_level(n) for n in repo.list_levels()})
+    archive = LevelRepository(LEVELS / "archive")
+    old_links = level_links({n: archive.get_level(n) for n in archive.list_levels()})
     levels = {n: repo.get_level(n) for n in repo.list_levels()}
 
     for src, dst in MAP.items():
@@ -28,7 +30,7 @@ def test_one_tool_3_is_a_separate_copy_of_original_one_tool():
         copy = dict(repo.get_level(dst))
         assert copy.pop("OneTool3") is True
         # Compare room by room with the destination links rewritten.
-        assert links.get(dst, set()) == {MAP[n] for n in links.get(src, set())}
+        assert links.get(dst, set()) == {MAP[n] for n in old_links.get(src, set())}
         for key in original:
             if key == "Behaviors":
                 assert list(copy[key])[0] == "SafeTravel"
@@ -57,14 +59,16 @@ def test_one_tool_3_is_a_separate_copy_of_original_one_tool():
             elif key == "PlayerInstructions":
                 assert "When no threat is visible or noticeable, you can move any distance in one tick" in copy[key]
                 assert "up to 3 tiles" in copy[key]
+            elif key in ("LLM", "TickArrival"):
+                assert copy[key] == {**original[key], "reasoning_effort": "low"}, (dst, key)
             else:
                 assert copy[key] == original[key], (dst, key)
         assert "OneTool3" not in original
-        assert dungeon_entrypoints(dst, levels) == ["14_one_tool_3"]
-        assert dungeon_entrypoints(src, levels) == ["00_one_tool"]
-        assert catalog[dst]["entrypoint"] == (dst == "14_one_tool_3")
+        assert dungeon_entrypoints(dst, levels) == ["00_prompt_warrior"]
+        assert src not in levels  # the original One Tool is archived
+        assert catalog[dst]["entrypoint"] == (dst == "00_prompt_warrior")
 
-    assert reachable_from("14_one_tool_3", links) | {"14_one_tool_3"} == set(MAP.values())
+    assert reachable_from("00_prompt_warrior", links) | {"00_prompt_warrior"} == set(MAP.values())
 
 
 def test_one_tool_3_rooms_share_multiplayer_rules_and_persistent_world():
@@ -76,7 +80,7 @@ def test_one_tool_3_rooms_share_multiplayer_rules_and_persistent_world():
     for dst in MAP.values():
         level = repo.get_level(dst)
         assert level["OneTool3"] is True
-        assert trusted_persistent_world_config(repo, dst) == {"world": "one_tool_3"}
+        assert trusted_persistent_world_config(repo, dst) == {"world": "prompt_warrior"}
         assert level["ResetTicks"] == oak["ResetTicks"] == 360
         behaviors = level["Behaviors"]
         prefixes.append(list(behaviors.items())[:len(ADDED_RULES)])

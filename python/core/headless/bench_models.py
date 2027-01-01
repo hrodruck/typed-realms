@@ -4,12 +4,12 @@ Benchmark game-turn latency across simulator model configs.
 Plays the same commands in a fresh session for each config and records, per turn:
 wall time, LLM time, token usage (when the client reports it), narration length, the
 full narration, the raw simulator reply and the object/grid changes. API keys come
-from python/.env. Defaults to the One Tool dungeon (00_one_tool, then one_tool_medusa).
+from python/.env. Defaults to the One Tool dungeon (00_prompt_warrior, then prompt_warrior_medusa).
 
 THIS MAKES PAID API CALLS. Use --dry-run to check the setup with a fake model.
 
     cd python
-    uv run python -m core.headless.bench_models --level 00_one_tool \
+    uv run python -m core.headless.bench_models --level 00_prompt_warrior \
         --commands core/headless/bench_commands_one_tool.txt
 
 Output (default bench_runs/bench_<time>/):
@@ -51,7 +51,7 @@ from core.llm import HEADLESS_DEFAULT_PROVIDER, create_llm_client
 from core.llm.base import BaseLLMClient
 
 DEFAULT_COMMANDS_FILE = Path(__file__).parent / "bench_commands_one_tool.txt"
-DEFAULT_LEVEL = "00_one_tool"
+DEFAULT_LEVEL = "00_prompt_warrior"
 
 _CHAIN_MAGNUS: dict[str, str] = {
     "TICK_CHAIN": "on", "TICK_CHAIN_MAX": "5", "TICK_REASONING_SECTION": "off",
