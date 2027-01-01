@@ -9,6 +9,7 @@ import json
 import re
 from typing import Any
 
+from core.engine.state_apply import apply_ending_status, apply_object_updates, remove_token_from_grid
 from core.parser.rich_text import strip_markup
 
 
@@ -244,32 +245,15 @@ class ResponseParser:
         # LLM patches are partial: merge into the existing object so omitted
         # fields (z_index, sprite_description, in_grid, …) are preserved.
         object_updates = sections.get("object_updates", {})
-        removed: list[str] = []
-        for obj_name, update in object_updates.items():
-            if update is None:
-                # null removes the object entirely (objects, states and every Grid cell below).
-                if obj_name in current_objects:
-                    current_objects.pop(obj_name, None)
-                    current_states.pop(obj_name, None)
-                    removed.append(obj_name)
-                continue
-            if isinstance(update, dict):
-                # Narrative markup belongs in the Player View only.
-                for field in ("state", "sprite_description"):
-                    if field in update:
-                        update[field] = strip_markup(update[field])
-                existing = current_objects.get(obj_name)
-                if isinstance(existing, dict):
-                    current_objects[obj_name] = {**existing, **update}
-                else:
-                    # A split copy (Floor_hole_3_4) keeps its original's fill_cell.
-                    base = current_objects.get(str(obj_name).split("_", 1)[0])
-                    if "fill_cell" not in update and isinstance(base, dict) and "fill_cell" in base:
-                        update = {**update, "fill_cell": base["fill_cell"]}
-                    current_objects[obj_name] = update
-                # Critical: sync state for next turn's prompt
-                if "state" in update:
-                    current_states[obj_name] = update["state"]
+        removed = apply_object_updates(
+            current_objects,
+            [],
+            object_updates,
+            states=current_states,
+            strip_fn=strip_markup,
+            copy_split_fill_cell=True,
+            clear_grid_on_delete=False,
+        )
 
         # === Apply Grid Delta ===
         grid = level_data.get("grid", level_data.get("keyed_level", []))
@@ -292,20 +276,12 @@ class ResponseParser:
                     pass
 
         if removed and isinstance(grid, list):
-            gone = set(removed)
-            for y, row in enumerate(grid):
-                if not isinstance(row, list):
-                    continue
-                for x, cell in enumerate(row):
-                    if isinstance(cell, str) and any(t in gone for t in cell.split(";")):
-                        kept = [t for t in cell.split(";") if t not in gone]
-                        row[x] = ";".join(kept) if kept else "Floor"
+            for obj_name in removed:
+                remove_token_from_grid(grid, obj_name, empty_fallback="Floor")
 
         # === Ending Status ===
         ending = sections.get("ending_status", {})
-        has_ended = ending.get("HasEnded", False)
-        has_won = ending.get("HasWon", False)
-        has_lost = ending.get("HasLost", False)
+        has_ended, has_won, has_lost = apply_ending_status(ending)
         new_level = ending.get("NewLevel", "") or ""
         if new_level:
             # Normalize: level files are keyed by stem (no .json). Behavior rules

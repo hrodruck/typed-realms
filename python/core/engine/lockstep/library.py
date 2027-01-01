@@ -48,6 +48,7 @@ class LibraryEntry:
     animation: str = "walk"
     description: str = ""
     outcomes: dict[str, str] = field(default_factory=dict)
+    detach: bool = False
 
     def outcome_name(self, generic_key: str) -> str:
         """Return the realm-configured outcome name, or a plain geometric fallback."""
@@ -60,6 +61,7 @@ class LibraryEntry:
             "no_progress": "can't gain distance",
             "missing_target": "target unavailable",
             "attached": "attached",
+            "detached": "detached",
         }
         return fallbacks.get(generic_key, generic_key)
 
@@ -121,6 +123,7 @@ def load_movement_library(level_data: dict[str, Any]) -> dict[str, LibraryEntry]
             animation=str(spec.get("animation", "walk") or "walk"),
             description=str(spec.get("description", "") or ""),
             outcomes=outcomes_map,
+            detach=bool(spec.get("detach", False)),
         )
     return entries
 
@@ -134,6 +137,7 @@ class ActiveMovement:
     next_step_at: float = 0.0
     step_count: int = 0
     command_id: Optional[str] = None
+    args: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass
@@ -181,15 +185,65 @@ def step_movement(
     if pos is None:
         return MovementStepResult(finished=True, outcome="actor unavailable")
 
+    args = active.args or {}
+    # Optional per-call duration limit
+    raw_dur = args.get("duration")
+    if isinstance(raw_dur, (int, float)) and raw_dur > 0:
+        if now >= active.started_at + float(raw_dur) - 1e-6:
+            return MovementStepResult(finished=True, outcome=entry.outcome_name("reached"))
+
+    eff_speed = entry.speed
+    if isinstance(args.get("speed"), (int, float)) and float(args["speed"]) > 0:
+        eff_speed = float(args["speed"])
+
+    eff_stop = entry.stop
+    if "stop" in args and args["stop"] is not None:
+        eff_stop = StopCondition.parse(args["stop"])
+    elif isinstance(args.get("keep_distance"), (int, float)):
+        eff_stop = StopCondition("distance", max(1, int(args["keep_distance"])))
+    elif isinstance(args.get("distance"), (int, float)):
+        eff_stop = StopCondition("distance", max(1, int(args["distance"])))
+
+    eff_offsets = entry.offsets
+    raw_offs = args.get("offsets")
+    if raw_offs is None and isinstance(args.get("offset"), (list, tuple)) and len(args["offset"]) == 2:
+        raw_offs = [args["offset"]]
+    if isinstance(raw_offs, list):
+        parsed_offs: list[tuple[int, int]] = []
+        for item in raw_offs:
+            if isinstance(item, (list, tuple)) and len(item) == 2:
+                try:
+                    parsed_offs.append((int(item[0]), int(item[1])))
+                except (TypeError, ValueError):
+                    pass
+        if parsed_offs:
+            eff_offsets = tuple(parsed_offs)
+
+    eff_area = entry.area
+    raw_area = args.get("area")
+    if isinstance(raw_area, (list, tuple)) and len(raw_area) == 4:
+        try:
+            eff_area = (int(raw_area[0]), int(raw_area[1]), int(raw_area[2]), int(raw_area[3]))
+        except (TypeError, ValueError):
+            pass
+
     ignored = set(attachments.get(active.actor, ()))
     anchor_map = anchors or {}
 
     if entry.base == "hold":
-        # Stay put until replaced by another movement.
         return MovementStepResult(next_step_at=round(now + 1.0, 4))
 
     if entry.base == "attach":
-        target = active.target
+        is_detach = entry.detach or bool(args.get("detach")) or ("by" in args and args["by"] is None)
+        if is_detach:
+            target = active.target or (str(args.get("object")).strip() if args.get("object") else None)
+            if target:
+                for child_set in attachments.values():
+                    child_set.discard(target)
+            else:
+                attachments.pop(active.actor, None)
+            return MovementStepResult(finished=True, outcome=entry.outcome_name("detached"))
+        target = active.target or (str(args.get("object")).strip() if args.get("object") else None)
         if not target:
             return MovementStepResult(finished=True, outcome=entry.outcome_name("missing_target"))
         t_pos = board.find_actor(target)
@@ -200,7 +254,6 @@ def step_movement(
             board.remove(target)
             board.place(target, pos[0], pos[1])
             return MovementStepResult(finished=True, outcome=entry.outcome_name("attached"))
-        # Walk adjacent first so attach works seamlessly.
         goals = [
             (t_pos[0] + dr, t_pos[1] + dc)
             for dr, dc in DIRS_8
@@ -211,7 +264,7 @@ def step_movement(
             return MovementStepResult(finished=True, outcome=entry.outcome_name("blocked"))
         nxt = path[0]
         dr, dc = nxt[0] - pos[0], nxt[1] - pos[1]
-        dur = board.step_duration(active.actor, dr, dc, entry.speed)
+        dur = board.step_duration(active.actor, dr, dc, eff_speed)
         board.move_actor(active.actor, nxt, attachments)
         active.step_count += 1
         return MovementStepResult(
@@ -223,8 +276,8 @@ def step_movement(
         candidates: list[tuple[int, int]] = []
         for dr, dc in DIRS_8:
             nr, nc = pos[0] + dr, pos[1] + dc
-            if entry.area is not None:
-                r0, c0, r1, c1 = entry.area
+            if eff_area is not None:
+                r0, c0, r1, c1 = eff_area
                 if not (r0 <= nr <= r1 and c0 <= nc <= c1):
                     continue
             if board.is_walkable(nr, nc, active.actor, mark_object_keys, ignored):
@@ -233,7 +286,7 @@ def step_movement(
             return MovementStepResult(finished=True, outcome=entry.outcome_name("blocked"))
         nxt = _deterministic_pick(active.actor, active.step_count, now, candidates)
         dr, dc = nxt[0] - pos[0], nxt[1] - pos[1]
-        dur = board.step_duration(active.actor, dr, dc, entry.speed)
+        dur = board.step_duration(active.actor, dr, dc, eff_speed)
         board.move_actor(active.actor, nxt, attachments)
         active.step_count += 1
         return MovementStepResult(
@@ -248,14 +301,14 @@ def step_movement(
     cur_dist = min(chebyshev(pos, tp) for tp in t_positions)
 
     if entry.base == "toward":
-        if entry.stop.kind == "arrived" and cur_dist == 0:
+        if eff_stop.kind == "arrived" and cur_dist == 0:
             return MovementStepResult(finished=True, outcome=entry.outcome_name("reached"))
-        if entry.stop.kind == "adjacent" and cur_dist <= 1:
+        if eff_stop.kind == "adjacent" and cur_dist <= 1:
             return MovementStepResult(finished=True, outcome=entry.outcome_name("reached"))
-        if entry.stop.kind == "distance" and cur_dist <= entry.stop.distance:
+        if eff_stop.kind == "distance" and cur_dist <= eff_stop.distance:
             return MovementStepResult(finished=True, outcome=entry.outcome_name("reached"))
 
-        if entry.stop.kind == "adjacent" or entry.stop.kind == "never":
+        if eff_stop.kind == "adjacent" or eff_stop.kind == "never":
             goals: list[tuple[int, int]] = []
             for tp in t_positions:
                 for dr, dc in DIRS_8:
@@ -264,11 +317,11 @@ def step_movement(
                         goals.append((nr, nc))
                 if board.is_walkable(tp[0], tp[1], active.actor, mark_object_keys, ignored):
                     goals.append(tp)
-        elif entry.stop.kind == "distance":
+        elif eff_stop.kind == "distance":
             goals = []
             for r in range(board.rows):
                 for c in range(board.cols):
-                    if min(chebyshev((r, c), tp) for tp in t_positions) <= entry.stop.distance:
+                    if min(chebyshev((r, c), tp) for tp in t_positions) <= eff_stop.distance:
                         if board.is_walkable(r, c, active.actor, mark_object_keys, ignored):
                             goals.append((r, c))
         else:
@@ -282,25 +335,25 @@ def step_movement(
                             goals.append((nr, nc))
 
         if pos in goals:
-            if entry.stop.kind == "never":
+            if eff_stop.kind == "never":
                 return MovementStepResult(next_step_at=round(now + 0.5, 4))
             return MovementStepResult(finished=True, outcome=entry.outcome_name("reached"))
 
         path = board.shortest_path(active.actor, pos, goals, mark_object_keys, ignored)
         if not path:
-            if entry.stop.kind == "never":
+            if eff_stop.kind == "never":
                 return MovementStepResult(next_step_at=round(now + 0.5, 4))
             return MovementStepResult(finished=True, outcome=entry.outcome_name("blocked"))
         nxt = path[0]
         dr, dc = nxt[0] - pos[0], nxt[1] - pos[1]
-        dur = board.step_duration(active.actor, dr, dc, entry.speed)
+        dur = board.step_duration(active.actor, dr, dc, eff_speed)
         board.move_actor(active.actor, nxt, attachments)
         active.step_count += 1
         new_dist = min(chebyshev(nxt, tp) for tp in t_positions)
         reached = (
-            (entry.stop.kind == "arrived" and (new_dist == 0 or (nxt in goals and not any(board.is_walkable(tp[0], tp[1], active.actor, mark_object_keys, ignored) for tp in t_positions))))
-            or (entry.stop.kind == "adjacent" and new_dist <= 1)
-            or (entry.stop.kind == "distance" and new_dist <= entry.stop.distance)
+            (eff_stop.kind == "arrived" and (new_dist == 0 or (nxt in goals and not any(board.is_walkable(tp[0], tp[1], active.actor, mark_object_keys, ignored) for tp in t_positions))))
+            or (eff_stop.kind == "adjacent" and new_dist <= 1)
+            or (eff_stop.kind == "distance" and new_dist <= eff_stop.distance)
         )
         if reached:
             return MovementStepResult(
@@ -313,8 +366,8 @@ def step_movement(
         )
 
     if entry.base == "away":
-        target_d = entry.stop.distance if entry.stop.kind == "distance" else 4
-        if entry.stop.kind != "never" and cur_dist >= target_d:
+        target_d = eff_stop.distance if eff_stop.kind == "distance" else 4
+        if eff_stop.kind != "never" and cur_dist >= target_d:
             return MovementStepResult(finished=True, outcome=entry.outcome_name("reached"))
         best_tile: Optional[tuple[int, int]] = None
         best_score: tuple[int, int] = (cur_dist, -1)
@@ -331,11 +384,11 @@ def step_movement(
         if best_tile is None:
             return MovementStepResult(finished=True, outcome=entry.outcome_name("no_progress"))
         dr, dc = best_tile[0] - pos[0], best_tile[1] - pos[1]
-        dur = board.step_duration(active.actor, dr, dc, entry.speed)
+        dur = board.step_duration(active.actor, dr, dc, eff_speed)
         board.move_actor(active.actor, best_tile, attachments)
         active.step_count += 1
         new_dist = min(chebyshev(best_tile, tp) for tp in t_positions)
-        if entry.stop.kind != "never" and new_dist >= target_d:
+        if eff_stop.kind != "never" and new_dist >= target_d:
             return MovementStepResult(
                 moved=True, src=pos, dst=best_tile, animation=entry.animation, duration_s=dur,
                 finished=True, outcome=entry.outcome_name("reached"),
@@ -346,7 +399,7 @@ def step_movement(
         )
 
     if entry.base == "jump":
-        offsets = entry.offsets or DIRS_8
+        offsets = eff_offsets or DIRS_8
         best_tile = None
         best_dist = cur_dist
         for dr, dc in offsets:
@@ -359,7 +412,7 @@ def step_movement(
                 best_tile = (nr, nc)
         if best_tile is None:
             return MovementStepResult(finished=True, outcome=entry.outcome_name("blocked"))
-        dur = board.step_duration(active.actor, 1, 0, entry.speed)
+        dur = board.step_duration(active.actor, 1, 0, eff_speed)
         board.move_actor(active.actor, best_tile, attachments)
         active.step_count += 1
         return MovementStepResult(

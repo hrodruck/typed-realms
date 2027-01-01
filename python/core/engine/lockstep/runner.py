@@ -129,6 +129,7 @@ class LockstepSessionRunner:
         return res
 
     def add_joined_player(self, member: dict[str, Any], join_text: str) -> None:
+        """Deliver a player join notice to the active room inbox; the model creates and places them."""
         self.touch()
         members = mp.ensure_members(self.entry)
         host_body = str(members[0].get("body") or "") if members else ""
@@ -137,37 +138,12 @@ class LockstepSessionRunner:
         inv_key = str(member.get("inventory") or f"Inventory_{len(members)}")
         player_name = str(member.get("name") or f"Player {len(members)}")
 
-        template_body = copy.deepcopy(room.board.objects.get(host_body) or {})
-        template_body["state"] = f"ControlledBy: {player_name}; health: 15/15"
-        template_body["ControlledBy"] = player_name
-        template_body["InventoryKey"] = inv_key
-        template_body.setdefault("RigidBody", True)
-        template_body.setdefault("Speed", 1.0)
-        template_body.setdefault("z_index", 3)
-
-        room.board.objects[body_key] = template_body
-        room.board.objects[inv_key] = {
-            "state": f"ControlledBy: {player_name}; empty - you can summon an item!",
-            "ControlledBy": player_name,
-            "in_grid": False,
-        }
-
-        host_pos = room.board.find_actor(host_body) or (room.board.rows // 2, room.board.cols // 2)
-        candidates = [
-            (r, c)
-            for r in range(room.board.rows)
-            for c in range(room.board.cols)
-            if room.board.is_walkable(r, c, body_key, room.mark_object_keys)
-        ]
-        candidates.sort(key=lambda p: abs(p[0] - host_pos[0]) + abs(p[1] - host_pos[1]))
-        if candidates:
-            room.board.place(body_key, candidates[0][0], candidates[0][1])
-            self.world.actor_room[body_key] = room.room_id
-
+        self.world.actor_room[body_key] = room.room_id
         room.inbox.append({
             "kind": "notice",
             "name": "player_joined",
             "actor": body_key,
+            "inventory": inv_key,
             "player": player_name,
             "note": join_text,
             "at": round(room.clock.world_time, 2),
@@ -260,6 +236,7 @@ class LockstepSessionRunner:
             open_commands=open_cmds,
             inbox=sent_inbox,
             wake_reason=wake_reason,
+            previous_plan_after_takeover=room.future_plan_after(takeover_at),
         )
 
         timeout_s = max(0.5, round(call.next_send_at - call.send_time, 3))
@@ -444,7 +421,7 @@ class LockstepSessionRunner:
             "sprite_urls": {},
             "sprite_high_urls": {},
         }
-        narrative = room.player_narrations.get(actor, "")
+        narrative = room.displayed_narrative(actor)
         state = build_render_state(
             session_id=self.session_id,
             turn_number=int(self.entry.get("turn", 1) or 1),

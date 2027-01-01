@@ -23,7 +23,13 @@ from .clock import LockstepConfig, WorldClock
 from .library import ActiveMovement, LibraryEntry, load_movement_library, step_movement
 from .marks import ActiveMark, MarkSpec, load_mark_specs, sync_marks_to_board
 from .notices import NoticeRule, NoticeTracker, load_notice_rules
-from .state_view import find_inventory_key, format_player_narration
+from core.engine.state_apply import (
+    apply_ending_status,
+    apply_object_patch,
+    apply_object_updates,
+    delete_object,
+)
+from .state_view import find_inventory_key
 
 # The inbox holds only world events; engine wake reasons (scheduled check, watch hits) live apart.
 WAKE_INBOX_KINDS = frozenset({"notice", "outcome", "command", "command_interrupted"})
@@ -43,6 +49,7 @@ class ScheduledMovement:
     entry: str
     target: Optional[str] = None
     command_id: Optional[str] = None
+    args: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass
@@ -109,12 +116,14 @@ class RoomSim:
 
         initial_msg = str(self.level_data.get("InitialMessage", "") or "").strip()
         self.player_narrations: dict[str, str] = {}
+        self.player_closing_status: dict[str, str] = {}
         self.player_salience: dict[str, str] = {}
         self.ambient_narrative: str = ""
         self.initial_message: str = initial_msg
 
         self.pending_animations: list[dict[str, Any]] = []
         self.pending_room_transfers: list[dict[str, Any]] = []
+        self.pending_room_messages: list[dict[str, Any]] = []
         self.has_ended: bool = False
         self.has_won: bool = False
         self.has_lost: bool = False
@@ -122,9 +131,7 @@ class RoomSim:
 
         if initial_msg:
             for body_key in self.player_bodies():
-                self.player_narrations[body_key] = format_player_narration(
-                    initial_msg, self.board.objects, body_key
-                )
+                self.player_narrations[body_key] = initial_msg
                 self.player_salience[body_key] = "normal"
 
         sync_marks_to_board(self.board, self.active_marks, self.mark_specs)
@@ -382,6 +389,40 @@ class RoomSim:
         if len(self.recent_events) > 40:
             self.recent_events = self.recent_events[-40:]
 
+    def displayed_narrative(self, actor: str) -> str:
+        base = self.player_narrations.get(actor, "")
+        status = self.player_closing_status.get(actor, "")
+        if not status:
+            return base
+        if not base:
+            return status
+        if base.rstrip().endswith(status.strip()):
+            return base
+        return f"{base}\n\n{status}"
+
+    def future_plan_after(self, takeover_at: float) -> dict[str, Any]:
+        """Snapshot committed events and movements at or after takeover_at for the model to copy or revise."""
+        events = [
+            {"at": round(e.at, 2), "kind": e.kind, **copy.deepcopy(e.payload)}
+            for e in self.committed_events
+            if e.at >= takeover_at - 1e-9 and e.kind != "queued_step"
+        ]
+        movements: list[dict[str, Any]] = []
+        for m in self.committed_movements:
+            if m.at >= takeover_at - 1e-9:
+                entry: dict[str, Any] = {
+                    "at": round(m.at, 2),
+                    "actor": m.actor,
+                    "entry": m.entry,
+                    "target": m.target,
+                }
+                if m.command_id:
+                    entry["command_id"] = m.command_id
+                if m.args:
+                    entry.update(copy.deepcopy(m.args))
+                movements.append(entry)
+        return {"events": events, "movements": movements}
+
     def apply_takeover(self, plan: RoomPlan, *, bound_steps: Optional[list[ScheduledEvent]] = None) -> None:
         """Apply a model plan at fixed world time s + c, discarding old events at >= s + c."""
         cutoff_t = plan.takeover_at
@@ -399,7 +440,7 @@ class RoomSim:
         for mv in plan.movements:
             at = max(cutoff_t, float(mv.at))
             self.committed_movements.append(
-                ScheduledMovement(at=round(at, 4), actor=mv.actor, entry=mv.entry, target=mv.target, command_id=mv.command_id)
+                ScheduledMovement(at=round(at, 4), actor=mv.actor, entry=mv.entry, target=mv.target, command_id=mv.command_id, args=dict(mv.args))
             )
         self.committed_movements.sort(key=lambda m: m.at)
 
@@ -475,20 +516,48 @@ class RoomSim:
                     summary.update({"actor": actor, "blocked": True})
 
         elif ev.kind == "set_state":
-            obj_key = str(p.get("object") or p.get("key") or "").strip()
-            if obj_key:
-                obj = self.board.objects.get(obj_key)
-                if not isinstance(obj, dict):
-                    obj = {"state": "", "z_index": int(p.get("z_index", 1) or 1)}
-                    self.board.objects[obj_key] = obj
-                if "state" in p and p["state"] is not None:
-                    obj["state"] = str(p["state"])
-                for field_name in ("RigidBody", "Speed", "Sprite", "z_index", "in_grid", "Kind", "ControlledBy", "InventoryKey"):
-                    if field_name in p and p[field_name] is not None:
-                        obj[field_name] = p[field_name]
-                summary["object"] = obj_key
-                summary["state"] = obj.get("state", "")
+            if isinstance(p.get("objects"), dict):
+                removed = apply_object_updates(
+                    self.board.objects,
+                    self.board.grid,
+                    p["objects"],
+                    copy_split_fill_cell=False,
+                    clear_grid_on_delete=True,
+                )
+                for rk in removed:
+                    self.active_movements.pop(rk, None)
+                    for child_set in self.attachments.values():
+                        child_set.discard(rk)
+                    self.attachments.pop(rk, None)
+                summary["objects"] = sorted(p["objects"].keys())
                 self._mark_state_changed()
+            else:
+                obj_key = str(p.get("object") or p.get("key") or "").strip()
+                if obj_key:
+                    extra_keys = [k for k in p.keys() if k not in ("object", "key", "state", "value", "delete")]
+                    is_delete = (
+                        p.get("delete") is True
+                        or ("value" in p and p["value"] is None)
+                        or ("state" in p and p["state"] is None and not extra_keys)
+                    )
+                    if is_delete:
+                        delete_object(self.board.objects, self.board.grid, obj_key)
+                        self.active_movements.pop(obj_key, None)
+                        for child_set in self.attachments.values():
+                            child_set.discard(obj_key)
+                        self.attachments.pop(obj_key, None)
+                        summary["object"] = obj_key
+                        summary["deleted"] = True
+                    else:
+                        patch = {k: v for k, v in p.items() if k not in ("object", "key", "delete") and v is not None}
+                        if "state" in patch:
+                            patch["state"] = str(patch["state"])
+                        merged = apply_object_patch(
+                            self.board.objects, obj_key, patch, copy_split_fill_cell=False
+                        )
+                        summary["object"] = obj_key
+                        summary["state"] = merged.get("state", "")
+                    self._mark_state_changed()
 
         elif ev.kind == "place":
             obj_key = str(p.get("object") or p.get("key") or "").strip()
@@ -499,9 +568,20 @@ class RoomSim:
                 except (TypeError, ValueError):
                     r, c = -1, -1
                 if self.board.in_bounds(r, c):
-                    if obj_key not in self.board.objects:
-                        self.board.objects[obj_key] = {"state": str(p.get("state", "")), "z_index": int(p.get("z_index", 1) or 1)}
-                    if p.get("unique", True):
+                    patch = {
+                        k: v for k, v in p.items()
+                        if k not in ("object", "key", "tile", "unique") and v is not None
+                    }
+                    if "state" in patch:
+                        patch["state"] = str(patch["state"])
+                    if patch or obj_key not in self.board.objects:
+                        apply_object_patch(
+                            self.board.objects, obj_key, patch, copy_split_fill_cell=False
+                        )
+                    # Mechanical detach: placing an attached object writes its own position.
+                    for child_set in self.attachments.values():
+                        child_set.discard(obj_key)
+                    if p.get("unique", False):
                         self.board.remove(obj_key)
                     self.board.place(obj_key, r, c)
                     summary["object"] = obj_key
@@ -515,7 +595,7 @@ class RoomSim:
                 if isinstance(tile, (list, tuple)) and len(tile) == 2:
                     self.board.remove(obj_key, int(tile[0]), int(tile[1]))
                 else:
-                    self.board.remove(obj_key)
+                    delete_object(self.board.objects, self.board.grid, obj_key)
                     self.active_movements.pop(obj_key, None)
                     for child_set in self.attachments.values():
                         child_set.discard(obj_key)
@@ -542,6 +622,10 @@ class RoomSim:
                 for k in ("tiles", "radius", "length", "range"):
                     if k in p and p[k] is not None:
                         params[k] = p[k]
+                raw_dur = p.get("duration") if p.get("duration") is not None else params.get("duration")
+                clear_at: Optional[float] = None
+                if isinstance(raw_dur, (int, float)) and float(raw_dur) > 0:
+                    clear_at = round(ev.at + float(raw_dur), 4)
                 self.active_marks[mark_id] = ActiveMark(
                     mark_id=mark_id,
                     mark_name=spec.name,
@@ -551,12 +635,15 @@ class RoomSim:
                     anchor=anchor,
                     facing=facing,
                     params=params,
+                    clear_at=clear_at,
                 )
                 sync_marks_to_board(self.board, self.active_marks, self.mark_specs)
                 summary["mark"] = mark_name
                 summary["id"] = mark_id
                 if anchor:
                     summary["anchor"] = anchor
+                if clear_at is not None:
+                    summary["clear_at"] = round(clear_at, 2)
                 self._mark_state_changed()
 
         elif ev.kind == "clear_mark":
@@ -580,8 +667,9 @@ class RoomSim:
             if salience not in ("high", "normal", "ambient"):
                 salience = "normal"
             visible_to = p.get("visible_to")
-            if text and record_for_display:
-                if salience == "ambient":
+            closing_override = str(p.get("closing_status") or "").strip()
+            if (text or closing_override) and record_for_display:
+                if salience == "ambient" and text:
                     self.ambient_narrative = text.replace("\n", " ").strip()
                 else:
                     bodies = self.player_bodies()
@@ -590,26 +678,77 @@ class RoomSim:
                     else:
                         targets = bodies
                     for b in targets:
-                        self.player_narrations[b] = format_player_narration(text, self.board.objects, b)
-                        self.player_salience[b] = salience
+                        if text:
+                            self.player_narrations[b] = text
+                            self.player_salience[b] = salience
+                            self.player_closing_status.pop(b, None)
+                        if closing_override:
+                            self.player_closing_status[b] = closing_override
                 self.dirty = True
             summary["salience"] = salience
             summary["text"] = text[:160]
 
+        elif ev.kind == "closing_status":
+            visible_to = p.get("visible_to")
+            text = str(p.get("text") or "").strip()
+            if record_for_display:
+                bodies = self.player_bodies()
+                if text:
+                    if isinstance(visible_to, list) and visible_to:
+                        targets = [b for b in bodies if b in visible_to]
+                    else:
+                        targets = bodies
+                    for b in targets:
+                        self.player_closing_status[b] = text
+                else:
+                    for b, val in p.items():
+                        if b in ("visible_to", "text"):
+                            continue
+                        if isinstance(val, str) and val.strip():
+                            self.player_closing_status[b] = val.strip()
+                self.dirty = True
+            summary["text"] = text[:160]
+
+        elif ev.kind == "end":
+            self.has_ended, self.has_won, self.has_lost = apply_ending_status(
+                p, current=(self.has_ended, self.has_won, self.has_lost)
+            )
+            summary["has_ended"] = self.has_ended
+            summary["has_won"] = self.has_won
+            summary["has_lost"] = self.has_lost
+            self._mark_state_changed()
+
         elif ev.kind == "change_room":
             actor = str(p.get("actor") or "").strip()
             to_room = str(p.get("to_room") or p.get("room") or "").strip()
+            raw_carry = p.get("carry") or p.get("carry_keys") or p.get("persistency_keys") or []
+            carry = [str(k).strip() for k in raw_carry if str(k).strip()] if isinstance(raw_carry, list) else []
             if actor and to_room:
                 if record_for_display:
                     self.pending_room_transfers.append({
                         "actor": actor,
                         "to_room": to_room,
-                        "to_tile": p.get("to_tile"),
+                        "carry": carry,
                         "note": str(p.get("note") or ""),
                         "at": round(ev.at, 2),
                     })
                 summary["actor"] = actor
                 summary["to_room"] = to_room
+                if carry:
+                    summary["carry"] = carry
+
+        elif ev.kind == "message_room":
+            to_room = str(p.get("to_room") or p.get("room") or "").strip()
+            note = str(p.get("note") or p.get("message") or "").strip()
+            if to_room and note:
+                if record_for_display:
+                    self.pending_room_messages.append({
+                        "to_room": to_room,
+                        "note": note,
+                        "at": round(ev.at, 2),
+                    })
+                summary["to_room"] = to_room
+                summary["note"] = note[:160]
 
         return summary
 
@@ -624,11 +763,32 @@ class RoomSim:
                 am = self.active_movements[actor]
                 if next_step_t is None or am.next_step_at < next_step_t:
                     next_step_t = am.next_step_at
+            next_mark_expire_t: Optional[float] = None
+            for m in self.active_marks.values():
+                if m.clear_at is not None and (next_mark_expire_t is None or m.clear_at < next_mark_expire_t):
+                    next_mark_expire_t = m.clear_at
 
-            candidates = [t for t in (next_ev_t, next_mv_start_t, next_step_t) if t is not None and t <= target_time + 1e-9]
+            candidates = [
+                t for t in (next_ev_t, next_mv_start_t, next_step_t, next_mark_expire_t)
+                if t is not None and t <= target_time + 1e-9
+            ]
             if not candidates:
                 break
             t_now = min(candidates)
+
+            expired_marks = [
+                mid for mid, m in list(self.active_marks.items())
+                if m.clear_at is not None and m.clear_at <= t_now + 1e-9
+            ]
+            if expired_marks:
+                for mid in expired_marks:
+                    self.active_marks.pop(mid, None)
+                    exp_item = {"at": round(t_now, 2), "kind": "mark_expired", "id": mid}
+                    played.append(exp_item)
+                    if record_for_display:
+                        self._record_recent(exp_item)
+                sync_marks_to_board(self.board, self.active_marks, self.mark_specs)
+                self._mark_state_changed()
 
             while self.committed_movements and self.committed_movements[0].at <= t_now + 1e-9:
                 mv = self.committed_movements.pop(0)
@@ -640,6 +800,7 @@ class RoomSim:
                         started_at=mv.at,
                         next_step_at=mv.at,
                         command_id=mv.command_id,
+                        args=dict(mv.args),
                     )
                     item = {"at": round(mv.at, 2), "kind": "start_movement", "actor": mv.actor, "entry": mv.entry, "target": mv.target}
                     played.append(item)
@@ -750,11 +911,13 @@ class RoomSim:
         sim_copy.last_question_check_revision = self.last_question_check_revision
         sim_copy.last_question_check_time = self.last_question_check_time
         sim_copy.player_narrations = {}
+        sim_copy.player_closing_status = {}
         sim_copy.player_salience = {}
         sim_copy.ambient_narrative = ""
         sim_copy.initial_message = ""
         sim_copy.pending_animations = []
         sim_copy.pending_room_transfers = []
+        sim_copy.pending_room_messages = []
         sim_copy.has_ended = self.has_ended
         sim_copy.has_won = self.has_won
         sim_copy.has_lost = self.has_lost
@@ -827,10 +990,15 @@ class LockstepWorld:
         actor: str,
         dest_room_id: str,
         *,
+        carry: Optional[list[str]] = None,
         to_tile: Optional[list[int]] = None,
         note: str = "",
     ) -> bool:
-        """Atomically move actor (and its inventory/attached objects) to dest_room_id."""
+        """Atomically move actor (+ inventory, attachments, optional carry keys) off-grid to dest_room_id.
+
+        The engine never picks an arrival tile by meaning: arriving objects stay in dest_room.board.objects
+        off-grid pending until the model places them via place (and are never dropped if the grid is full).
+        """
         src_room = self.room_of(actor)
         if src_room is None or src_room.room_id == dest_room_id:
             return False
@@ -844,8 +1012,19 @@ class LockstepWorld:
         attached_keys = sorted(src_room.attachments.pop(actor, set()))
         attached_objs = {k: copy.deepcopy(src_room.board.objects.get(k)) for k in attached_keys}
 
+        already = {actor} | set(attached_keys) | ({inv_key} if inv_key else set())
+        extra_keys: list[str] = []
+        extra_objs: dict[str, Any] = {}
+        for ck in (carry or []):
+            key = str(ck).strip()
+            if key and key not in already and key in src_room.board.objects:
+                extra_keys.append(key)
+                extra_objs[key] = copy.deepcopy(src_room.board.objects[key])
+                already.add(key)
+
         for r in self.rooms.values():
             r.board.remove(actor)
+            r.board.objects.pop(actor, None)
             r.active_movements.pop(actor, None)
             r.committed_movements = [m for m in r.committed_movements if m.actor != actor]
             r.open_commands.pop(actor, None)
@@ -854,7 +1033,14 @@ class LockstepWorld:
                 r.active_marks.pop(mid, None)
             for ak in attached_keys:
                 r.board.remove(ak)
+                r.board.objects.pop(ak, None)
                 r.active_movements.pop(ak, None)
+            for ek in extra_keys:
+                r.board.remove(ek)
+                r.board.objects.pop(ek, None)
+                r.active_movements.pop(ek, None)
+            if inv_key and r is src_room:
+                r.board.objects.pop(inv_key, None)
             sync_marks_to_board(r.board, r.active_marks, r.mark_specs)
 
         src_room.inbox.append({
@@ -866,61 +1052,61 @@ class LockstepWorld:
         })
         src_room._mark_state_changed()
 
-        spawn: Optional[tuple[int, int]] = None
-        if isinstance(to_tile, (list, tuple)) and len(to_tile) == 2:
-            tr, tc = int(to_tile[0]), int(to_tile[1])
-            if dest_room.board.is_walkable(tr, tc, actor, dest_room.mark_object_keys):
-                spawn = (tr, tc)
-        if spawn is None:
-            default_spawn = dest_room.level_data.get("Spawn")
-            if isinstance(default_spawn, (list, tuple)) and len(default_spawn) == 2:
-                sr, sc = int(default_spawn[0]), int(default_spawn[1])
-                if dest_room.board.is_walkable(sr, sc, actor, dest_room.mark_object_keys):
-                    spawn = (sr, sc)
-        if spawn is None:
-            cr, cc = dest_room.board.rows - 2, dest_room.board.cols // 2
-            candidates = [
-                (r, c)
-                for r in range(dest_room.board.rows)
-                for c in range(dest_room.board.cols)
-                if dest_room.board.is_walkable(r, c, actor, dest_room.mark_object_keys)
-            ]
-            if candidates:
-                candidates.sort(key=lambda p: abs(p[0] - cr) + abs(p[1] - cc))
-                spawn = candidates[0]
-        if spawn is None:
-            return False
-
+        # Place objects into dest_room.board.objects off-grid; model places them via place.
         dest_room.board.objects[actor] = actor_obj
-        dest_room.board.place(actor, spawn[0], spawn[1])
         if inv_key and isinstance(inv_obj, dict):
             dest_room.board.objects[inv_key] = inv_obj
         for ak, aobj in attached_objs.items():
             if isinstance(aobj, dict):
                 dest_room.board.objects[ak] = aobj
-            dest_room.board.place(ak, spawn[0], spawn[1])
+        for ek, eobj in extra_objs.items():
+            if isinstance(eobj, dict):
+                dest_room.board.objects[ek] = eobj
         if attached_keys:
             dest_room.attachments[actor] = set(attached_keys)
 
         self.actor_room[actor] = dest_room_id
         for ak in attached_keys:
             self.actor_room[ak] = dest_room_id
+        for ek in extra_keys:
+            self.actor_room[ek] = dest_room_id
 
         if dest_room.initial_message:
-            dest_room.player_narrations[actor] = format_player_narration(
-                dest_room.initial_message, dest_room.board.objects, actor
-            )
+            dest_room.player_narrations[actor] = dest_room.initial_message
             dest_room.player_salience[actor] = "normal"
 
-        dest_room.inbox.append({
+        arrival_notice: dict[str, Any] = {
             "kind": "notice",
             "name": "actor_arrived",
             "actor": actor,
             "from_room": src_room.room_id,
             "note": note,
             "at": round(dest_room.clock.world_time, 2),
-        })
+        }
+        if extra_keys:
+            arrival_notice["carried"] = list(extra_keys)
+        if attached_keys:
+            arrival_notice["attached"] = list(attached_keys)
+        dest_room.inbox.append(arrival_notice)
         sync_marks_to_board(dest_room.board, dest_room.active_marks, dest_room.mark_specs)
+        dest_room._mark_state_changed()
+        return True
+
+    def send_room_message(self, src_room_id: str, dest_room_id: str, note: str) -> bool:
+        """Deliver a cross-room note to dest_room_id's inbox without moving any entity."""
+        if not dest_room_id or not note:
+            return False
+        try:
+            dest_room = self._load_room(dest_room_id)
+        except ValueError:
+            return False
+        dest_room.inbox.append({
+            "kind": "notice",
+            "name": "room_message",
+            "from_room": src_room_id,
+            "note": note,
+            "at": round(dest_room.clock.world_time, 2),
+        })
         dest_room._mark_state_changed()
         return True
 
@@ -932,9 +1118,14 @@ class LockstepWorld:
                 ok = self.change_room(
                     tr["actor"],
                     tr["to_room"],
-                    to_tile=tr.get("to_tile"),
+                    carry=tr.get("carry"),
                     note=tr.get("note", ""),
                 )
                 if ok:
                     done.append(tr)
+            while room.pending_room_messages:
+                msg = room.pending_room_messages.pop(0)
+                ok = self.send_room_message(room.room_id, msg["to_room"], msg["note"])
+                if ok:
+                    done.append(msg)
         return done

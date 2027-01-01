@@ -305,7 +305,10 @@ def test_atomic_room_change_no_leaking_entities():
     assert world.change_room("PlayerBody", "lockstep_medusa", note="entered hall") is True
     dst = world.rooms["lockstep_medusa"]
     assert src.board.find_actor("PlayerBody") is None
-    assert dst.board.find_actor("PlayerBody") is not None
+    assert "PlayerBody" not in src.board.objects
+    assert "PlayerBody" in dst.board.objects
+    assert dst.board.find_actor("PlayerBody") is None
+    assert any(item.get("name") == "actor_arrived" and item.get("note") == "entered hall" for item in dst.inbox)
     assert dst.board.find_actor("Rat") is None
 
 
@@ -325,7 +328,7 @@ def test_anchored_mark_follows_actor_position_and_facing():
     assert set(sim.board.find_positions("DangerMark")) == tiles_after
 
 
-def test_closing_lines_derived_from_state_and_only_narration_shown():
+def test_closing_lines_owned_by_model_and_updatable_without_narration():
     sim = RoomSim("13_lockstep", _load_level("13_lockstep"))
     sim.apply_takeover(RoomPlan(
         takeover_at=0.0,
@@ -333,11 +336,13 @@ def test_closing_lines_derived_from_state_and_only_narration_shown():
             ScheduledEvent(at=0.1, kind="set_state", payload={"object": "PlayerBody", "state": "ControlledBy: Player 1; health: 11/15"}),
             ScheduledEvent(at=0.1, kind="set_state", payload={"object": "Inventory", "state": "ControlledBy: Player 1; iron crowbar (summoned by Player 1)"}),
             ScheduledEvent(at=0.2, kind="narrate", payload={"salience": "normal", "text": "You summon a heavy iron crowbar."}),
+            ScheduledEvent(at=0.3, kind="closing_status", payload={"text": "Health: You 11/15\nInventory: iron crowbar (summoned by Player 1)"}),
         ],
     ))
     sim.advance_to(0.5)
-    narr = sim.player_narrations["PlayerBody"]
-    assert "Health: 11/15" in narr and "Inventory: iron crowbar (summoned by Player 1)" in narr
+    narr = sim.displayed_narrative("PlayerBody")
+    assert "You summon a heavy iron crowbar." in narr
+    assert "Health: You 11/15" in narr and "Inventory: iron crowbar (summoned by Player 1)" in narr
 
 
 def test_lockstep_api_session_start_step_and_command():

@@ -145,22 +145,41 @@ def parse_room_plan(raw_text: str, takeover_at: float) -> RoomPlan:
         target_raw = item.get("target")
         target = str(target_raw).strip() if target_raw is not None and str(target_raw).strip() else None
         cmd_id = str(item.get("command_id") or "").strip() or None
-        movements.append(ScheduledMovement(at=max(takeover_at, at), actor=actor, entry=entry, target=target, command_id=cmd_id))
+        extra_args = {k: v for k, v in item.items() if k not in ("at", "actor", "entry", "target", "command_id")}
+        movements.append(ScheduledMovement(
+            at=max(takeover_at, at), actor=actor, entry=entry, target=target, command_id=cmd_id, args=extra_args,
+        ))
 
     events: list[ScheduledEvent] = []
-    valid_kinds = {"set_state", "place", "remove", "mark", "clear_mark", "narrate", "change_room"}
+    valid_kinds = {
+        "set_state", "place", "remove", "mark", "clear_mark", "narrate",
+        "change_room", "end", "ending_status", "message_room", "cross_room", "closing_status",
+    }
     for item in data.get("events") or []:
         if not isinstance(item, dict):
             continue
         kind = str(item.get("kind") or "").strip().lower()
         if kind not in valid_kinds:
             continue
+        if kind == "ending_status":
+            kind = "end"
+        elif kind == "cross_room":
+            kind = "message_room"
         try:
             at = float(item.get("at", takeover_at))
         except (TypeError, ValueError):
             at = takeover_at
         payload = {k: v for k, v in item.items() if k not in ("at", "kind")}
         events.append(ScheduledEvent(at=max(takeover_at, at), kind=kind, payload=payload))
+
+    if isinstance(data.get("ending_status"), dict):
+        events.append(ScheduledEvent(at=takeover_at, kind="end", payload=dict(data["ending_status"])))
+    if "closing_status" in data and data["closing_status"] is not None:
+        cs = data["closing_status"]
+        if isinstance(cs, str) and cs.strip():
+            events.append(ScheduledEvent(at=takeover_at, kind="closing_status", payload={"text": cs.strip()}))
+        elif isinstance(cs, dict):
+            events.append(ScheduledEvent(at=takeover_at, kind="closing_status", payload=dict(cs)))
 
     done_commands = [str(x).strip() for x in (data.get("done_commands") or []) if str(x).strip()]
 

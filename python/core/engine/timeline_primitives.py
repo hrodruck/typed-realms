@@ -8,6 +8,7 @@ narration. Used only when a Timeline level sets "Mode": "primitives".
 from __future__ import annotations
 
 import copy
+from core.engine.state_apply import apply_object_updates
 import heapq
 import math
 import random
@@ -1253,20 +1254,12 @@ class RoomPrimitivesState:
 
         elif k == "set_state":
             if isinstance(v, dict):
+                removed_keys = apply_object_updates(objects, grid, v, clear_grid_on_delete=True)
+                for ok in removed_keys:
+                    self.active.pop(ok, None)
                 for ok, ov in v.items():
                     if ov is None:
-                        objects.pop(ok, None)
                         self.active.pop(ok, None)
-                        for rc in find_object(grid, ok):
-                            toks = parse_cell(grid[rc[0]][rc[1]])
-                            if ok in toks:
-                                toks.remove(ok)
-                                grid[rc[0]][rc[1]] = format_cell(toks)
-                    elif isinstance(ov, dict):
-                        if ok in objects and isinstance(objects[ok], dict):
-                            objects[ok].update(ov)
-                        else:
-                            objects[ok] = copy.deepcopy(ov)
 
         elif k == "change_room":
             if emit_outcomes:

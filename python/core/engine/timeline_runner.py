@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+from core.engine.state_apply import apply_ending_status
 import copy
 import json
 import math
@@ -413,11 +414,12 @@ class TimelineSessionRunner:
                         tick_step_anims: list[dict[str, Any]] = []
                         for rec in played:
                             end = rec.event.ending_status or {}
-                            if end.get("HasEnded") is True:
-                                self.has_ended = True
-                                self.has_won = bool(end.get("HasWon"))
-                                self.has_lost = bool(end.get("HasLost"))
-                                self.entry["run_ended"] = True
+                            if end.get("HasEnded") is True or end.get("HasWon") is True or end.get("HasLost") is True:
+                                self.has_ended, self.has_won, self.has_lost = apply_ending_status(
+                                    end, current=(self.has_ended, self.has_won, self.has_lost)
+                                )
+                                if self.has_ended:
+                                    self.entry["run_ended"] = True
                             if rec.event.actor == "PlayerBody":
                                 ids = set(rec.event.source_command_ids)
                                 self.queued_display_commands = [

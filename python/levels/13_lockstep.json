@@ -265,6 +265,14 @@
           "blocked": "blocked"
         }
       },
+      "release": {
+        "base": "attach",
+        "detach": true,
+        "description": "detach a carried object so it no longer moves with the actor",
+        "outcomes": {
+          "detached": "detached"
+        }
+      },
       "carry": {
         "base": "attach",
         "speed": 1,
@@ -433,17 +441,18 @@
   "Behaviors": {
     "General": "When a specific rule and a general rule disagree, follow the specific rule. Keep states and objects consistent.",
     "Lockstep": "The world runs in real time on a fixed schedule. Without a new command, a player takes no new action and keeps any active stance while the world continues. A player character only changes rooms when their command asks to pass through an open exit.",
-    "MultiStep": "Begin multi-step commands with what is possible now, and continue after each outcome is reported. Mark a command in done_commands only when all of its requested steps are finished or impossible.",
+    "MultiStep": "Begin multi-step commands with what is possible now, and continue after each outcome is reported. Mark a command in done_commands only when all of its requested steps are finished or impossible. Narrate only what the plan actually does; to act somewhere else, move there first and continue after the arrival outcome.",
     "Interruptions": "When a player's command stops before it is finished, narration says so and why.",
     "StateSync": "Any state change you narrate must also be written with set_state in the same reply.",
     "SeveralPlayers": "There may be several players. Every rule about the player applies to each player body identified by ControlledBy.",
-    "Interaction": "Physical interaction with an object or creature requires being adjacent (Chebyshev distance <= 1).",
+    "Interaction": "Physical interaction with an object or creature requires being adjacent (Chebyshev distance <= 1). Placing, taking, or using an object counts as physical interaction.",
     "DangerMarkers": "Use mark with danger or gaze_cone to highlight threatened tiles, and clear_mark when the threat ends. Marks are a UI overlay only: nothing collides with them, and narration never mentions marks or overlays.",
     "Combat": "Damage brackets: Light 1, Medium 2-3, Heavy 3-5, Devastating 5-8. Most creatures have 5-10 health; bosses up to 20. Write health and conditions in state. At 0 health a creature is defeated; at 0 health a player is defeated.",
     "WindUps": "Telegraph dangerous attacks with a visible wind-up in narration and marks before they resolve, giving players time to react.",
     "Recovery": "After an attack, the attacker needs time to recover before attacking again; write in its state when it can act again.",
     "SummonRule": "Each player may have one summoned object at a time, tagged '(summoned by <player>)' in their Inventory state. A new summon removes that player's previous one. It must be an ordinary, non-magical everyday object or mundane weapon, working by real-world physics. Reject clearly magical, legendary, or modern high-tech items. An empty Inventory state reads 'empty - you can summon an item!'.",
-    "Narration": "Write concise, vivid second-person narration. Use salience 'high' for urgent events, 'normal' for ordinary outcomes, and 'ambient' for quiet background movement. Do not include Health or Inventory closing lines.",
+    "Narration": "Write concise, vivid second-person narration. Use salience 'high' for urgent events, 'normal' for ordinary outcomes, and 'ambient' for quiet background movement.",
+    "PlayerView": "End narration with two lines: \"Health: <player> <cur>/<max>, <creature> <cur>/<max>, ...\" for the player's body (\"You\" when solo, else their name) and each living visible creature with health; then \"Inventory: <items>\" from Inventory state (\"empty - you can summon an item!\" when empty). When state changes without narration, send a closing_status event with those two lines.",
     "SplitObjects": "Shared objects affect every tile they occupy. To change one tile of a shared object, create a new object with set_state and place it there.",
     "Rat": "The Rat is harmless and never attacks. It moves around open floor and flees when a player approaches closely. If a player catches it while adjacent, update its state and Inventory accordingly.",
     "IronDoor": "The IronDoor starts bolted shut. While adjacent, a player can pry or force it open with a sensible summoned tool. Once opened, update IronDoor's state and set RigidBody to false; when a player commands going through the open door, emit change_room to 'lockstep_medusa'.",
