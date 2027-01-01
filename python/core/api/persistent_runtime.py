@@ -268,8 +268,8 @@ def save_player_from_room(
     meta = entry.get("persistent") or _PLAYERS.get(session_id)
     if not meta:
         return
-    if entry.get("run_ended") and entry.get("run_lost"):
-        # Permadeath: never write the dead body back over the reset character.
+    if entry.get("run_ended") and (entry.get("run_lost") or entry.get("run_won")):
+        # Permadeath or win: never write the ended body back over the reset character.
         reset_lost_character(meta, store=store)
         return
     session: GameSession = entry["session"]

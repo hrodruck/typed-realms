@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import copy
 import sqlite3
 import time
@@ -3009,3 +3010,144 @@ def test_connected_players_stale_leave_note_is_dropped_after_tick():
     assert not [n for n in room.get("open_notes") or [] if n.get("kind") == "leave"]
     assert text not in room["session"].prompt_notes
 
+
+
+def _win_response(original, body: str):
+    def win(self, player_input: str) -> str:
+        if self._one_tool_3():
+            # Prompt Warrior rooms answer with one JSON object.
+            return json.dumps({
+                "player_view": "Ben steps out through the open gate.",
+                "object_updates": {},
+                "grid_delta": {},
+                "ending_status": {
+                    "HasEnded": False,
+                    "HasWon": True,
+                    "HasLost": False,
+                    "EndedPlayers": [body],
+                    "Transitions": [],
+                },
+            })
+        text = original(self, player_input)
+        ending = (
+            "### Ending Status\n"
+            "{\n"
+            '  "HasEnded": false,\n'
+            '  "HasWon": true,\n'
+            '  "HasLost": false,\n'
+            f'  "EndedPlayers": ["{body}"],\n'
+            '  "Transitions": []\n'
+            "}\n"
+        )
+        if "### Ending Status" in text:
+            head, rest = text.split("### Ending Status", 1)
+            tail = "</response>" + rest.rsplit("</response>", 1)[1] if "</response>" in rest else ""
+            return head + ending + tail
+        return text.replace("</response>", ending + "</response>")
+
+    return win
+
+
+async def _win_and_restart(client, monkeypatch, *, level: str, entry_room: str, tag: str) -> None:
+    import core.main as main_module
+    from core.sprites import player_sprites
+
+    store = get_world_store()
+    tok_a, tok_b = f"{tag}-a", f"{tag}-b"
+    sid_a = (await client.post("/sessions", json={"player_token": tok_a, "display_name": "Ann"})).json()["session_id"]
+    sid_b = (await client.post("/sessions", json={"player_token": tok_b, "display_name": "Ben"})).json()["session_id"]
+    for sid, tok, name in ((sid_a, tok_a, "Ann"), (sid_b, tok_b, "Ben")):
+        started = await client.post(
+            f"/sessions/{sid}/start?use_mock=true&starting_level={level}",
+            json={"player_token": tok, "display_name": name},
+        )
+        assert started.status_code == 200, started.text
+        assert started.json().get("persistent_world")
+    saved_b = store.get_player(tok_b)
+    resume_b = saved_b["resume_code"]
+    world_b = saved_b["world_id"]
+    body_b = main_module._sessions[sid_b]["members"][0]["body"]
+    inv_b = main_module._sessions[sid_b]["members"][0]["inventory"]
+    room = pw.room_entry_for(sid_b)
+    room["session"].current_objects[inv_b]["state"] = '["victory relic"]'
+    room["session"].current_states[inv_b] = '["victory relic"]'
+    pw.save_player_from_room(sid_b, main_module._sessions[sid_b], store=store)
+    player_sprites._save_player_sprite(tok_b, "old-knight", "an old knight")
+    assert player_sprites.saved_player_sprite(tok_b)
+
+    monkeypatch.setattr(
+        TurnOrchestrator, "_get_mock_turn_response", _win_response(TurnOrchestrator._get_mock_turn_response, body_b)
+    )
+    first = await client.post(f"/sessions/{sid_a}/command?use_mock=true", json={"command": "wait"})
+    assert first.status_code == 200, first.text
+    second = await client.post(f"/sessions/{sid_b}/command?use_mock=true", json={"command": "wait"})
+    assert second.status_code == 200, second.text
+
+    won = main_module._sessions[sid_b]
+    assert won.get("run_ended") is True
+    assert won.get("run_won") is True
+    assert not won.get("run_lost")
+    won_state = (await client.get(f"/sessions/{sid_b}/state")).json()
+    assert won_state["has_ended"] is True
+    assert won_state["has_won"] is True
+    assert not won_state.get("has_lost")
+
+    # The winner no longer counts toward the room's tick, and the other player plays on.
+    assert not main_module._sessions[sid_a].get("run_ended")
+    connected = {m.get("member_id") for m in main_module._mp_connected(sid_a, main_module._sessions[sid_a])}
+    assert won["members"][0]["member_id"] not in connected
+    living = (await client.get(f"/sessions/{sid_a}/state")).json()
+    assert living["has_ended"] is False
+    assert "Ben" not in {m.get("name") for m in living.get("members") or []}
+    assert body_b not in (pw.room_entry_for(sid_a) or {})["session"].current_objects
+
+    # The saved character is reset to the realm's entry room, keeping identity and shard.
+    reset = store.get_player(tok_b)
+    assert reset["resume_code"] == resume_b
+    assert reset["world_id"] == world_b
+    assert reset["display_name"] == "Ben"
+    assert reset.get("current_room") == entry_room
+    assert not (reset.get("body_state") or "")
+    assert "victory relic" not in str(reset.get("inventory") or "")
+    assert player_sprites.player_sprite_regen_pending(tok_b)
+
+    # Closing the ended session must not write the winning body back.
+    await client.post(f"/sessions/{sid_b}/close")
+    assert store.get_player(tok_b).get("current_room") == entry_room
+    assert "victory relic" not in str(store.get_player(tok_b).get("inventory") or "")
+
+    later = await client.post(f"/sessions/{sid_a}/command?use_mock=true", json={"command": "look around"})
+    assert later.status_code == 200, later.text
+    assert later.json()["has_ended"] is False
+
+    sid_new = (await client.post("/sessions", json={"player_token": tok_b, "display_name": "Ben"})).json()["session_id"]
+    restarted = await client.post(
+        f"/sessions/{sid_new}/start?use_mock=true&starting_level={level}",
+        json={"player_token": tok_b, "resume_code": resume_b, "display_name": "Ben"},
+    )
+    assert restarted.status_code == 200, restarted.text
+    fresh = restarted.json()
+    assert fresh["level_name"] == entry_room
+    assert fresh.get("has_ended") is False
+    fresh_inv = main_module._sessions[sid_new]["members"][0]["inventory"]
+    assert "victory relic" not in str((fresh.get("objects") or {}).get(fresh_inv, {}).get("state") or "")
+
+
+@pytest.mark.asyncio
+async def test_persistent_win_resets_character_in_oakhaven(monkeypatch):
+    monkeypatch.setenv("IMG_API_KEY", "test-key")
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        await _win_and_restart(
+            client, monkeypatch, level="10_oakhaven_square", entry_room="10_oakhaven_square", tag="win-oak"
+        )
+
+
+@pytest.mark.asyncio
+async def test_persistent_win_resets_character_in_prompt_warrior(monkeypatch):
+    monkeypatch.setenv("IMG_API_KEY", "test-key")
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        await _win_and_restart(
+            client, monkeypatch, level="prompt_warrior_exit", entry_room="00_prompt_warrior", tag="win-pw"
+        )

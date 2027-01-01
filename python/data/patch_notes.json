@@ -5,6 +5,7 @@
 			"version": "0.5.6",
 			"date": "2027-01-01",
 			"items": [
+				"Shared persistent worlds: a player who wins now gets the same fresh start as a player who dies. They no longer hold up the room's countdown, their screen shows the victory end screen with START FRESH, and START FRESH begins a new character at the realm's entry room with a new generated knight. The winning character leaves the room.",
 				"Prompt Warrior: Medusa's gaze always resolves on the same tick, narration always uses player names instead of \"you\", and the end screen button now reads START FRESH.",
 				"Prompt Warrior: a player who dies or can no longer act for good is now marked out of the game, so permadeath takes effect.",
 				"Prompt Warrior: players get 60 seconds to type when anyone is in immediate danger, otherwise 8 seconds.",
