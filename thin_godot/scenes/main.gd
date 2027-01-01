@@ -1483,7 +1483,7 @@ func _apply_state_received(state: Dictionary) -> void:
 	if state.get("has_ended") and (state.get("has_won") or state.get("has_lost")):
 		_clear_tile_selection()
 		_restart_persistent_entry = ""
-		if _is_persistent_world() and state.get("has_lost", false):
+		if _is_persistent_world() and (state.get("has_lost", false) or state.get("has_won", false)):
 			_restart_persistent_entry = MP.persistent_entry_level(
 				str(state.get("persistent_world", "")),
 				str(state.get("level_name", ""))

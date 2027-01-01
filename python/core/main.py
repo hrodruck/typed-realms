@@ -886,7 +886,8 @@ def _mark_persistent_deaths(entry: Dict[str, Any], result: Dict[str, Any], sessi
         other["run_lost"] = True if result.get("has_lost") or not result.get("has_won") else bool(result.get("has_lost", False))
         if narrative:
             other["last_narrative"] = narrative
-        if other.get("run_lost"):
+        if other.get("run_lost") or other.get("run_won"):
+            # A winner is reset the same way as a dead player: fresh character at the entry room.
             meta = other.get("persistent") or pw.player_meta(sid) or {}
             if meta:
                 pw.reset_lost_character(meta)
