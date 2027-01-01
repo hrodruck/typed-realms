@@ -4,6 +4,7 @@ class_name GridPanel
 @onready var renderer: GridRenderer = $GridRenderer
 
 var _active_tweens: Dictionary = {}  # actor -> {"tween": Tween, "node": TextureRect}
+var _queued_hint_node: TextureRect = null
 
 
 func _ready() -> void:
@@ -151,3 +152,34 @@ func predict_step(state: Dictionary, actor: String, from_rc: Vector2i, to_rc: Ve
 		"sprite_urls": state.get("sprite_urls", {}),
 		"step_animations": anim,
 	})
+
+
+func set_queued_step_hint(grid: Array, queued_step) -> void:
+	if _queued_hint_node != null and is_instance_valid(_queued_hint_node):
+		_queued_hint_node.queue_free()
+		_queued_hint_node = null
+	if not (queued_step is Dictionary) or queued_step.is_empty():
+		return
+	if not (grid is Array) or grid.is_empty():
+		return
+	var actor := str(queued_step.get("actor", ""))
+	var dst = queued_step.get("to", [])
+	if actor.is_empty() or not (dst is Array) or dst.size() < 2:
+		return
+	var rows := grid.size()
+	var cols: int = (grid[0] as Array).size() if grid[0] is Array else 0
+	if rows <= 0 or cols <= 0:
+		return
+	var rect := _rendered_grid_rect(grid)
+	var cell_sz := Vector2(rect.size.x / float(cols), rect.size.y / float(rows))
+	var ghost := TextureRect.new()
+	ghost.texture = renderer.get_actor_sprite_texture(actor)
+	ghost.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	ghost.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	ghost.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ghost.size = cell_sz
+	ghost.position = rect.position + Vector2(float(dst[1]) * cell_sz.x, float(dst[0]) * cell_sz.y)
+	ghost.modulate = Color(1.0, 1.0, 1.0, 0.38)
+	ghost.z_index = 1
+	add_child(ghost)
+	_queued_hint_node = ghost

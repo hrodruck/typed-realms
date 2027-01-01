@@ -1,4 +1,4 @@
-"""Async session runner bridging LockstepWorld to FastAPI and WebSockets."""
+"""Async session runner bridging LockstepWorld (dormant/scheduled hybrid) to FastAPI and WebSockets."""
 
 from __future__ import annotations
 
@@ -13,13 +13,12 @@ from core.api.render_adapter import build_render_state
 from core.levels.repository import LevelRepository
 from core.prompts.lockstep_prompt import build_lockstep_prompt
 
-from .board import controlled_by_name, player_body_keys
-from .model_call import CallTelemetry, run_lockstep_model_call
-from .sim import LockstepWorld, RoomPlan, RoomSim
+from .model_call import run_lockstep_model_call
+from .sim import LockstepWorld, RoomPlan, RoomSim, ScheduledEvent
 
 
 class LockstepSessionRunner:
-    """Runs the real-time world clock and scheduled lockstep model calls for one session."""
+    """Runs the real-time world clock, wake/sleep transitions, and scheduled lockstep calls."""
 
     def __init__(
         self,
@@ -41,12 +40,13 @@ class LockstepSessionRunner:
         self.world = LockstepWorld(start_level, repo.get_level)
         self._task: Optional[asyncio.Task[None]] = None
         self._call_tasks: dict[str, asyncio.Task[None]] = {}
+        self._call_bound_steps: dict[tuple[str, int], list[ScheduledEvent]] = {}
+        self._call_sent_inbox: dict[tuple[str, int], list[dict[str, Any]]] = {}
         self._stopped = False
         self._last_touch = time.monotonic()
         self._debug_log: list[dict[str, Any]] = []
         self._version_animations: dict[int, list[dict[str, Any]]] = {}
 
-        # Bind host member to the start room's first ControlledBy player body.
         start_room = self.world.rooms[start_level]
         bodies = start_room.player_bodies()
         members = mp.ensure_members(entry)
@@ -93,7 +93,6 @@ class LockstepSessionRunner:
         self.entry["turn"] = int(self.entry.get("turn", 1) or 1) + (1 if anims else 0)
         if anims:
             self._version_animations[v] = list(anims)
-            # Keep only recent versions.
             if len(self._version_animations) > 20:
                 oldest = sorted(self._version_animations.keys())[:-20]
                 for k in oldest:
@@ -116,8 +115,8 @@ class LockstepSessionRunner:
         self.touch()
         room = self.world.room_of(actor)
         if room is None:
-            return {"ok": False, "blocked": True, "cooldown_ms": 0}
-        res = room.instant_step(actor, direction)
+            return {"ok": False, "blocked": True, "queued": False, "cooldown_ms": 0}
+        res = room.handle_arrow_step(actor, direction)
         if res.get("ok"):
             anims = room.drain_animations()
             self._bump_version(anims)
@@ -134,7 +133,6 @@ class LockstepSessionRunner:
         inv_key = str(member.get("inventory") or f"Inventory_{len(members)}")
         player_name = str(member.get("name") or f"Player {len(members)}")
 
-        # Clone host body template properties so speed/health/sprite match realm defaults.
         template_body = copy.deepcopy(room.board.objects.get(host_body) or {})
         template_body["state"] = f"ControlledBy: {player_name}; health: 15/15"
         template_body["ControlledBy"] = player_name
@@ -150,7 +148,6 @@ class LockstepSessionRunner:
             "in_grid": False,
         }
 
-        # Place adjacent to host or on any walkable tile.
         host_pos = room.board.find_actor(host_body) or (room.board.rows // 2, room.board.cols // 2)
         candidates = [
             (r, c)
@@ -179,8 +176,15 @@ class LockstepSessionRunner:
         takeover_at = call.takeover_at
         horizon_end = round(takeover_at + room.config.horizon_s, 4)
 
-        projected_board, projected_moves, committed_in_window = room.project_to(takeover_at)
-        inbox = room.drain_inbox()
+        bound_steps = room.bind_queued_steps_to_takeover(takeover_at)
+        self._call_bound_steps[(room.room_id, call.call_index)] = bound_steps
+
+        projected_board, projected_moves, committed_in_window = room.project_to(
+            takeover_at, extra_events=bound_steps
+        )
+        sent_inbox = room.drain_inbox()
+        self._call_sent_inbox[(room.room_id, call.call_index)] = sent_inbox
+
         open_cmds = [
             {"id": c.id, "actor": c.actor, "text": c.text, "received_at": c.received_at}
             for c in room.open_commands.values()
@@ -200,8 +204,11 @@ class LockstepSessionRunner:
             committed_in_window=committed_in_window,
             recent_events=room.recent_events,
             open_commands=open_cmds,
-            inbox=inbox,
+            inbox=sent_inbox,
         )
+
+        # Never retry or wait past the next scheduled send (P seconds from send_time).
+        timeout_s = max(0.5, round(call.next_send_at - call.send_time, 3))
 
         async def _run() -> None:
             plan, tel = await run_lockstep_model_call(
@@ -211,12 +218,21 @@ class LockstepSessionRunner:
                 prompt=prompt,
                 takeover_at=takeover_at,
                 config=room.config,
+                timeout_s=timeout_s,
                 use_mock=self.use_mock,
             )
-            room.clock.deliver_reply(call.call_index, plan)
+            failed = bool(tel.error) or (not self.use_mock and not tel.raw_reply)
+            if failed:
+                saved = self._call_sent_inbox.pop((room.room_id, call.call_index), [])
+                room.requeue_inbox(saved)
+            else:
+                self._call_sent_inbox.pop((room.room_id, call.call_index), None)
+
+            room.clock.deliver_reply(call.call_index, plan, failed=failed)
             self._debug_log.append({
                 "room": room.room_id,
                 "call_index": call.call_index,
+                "phase": room.clock.phase,
                 "send_time": call.send_time,
                 "takeover_at": takeover_at,
                 "model": tel.model,
@@ -225,8 +241,10 @@ class LockstepSessionRunner:
                 "completion_tokens": tel.completion_tokens,
                 "empty_retries": tel.empty_retries,
                 "error": tel.error,
+                "open": plan.open,
                 "freeze_count": room.clock.freeze_count,
                 "total_freeze_s": round(room.clock.total_freeze_s, 3),
+                "max_freeze_s": round(room.clock.max_freeze_s, 3),
             })
             if len(self._debug_log) > 30:
                 self._debug_log = self._debug_log[-30:]
@@ -244,7 +262,6 @@ class LockstepSessionRunner:
             dt = min(0.25, max(0.0, now_real - last_real))
             last_real = now_real
 
-            # Idle guard: stop background calls if no client activity for 10 minutes.
             if now_real - self._last_touch > 600.0:
                 continue
 
@@ -254,30 +271,58 @@ class LockstepSessionRunner:
             for room in list(self.world.rooms.values()):
                 if not room.has_players():
                     continue
+
                 was_frozen = room.clock.frozen
+                was_phase = room.clock.phase
                 room.clock.advance_real_time(dt)
                 if room.clock.frozen != was_frozen:
+                    changed = True
+
+                # If a 429/slow call reached the next scheduled send budget (P - c), skip it cleanly.
+                if room.clock.freeze_exceeded_next_send() and room.clock.in_flight is not None:
+                    stale = room.clock.in_flight
+                    task = self._call_tasks.pop(room.room_id, None)
+                    if task is not None and not task.done():
+                        task.cancel()
+                    saved = self._call_sent_inbox.pop((room.room_id, stale.call_index), [])
+                    room.requeue_inbox(saved)
+                    room.clock.deliver_reply(
+                        stale.call_index,
+                        RoomPlan(takeover_at=stale.takeover_at, open=True),
+                        failed=True,
+                    )
                     changed = True
 
                 # Apply takeover at fixed world time s + c when reply is ready.
                 ready = room.clock.ready_for_takeover()
                 if ready is not None and isinstance(ready.plan, RoomPlan):
-                    room.apply_takeover(ready.plan)
+                    bound_steps = self._call_bound_steps.pop((room.room_id, ready.call_index), [])
+                    room.apply_takeover(ready.plan, bound_steps=bound_steps)
+                    # Advance to world_time immediately so takeover_at events (including queued_step) run now.
+                    room.advance_to(room.clock.world_time, record_for_display=True)
+                    if not ready.failed:
+                        room.maybe_sleep(ready.plan.open)
                     changed = True
 
-                # Advance deterministic simulation up to current world_time.
+                # Advance deterministic simulation up to current world_time (both dormant and scheduled).
                 room.advance_to(room.clock.world_time, record_for_display=True)
                 anims = room.drain_animations()
                 if anims:
                     all_anims.extend(anims)
                     changed = True
-                if room.dirty:
-                    room.dirty = False
+
+                # Wake from dormant strictly on realm notices, movement outcomes, or typed commands.
+                if room.clock.is_dormant and room.has_wake_trigger():
+                    room.clock.wake(room.clock.world_time)
                     changed = True
 
-                # Start scheduled call at k * P (only one in flight guaranteed by c < P).
+                # Start scheduled call at w + k * P (only while scheduled and no call in flight).
                 if room.clock.should_start_call(room.has_players()):
                     self._launch_call_for_room(room)
+
+                if room.clock.phase != was_phase or room.dirty:
+                    room.dirty = False
+                    changed = True
 
             transfers = self.world.process_pending_transfers()
             if transfers:
@@ -288,9 +333,10 @@ class LockstepSessionRunner:
                 last_countdown_push = now_real
                 await self._push()
             elif now_real - last_countdown_push >= 0.5:
-                # Periodic lightweight push so the client's world-time countdown stays fresh.
-                last_countdown_push = now_real
-                await self._push()
+                # Only push periodic countdown updates while at least one room is scheduled.
+                if any(r.has_players() and r.clock.is_scheduled for r in self.world.rooms.values()):
+                    last_countdown_push = now_real
+                    await self._push()
 
     def drain_debug(self) -> list[dict[str, Any]]:
         out = list(self._debug_log)
@@ -325,8 +371,15 @@ class LockstepSessionRunner:
         state.multiplayer = True
         state.primitives_mode = True
         state.lockstep_mode = True
+        state.lockstep_phase = room.clock.phase
         state.next_call_in_s = room.clock.seconds_until_next_call()
         state.world_frozen = room.clock.frozen
+        q_step = room.queued_steps.get(actor)
+        state.queued_step = (
+            {"actor": actor, "from": q_step["from"], "to": q_step["to"], "direction": q_step["direction"]}
+            if q_step is not None
+            else None
+        )
         state.narrative_salience = room.player_salience.get(actor, "normal")
         state.ambient_narrative = room.ambient_narrative
         state.step_animations = list(self._version_animations.get(version, []))

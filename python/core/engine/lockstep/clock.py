@@ -1,10 +1,12 @@
-"""World clock, fixed schedule (k * P), takeover at s + c, early-wait and late-freeze.
+"""World clock, dormant/scheduled hybrid lockstep, fixed takeover at s + c, early-wait and late-freeze.
 
-Guarantees:
-- Only one model call per room is ever in flight (enforced by c_max < P).
-- Cutoff c adapts only to the model's explicit next_cutoff within [c_min, c_max], never to latency.
-- An early reply waits until world_time >= s + c.
-- A late reply freezes world_time at s + c until it arrives.
+One rule: whoever owns the future gets the input.
+- Dormant: no schedule, no model calls; code runs active NPC primitives and instant arrow steps.
+- Wake: a realm-defined notice, movement outcome, or typed command at world time w wakes the clock
+  with schedule_origin = w, first send at s = w (takeover at w + c), then w + P, w + 2P, ...
+- Sleep: when the model signals open == False and nothing remains pending, the schedule stops.
+- Guarantees: c_max < P (at most one call in flight per room), c never adapts to measured latency,
+  and a 429/timeout never freezes past the next scheduled send (s + P).
 """
 
 from __future__ import annotations
@@ -77,69 +79,108 @@ class InFlightCall:
     send_time: float
     cutoff_s: float
     takeover_at: float
+    next_send_at: float
     plan: Any = None  # Populated when the reply arrives; waits here until world_time >= takeover_at.
+    failed: bool = False
 
 
 @dataclass
 class WorldClock:
     config: LockstepConfig
     world_time: float = 0.0
+    phase: str = "dormant"  # "dormant" | "scheduled"
+    schedule_origin: float = 0.0
     next_call_index: int = 0
+    total_calls_started: int = 0
     current_cutoff_s: float = field(init=False)
     frozen: bool = False
     freeze_count: int = 0
     total_freeze_s: float = 0.0
+    max_freeze_s: float = 0.0
     _freeze_elapsed_current: float = 0.0
     in_flight: Optional[InFlightCall] = None
 
     def __post_init__(self) -> None:
         self.current_cutoff_s = self.config.clamp_cutoff(self.config.cutoff_default_s)
 
+    @property
+    def is_dormant(self) -> bool:
+        return self.phase == "dormant"
+
+    @property
+    def is_scheduled(self) -> bool:
+        return self.phase == "scheduled"
+
+    def wake(self, at_world_time: Optional[float] = None) -> None:
+        """Transition from dormant to scheduled at world time w; first send is at s = w."""
+        if self.phase == "scheduled":
+            return
+        w = round(self.world_time if at_world_time is None else float(at_world_time), 6)
+        self.phase = "scheduled"
+        self.schedule_origin = w
+        self.next_call_index = 0
+
+    def sleep(self) -> None:
+        """Return to dormant: stop the schedule until the next wake trigger."""
+        self.phase = "dormant"
+        self.in_flight = None
+        self.frozen = False
+        self._freeze_elapsed_current = 0.0
+
     def next_send_time(self) -> float:
-        return round(self.next_call_index * self.config.period_s, 6)
+        return round(self.schedule_origin + self.next_call_index * self.config.period_s, 6)
 
     def should_start_call(self, has_players: bool) -> bool:
-        """True when a room with players has reached k * P and has no call in flight."""
-        if not has_players or self.in_flight is not None:
+        """True iff scheduled, room has players, no call in flight, and world_time >= w + k * P."""
+        if not has_players or self.phase != "scheduled" or self.in_flight is not None:
             return False
         return self.world_time + 1e-9 >= self.next_send_time()
 
     def begin_call(self) -> InFlightCall:
-        """Reserve the scheduled call at s = k * P with takeover at s + c."""
+        """Reserve the scheduled call at s = w + k * P with takeover at s + c."""
+        if self.phase != "scheduled":
+            raise RuntimeError("Cannot begin a lockstep call while dormant")
         if self.in_flight is not None:
             raise RuntimeError("A lockstep call is already in flight for this room")
         s = self.next_send_time()
         c = self.current_cutoff_s
         call = InFlightCall(
-            call_index=self.next_call_index,
+            call_index=self.total_calls_started,
             send_time=s,
             cutoff_s=c,
             takeover_at=round(s + c, 6),
+            next_send_at=round(s + self.config.period_s, 6),
         )
         self.next_call_index += 1
+        self.total_calls_started += 1
         self.in_flight = call
         return call
 
-    def deliver_reply(self, call_index: int, plan: Any) -> bool:
+    def deliver_reply(self, call_index: int, plan: Any, *, failed: bool = False) -> bool:
         """Attach a finished reply to its in-flight call. Does NOT apply before s + c."""
         if self.in_flight is None or self.in_flight.call_index != call_index:
             return False
         self.in_flight.plan = plan
+        self.in_flight.failed = failed
         if self.frozen:
             self.frozen = False
             self._freeze_elapsed_current = 0.0
         return True
 
+    def max_freeze_budget_s(self, call: InFlightCall) -> float:
+        """Maximum freeze allowed for this call before skipping to the next scheduled send (P - c)."""
+        return max(0.05, round(call.next_send_at - call.takeover_at, 6))
+
     def advance_real_time(self, dt_real: float) -> float:
         """Advance world_time by dt_real, freezing at s + c if a call is late.
 
-        Returns the new world_time.
+        Never freezes longer than P - c (until the next scheduled send): if the freeze budget
+        is reached while the call is still waiting, the caller skips to the next send.
         """
         if dt_real <= 0:
             return self.world_time
         call = self.in_flight
         if call is not None and call.plan is None:
-            # Reply has not arrived yet: world_time cannot pass call.takeover_at.
             if self.world_time + dt_real >= call.takeover_at - 1e-9:
                 remaining_before_freeze = max(0.0, call.takeover_at - self.world_time)
                 freeze_dt = max(0.0, dt_real - remaining_before_freeze)
@@ -150,12 +191,21 @@ class WorldClock:
                     self._freeze_elapsed_current = 0.0
                 self.total_freeze_s += freeze_dt
                 self._freeze_elapsed_current += freeze_dt
+                if self._freeze_elapsed_current > self.max_freeze_s:
+                    self.max_freeze_s = self._freeze_elapsed_current
                 return self.world_time
         if self.frozen:
             self.frozen = False
             self._freeze_elapsed_current = 0.0
         self.world_time = round(self.world_time + dt_real, 6)
         return self.world_time
+
+    def freeze_exceeded_next_send(self) -> bool:
+        """True if the current freeze has reached the next scheduled send budget (P - c)."""
+        call = self.in_flight
+        if call is None or call.plan is not None or not self.frozen:
+            return False
+        return self._freeze_elapsed_current + 1e-9 >= self.max_freeze_budget_s(call)
 
     def ready_for_takeover(self) -> Optional[InFlightCall]:
         """Return the in-flight call iff its reply arrived AND world_time >= s + c."""
@@ -175,7 +225,9 @@ class WorldClock:
             self.current_cutoff_s = self.config.clamp_cutoff(next_cutoff)
 
     def seconds_until_next_call(self) -> float:
-        """World-time countdown to the next scheduled call (or takeover if in flight)."""
+        """World-time countdown to the next scheduled call/takeover (0.0 while dormant)."""
+        if self.phase != "scheduled":
+            return 0.0
         if self.in_flight is not None:
             return max(0.0, round(self.in_flight.takeover_at - self.world_time, 2))
         return max(0.0, round(self.next_send_time() - self.world_time, 2))
