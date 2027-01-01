@@ -48,6 +48,7 @@ const DISPLAY_NAMES := {
 	"one_tool_2_medusa": "(prototype) One Tool 2 Medusa",
 	"one_tool_2_west": "(prototype) One Tool 2 West",
 	"12_timeline": "(prototype) Timeline",
+	"13_lockstep": "(prototype) Lockstep",
 	"timeline_east": "(prototype) Timeline East",
 	"timeline_exit": "(prototype) Timeline Exit",
 	"timeline_medusa": "(prototype) Timeline Medusa",
@@ -58,7 +59,7 @@ const DISPLAY_NAMES := {
 const PICKER_ORDER := ["00_one_tool", "03_chess", "99_level_template"]
 
 ## Prototype realms always come last, in this order.
-const PROTOTYPE_ORDER := ["02_dont_wake_the_dragon", "05_poem", "07_hall_of_inspiration", "08_bramble_hollow", "98_magic_template", "10_oakhaven_square", "11_one_tool_2", "12_timeline"]
+const PROTOTYPE_ORDER := ["02_dont_wake_the_dragon", "05_poem", "07_hall_of_inspiration", "08_bramble_hollow", "98_magic_template", "10_oakhaven_square", "11_one_tool_2", "12_timeline", "13_lockstep"]
 
 
 ## Sort group: 0 = PICKER_ORDER, 1 = any other entrypoint, 2 = PROTOTYPE_ORDER.

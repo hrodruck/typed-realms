@@ -80,8 +80,8 @@ func _play_step_animations(grid: Array, anims: Array) -> void:
 		var from_pos := rect.position + Vector2(float(src[1]) * cell_sz.x, float(src[0]) * cell_sz.y)
 		var to_pos := rect.position + Vector2(float(dst[1]) * cell_sz.x, float(dst[0]) * cell_sz.y)
 		var anim_kind := str(item.get("animation", "walk")).strip_edges().to_lower()
-		var raw_dur := float(item.get("duration_s", 0.35))
-		var dur := clampf(raw_dur * 0.45, 0.14, 0.36)
+		var raw_dur := float(item.get("duration_s", 0.18))
+		var dur := clampf(raw_dur * 0.18, 0.15, 0.20)
 
 		_clear_actor_tween(actor)
 		var sprite_node := TextureRect.new()
@@ -138,3 +138,16 @@ func _play_step_animations(grid: Array, anims: Array) -> void:
 			renderer.set_actor_hidden(actor, false)
 			renderer.redraw()
 		)
+
+
+func predict_step(state: Dictionary, actor: String, from_rc: Vector2i, to_rc: Vector2i) -> void:
+	var grid = state.get("grid", [])
+	if not (grid is Array) or grid.is_empty():
+		return
+	var anim := [{"actor": actor, "from": [from_rc.x, from_rc.y], "to": [to_rc.x, to_rc.y], "animation": "walk", "duration_s": 0.17}]
+	update_from_state({
+		"grid": grid,
+		"objects": state.get("objects", {}),
+		"sprite_urls": state.get("sprite_urls", {}),
+		"step_animations": anim,
+	})

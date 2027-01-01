@@ -93,6 +93,10 @@ var _chain_paused := false  # a key was pressed; do not auto-resume
 # half-typed command stays in the box. A command sent in time replaces the queued "wait".
 var _live_clock := false
 var _primitives_mode := false
+var _lockstep_mode := false
+var _world_frozen := false
+var _next_call_in_s := 0.0
+var _predicted_step := {}
 var _step_cooldown_until_ms: int = 0
 var _held_step_dir := Vector2i.ZERO
 var _queued_step_dir := Vector2i.ZERO
@@ -1363,6 +1367,14 @@ func _apply_state_received(state: Dictionary) -> void:
 		_render_status_line()
 	_live_clock = bool(state.get("live_clock", false))
 	_primitives_mode = bool(state.get("primitives_mode", false))
+	_lockstep_mode = bool(state.get("lockstep_mode", false))
+	_world_frozen = bool(state.get("world_frozen", false))
+	_next_call_in_s = float(state.get("next_call_in_s", 0.0))
+	if bool(state.get("step_blocked", false)):
+		_predicted_step = {}
+		_step_cooldown_until_ms = 0
+	else:
+		_predicted_step = {}
 	var step_cd := int(state.get("step_cooldown_ms", 0))
 	if step_cd > 0:
 		_step_cooldown_until_ms = maxi(_step_cooldown_until_ms, Time.get_ticks_msec() + step_cd)
@@ -1394,6 +1406,8 @@ func _apply_state_received(state: Dictionary) -> void:
 			)
 		_hide_game_ui()
 		_refresh_status_from_state(state)
+	if _lockstep_mode:
+		_render_status_line()
 		return
 
 	if entered_room:
@@ -1509,6 +1523,14 @@ func _render_status_line() -> void:
 		for command in queued_commands:
 			queue_lines.append("Queued: " + str(command).replace("\n", " "))
 	_place_live_countdown()
+	var ls_line := ""
+	if _lockstep_mode and not bool(_current_state.get("has_ended", false)):
+		if _world_frozen:
+			ls_line = "World paused — waiting for narrator..."
+		else:
+			ls_line = "Next tick: %.1fs" % maxf(0.0, _next_call_in_s)
+	if not ls_line.is_empty():
+		queue_lines.push_front(ls_line)
 	if not queue_lines.is_empty():
 		text = "\n".join(queue_lines)
 		live_countdown_label.offset_top = live_countdown_label.offset_bottom - maxf(64.0, 26.0 * queue_lines.size())
@@ -2141,10 +2163,51 @@ func _send_instant_step(delta: Vector2i) -> void:
 	var step_ms := _player_step_ms(delta)
 	_step_cooldown_until_ms = Time.get_ticks_msec() + step_ms
 	_queued_step_dir = Vector2i.ZERO
+	_predict_instant_step(delta)
 	if _backend and _backend.has_method("send_player_step"):
 		_backend.send_player_step([delta.y, delta.x])
 	_ensure_step_timer()
 	_step_timer.start(maxf(0.05, float(step_ms) / 1000.0))
+
+
+func _predict_instant_step(delta: Vector2i) -> void:
+	var body_key := _my_body_key()
+	var grid = _current_state.get("grid", [])
+	if body_key.is_empty() or not (grid is Array) or grid.is_empty():
+		return
+	var rows := grid.size()
+	var cols := (grid[0] as Array).size() if grid[0] is Array else 0
+	var src := Vector2i(-1, -1)
+	for r in range(rows):
+		var row = grid[r]
+		if not (row is Array):
+			continue
+		for c in range(cols):
+			if body_key in str(row[c]).split(";"):
+				src = Vector2i(r, c)
+				break
+		if src.x >= 0:
+			break
+	if src.x < 0:
+		return
+	var dst := Vector2i(src.x + delta.y, src.y + delta.x)
+	if dst.x < 0 or dst.x >= rows or dst.y < 0 or dst.y >= cols:
+		return
+	# Build predicted grid copy; server confirmation will overwrite or snap back if blocked.
+	var pred_grid: Array = []
+	for r in range(rows):
+		pred_grid.append((grid[r] as Array).duplicate())
+	var src_toks := Array(str(pred_grid[src.x][src.y]).split(";")).filter(func(t): return t != body_key and not str(t).is_empty())
+	pred_grid[src.x][src.y] = ";".join(src_toks)
+	var dst_toks := Array(str(pred_grid[dst.x][dst.y]).split(";")).filter(func(t): return not str(t).is_empty())
+	if not dst_toks.has(body_key):
+		dst_toks.append(body_key)
+	pred_grid[dst.x][dst.y] = ";".join(dst_toks)
+	_predicted_step = {"actor": body_key, "from": src, "to": dst}
+	var pred_state := _current_state.duplicate()
+	pred_state["grid"] = pred_grid
+	if grid_panel and grid_panel.has_method("predict_step"):
+		grid_panel.predict_step(pred_state, body_key, src, dst)
 
 
 func _on_step_timer_timeout() -> void:
