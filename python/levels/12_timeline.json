@@ -20,12 +20,15 @@
     "DangerMark": {
       "z_index": 30,
       "in_grid": true,
+      "RigidBody": false,
       "state": "a hollow red square marking a threatened tile",
       "sprite_description": "thin hollow red square outline, empty transparent center"
     },
     "PlayerBody": {
       "z_index": 500,
       "in_grid": true,
+      "RigidBody": true,
+      "Speed": 1.4,
       "state": "Healthy warrior (health 15/15); armored; ControlledBy: Player; Speed: normal pace, about 1.4 s per tile",
       "sprite_description": "armored adventurer with flowing red cape. Their armor is dark."
     },
@@ -38,6 +41,7 @@
     "Floor": {
       "z_index": 10,
       "in_grid": true,
+      "RigidBody": false,
       "fill_cell": true,
       "state": "sturdy stone",
       "sprite_description": "gray stone dungeon floor"
@@ -45,6 +49,7 @@
     "Wall": {
       "z_index": 200,
       "in_grid": true,
+      "RigidBody": true,
       "fill_cell": true,
       "state": "impenetrable",
       "sprite_description": "Solid stone wall blocking the way."
@@ -52,24 +57,29 @@
     "IronDoor": {
       "z_index": 250,
       "in_grid": true,
+      "RigidBody": true,
       "state": "heavy iron door, bolted shut with a rusted latch and a narrow gap along the frame; looks forceable with the right tool; can't be opened bare-handed",
       "sprite_description": "heavy iron door with a simple bar mechanism"
     },
     "JailerSlate": {
       "z_index": 80,
       "in_grid": true,
+      "RigidBody": false,
       "state": "slate fixed to the wall, written in a jailer's hand",
       "sprite_description": "weathered slate fixed to a stone wall, with chalked notes"
     },
     "Rat": {
       "z_index": 350,
       "in_grid": true,
+      "RigidBody": true,
+      "Speed": 1.0,
       "state": "a small brown rat, harmless, scurrying, health 1/1; RigidBody. Afraid of other creatures. Speed: quick, about 1.0 s per tile",
       "sprite_description": "small brown rat"
     },
     "Cot": {
       "z_index": 150,
       "in_grid": true,
+      "RigidBody": true,
       "state": "a narrow wooden cot with a thin straw mattress; solid; RigidBody",
       "sprite_description": "narrow wooden prison cot with a thin straw mattress"
     }
@@ -240,6 +250,7 @@
   },
   "Timeline": {
     "enabled": true,
+    "Mode": "primitives",
     "tick_step_s": 0.1,
     "reacting_cutoff_s": 4.5,
     "reacting_reasoning_effort": "medium",

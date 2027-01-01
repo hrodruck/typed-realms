@@ -7,7 +7,7 @@ import uuid
 from dataclasses import dataclass, field
 from typing import Any, Literal, Optional
 
-CallType = Literal["player_fast", "reacting", "refill"]
+CallType = Literal["player_fast", "reacting", "refill", "primitives"]
 EventKind = Literal["intent", "consequence", "cancel"]
 CommandKind = Literal["command", "arrival", "message"]
 
@@ -50,13 +50,28 @@ class CallProfile:
 
 @dataclass
 class TimelineConfig:
+    mode: str = "legacy"
     tick_step_s: float = 0.1
     danger_lead_s: float = 0.0  # 0: use the reacting cutoff
     arrival_horizon_s: float = 28.0
     arrival_max_completion_tokens: int = 16000
     prefill_cutoff_s: float = 3.0
+    primitives_cutoff_s: float = 2.5
+    primitives_cutoff_min_s: float = 1.5
+    primitives_cutoff_max_s: float = 5.0
+    primitives_horizon_s: float = 16.0
+    primitives_max_completion_tokens: int = 3000
     profiles: dict[str, CallProfile] = field(
         default_factory=lambda: {
+            "primitives": CallProfile(
+                provider="cerebras",
+                model="inkling-2-small",
+                reasoning_effort="low",
+                cutoff_s=2.5,
+                max_completion_tokens=3000,
+                horizon_s=16.0,
+                refill_threshold_s=0.0,
+            ),
             "player_fast": CallProfile(
                 reasoning_effort="low",
                 cutoff_s=1.5,
@@ -119,7 +134,34 @@ class TimelineConfig:
         refill.refill_threshold_s = float(raw.get("refill_threshold_s", refill.refill_threshold_s))
         reacting.refill_threshold_s = refill.refill_threshold_s
         player_fast.refill_threshold_s = refill.refill_threshold_s
+        raw_mode = raw.get("Mode") if "Mode" in raw else raw.get("mode")
+        if isinstance(raw_mode, str) and raw_mode.strip():
+            cfg.mode = raw_mode.strip().lower()
+        prim = cfg.profiles["primitives"]
+        if isinstance(raw.get("primitives_cutoff_s"), (int, float)) and raw["primitives_cutoff_s"] > 0:
+            cfg.primitives_cutoff_s = float(raw["primitives_cutoff_s"])
+            prim.cutoff_s = cfg.primitives_cutoff_s
+        if isinstance(raw.get("primitives_cutoff_min_s"), (int, float)) and raw["primitives_cutoff_min_s"] > 0:
+            cfg.primitives_cutoff_min_s = float(raw["primitives_cutoff_min_s"])
+        if isinstance(raw.get("primitives_cutoff_max_s"), (int, float)) and raw["primitives_cutoff_max_s"] > 0:
+            cfg.primitives_cutoff_max_s = float(raw["primitives_cutoff_max_s"])
+        if isinstance(raw.get("primitives_horizon_s"), (int, float)) and raw["primitives_horizon_s"] > 0:
+            cfg.primitives_horizon_s = float(raw["primitives_horizon_s"])
+            prim.horizon_s = cfg.primitives_horizon_s
+        if isinstance(raw.get("primitives_max_completion_tokens"), (int, float)) and raw["primitives_max_completion_tokens"] > 0:
+            cfg.primitives_max_completion_tokens = int(raw["primitives_max_completion_tokens"])
+            prim.max_completion_tokens = cfg.primitives_max_completion_tokens
+        if isinstance(raw.get("primitives_provider"), str) and raw["primitives_provider"].strip():
+            prim.provider = raw["primitives_provider"].strip().lower()
+        if isinstance(raw.get("primitives_model"), str) and raw["primitives_model"].strip():
+            prim.model = raw["primitives_model"].strip()
+        if isinstance(raw.get("primitives_reasoning_effort"), str) and raw["primitives_reasoning_effort"].strip():
+            prim.reasoning_effort = raw["primitives_reasoning_effort"].strip().lower()
         return cfg
+
+    @property
+    def is_primitives(self) -> bool:
+        return self.mode == "primitives"
 
     def profile_for(self, call_type: CallType) -> CallProfile:
         return self.profiles[call_type]
@@ -165,6 +207,7 @@ class TimelineEvent:
     source_call_type: Optional[CallType] = None
     dangerous: bool = False
     closing_status: str = ""
+    salience: str = "normal"
 
     def narration_for(self, actor: str) -> Optional[str]:
         if "all" not in self.perceivers and actor not in self.perceivers:
@@ -227,6 +270,11 @@ class CallContext:
     followup: bool = False
     excluded_actors: list[str] = field(default_factory=list)
     open_commands: list[dict[str, Any]] = field(default_factory=list)
+    ongoing_primitives: dict[str, str] = field(default_factory=dict)
+    future_primitive_events: list[Any] = field(default_factory=list)
+    inbox_outcomes: list[dict[str, Any]] = field(default_factory=list)
+    inbox_notices: list[dict[str, Any]] = field(default_factory=list)
+    required_actors: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -314,6 +362,7 @@ class RoomState:
     fast_in_flight: dict[str, InFlightCall] = field(default_factory=dict)
     needs_followup_react: bool = False
     last_call_started_at: float = 0.0
+    primitives: Any = None
 
     def open_commands(self, now: float) -> list[CommandEntry]:
         return [
@@ -381,6 +430,9 @@ class TimelineWorld:
             visited=bool(players),
             horizon_until=self.now,
         )
+        if self.config.is_primitives:
+            from core.engine.timeline_primitives import RoomPrimitivesState
+            room.primitives = RoomPrimitivesState()
         self.rooms[room_id] = room
         return room
 
@@ -509,12 +561,20 @@ class TimelineWorld:
         self.now = round(self.now + self.config.tick_step_s, 4)
         played: list[PlaybackRecord] = []
         for room in self.rooms.values():
-            due = [e for e in room.schedule if e.at <= self.now + 1e-9]
-            due.sort(key=lambda e: e.at)
-            if due:
-                room.schedule = [e for e in room.schedule if e.at > self.now + 1e-9]
-            for ev in due:
-                apply_delta_to_state(room.objects, room.grid, ev)
+            due_pairs: list[tuple[TimelineEvent, bool]] = []
+            if self.config.is_primitives and room.primitives is not None:
+                for ev in room.primitives.tick(room, self.now, emit_outcomes=True):
+                    due_pairs.append((ev, False))
+            if room.schedule:
+                legacy_due = [e for e in room.schedule if e.at <= self.now + 1e-9]
+                legacy_due.sort(key=lambda e: e.at)
+                if legacy_due:
+                    room.schedule = [e for e in room.schedule if e.at > self.now + 1e-9]
+                    for ev in legacy_due:
+                        due_pairs.append((ev, True))
+            for ev, apply_delta in due_pairs:
+                if apply_delta:
+                    apply_delta_to_state(room.objects, room.grid, ev)
                 room.played_history.append((self.now, ev))
                 narrations: dict[str, str] = {}
                 visible_to = {
@@ -558,7 +618,7 @@ class TimelineWorld:
         same room can run concurrently, and a fast call can start even while a refill
         is in flight.
         """
-        if "player_fast" not in self.config.profiles:
+        if self.config.is_primitives or "player_fast" not in self.config.profiles:
             return []
         picks: list[tuple[str, str]] = []
         for room_id, room in self.rooms.items():
@@ -578,6 +638,25 @@ class TimelineWorld:
         a scheduled departure or level end. A room-wide reacting call can start in
         parallel with player_fast calls for the same commands.
         """
+        if self.config.is_primitives:
+            for room_id, room in self.rooms.items():
+                if room.in_flight is not None or room.primitives is None:
+                    continue
+                if room.pending_commands(self.now):
+                    return (room_id, "primitives")
+                if room.primitives.has_wake_items():
+                    return (room_id, "primitives")
+                if room.players and not room.prefilled:
+                    return (room_id, "primitives")
+                # Wake if an actor has an open command with no active primitive and no scheduled event
+                if room.players and (self.now - room.primitives.last_call_finished_at) >= 1.5:
+                    for cmd in room.open_commands(self.now):
+                        has_active = cmd.actor in room.primitives.active
+                        has_pending = any(ev.actor == cmd.actor for ev in room.primitives.pending_events)
+                        if not has_active and not has_pending:
+                            return (room_id, "primitives")
+            return None
+
         reacting: list[str] = []
         prefills: list[str] = []
         refills: list[tuple[float, str]] = []
@@ -628,6 +707,9 @@ class TimelineWorld:
             actor_key = None
             if room.in_flight is not None:
                 raise RuntimeError(f"Room {room_id} already has a call in flight")
+
+        if call_type == "primitives":
+            return self._start_primitives_call(room_id)
 
         profile = self.config.profile_for(call_type)
         prefill = (call_type == "refill") and self._needs_prefill(room)
@@ -971,3 +1053,198 @@ class TimelineWorld:
                     horizon = max(horizon, room.horizon_until)
             room.horizon_until = horizon
         return 0
+
+    def _start_primitives_call(self, room_id: str) -> CallContext:
+        from core.engine.timeline_primitives import living_creatures_on_board
+
+        room = self.rooms[room_id]
+        if room.in_flight is not None:
+            raise RuntimeError(f"Room {room_id} already has a call in flight")
+        prim = room.primitives
+        if prim is None:
+            raise RuntimeError(f"Room {room_id} is not initialized for primitives mode")
+
+        profile = self.config.profile_for("primitives")
+        prefill = not room.prefilled
+        cutoff_s = min(1.5, prim.adaptive_cutoff_s(self.config)) if prefill else prim.adaptive_cutoff_s(self.config)
+        cutoff = snap_up(self.now + cutoff_s, self.config.tick_step_s)
+        horizon_target = snap_up(cutoff + profile.horizon_s, self.config.tick_step_s)
+
+        fresh = list(room.pending_commands(self.now))
+        for c in fresh:
+            c.react_triggered = True
+            for k, v in (c.payload.get("carried_objects") or {}).items():
+                room.objects[k] = copy.deepcopy(v)
+            carried_beh = c.payload.get("carried_behaviors") or {}
+            if carried_beh:
+                dest_beh = self._parse_behaviors(room.behaviors)
+                for k, v in carried_beh.items():
+                    dest_beh[k] = copy.deepcopy(v)
+                room.behaviors = json.dumps(dest_beh, ensure_ascii=False)
+        room.prefilled = True
+
+        elapsed = 0.0
+        first_visit = False
+        if room.dormant:
+            if room.visited:
+                elapsed = max(0.0, self.now - room.last_active_at)
+            else:
+                first_visit = True
+            room.dormant = False
+            room.visited = True
+            room.last_active_at = self.now
+
+        outcomes, notices = prim.drain_undelivered()
+        proj_objects, proj_grid, ongoing_summaries, future_outbox = prim.project_at(
+            room, self.now, cutoff, self.config.tick_step_s
+        )
+        played_since = [(t, ev) for (t, ev) in room.played_history if t > room.last_call_started_at - 1e-9]
+        room.last_call_started_at = self.now
+
+        req_set: set[str] = set()
+        for c in fresh:
+            req_set.add(c.actor)
+        for o in outcomes:
+            req_set.add(o.actor)
+        if fresh or notices or first_visit or prefill:
+            for cr in living_creatures_on_board(proj_objects, proj_grid, room.players):
+                req_set.add(cr)
+        for c in room.open_commands(self.now):
+            if c.actor not in ongoing_summaries and not any(ev.actor == c.actor for ev in future_outbox):
+                req_set.add(c.actor)
+        required_actors = sorted(req_set)
+
+        call = InFlightCall(
+            call_id=f"call_{uuid.uuid4().hex[:8]}",
+            room_id=room_id,
+            call_type="primitives",
+            started_at=self.now,
+            cutoff=cutoff,
+            append_from=cutoff,
+            horizon_target=horizon_target,
+            command_ids=[c.id for c in fresh],
+            commands=list(fresh),
+            elapsed_dormant_s=elapsed,
+            first_visit=first_visit,
+            prefill=prefill,
+        )
+        room.in_flight = call
+
+        open_cmds = self._build_open_commands_context(room)
+        return CallContext(
+            closing_status=self.closing_status,
+            call=call,
+            profile=profile,
+            projected_objects=proj_objects,
+            projected_grid=proj_grid,
+            behaviors=room.behaviors,
+            locked_events=[],
+            existing_future_events=[],
+            pending_commands=fresh,
+            now=self.now,
+            reference_time=cutoff,
+            cutoff=cutoff,
+            horizon_target=horizon_target,
+            elapsed_dormant_s=elapsed,
+            first_visit=first_visit,
+            played_since_last_call=played_since,
+            open_commands=open_cmds,
+            ongoing_primitives=ongoing_summaries,
+            future_primitive_events=future_outbox,
+            inbox_outcomes=[o.to_dict() for o in outcomes],
+            inbox_notices=[n.to_dict() for n in notices],
+            required_actors=required_actors,
+        )
+
+    def apply_streamed_primitive_event(
+        self,
+        call: InFlightCall,
+        ev: Any,
+        replaced_actors: set[str],
+    ) -> bool:
+        """Schedule a single streamed primitive event immediately if its time is still in the future."""
+        room = self.rooms[call.room_id]
+        prim = room.primitives
+        if prim is None:
+            return False
+        ev.at = snap_time(ev.at, self.config.tick_step_s)
+        if ev.at < call.cutoff - 1e-9:
+            return False
+        if ev.at < self.now - 1e-9:
+            ev.at = snap_up(self.now, self.config.tick_step_s)
+        prim.add_events([ev], call.cutoff, replaced_actors=replaced_actors)
+        return True
+
+    def complete_primitives_call(
+        self,
+        call: InFlightCall,
+        events: list[Any],
+        done_commands: Optional[list[str]] = None,
+        returned_at: Optional[float] = None,
+        streamed_count: int = 0,
+        replaced_actors: Optional[set[str]] = None,
+    ) -> CallCompletionResult:
+        room = self.rooms[call.room_id]
+        if room.in_flight is None or room.in_flight.call_id != call.call_id:
+            raise RuntimeError(f"Unexpected call completion {call.call_id} for room {call.room_id}")
+        room.in_flight = None
+        prim = room.primitives
+        ret = self.now if returned_at is None else float(returned_at)
+        if prim is not None:
+            prim.last_call_finished_at = ret
+
+        if replaced_actors is None:
+            replaced_actors = set()
+
+        # Apply any events not already scheduled during streaming
+        remaining = events[streamed_count:] if streamed_count > 0 else list(events)
+        valid: list[Any] = []
+        cutoff_violations = 0
+        for ev in remaining:
+            ev.at = snap_time(ev.at, self.config.tick_step_s)
+            if ev.at < call.cutoff - 1e-9:
+                cutoff_violations += 1
+                continue
+            valid.append(ev)
+        valid.sort(key=lambda e: e.at)
+
+        shift = 0.0
+        status: Literal["applied", "late_shifted"] = "applied"
+        if valid and ret > valid[0].at + 1e-9:
+            shift = snap_up(ret - valid[0].at, self.config.tick_step_s)
+            for ev in valid:
+                ev.at = snap_time(ev.at + shift, self.config.tick_step_s)
+            status = "late_shifted"
+
+        if prim is not None and valid:
+            prim.add_events(valid, call.cutoff, replaced_actors=replaced_actors)
+
+        # Mark done_commands
+        marked_done: list[str] = []
+        done_set = {str(cid).strip() for cid in (done_commands or []) if str(cid).strip()}
+        for c in room.command_queue:
+            if not c.is_open:
+                continue
+            if c.kind != "command" and c.id in call.command_ids:
+                c.done = True
+                c.done_at = ret
+                marked_done.append(c.id)
+                continue
+            if c.id in done_set:
+                c.done = True
+                c.done_at = ret
+                marked_done.append(c.id)
+
+        room.horizon_until = max(room.horizon_until, call.horizon_target)
+        return CallCompletionResult(
+            status=status,
+            call_id=call.call_id,
+            room_id=call.room_id,
+            call_type=call.call_type,
+            cutoff=call.cutoff,
+            returned_at=ret,
+            shift_s=shift,
+            cutoff_violations=cutoff_violations,
+            events_applied=streamed_count + len(valid),
+            done_commands_marked=marked_done,
+        )

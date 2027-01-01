@@ -100,6 +100,10 @@ class RenderState(BaseModel):
     objects: Dict[str, Any] = Field(default_factory=dict)
 
     narrative: str = ""
+    # "high", "normal", or "ambient" (structured salience tag passed through to the client).
+    narrative_salience: str = "normal"
+    # Latest single ambient background line (replaces previous ambient line instead of piling up).
+    ambient_narrative: str = ""
     # "safety" means the narrative is a guardrail apology and the world did not change.
     narrative_tone: str = ""
     player_instructions: str = ""

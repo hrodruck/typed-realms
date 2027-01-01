@@ -18,6 +18,7 @@ var _follow_latest := true
 var _older_button: Button
 var _newer_button: Button
 var _latest_button: Button
+var _ambient_label: Label
 
 
 func _ready() -> void:
@@ -26,6 +27,7 @@ func _ready() -> void:
 	_older_button = _make_arrow("‹", "Previous Player View")
 	_newer_button = _make_arrow("›", "Next Player View")
 	_latest_button = _make_latest()
+	_ambient_label = _make_ambient()
 	_older_button.pressed.connect(func() -> void: _show_history(_history_index - 1))
 	_newer_button.pressed.connect(func() -> void: _show_history(_history_index + 1))
 	_latest_button.pressed.connect(show_newest)
@@ -77,6 +79,21 @@ func _make_latest() -> Button:
 	return b
 
 
+func _make_ambient() -> Label:
+	var l := Label.new()
+	l.name = "AmbientLabel"
+	l.visible = false
+	l.clip_text = true
+	l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	l.max_lines_visible = 1
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	l.add_theme_font_size_override("font_size", 12)
+	l.add_theme_color_override("font_color", Color(0.82, 0.84, 0.88, 0.55))
+	l.z_index = 1
+	add_child(l)
+	return l
+
+
 func _place_controls() -> void:
 	if _older_button == null:
 		return
@@ -91,6 +108,20 @@ func _place_controls() -> void:
 			maxf(ARROW_INSET, size.x - latest_w - LATEST_INSET),
 			maxf(0.0, size.y - latest_h - LATEST_INSET)
 		)
+	if _ambient_label:
+		var left_x := ARROW_SIZE.x + ARROW_INSET + 4.0
+		var right_reserve := (maxf(_latest_button.get_combined_minimum_size().x, 72.0) + LATEST_INSET + 8.0) if _latest_button else 80.0
+		var amb_w := maxf(40.0, size.x - left_x - right_reserve)
+		_ambient_label.size = Vector2(amb_w, LATEST_HEIGHT)
+		_ambient_label.position = Vector2(left_x, maxf(0.0, size.y - LATEST_HEIGHT - LATEST_INSET + 2.0))
+
+
+func set_ambient_narrative(text: String) -> void:
+	if _ambient_label == null:
+		return
+	var clean := text.strip_edges().replace("\n", " ")
+	_ambient_label.text = clean
+	_ambient_label.visible = not clean.is_empty()
 
 
 func update_narrative(text: String) -> void:

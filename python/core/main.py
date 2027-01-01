@@ -4515,6 +4515,8 @@ async def _timeline_render_state(
     state.thinking = False
     state.queued = False
     state.debug = runner.drain_debug()
+    state.narrative_salience = runner.last_narrative_salience
+    state.ambient_narrative = runner.ambient_narrative
     state.pending_actions = runner.pending_player_actions()
     state.queued_commands = runner.displayed_queued_commands()
     state = _stamp_versions(state, entry, member)

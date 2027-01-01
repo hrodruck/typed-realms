@@ -23,6 +23,11 @@ from core.levels.dungeon import level_links, reachable_from
 from core.llm.cerebras_client import CerebrasClient
 from core.llm.openrouter_client import OpenRouterClient
 from core.prompts.timeline_prompt import build_timeline_prompt, parse_timeline_reply
+from core.prompts.timeline_primitives_prompt import (
+    IncrementalEventsParser,
+    build_primitives_prompt,
+    parse_primitives_reply,
+)
 
 try:
     from core.logging.metrics import log_error, log_structured
@@ -53,16 +58,28 @@ def _format_timeline_debug(
                 st = "cancelled" if c.cancelled else ("done" if c.done else ("superseded" if c.superseded else "open"))
                 lines.append(f"  [{c.send_time:5.1f}s] ({st}, {c.kind}, {c.id}) {c.actor}: {c.text}")
         lines.append("")
-        lines.append(f"── Event Schedule (horizon={room.horizon_until:.1f}s, {len(room.schedule)} upcoming) ──")
-        if not room.schedule:
-            lines.append("  (empty)")
+        if room.primitives is not None:
+            lines.append(f"── Active Primitives ({len(room.primitives.active)}) ──")
+            if not room.primitives.active:
+                lines.append("  (none)")
+            else:
+                for act, ap in sorted(room.primitives.active.items()):
+                    lines.append(f"  {act}: {ap.summary()}")
+            lines.append("")
+            lines.append(f"── Pending Primitive Events ({len(room.primitives.pending_events)}) ──")
+            for pev in room.primitives.pending_events[:14]:
+                lines.append(f"  [{pev.at:5.1f}s] {pev.actor}: {pev.primitive_kind or 'narrate'} {str(pev.narrate)[:60]}")
         else:
-            for ev in room.schedule[:14]:
-                flag = "!" if ev.dangerous else " "
-                narr = str(ev.narration or "").replace("\n", " ").strip()
-                if len(narr) > 90:
-                    narr = narr[:87] + "..."
-                lines.append(f"  [{ev.at:5.1f}s]{flag} {ev.kind[:4]:4s} {ev.actor}: {narr}")
+            lines.append(f"── Event Schedule (horizon={room.horizon_until:.1f}s, {len(room.schedule)} upcoming) ──")
+            if not room.schedule:
+                lines.append("  (empty)")
+            else:
+                for ev in room.schedule[:14]:
+                    flag = "!" if ev.dangerous else " "
+                    narr = str(ev.narration or "").replace("\n", " ").strip()
+                    if len(narr) > 90:
+                        narr = narr[:87] + "..."
+                    lines.append(f"  [{ev.at:5.1f}s]{flag} {ev.kind[:4]:4s} {ev.actor}: {narr}")
     if raw_reply:
         lines.append("")
         lines.append("── Raw Model Reply ──")
@@ -127,6 +144,8 @@ class TimelineSessionRunner:
         self.start_mono = time.monotonic()
         self.last_touch_mono = self.start_mono
         self.last_narrative: str = str(start_raw.get("InitialMessage") or "")
+        self.last_narrative_salience: str = "normal"
+        self.ambient_narrative: str = ""
         self.queued_display_commands: list[Any] = []
         self.has_ended: bool = False
         self.has_won: bool = False
@@ -285,6 +304,14 @@ class TimelineSessionRunner:
         if self.has_ended:
             return ""
         room = self.current_room()
+        if self.config.is_primitives:
+            lines_p: list[str] = []
+            for cmd in room.open_commands(self.world.now):
+                if cmd.kind == "command" and cmd.actor == "PlayerBody":
+                    txt = (cmd.text or "").strip()
+                    if txt and txt not in lines_p:
+                        lines_p.append(txt)
+            return "; ".join(lines_p)
         events = sorted(
             (ev for ev in room.schedule if ev.actor == "PlayerBody"),
             key=lambda ev: ev.at,
@@ -339,7 +366,7 @@ class TimelineSessionRunner:
                 async with self._lock:
                     played = self.world.advance_to(self._elapsed_s())
                     if played:
-                        player_lines: list[str] = []
+                        player_lines: list[tuple[str, str]] = []
                         for rec in played:
                             end = rec.event.ending_status or {}
                             if end.get("HasEnded") is True:
@@ -354,9 +381,14 @@ class TimelineSessionRunner:
                                 ]
                             txt = rec.narrations.get("PlayerBody")
                             if txt:
-                                player_lines.append(txt)
+                                sal = str(getattr(rec.event, "salience", "normal") or "normal").lower()
+                                if sal == "ambient":
+                                    self.ambient_narrative = txt.replace("\n", " ").strip()
+                                else:
+                                    player_lines.append((sal, txt))
                         if player_lines:
-                            self.last_narrative = "\n\n".join(player_lines)
+                            self.last_narrative = "\n\n".join(t for _, t in player_lines)
+                            self.last_narrative_salience = "high" if any(sl == "high" for sl, _ in player_lines) else "normal"
                         self._sync_orchestrator_state()
                         self.entry["turn"] = int(self.entry.get("turn", 1)) + 1
                         self.entry["world_version"] = int(self.entry.get("world_version", 0)) + 1
@@ -442,6 +474,173 @@ class TimelineSessionRunner:
         except Exception as exc:
             print(f"[Timeline] WARNING: LLM interaction logging failed for session {self.session_id}: {exc!r}")
 
+    async def _invoke_primitives_model(
+        self,
+        ctx: CallContext,
+        prompt: str,
+        on_event: Optional[Callable[[Any], Awaitable[None]]] = None,
+    ) -> tuple[str, dict[str, Any], float, str | None, int]:
+        t0 = time.monotonic()
+        if self.use_mock:
+            await asyncio.sleep(0.05)
+            cmds = ", ".join(c.text for c in ctx.pending_commands) or "idle"
+            ev_list = []
+            for act in (ctx.required_actors or ["PlayerBody"]):
+                ev_list.append({
+                    "at": ctx.cutoff,
+                    "actor": act,
+                    "continue": True,
+                    "narrate": f"{act} responds to: {cmds}." if act == "PlayerBody" else "",
+                    "salience": "high" if act == "PlayerBody" else "ambient",
+                })
+            mock_json = json.dumps({"done_commands": [], "events": ev_list})
+            return f"<response>\n{mock_json}\n</response>", {"input_tokens": 100, "output_tokens": 60, "reasoning_tokens": 0}, (time.monotonic() - t0) * 1000.0, "stop", 0
+
+        client = self._client_for(ctx.profile)
+        parser = IncrementalEventsParser(ctx.cutoff)
+
+        async def _on_text(text_so_far: str) -> None:
+            if on_event is None:
+                return
+            for ev in parser.feed(text_so_far):
+                await on_event(ev)
+
+        if hasattr(client, "generate_stream"):
+            res = await client.generate_stream(prompt, on_text=_on_text)
+        else:
+            res = await client.generate_with_usage(prompt)
+        dt_ms = (time.monotonic() - t0) * 1000.0
+        usage_dict = {
+            "input_tokens": int(getattr(res.usage, "input_tokens", 0) or 0),
+            "output_tokens": int(getattr(res.usage, "output_tokens", 0) or 0),
+            "reasoning_tokens": int(getattr(res.usage, "reasoning_tokens", 0) or 0),
+        }
+        reasoning = getattr(res, "reasoning", "") or ""
+        self._attempt_log = {"reasoning": reasoning, "usage": res.usage}
+        return res.text or "", usage_dict, dt_ms, getattr(res, "finish_reason", None), parser.emitted_count
+
+    async def _run_primitives_call(self, room_id: str, ctx: CallContext) -> None:
+        raw_text = ""
+        usage: dict[str, Any] = {}
+        dt_ms = 0.0
+        finish_reason: str | None = None
+        events: list[Any] = []
+        done_commands: list[str] = []
+        error_msg = ""
+        retry_note = ""
+        streamed_count = 0
+        replaced_actors: set[str] = set()
+        prompt = ""
+
+        for attempt in range(2):
+            prompt = build_primitives_prompt(ctx, retry_note=retry_note)
+            raw_text = ""
+            usage = {}
+            finish_reason = None
+            done_commands = []
+            self._attempt_log = {}
+            attempt_started = datetime.now(timezone.utc).isoformat(timespec="milliseconds")
+            attempt_t0 = time.monotonic()
+
+            async def _on_streamed(ev: Any) -> None:
+                async with self._lock:
+                    with self._planning_time(snap_time(self._elapsed_s(), self.config.tick_step_s)):
+                        self.world.apply_streamed_primitive_event(ctx.call, ev, replaced_actors)
+
+            try:
+                on_ev = _on_streamed if attempt == 0 else None
+                raw_text, usage, dt_ms, finish_reason, n_streamed = await self._invoke_primitives_model(
+                    ctx, prompt, on_event=on_ev
+                )
+                streamed_count = n_streamed if attempt == 0 else 0
+                events, done_commands, parse_err = parse_primitives_reply(raw_text, ctx.cutoff)
+                written = {ev.actor for ev in events}
+                missing = [a for a in (ctx.required_actors or []) if a not in written]
+                empty_bad = (not events and not done_commands and bool(ctx.required_actors))
+                truncated_empty = (finish_reason == "length" and not events) or (not raw_text.strip())
+                if parse_err is None and not truncated_empty and not empty_bad and not missing:
+                    error_msg = ""
+                    self._log_attempt(ctx, room_id, prompt, attempt_started, attempt, raw_text, dt_ms, finish_reason, "")
+                    break
+                if parse_err:
+                    error_msg = parse_err
+                    retry_note = "Your previous reply was not valid JSON inside <response>...</response>. Output valid JSON only."
+                elif missing:
+                    error_msg = f"missing_required_actors:{','.join(missing)}"
+                    retry_note = (
+                        f"Missing events for required actor(s): {', '.join(missing)}. "
+                        "Include an event or " + json.dumps({"at": round(ctx.cutoff, 1), "actor": "...", "continue": True}) + " for each."
+                    )
+                else:
+                    error_msg = f"empty_or_truncated(finish_reason={finish_reason})"
+                    retry_note = "An empty reply is not valid. Address every actor in Required Actors."
+            except Exception as exc:
+                error_msg = f"model_error: {exc!r}"
+                events, done_commands = [], []
+                retry_note = "Previous call failed; respond with valid primitives JSON."
+
+            self._log_attempt(ctx, room_id, prompt, attempt_started, attempt, raw_text,
+                              (time.monotonic() - attempt_t0) * 1000.0, finish_reason, error_msg)
+
+        ret_s = snap_time(self._elapsed_s(), self.config.tick_step_s)
+        async with self._lock:
+            room = self.world.rooms[room_id]
+            if room.primitives is not None and dt_ms > 0:
+                room.primitives.record_latency(dt_ms / 1000.0)
+            with self._planning_time(ret_s):
+                comp = self.world.complete_primitives_call(
+                    ctx.call,
+                    events,
+                    done_commands=done_commands,
+                    returned_at=ret_s,
+                    streamed_count=streamed_count,
+                    replaced_actors=replaced_actors,
+                )
+            cmd_label = "; ".join(c.text for c in ctx.pending_commands) or ("pre-fill" if ctx.call.prefill else "wake")
+            header = (
+                f"Call: primitives ({ctx.profile.reasoning_effort})  "
+                f"Room: {room_id}  Started: {ctx.call.started_at:.1f}s  Cutoff: {ctx.call.cutoff:.1f}s  "
+                f"Returned: {ret_s:.1f}s ({dt_ms:.0f} ms)  Status: {comp.status}"
+                + (f" (+{comp.shift_s:.1f}s shift)" if comp.shift_s else "")
+                + f"  Events: {comp.events_applied}  Streamed: {streamed_count}"
+                + (f"  Done: {','.join(comp.done_commands_marked)}" if comp.done_commands_marked else "")
+            )
+            dbg = {
+                "role": "timeline · primitives",
+                "kind": "primitives",
+                "command": cmd_label,
+                "model": f"{ctx.profile.provider}/{ctx.profile.model} ({ctx.profile.reasoning_effort})",
+                "latency_ms": round(dt_ms, 1),
+                "usage": usage,
+                "error": error_msg,
+                "response": _format_timeline_debug(self.world, room_id, header, raw_reply=raw_text),
+                "prompt": prompt,
+            }
+            self.pending_debug.append(dbg)
+            self.recent_calls.append(
+                {
+                    "call_type": "primitives",
+                    "room_id": room_id,
+                    "started_at": ctx.call.started_at,
+                    "cutoff": ctx.call.cutoff,
+                    "returned_at": ret_s,
+                    "latency_ms": round(dt_ms, 1),
+                    "status": comp.status,
+                    "shift_s": comp.shift_s,
+                    "events_applied": comp.events_applied,
+                    "streamed_events": streamed_count,
+                    "error": error_msg,
+                    "commands": [c.text for c in ctx.pending_commands],
+                }
+            )
+            if len(self.recent_calls) > MAX_RECENT_CALLS:
+                self.recent_calls = self.recent_calls[-MAX_RECENT_CALLS:]
+            self.entry["world_version"] = int(self.entry.get("world_version", 0)) + 1
+            self._wake.set()
+
+        if self.on_state_changed is not None:
+            await self.on_state_changed(self.session_id)
+
     async def _run_one_call(
         self,
         room_id: str,
@@ -449,6 +648,13 @@ class TimelineSessionRunner:
         target_actor: Optional[str] = None,
         ctx: Optional[CallContext] = None,
     ) -> None:
+        if call_type == "primitives":
+            if ctx is None:
+                async with self._lock:
+                    with self._planning_time(snap_time(self._elapsed_s(), self.config.tick_step_s)):
+                        ctx = self.world.start_call(room_id, "primitives")
+            await self._run_primitives_call(room_id, ctx)
+            return
         if ctx is None:
             async with self._lock:
                 with self._planning_time(snap_time(self._elapsed_s(), self.config.tick_step_s)):

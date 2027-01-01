@@ -1394,6 +1394,8 @@ func _apply_state_received(state: Dictionary) -> void:
 
 	var safety_note := str(state.get("narrative_tone", "")) == "safety"
 	_show_narrative(str(state.get("narrative", "")), safety_note)
+	if narrative_panel and narrative_panel.has_method("set_ambient_narrative"):
+		narrative_panel.set_ambient_narrative(str(state.get("ambient_narrative", "")))
 
 	_refresh_status_from_state(state)
 

@@ -20,6 +20,7 @@
     "DangerMark": {
       "z_index": 30,
       "in_grid": true,
+      "RigidBody": false,
       "state": "a hollow red square marking a threatened tile",
       "sprite_description": "thin hollow red square outline, empty transparent center"
     },
@@ -32,6 +33,7 @@
     "Floor": {
       "z_index": 10,
       "in_grid": true,
+      "RigidBody": false,
       "fill_cell": true,
       "state": "sturdy stone",
       "sprite_description": "gray stone dungeon floor"
@@ -39,6 +41,7 @@
     "Wall": {
       "z_index": 200,
       "in_grid": true,
+      "RigidBody": true,
       "fill_cell": true,
       "state": "impenetrable",
       "sprite_description": "Solid stone wall blocking the way."
@@ -46,42 +49,50 @@
     "WestExit": {
       "z_index": 20,
       "in_grid": true,
+      "RigidBody": false,
       "state": "passage west back to the Medusa chamber",
       "sprite_description": "stone archway"
     },
     "Poltergeist": {
       "z_index": 1,
       "in_grid": true,
+      "RigidBody": false,
+      "Speed": 0.5,
       "state": "hidden, invisible restless spirit, health 8/8, mischievous, not immediately hostile, contained here; Speed: quick, about 0.5 s per tile",
       "sprite_description": "almost invisible shimmer in otherwise empty air"
     },
     "Stool": {
       "z_index": 80,
       "in_grid": true,
+      "RigidBody": true,
       "state": "plain wooden stool, slightly askew",
       "sprite_description": "plain wooden stool standing slightly askew"
     },
     "Cup": {
       "z_index": 90,
       "in_grid": true,
+      "RigidBody": false,
       "state": "rusted tin cup, empty",
       "sprite_description": "rusted tin cup on the stone floor"
     },
     "Blanket": {
       "z_index": 70,
       "in_grid": true,
+      "RigidBody": false,
       "state": "torn, dusty blanket heaped on the floor",
       "sprite_description": "torn dusty blanket in a heap"
     },
     "Pebbles": {
       "z_index": 60,
       "in_grid": true,
+      "RigidBody": false,
       "state": "a scatter of loose pebbles",
       "sprite_description": "small scatter of loose pebbles on the floor"
     },
     "ChainRing": {
       "z_index": 80,
       "in_grid": true,
+      "RigidBody": false,
       "state": "an empty iron ring set in the wall, a length of chain hanging loose",
       "sprite_description": "iron wall ring with a loose length of chain"
     }
@@ -252,6 +263,7 @@
   },
   "Timeline": {
     "enabled": true,
+    "Mode": "primitives",
     "tick_step_s": 0.1,
     "reacting_cutoff_s": 4.5,
     "reacting_reasoning_effort": "medium",

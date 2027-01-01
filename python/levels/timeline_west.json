@@ -20,6 +20,7 @@
     "DangerMark": {
       "z_index": 30,
       "in_grid": true,
+      "RigidBody": false,
       "state": "a hollow red square marking a threatened tile",
       "sprite_description": "thin hollow red square outline, empty transparent center"
     },
@@ -32,6 +33,7 @@
     "Floor": {
       "z_index": 10,
       "in_grid": true,
+      "RigidBody": false,
       "fill_cell": true,
       "state": "sturdy stone",
       "sprite_description": "gray stone dungeon floor"
@@ -39,6 +41,7 @@
     "Wall": {
       "z_index": 200,
       "in_grid": true,
+      "RigidBody": true,
       "fill_cell": true,
       "state": "impenetrable",
       "sprite_description": "Solid stone wall blocking the way."
@@ -46,114 +49,133 @@
     "Workbench": {
       "z_index": 100,
       "in_grid": true,
+      "RigidBody": true,
       "state": "scarred wooden workbench buried in tools and herbal stains",
       "sprite_description": "old wooden alchemy workbench crowded with tools"
     },
     "Journal": {
       "z_index": 120,
       "in_grid": true,
+      "RigidBody": false,
       "state": "closed, worn leather journal, pages brittle",
       "sprite_description": "worn leather journal lying on a workbench"
     },
     "Mortar": {
       "z_index": 110,
       "in_grid": true,
+      "RigidBody": false,
       "state": "stone mortar and pestle with dried green residue",
       "sprite_description": "stone mortar and pestle with green herbal residue"
     },
     "Stool": {
       "z_index": 80,
       "in_grid": true,
+      "RigidBody": true,
       "state": "plain wooden stool, pulled up to the bench",
       "sprite_description": "plain wooden stool"
     },
     "VialRack": {
       "z_index": 100,
       "in_grid": true,
+      "RigidBody": false,
       "state": "dusty vials of dull, unlabeled liquids",
       "sprite_description": "wooden rack of dusty glass vials"
     },
     "WashBasin": {
       "z_index": 90,
       "in_grid": true,
+      "RigidBody": true,
       "state": "stone basin of still, cold water",
       "sprite_description": "simple stone wash basin filled with still water"
     },
     "Brazier": {
       "z_index": 90,
       "in_grid": true,
+      "RigidBody": true,
       "state": "iron brazier, fire long gone, cold ash in the bowl",
       "sprite_description": "iron brazier with a bed of cold ash"
     },
     "SnakeSheds": {
       "z_index": 90,
       "in_grid": true,
+      "RigidBody": false,
       "state": "a bundle of pale dried snakeskins hanging on a hook",
       "sprite_description": "bundle of pale dried snakeskins hanging from a hook"
     },
     "HerbBundles": {
       "z_index": 90,
       "in_grid": true,
+      "RigidBody": false,
       "state": "bunches of dried herbs hanging from a wall rail",
       "sprite_description": "bunches of dried herbs hanging from the wall"
     },
     "ReagentShelf": {
       "z_index": 100,
       "in_grid": true,
+      "RigidBody": true,
       "state": "cluttered shelf of jars, oils, and unlabeled powders",
       "sprite_description": "cluttered wooden shelf of jars and oil bottles"
     },
     "Crucible": {
       "z_index": 90,
       "in_grid": true,
+      "RigidBody": false,
       "state": "small stained crucible and a pair of tongs",
       "sprite_description": "stained metal crucible with tongs beside it"
     },
     "Cot": {
       "z_index": 80,
       "in_grid": true,
+      "RigidBody": true,
       "state": "rumpled canvas cot with a thin blanket",
       "sprite_description": "rumpled canvas cot shoved into a corner"
     },
     "Crate": {
       "z_index": 80,
       "in_grid": true,
+      "RigidBody": true,
       "state": "open crate of empty bottles and stained rags",
       "sprite_description": "open wooden crate of empty bottles and rags"
     },
     "TallyBoard": {
       "z_index": 70,
       "in_grid": true,
+      "RigidBody": false,
       "state": "wooden board with a chalked list of lab supplies",
       "sprite_description": "wooden board with a chalked supply tally"
     },
     "Treatise": {
       "z_index": 90,
       "in_grid": true,
+      "RigidBody": false,
       "state": "a stack of annotated herbals, one open",
       "sprite_description": "stack of worn herbal books, one lying open"
     },
     "Apron": {
       "z_index": 70,
       "in_grid": true,
+      "RigidBody": false,
       "state": "stained leather apron on a wall peg",
       "sprite_description": "stained leather apron hanging from a peg"
     },
     "Bucket": {
       "z_index": 80,
       "in_grid": true,
+      "RigidBody": false,
       "state": "wooden bucket of grey wash water",
       "sprite_description": "wooden bucket of dirty water"
     },
     "Lampstand": {
       "z_index": 80,
       "in_grid": true,
+      "RigidBody": true,
       "state": "tall iron lampstand with a spent wick",
       "sprite_description": "tall iron lampstand with a burnt-out wick"
     },
     "EastExit": {
       "z_index": 20,
       "in_grid": true,
+      "RigidBody": false,
       "state": "passage east back to the Medusa chamber",
       "sprite_description": "stone archway"
     }
@@ -324,6 +346,7 @@
   },
   "Timeline": {
     "enabled": true,
+    "Mode": "primitives",
     "tick_step_s": 0.1,
     "reacting_cutoff_s": 4.5,
     "reacting_reasoning_effort": "medium",
