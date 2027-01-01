@@ -5,6 +5,7 @@
 			"version": "0.5.6",
 			"date": "2027-01-01",
 			"items": [
+				"Levels: extended One Tool's uniform gray stone floor and wall tiles to the other levels that used the same dungeon tiles.",
 				"One Tool: new floor and wall descriptions for uniform gray stone tiles.",
 				"Scene editor: sprite previews now accept sprite styles up to 512 characters.",
 				"One Tool: updated sprite style so each sprite uses only the colors of its own described material, with clean, uniform surfaces.",
