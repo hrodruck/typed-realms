@@ -5,6 +5,7 @@
 			"version": "0.5.6",
 			"date": "2027-01-01",
 			"items": [
+				"Timeline: the player now walks faster, about 1.0 s per tile instead of 1.4 s.",
 				"Timeline: added scene-defined movement libraries built on generic engine bases (toward, away, random, jump, attach, hold) with per-entry step animations (walk, dash, scurry, leap), instant arrow-key stepping with Shift+arrows for tile targeting, wrapping ambient narration, and cleaned up legacy Timeline Behaviors.",
 				"Timeline: primitives mode no longer calls the model for rooms without players, and an actor leaving a room clears its open commands and pending plan there.",
 				"Timeline: added primitives mode (enabled on the Timeline rooms) with a single low-reasoning processor lane, streamed event scheduling, code-executed movement/marks/carrying/wandering, structured RigidBody and Speed fields, outcome and notice wake-ups, and narration salience tags (high/normal/ambient).",

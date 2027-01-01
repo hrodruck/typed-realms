@@ -28,8 +28,8 @@
       "z_index": 500,
       "in_grid": true,
       "RigidBody": true,
-      "Speed": 1.4,
-      "state": "Healthy warrior (health 15/15); armored; ControlledBy: Player; Speed: normal pace, about 1.4 s per tile",
+      "Speed": 1.0,
+      "state": "Healthy warrior (health 15/15); armored; ControlledBy: Player; Speed: normal pace, about 1.0 s per tile",
       "sprite_description": "armored adventurer with flowing red cape. Their armor is dark."
     },
     "Inventory": {
