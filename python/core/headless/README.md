@@ -163,14 +163,14 @@ This approach avoids the complexity and desync issues of the older GrokFileAgent
 ## Model latency benchmark (`bench_models`)
 
 Plays the same commands in a fresh session per model config. By default it plays the One Tool
-dungeon: it starts in `00_one_tool` (the holding cell), then goes into `one_tool_medusa`, using
+dungeon: it starts in `00_prompt_warrior` (the holding cell), then goes into `prompt_warrior_medusa`, using
 `core/headless/bench_commands_one_tool.txt` (cot, key, slate, door, summon a mirror, Medusa).
 **It makes paid API calls** with the keys in `python/.env` (`CELERIS_API_KEY`, and
 `OPEN_ROUTER_API_KEY` for `muse-ember`).
 
 ```powershell
 cd python
-uv run python -m core.headless.bench_models --level 00_one_tool --commands core/headless/bench_commands_one_tool.txt
+uv run python -m core.headless.bench_models --level 00_prompt_warrior --commands core/headless/bench_commands_one_tool.txt
 ```
 
 Output goes to `bench_runs/bench_<time>/` (or `--out-dir DIR`):

@@ -33,6 +33,11 @@ class CommandRequest(BaseModel):
     )
 
 
+class StepRequest(BaseModel):
+    """Structured one-tile instant step for Timeline primitives mode."""
+    direction: Any = Field(..., description="One-tile step direction: [dr, dc] or 'n'/'s'/'e'/'w'/'ne'/'nw'/'se'/'sw'")
+
+
 class SessionCreateRequest(BaseModel):
     """Optional anonymous playtest tags attached to a new session."""
     source: Optional[str] = None
@@ -100,6 +105,27 @@ class RenderState(BaseModel):
     objects: Dict[str, Any] = Field(default_factory=dict)
 
     narrative: str = ""
+    # "high", "normal", or "ambient" (structured salience tag passed through to the client).
+    narrative_salience: str = "normal"
+    # Latest single ambient background line (replaces previous ambient line instead of piling up).
+    ambient_narrative: str = ""
+    # True when the active room runs Timeline primitives mode (enables instant arrow-key stepping).
+    primitives_mode: bool = False
+    # Recent step animations for the client to tween: [{actor, from, to, animation, duration_s}].
+    step_animations: list[dict[str, Any]] = Field(default_factory=list)
+    # Cooldown in ms after an instant arrow step (0 when idle or not stepping).
+    step_cooldown_ms: int = 0
+    # True when an instant arrow step was blocked.
+    step_blocked: bool = False
+    # Lockstep mode fields: world-time countdown to next scheduled call and freeze indicator.
+    lockstep_mode: bool = False
+    lockstep_phase: str = ""
+    next_call_in_s: float = 0.0
+    world_frozen: bool = False
+    queued_step: Optional[Dict[str, Any]] = None
+    # Explicit result of the latest arrow step for this player: applied | buffered | queued | rejected.
+    step_seq: int = 0
+    step_result: str = ""
     # "safety" means the narrative is a guardrail apology and the world did not change.
     narrative_tone: str = ""
     player_instructions: str = ""
@@ -158,6 +184,8 @@ class RenderState(BaseModel):
     server_time_ms: int = 0
     # Playing together: this player's own line of the model's Next Actions (the command box hint).
     suggestion: str = ""
+    # Timeline: player commands shown until their first scheduled action plays.
+    queued_commands: List[str] = Field(default_factory=list)
     render_state_version: str = "0.9-phase3"
     # Player-facing language and identity (canonical objects stay English).
     language: str = "English"

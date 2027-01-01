@@ -22,7 +22,7 @@ _SESSION_SKIP = ("level_repo", "parser")
 # TurnOrchestrator fields worth keeping (log file numbering). Prompts and debug snapshots are not.
 _ORCHESTRATOR_KEEP = ("_llm_turn",)
 # API entry fields that are engine objects, rebuilt on load.
-_ENTRY_SKIP = ("session", "orchestrator")
+_ENTRY_SKIP = ("session", "orchestrator", "timeline_runner", "lockstep_runner")
 # The debug turn viewer only needs recent turns; this bounds file size on long runs.
 _MAX_TURN_LOG = 200
 
@@ -36,6 +36,20 @@ def valid_session_id(session_id: str) -> bool:
 def dump_entry(entry: Dict[str, Any]) -> Dict[str, Any]:
     """Plain-data copy of an API session entry (see core.main._get_or_create_session)."""
     data = {k: v for k, v in entry.items() if k not in _ENTRY_SKIP}
+    runner = entry.get("timeline_runner")
+    if runner is not None:
+        data["timeline_session"] = True
+        try:
+            data["timeline_level"] = runner.current_room_id()
+        except Exception:
+            data["timeline_level"] = getattr(runner, "start_level", None)
+    ls_runner = entry.get("lockstep_runner")
+    if ls_runner is not None:
+        data["lockstep_session"] = True
+        try:
+            data["lockstep_level"] = ls_runner.current_room_id()
+        except Exception:
+            data["lockstep_level"] = getattr(ls_runner, "start_level", None)
     log = data.get("llm_turn_log")
     if isinstance(log, list) and len(log) > _MAX_TURN_LOG:
         data["llm_turn_log"] = log[-_MAX_TURN_LOG:]

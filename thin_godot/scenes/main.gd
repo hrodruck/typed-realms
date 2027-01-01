@@ -92,6 +92,22 @@ var _chain_paused := false  # a key was pressed; do not auto-resume
 # there is no pause or Esc stop, and the next tick is requested after every window while the
 # half-typed command stays in the box. A command sent in time replaces the queued "wait".
 var _live_clock := false
+var _primitives_mode := false
+var _lockstep_mode := false
+var _lockstep_phase := ""
+var _world_frozen := false
+var _next_call_in_s := 0.0
+var _next_call_at_ms := 0  # local deadline so the countdown flows between server updates
+var _countdown_refresh_ms := 0
+var _predicted_step := {}
+# Dormant arrow steps shown locally but not yet confirmed by their own step result.
+var _pending_steps: Array[Dictionary] = []
+const STEP_PREDICTION_TIMEOUT_MS := 5000
+var _queued_step := {}
+var _step_cooldown_until_ms: int = 0
+var _held_step_dir := Vector2i.ZERO
+var _queued_step_dir := Vector2i.ZERO
+var _step_timer: Timer
 var _queued_command := ""  # submitted while a chain tick was playing: sent right after it
 var _last_sent_command := ""  # restored to the box when the server rejects it
 var _narration_streamed := false  # this turn's narration was already shown as it streamed in
@@ -246,9 +262,63 @@ func _setup_play_level_picker() -> void:
 			play_level_picker.play_requested.connect(_on_play_level_requested)
 
 
+var _start_name_dialog: ConfirmationDialog
+var _start_name_edit: LineEdit
+var _start_name_level := ""
+
+
 func _on_play_level_requested(level_name: String) -> void:
 	_editor_return_level = ""
+	_ask_start_name(level_name)
+
+
+## A direct start asks for a name, like the join dialog does. Blank keeps the saved or default name.
+func _ask_start_name(level_name: String) -> void:
+	if _start_name_dialog == null:
+		_start_name_dialog = ConfirmationDialog.new()
+		_start_name_dialog.title = "Your name"
+		_start_name_dialog.ok_button_text = "Play"
+		var box := VBoxContainer.new()
+		var label := Label.new()
+		label.text = "Name shown to other players (leave blank for a default):"
+		box.add_child(label)
+		_start_name_edit = LineEdit.new()
+		_start_name_edit.max_length = 24
+		_start_name_edit.custom_minimum_size = Vector2(360, 0)
+		_start_name_edit.text_submitted.connect(func(_t: String) -> void:
+			_start_name_dialog.hide()
+			_on_start_name_confirmed())
+		box.add_child(_start_name_edit)
+		_start_name_dialog.add_child(box)
+		_start_name_dialog.confirmed.connect(_on_start_name_confirmed)
+		_start_name_dialog.canceled.connect(_on_start_name_canceled)
+		add_child(_start_name_dialog)
+	_start_name_level = level_name
+	_start_name_edit.text = _remembered_name()
+	if play_level_picker:
+		play_level_picker.hide()
+	_start_name_dialog.popup_centered(Vector2i(420, 160))
+	_start_name_edit.grab_focus()
+
+
+func _on_start_name_confirmed() -> void:
+	var level_name := _start_name_level
+	_start_name_level = ""
+	if level_name.is_empty():
+		return
+	var chosen := _start_name_edit.text.strip_edges() if _start_name_edit else ""
+	if chosen != "":
+		_remember_name(chosen)
+		_mp_my_name = chosen
+	if _backend and "start_display_name" in _backend:
+		_backend.start_display_name = chosen
 	_start_session_at(level_name)
+
+
+func _on_start_name_canceled() -> void:
+	_start_name_level = ""
+	if play_level_picker and play_level_picker.has_method("open_picker"):
+		play_level_picker.open_picker()
 
 
 func _on_play_from_start_requested(entrypoint: String, edited_level: String) -> void:
@@ -746,6 +816,7 @@ func _hide_game_ui() -> void:
 	for node in _game_ui_nodes:
 		if node:
 			node.visible = false
+	_current_state.erase("queued_commands")
 	_show_live_countdown("")
 	_past_first_tick = false
 	if input_buffer:
@@ -842,6 +913,7 @@ func _submit_command() -> void:
 	_command_history.push(cmd)
 	_last_sent_command = cmd
 	input_buffer.text = ""  # anything typed from now on is the next command
+	_clear_hotkey_target()
 	_clear_tile_selection()
 	status_label.text = ("Chain stopped. Sending: " if replaced_chain and not _live_clock else "Sending: ") + cmd
 	_backend.send_player_command(cmd)
@@ -998,6 +1070,11 @@ func _pause_chain_for_typing(event: InputEventKey) -> void:
 
 
 func _input(event: InputEvent) -> void:
+	if event is InputEventKey and not event.pressed:
+		var rel_delta := Hotkeys.arrow_delta(event.keycode)
+		if rel_delta != Vector2i.ZERO and rel_delta == _held_step_dir:
+			_held_step_dir = Vector2i.ZERO
+		return
 	# Existing Enter key handling for input
 	if event is InputEventKey and event.pressed:
 		if _handle_hotkey(event):
@@ -1135,7 +1212,7 @@ func _on_grid_gui_input(event: InputEvent) -> void:
 	var cell := _grid_cell_at(grid_panel.get_local_mouse_position())
 	if cell.x < 0:
 		return
-	if cell == _selected_cell:
+	if cell == _selected_cell and not _one_tool_3_room():
 		_clear_tile_selection()
 	else:
 		_select_tile(cell)
@@ -1161,7 +1238,28 @@ func _place_caret_for_click_insert() -> void:
 	_set_caret_flat(input_buffer.text.length())
 
 
+func _one_tool_3_room() -> bool:
+	var level := str(_current_state.get("level_name", "")).strip_edges()
+	return level == "00_prompt_warrior" or level.begins_with("prompt_warrior_")
+
+
+## One Tool 3: a selected tile replaces the whole command with the go-to form.
+func _overwrite_command_with_go_to(cell: Vector2i) -> void:
+	var filled := Hotkeys.go_to_text(cell)
+	input_buffer.text = filled
+	_click_span_on = true
+	_click_span_at = 0
+	_click_span_len = filled.length()
+	_click_span_snapshot = filled
+	_kb_start = 0
+	_kb_len = filled.length()
+	_set_caret_flat(filled.length())
+
+
 func _insert_tile_reference(cell: Vector2i) -> void:
+	if _one_tool_3_room():
+		_overwrite_command_with_go_to(cell)
+		return
 	var coord := "Row: %d, Column: %d" % [cell.y, cell.x]
 	var text := input_buffer.text
 	# Empty box: fill the go-to command. A later click before typing replaces the coordinate
@@ -1329,6 +1427,11 @@ func _on_state_received(state: Dictionary) -> void:
 			_show_mp_notices(notes)
 			return
 		if _last_world_version >= 0 and int(state.get("world_version", 0)) <= _last_world_version:
+			# A step reply can carry the result without a newer world version; still settle the prediction.
+			if not str(state.get("step_result", "")).is_empty() \
+					and int(state.get("world_version", 0)) == _last_world_version:
+				_settle_pending_steps(state, false)
+				_redraw_pending_steps()
 			_show_mp_notices(notes)
 			return
 		if not MP.should_apply(state, _current_state):
@@ -1347,10 +1450,28 @@ func _apply_state_received(state: Dictionary) -> void:
 	_current_state = state
 	_last_world_version = int(state.get("world_version", _last_world_version))
 	_join_request_pending = false
-	_reset_hotkey_target_for_turn()
+	if state.has("queued_commands"):
+		_render_status_line()
+	_live_clock = bool(state.get("live_clock", false))
+	_primitives_mode = bool(state.get("primitives_mode", false))
+	_lockstep_mode = bool(state.get("lockstep_mode", false))
+	_lockstep_phase = str(state.get("lockstep_phase", ""))
+	_world_frozen = bool(state.get("world_frozen", false))
+	_next_call_in_s = float(state.get("next_call_in_s", 0.0))
+	_next_call_at_ms = Time.get_ticks_msec() + int(_next_call_in_s * 1000.0)
+	var predicted_before: Dictionary = _predicted_step
+	var raw_q = state.get("queued_step", null)
+	_queued_step = raw_q if raw_q is Dictionary else {}
+	if bool(state.get("step_blocked", false)):
+		_step_cooldown_until_ms = 0
+	_settle_pending_steps(state, entered_room)
+	var step_cd := int(state.get("step_cooldown_ms", 0))
+	if step_cd > 0:
+		_step_cooldown_until_ms = maxi(_step_cooldown_until_ms, Time.get_ticks_msec() + step_cd)
+	if entered_room or (not _live_clock and not _primitives_mode):
+		_reset_hotkey_target_for_turn()
 	if input_buffer:
 		input_buffer.placeholder_text = _prompt_placeholder_for(state)
-	_live_clock = bool(state.get("live_clock", false))
 	_update_recompute_button()
 	_apply_player_instructions(str(state.get("player_instructions", "")))
 	_refresh_language_button()
@@ -1387,12 +1508,20 @@ func _apply_state_received(state: Dictionary) -> void:
 		elif _selection_overlay:
 			_selection_overlay.queue_redraw()
 
-	grid_panel.update_from_state(state)
+	_drop_predicted_step_animation(state, g, predicted_before)
+	var shown_state := _state_with_pending_steps(state)
+	grid_panel.update_from_state(shown_state)
+	if grid_panel.has_method("set_queued_step_hint"):
+		grid_panel.set_queued_step_hint(g, _queued_step if _lockstep_phase == "scheduled" else {})
 
 	var safety_note := str(state.get("narrative_tone", "")) == "safety"
 	_show_narrative(str(state.get("narrative", "")), safety_note)
+	if narrative_panel and narrative_panel.has_method("set_ambient_narrative"):
+		narrative_panel.set_ambient_narrative(str(state.get("ambient_narrative", "")))
 
 	_refresh_status_from_state(state)
+	if _lockstep_mode:
+		_render_status_line()
 
 	if safety_note and not _chain_in_flight and input_buffer.text.is_empty():
 		input_buffer.text = _last_sent_command  # rejected: keep it to edit
@@ -1470,6 +1599,11 @@ func _chain_wait(token: int, pending: String, deadline_ms: int) -> void:
 
 ## Live-clock countdown, fully above the prompt box. 18px keeps the sentence on two lines.
 func _show_live_countdown(text: String) -> void:
+	if _one_tool_3_room() and text.begins_with("The world moves in "):
+		# Keep the countdown itself; only the instruction after it changes.
+		var dot := text.find(". ")
+		if dot >= 0:
+			text = text.substr(0, dot + 1) + " Press Enter to speed it up."
 	_status_wanted = text
 	_render_status_line()
 
@@ -1483,12 +1617,44 @@ func _render_status_line() -> void:
 	var busy: bool = _backend != null and _backend.has_method("is_turn_busy") and _backend.is_turn_busy()
 	var text := MP.WORLD_MOVING_TEXT if busy and not _current_state.is_empty() else _status_wanted
 	_place_live_countdown()
+	var ls_line := ""
+	if _lockstep_mode and not bool(_current_state.get("has_ended", false)):
+		if _lockstep_phase == "dormant":
+			ls_line = "Dormant (instant arrows)"
+		elif _world_frozen:
+			ls_line = "World paused — waiting for narrator..."
+		else:
+			var remaining_s: float = maxf(0.0, float(_next_call_at_ms - Time.get_ticks_msec()) / 1000.0)
+			ls_line = "Next tick: %.1fs" % remaining_s
+			if not _queued_step.is_empty():
+				ls_line += " · Step queued"
+	if not ls_line.is_empty():
+		text = ls_line
 	live_countdown_label.text = text
 	live_countdown_label.visible = not text.is_empty()
 
 
 ## Pin the countdown to the gap above the prompt. The prompt top is the anchor so the
 ## label cannot sit on the box even if the scene offsets drift.
+## Lockstep: redraw the countdown every 0.1 s so it flows smoothly (UI only).
+func _process(_delta: float) -> void:
+	if hover_preview != null and hover_preview.texture != null and hover_preview.is_visible_in_tree():
+		if _hover_rendered_px != _hover_pixel_size():
+			_update_hover_preview()
+	if not _pending_steps.is_empty():
+		var before := _pending_steps.size()
+		_settle_pending_steps({}, false)
+		if _pending_steps.size() != before:
+			_redraw_pending_steps()
+	if not _lockstep_mode or _lockstep_phase == "dormant" or _world_frozen:
+		return
+	var now_ms: int = Time.get_ticks_msec()
+	if now_ms - _countdown_refresh_ms < 100:
+		return
+	_countdown_refresh_ms = now_ms
+	_render_status_line()
+
+
 func _place_live_countdown() -> void:
 	if live_countdown_label == null or input_buffer == null:
 		return
@@ -1522,12 +1688,13 @@ func _prompt_placeholder_for(state: Dictionary) -> String:
 		_past_first_tick = true
 	if not _past_first_tick:
 		return FIRST_TICK_PLACEHOLDER
-	if _multiplayer:
+	var persistent := str(state.get("persistent_world", "")).strip_edges() != ""
+	if _multiplayer or persistent:
 		# Each player's own line of the model's Next Actions (the shared text can mention the other player).
 		var mine := str(state.get("suggestion", "")).strip_edges()
-		return mine.replace("\n", " ") if mine != "" else LATER_TICK_PLACEHOLDER
+		return "queued: " + mine.replace("\n", " ") if mine != "" else LATER_TICK_PLACEHOLDER
 	if queued:
-		return pending.replace("\n", " ")
+		return "queued: " + pending.replace("\n", " ")
 	return LATER_TICK_PLACEHOLDER
 
 
@@ -1676,26 +1843,37 @@ func _update_hover_preview() -> void:
 	# (so a dead goblin / item wins over the floor underneath).
 	_update_hover_description(z_list, objects_dict)
 
-	# Composite high-res (256x256) — use a dark base like the grid renderer so transparent
-	# areas (from chroma-keyed sprites) don't pick up whatever UI color is behind the preview.
-	var composite := Image.create(256, 256, false, Image.FORMAT_RGBA8)
+	# Composite at the preview's on-screen pixel size — use a dark base like the grid renderer so
+	# transparent areas (from chroma-keyed sprites) don't pick up whatever UI color is behind the preview.
+	var hover_lanczos = load("res://scripts/lanczos_sprites.gd")
+	var hover_px := _hover_pixel_size()
+	_hover_rendered_px = hover_px
+	var composite := Image.create(hover_px, hover_px, false, Image.FORMAT_RGBA8)
 	composite.fill(Color(0.1, 0.1, 0.12, 1.0))
 
 	for item in z_list:
 		var img: Image = _hover_highres_cache.get(item.name)
-		if img and GridRenderer.fills_cell(objects_dict.get(item.name)):
-			# Same as the map: fill_cell objects cover the whole preview.
-			if not _hover_fill_cache.has(item.name):
-				_hover_fill_cache[item.name] = GridRenderer.fill_image(img, 256)
-			img = _hover_fill_cache[item.name]
 		if img:
-			composite.blend_rect(img, Rect2i(0, 0, 256, 256), Vector2i.ZERO)
+			# Same as the map: fill_cell objects cover the whole preview.
+			img = hover_lanczos.resized(img, Vector2i(hover_px, hover_px), GridRenderer.fills_cell(objects_dict.get(item.name)))
+			composite.blend_rect(img, Rect2i(0, 0, hover_px, hover_px), Vector2i.ZERO)
 
 	if z_list.size() > 0:
 		var tex := ImageTexture.create_from_image(composite)
 		_set_hover_image(tex)
 	else:
 		_set_hover_image(null)
+
+
+var _hover_rendered_px := 0
+
+func _hover_pixel_size() -> int:
+	if hover_preview == null or not hover_preview.is_inside_tree():
+		return 256
+	var box: Vector2 = hover_preview.size * load("res://scripts/lanczos_sprites.gd").pixel_scale(hover_preview)
+	if box.x <= 0.0 or box.y <= 0.0:
+		return 256
+	return clampi(roundi(minf(box.x, box.y)), 1, 4096)
 
 
 func _set_hover_image(tex: Texture2D) -> void:
@@ -1952,6 +2130,10 @@ func _begin_kb_pick() -> void:
 
 ## Write the target's coordinate at the cursor, replacing the one inserted before.
 func _write_kb_coordinate(target: Vector2i) -> void:
+	if _one_tool_3_room():
+		_overwrite_command_with_go_to(target)
+		_set_hotkey_target(target)
+		return
 	var text := input_buffer.text
 	var ref := Hotkeys.coordinate_text(target)
 	if _kb_start > 0 and text.substr(_kb_start - 1, 1).strip_edges() != "":
@@ -2020,9 +2202,9 @@ func _handle_hotkey(event: InputEventKey) -> bool:
 			and not (_hotkey_target.x >= 0 and Hotkeys.bar_shows_target(input_buffer.text, _hotkey_target)):
 		_begin_kb_pick()
 		return true
-	if event.ctrl_pressed or event.alt_pressed or event.meta_pressed or event.shift_pressed:
+	if event.ctrl_pressed or event.alt_pressed or event.meta_pressed:
 		return false
-	if _hotkeys_menu_open() and event.keycode == KEY_ESCAPE:
+	if _hotkeys_menu_open() and event.keycode == KEY_ESCAPE and not event.shift_pressed:
 		hotkeys_menu.close_menu()
 		return true
 	if _hotkeys_blocked():
@@ -2030,11 +2212,27 @@ func _handle_hotkey(event: InputEventKey) -> bool:
 	var bar := input_buffer.text
 	var delta := Hotkeys.arrow_delta(event.keycode)
 	if delta != Vector2i.ZERO:
+		if _one_tool_3_room() and not event.shift_pressed:
+			# Prompt Warrior: an arrow moves the picked tile and replaces the whole box with its go-to command.
+			var pw_current := _hotkey_target
+			if pw_current.x >= 0 and not Hotkeys.bar_shows_target(bar, pw_current):
+				pw_current = Vector2i(-1, -1)
+			if pw_current.x < 0:
+				pw_current = Hotkeys.parse_target(bar)
+			var pw_target := Hotkeys.next_target(pw_current, Hotkeys.find_player(_current_state.get("grid", []), _my_body_key()), delta, _grid_dims())
+			if pw_target.x < 0:
+				return false
+			_overwrite_command_with_go_to(pw_target)
+			_set_hotkey_target(pw_target)
+			_select_tile(pw_target)
+			input_buffer.grab_focus()
+			return true
 		if not Hotkeys.arrows_allowed(bar):
 			return false
-		# Continue from the active target, or from a coordinate already in the bar (e.g. a tile
-		# click, including the "go to" form); with neither, the first press selects the player's
-		# neighbor in that direction. An empty box still writes only the bare coordinate.
+		if _primitives_mode and not event.shift_pressed:
+			_trigger_instant_step(delta)
+			return true
+		# Shift+arrows (or plain arrows outside primitives mode) move the target tile.
 		var current := _hotkey_target
 		if current.x >= 0 and not Hotkeys.bar_shows_target(bar, current):
 			current = Vector2i(-1, -1)
@@ -2050,6 +2248,8 @@ func _handle_hotkey(event: InputEventKey) -> bool:
 		_set_hotkey_target(target)
 		input_buffer.grab_focus()
 		return true
+	if event.shift_pressed:
+		return false
 	var slot := Hotkeys.digit_slot(event.keycode)
 	if slot > 0:
 		var text: String = hotkeys.slot_text(slot).strip_edges()
@@ -2067,6 +2267,233 @@ func _handle_hotkey(event: InputEventKey) -> bool:
 		_clear_hotkey_target()
 		return true
 	return false
+
+
+func _ensure_step_timer() -> void:
+	if _step_timer != null:
+		return
+	_step_timer = Timer.new()
+	_step_timer.one_shot = true
+	_step_timer.timeout.connect(_on_step_timer_timeout)
+	add_child(_step_timer)
+
+
+func _player_step_ms(delta: Vector2i) -> int:
+	var objs: Dictionary = _current_state.get("objects", {})
+	var body: Variant = objs.get(_my_body_key(), {})
+	var sp := 1.4
+	if body is Dictionary and body.has("Speed"):
+		var raw_sp := float(body.get("Speed", 1.4))
+		if raw_sp > 0.0:
+			sp = raw_sp
+	if delta.x != 0 and delta.y != 0:
+		sp *= 2.0
+	return int(round(sp * 1000.0))
+
+
+func _trigger_instant_step(delta: Vector2i) -> void:
+	_held_step_dir = delta
+	var now_ms := Time.get_ticks_msec()
+	if now_ms < _step_cooldown_until_ms:
+		_queued_step_dir = delta
+		_ensure_step_timer()
+		if _step_timer.is_stopped():
+			_step_timer.start(maxf(0.05, float(_step_cooldown_until_ms - now_ms) / 1000.0))
+		return
+	_send_instant_step(delta)
+
+
+func _send_instant_step(delta: Vector2i) -> void:
+	if not _primitives_mode or _is_run_ended():
+		return
+	var step_ms := _player_step_ms(delta)
+	_step_cooldown_until_ms = Time.get_ticks_msec() + step_ms
+	_queued_step_dir = Vector2i.ZERO
+	if not (_lockstep_mode and _lockstep_phase == "scheduled"):
+		_predict_instant_step(delta)
+	if _backend and _backend.has_method("send_player_step"):
+		_backend.send_player_step([delta.y, delta.x])
+	_ensure_step_timer()
+	_step_timer.start(maxf(0.05, float(step_ms) / 1000.0))
+
+
+## A predicted step already animated locally. When the authoritative state confirms the actor
+## at the predicted tile, drop that actor's copy of the same move so it does not animate twice.
+func _drop_predicted_step_animation(state: Dictionary, grid: Array, predicted: Dictionary) -> void:
+	if predicted.is_empty():
+		return
+	var actor := str(predicted.get("actor", ""))
+	var to_rc: Vector2i = predicted.get("to", Vector2i(-1, -1))
+	var anims = state.get("step_animations", [])
+	if actor.is_empty() or not (anims is Array) or (anims as Array).is_empty():
+		return
+	if not _grid_has_actor_at(grid, actor, to_rc):
+		return
+	var kept: Array = []
+	for item in anims:
+		if item is Dictionary:
+			var d: Dictionary = item
+			var dst = d.get("to", [])
+			if str(d.get("actor", "")) == actor and dst is Array and (dst as Array).size() >= 2 \
+					and int(dst[0]) == to_rc.x and int(dst[1]) == to_rc.y:
+				continue
+		kept.append(item)
+	state["step_animations"] = kept
+
+
+func _grid_has_actor_at(grid: Array, actor: String, rc: Vector2i) -> bool:
+	if rc.x < 0 or rc.x >= grid.size():
+		return false
+	var row = grid[rc.x]
+	if not (row is Array) or rc.y < 0 or rc.y >= (row as Array).size():
+		return false
+	var cell := str(row[rc.y])
+	return actor in cell.split(";")
+
+
+func _predict_instant_step(delta: Vector2i) -> void:
+	var body_key := _my_body_key()
+	var grid = _current_state.get("grid", [])
+	if body_key.is_empty() or not (grid is Array) or grid.is_empty():
+		return
+	var grid_rows: Array = grid
+	var rows: int = grid_rows.size()
+	var first_row: Array = grid_rows[0] if grid_rows[0] is Array else []
+	var cols: int = first_row.size()
+	var src := Vector2i(-1, -1)
+	for r in range(rows):
+		var row = grid[r]
+		if not (row is Array):
+			continue
+		for c in range(cols):
+			if body_key in str(row[c]).split(";"):
+				src = Vector2i(r, c)
+				break
+		if src.x >= 0:
+			break
+	if src.x < 0:
+		return
+	if not _pending_steps.is_empty():
+		src = _pending_steps[-1].get("to", src)
+	var dst := Vector2i(src.x + delta.y, src.y + delta.x)
+	if dst.x < 0 or dst.x >= rows or dst.y < 0 or dst.y >= cols:
+		return
+	# Build predicted grid copy from the displayed position; it stays until this step's result arrives.
+	var pred_grid: Array = _grid_with_body_at(grid, body_key, src)
+	var src_toks := PackedStringArray()
+	for t in str(pred_grid[src.x][src.y]).split(";"):
+		if t != body_key and not t.is_empty():
+			src_toks.append(t)
+	pred_grid[src.x][src.y] = ";".join(src_toks)
+	var dst_toks := PackedStringArray()
+	var has_body := false
+	for t in str(pred_grid[dst.x][dst.y]).split(";"):
+		if not t.is_empty():
+			dst_toks.append(t)
+			if t == body_key:
+				has_body = true
+	if not has_body:
+		dst_toks.append(body_key)
+	pred_grid[dst.x][dst.y] = ";".join(dst_toks)
+	_predicted_step = {"actor": body_key, "from": src, "to": dst}
+	_pending_steps.append({"actor": body_key, "from": src, "to": dst, "seq": 0,
+		"sent_ms": Time.get_ticks_msec()})
+	var pred_state := _current_state.duplicate()
+	pred_state["grid"] = pred_grid
+	if grid_panel and grid_panel.has_method("predict_step"):
+		grid_panel.predict_step(pred_state, body_key, src, dst)
+
+
+
+## Move body_key to rc on a copy of grid (removing it from wherever it is drawn).
+func _grid_with_body_at(grid: Array, body_key: String, rc: Vector2i) -> Array:
+	var out: Array = []
+	for r in range(grid.size()):
+		var row = grid[r]
+		if not (row is Array):
+			out.append(row)
+			continue
+		var new_row: Array = []
+		for c in range((row as Array).size()):
+			var toks := PackedStringArray()
+			for t in str(row[c]).split(";"):
+				if not t.is_empty() and t != body_key:
+					toks.append(t)
+			new_row.append(";".join(toks))
+		out.append(new_row)
+	if rc.x >= 0 and rc.x < out.size() and out[rc.x] is Array and rc.y >= 0 and rc.y < (out[rc.x] as Array).size():
+		var cell := str(out[rc.x][rc.y])
+		out[rc.x][rc.y] = body_key if cell.is_empty() else cell + ";" + body_key
+	return out
+
+
+## Settle local step predictions against the server's explicit step result.
+## Applied or rejected results retire the matching prediction; rejection also drops later
+## predictions planned from it. Predictions expire after a timeout, and a room change clears them.
+func _settle_pending_steps(state: Dictionary, entered_room: bool) -> void:
+	if entered_room:
+		_pending_steps.clear()
+	var result := str(state.get("step_result", ""))
+	var seq := int(state.get("step_seq", 0))
+	if not _pending_steps.is_empty() and seq > 0 and result in ["applied", "rejected"]:
+		var idx := -1
+		for i in range(_pending_steps.size()):
+			if int(_pending_steps[i].get("seq", 0)) == seq:
+				idx = i
+				break
+		if idx == -1:
+			for i in range(_pending_steps.size()):
+				if int(_pending_steps[i].get("seq", 0)) == 0:
+					idx = i
+					break
+		if idx != -1:
+			if result == "rejected":
+				_pending_steps = _pending_steps.slice(0, idx)
+			else:
+				_pending_steps.remove_at(idx)
+	elif not _pending_steps.is_empty() and seq > 0 and result == "buffered":
+		for i in range(_pending_steps.size()):
+			if int(_pending_steps[i].get("seq", 0)) == 0:
+				_pending_steps[i]["seq"] = seq
+				break
+	elif not _pending_steps.is_empty() and result.is_empty() and bool(state.get("step_blocked", false)):
+		_pending_steps.clear()
+	var now_ms := Time.get_ticks_msec()
+	while not _pending_steps.is_empty() \
+			and now_ms - int(_pending_steps[0].get("sent_ms", now_ms)) > STEP_PREDICTION_TIMEOUT_MS:
+		_pending_steps.pop_front()
+	_predicted_step = _pending_steps[-1] if not _pending_steps.is_empty() else {}
+
+
+## The state as displayed: authoritative grid with the player drawn at the last pending prediction.
+func _state_with_pending_steps(state: Dictionary) -> Dictionary:
+	if _pending_steps.is_empty():
+		return state
+	var grid = state.get("grid", [])
+	if not (grid is Array) or grid.is_empty():
+		return state
+	var last: Dictionary = _pending_steps[-1]
+	var shown := state.duplicate()
+	shown["grid"] = _grid_with_body_at(grid, str(last.get("actor", "")), last.get("to", Vector2i(-1, -1)))
+	shown["step_animations"] = []
+	return shown
+
+
+func _redraw_pending_steps() -> void:
+	if grid_panel == null or _current_state.is_empty():
+		return
+	grid_panel.update_from_state(_state_with_pending_steps(_current_state))
+
+
+
+func _on_step_timer_timeout() -> void:
+	if not _primitives_mode or _is_run_ended():
+		_held_step_dir = Vector2i.ZERO
+		_queued_step_dir = Vector2i.ZERO
+		return
+	var next_dir := _queued_step_dir if _queued_step_dir != Vector2i.ZERO else _held_step_dir
+	if next_dir != Vector2i.ZERO:
+		_send_instant_step(next_dir)
 
 
 ## Enter pressed while a request was in flight (not a chain tick): send it once input is free.

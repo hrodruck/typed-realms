@@ -11,12 +11,11 @@ extends RefCounted
 const SLOT_COUNT := 9
 ## Same defaults as the server (core/api/hotkeys.py), used until the server's copy arrives.
 const DEFAULT_SLOTS: Array[String] = [
-	"", "",
 	"Attack the nearest creature",
 	"Dodge away from the nearest threat",
 	"Hide in the nearest cover",
 	"Look around",
-	"", "", "",
+	"", "", "", "", "",
 ]
 
 const ARROW_DELTAS := {

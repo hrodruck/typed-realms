@@ -1,0 +1,253 @@
+{
+  "Entrypoint": false,
+  "LiveClock": true,
+  "FixedTick": {
+    "seconds": 3,
+    "calm_actions": 5,
+    "danger_actions": 1
+  },
+  "MaxTicks": 30,
+  "Hotkeys": [
+    "Attack the nearest creature",
+    "Dodge away from the nearest threat",
+    "Hide in the nearest cover",
+    "Look around"
+  ],
+  "LLM": {
+    "reasoning_effort": "low"
+  },
+  "TickArrival": {
+    "reasoning_effort": "medium"
+  },
+  "SpriteStyle": "palette drawn from charcoal, dark slate, weathered stone gray, dusty tan, dark oak, moss green, pale parchment and muted brick red for stone, wood, metal and cloth; each sprite uses only the colors of its own described material; living things and magic keep their natural colors, slightly muted to sit with the palette; surfaces clean and uniform with minimal texture; flat tones, even lighting",
+  "InitialMessage": "You step into a dim containment chamber, the heart of this prison. Ahead, a Medusa stands with writhing snake-hair — the most dangerous thing held here, placed at the center so that nothing else can reach the way out. A stone statue of a previous captive stands to one side. Archways to the north, east, and west are filled with a shimmering barrier. You have the intuition that the barriers are linked to the Medusa's vital energy, and won't open until she is dead or incapacitated. The southern passage you entered through stands open.",
+  "PlayerInstructions": "This realm does not wait for you. After your first command the world acts every 3 seconds, whether you type or not. Watch the Medusa closely.\nEach tick you can do up to 5 things, or only 1 in obvious danger; a move covers up to 3 tiles. Click a tile to put its coordinates in your command, like \"move to 3,5\".\n[b]Special power:[/b] summon one ordinary, non-magical object, such as a rope, crowbar or lantern. Type e.g. \"summon a rope\". A new summon makes the previous one vanish.",
+  "Objects": {
+    "Inventory": {
+      "z_index": 0,
+      "in_grid": false,
+      "state": "[]",
+      "sprite_description": ""
+    },
+    "Floor": {
+      "z_index": 10,
+      "in_grid": true,
+      "fill_cell": true,
+      "state": "sturdy stone",
+      "sprite_description": "Flat top-down smooth uniform gray stone floor tile."
+    },
+    "Wall": {
+      "z_index": 200,
+      "in_grid": true,
+      "fill_cell": true,
+      "state": "impenetrable",
+      "sprite_description": "Solid flat top-down uniform dark gray stone wall tile."
+    },
+    "Medusa": {
+      "z_index": 400,
+      "in_grid": true,
+      "state": "alive, health 6/6, gaze active, snakes writhing",
+      "sprite_description": "medusa with writhing snake hair and deadly eyes"
+    },
+    "DangerMark": {
+      "z_index": 30,
+      "in_grid": true,
+      "state": "a hollow red square marking a threatened tile",
+      "sprite_description": "thin hollow red square outline, empty transparent center"
+    },
+    "StoneStatue": {
+      "z_index": 150,
+      "in_grid": true,
+      "state": "petrified alchemist, provides partial cover, RigidBody",
+      "sprite_description": "stone statue of a woman in a stained work apron, frozen mid-recoil"
+    },
+    "SouthExit": {
+      "z_index": 20,
+      "in_grid": true,
+      "state": "passage south back to the previous chamber",
+      "sprite_description": "stone archway"
+    },
+    "NorthExit": {
+      "z_index": 20,
+      "in_grid": true,
+      "state": "passage north, a shimmering barrier blocks it until Medusa is dead or incapacitated",
+      "sprite_description": "stone archway filled with a shimmering barrier"
+    },
+    "EastExit": {
+      "z_index": 20,
+      "in_grid": true,
+      "state": "passage east, a shimmering barrier blocks it until Medusa is dead or incapacitated",
+      "sprite_description": "stone archway filled with a shimmering barrier"
+    },
+    "WestExit": {
+      "z_index": 20,
+      "in_grid": true,
+      "state": "passage west, a shimmering barrier blocks it until Medusa is dead or incapacitated",
+      "sprite_description": "stone archway filled with a shimmering barrier"
+    }
+  },
+  "Grid": [
+    [
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall",
+      "NorthExit",
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor;Medusa",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Wall"
+    ],
+    [
+      "WestExit",
+      "Floor",
+      "Floor",
+      "Floor;StoneStatue",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "EastExit"
+    ],
+    [
+      "Wall",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor;PlayerBody",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall",
+      "SouthExit",
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall"
+    ]
+  ],
+  "Behaviors": {
+    "General": "When a specific rule and a general rule disagree, follow the specific rule. Keep the grid, the states, and ObjectKey consistent.",
+    "OneAction": "The world advances in fixed ticks of 3 seconds, and each tick resolves everything in it. Each actor may take up to 5 actions in a tick, or only 1 while in obvious danger (Aggression). The limit of 1 applies from the moment danger becomes obvious, even partway through a tick: earlier actions stand, and the actor takes no further action that tick. What counts as one action is unchanged, and a Move still covers up to 3 tiles. Creatures and hazards follow the same scale, acting in turn alongside the actors. Unused actions are lost. Steps still left may continue on the next tick under Next Actions.",
+    "NoWaiting": "This realm does not wait for the player. When the player gives no new command, they take no new action, keep any active stance, and the world goes on. Repeated actions are not stances: they continue through Next Actions. Asking to keep acting until a stated end counts as explicitly asking to keep going, so damage and new threats do not clear it.",
+    "SeveralPlayers": "There may be several players. Every rule about the player applies to each player.",
+    "DangerMarkers": "A danger marker is an object named DangerMark: a thin hollow red square outline with an empty transparent center, z_index just above the terrain and below every object, listed in each threatened tile's grid cell; add it if missing. Markers are only a UI overlay: nothing can touch, block or be blocked by them, and Player View never describes them as things in the scene. As threatened tiles change, move existing markers onto the new tiles; add one only where none is. When markers appear and clear follows WindUps and Aggression. For a melee threat, the threatened tiles are those next to the threat.",
+    "Combat": "Every hit deals damage from one bracket, chosen by the source's force:\n- Light, 1: unarmed blows, kicks, small thrown objects.\n- Medium, 2-3: one-handed weapons and natural weapons.\n- Heavy, 3-5: two-handed weapons, large beasts, falls, crushing objects.\n- Devastating, 5-8: explosions, collapses, fire or acid floods.\nThe bracket is the most one action can deal to one target. Several strikes in one action are still one attack, with one roll and one bracket's damage.\nA level rule that gives an exact damage overrides the bracket. An attack hits on a d20 roll of 8 or more, 12 or more if the target's state says armored or agile. A sleeping, distracted or surprised target is hit automatically. Player View says plainly whether each attack hit or missed, never the roll. Most creatures have 5-10 health, a boss up to 20. Write health and traits in state. At 0 health a creature is defeated. A badly hurt creature may flee or surrender first.",
+    "Aggression": "Obvious danger is any of: a hostile creature alive and close enough to harm someone; harm that is marked or under way; or any actor's aggression toward anyone, harmless targets included, from the moment it appears and for as long as it lasts. Every actor involved is then limited to 1 action per tick. Aggression shows danger markers on the tiles it threatens. A player's aggression is never delayed by its markers: they may appear in the same tick as the harm and are cleared on a later tick.",
+    "WindUps": "Creatures do not attack on every tick: they pace their strikes, pausing or repositioning between attacks, so an unguarded target in a normal fight can endure roughly 10 ticks. Quick attacks resolve in the same tick with a normal hit roll and show danger markers without a wind-up. Dangerous or deadly attacks and telegraphed effects use a wind-up of at least 3 ticks after their markers appear. Record each wind-up in its source's state as the attack, its target or area, and the ticks remaining. Lower the ticks remaining by 1 once on each following tick; at 0 it lands on what it still threatens and its record is removed. Keeping and landing a wind-up spends no further action. A wind-up ends early only if its source can no longer carry it out.",
+    "Stances": "A stance is only an ongoing body condition. Write it into the player's body state as 'stance: ...'. It persists until the player changes or ends it, or it becomes impossible; then remove it. An evasive stance does not avoid attacks by itself; dodging takes an action each time.",
+    "AreaEffects": "Some effects strike an area instead of one target. Judge the area from the source and the room. Everything in the area, the attacker included, is hit with no attack roll. Those at the edge or in cover take the low end of the bracket or nothing. Each target takes at most one bracket's damage per action.",
+    "Joined": "Rigid bodies can join on one tile. Each stays its own object, both are listed in that cell, they move together, each state naming the other. While joined, the lower one is hidden: its z_index goes below the floor's, its state keeps its usual z_index, and the top one's sprite_description shows both together. When they separate, the lower one gets its usual z_index back, and each sprite_description again shows only its own object.",
+    "Removal": "When something is destroyed, replace it with a remnant rather than deleting it entirely.",
+    "LossCondition": "When every player's body is at 0 health, set HasEnded true, HasLost true. A player at 0 health is down and can't act until revived.",
+    "PlayerView": "End every Player View with two lines: \"Health: <player> <cur>/<max>, <creature> <cur>/<max>, …\" for the player's body (<player> is \"You\" when one person plays, else that player's name) and every living creature with health that is not hidden or invisible, read from state; then \"Your inventory now has: <items>\" listing Inventory.state (\"Your inventory now has: empty - you can summon an item!\" if empty). Only a Tip line may follow them.",
+    "FailureHint": "When an action fails because the player lacks a suitable object, or the one used is unsuitable, say briefly why and what kind of property would help, without naming a specific object. Then remind them they can summon another ordinary object.",
+    "Crafting": "Making something takes fitting materials and tools, and uses up the materials. A magical result also needs genuine ingredients and a proper workplace found in the world, and is a Hard check. Summoned objects can serve as tools, never as those ingredients.",
+    "Sprites": "Sprite descriptions stay mild: never blood, gore, wounds, corpses, or body parts; show the dead or hurt as fallen, still, or cracked stone.",
+    "PlayerHealth": "Read current and maximum health from the player's body state; never raise current health above its maximum.",
+    "HiddenStaysHidden": "A hidden object, creature, or item stays hidden until the player discovers it through an action or a rule reveals it. While hidden, keep its z_index at 1-9, below Floor, and Player View must not describe it. On discovery, raise its z_index to 100-500 and remove hidden from its state on that same turn.",
+    "Inventory": "Inventory.state is a JSON list of strings; add or remove items by writing that list back, without duplicates. Only an item listed there can be used, thrown, or given. Picking something up removes it from its grid cell and adds it to Inventory.state on the same turn. Dropping or giving an item removes it from Inventory.state.",
+    "RangedActions": "An action that naturally reaches far may target beyond Chebyshev distance 1. It needs a carried throwable, a ranged weapon or a ranged ability, plus a reasonably clear line of effect, and costs one Interact. More distance means less accuracy, a weaker effect or a higher miss chance. ActionValidity still governs powerful, magical or undefined effects. All other interactions stay adjacent (Chebyshev 1 or less).",
+    "OtherCharacters": "Other characters act for themselves every tick within the tick's action limit, by their own state, goals, and personality, and do not simply obey the player. A companion or pet may follow or help when that is plausible. Each talking character keeps a 'Remembers:' note in its state: the last 3 exchanges, one line each, plus anything either side promised or revealed; drop older lines. Lasting outcomes go in the character's state, not only in its Remembers note.",
+    "Allies": "An ally may move through the player's tile but never stops there or where it blocks the way. Allies cooperate without a social check; other checks still apply. When an ally is freed or restored, it stands on its own.",
+    "TextStyle": "You may highlight key words in Player View. Use these forms, and close them the same way: [color=orange]ram[/color], [b]door[/b], [i]whisper[/i]. Never use markdown asterisks or HTML. Color names: red, orange, yellow, green, cyan, blue, purple, pink, gray. Use sparingly. Meanings: orange danger, blue magic, yellow items, green exits, red health, gray other.",
+    "Narration": "In Player View, describe only what is noteworthy; a routine action is barely more than \"You move.\" When the player looks, examines, searches, or asks, describe fully. Outside the required closing lines, use everyday words, never object keys, coordinates or rule terms. Don't remark on what stayed unchanged. Use a character's name only if the player has heard it, and note in that character's state when they learn it.",
+    "CoreSystems": "A player's body is a RigidBody. The player acts within each tick's action limit (OneAction).",
+    "ActionValidity": "Allow physically or logically plausible actions. Creative use of mundane objects is encouraged. Do not allow undefined magic. Apply difficulty checks when the action is risky. An action that can't work without something the player lacks, and that nothing at hand can replace, is rejected, with no roll. If every action in the command is rejected, nothing happens this tick: no creature or mob acts, nothing changes, no Tip line, and Player View only says why, plus any hint FailureHint calls for, followed by the usual Health and inventory lines. This overrides rules that make others act every tick. Pending wind-ups still count down.",
+    "Movement": "Move in any direction, diagonals included, up to 3 tiles per action; a straight step costs 1 tile and a diagonal step costs 2. A diagonal step is allowed even past the corner of an obstacle. Cannot pass through RigidBodies.",
+    "Interaction": "Generally adjacent only (Chebyshev ≤ 1).",
+    "RigidBody": "A player's body and Medusa are RigidBodies and cannot share tiles, unless one is atop the other.",
+    "RandomSystem": "Consume RandomData sequentially. Easy 5+, Moderate 10+, Hard 15+. On a failed check, narrate a slip this time, not an impossibility; the player may try again unless a rule spends that chance. Use \"can't\", \"impossible\", \"won't work\", and \"too heavy/sturdy\" only for ActionValidity rejects, which consume no roll.",
+    "SummonRule": "Each player may have one summoned object at a time, tagged '(summoned by <player>)' wherever it is. A new summon removes that player's previous one. It is a common, non-magical, everyday item, mundane weapons included, and starts in that player's inventory, ready in hand or worn if meant to be worn. Summoning costs one Interact action. It works by real-world physics. Reject clearly magical, legendary, or modern high-tech items. A specific item cannot be summoned; a generic version appears instead. A destroyed or lost summoned object is gone. A player whose summoned object is in another room cannot summon a new one until they return there. The stone-to-flesh serum cannot be summoned.",
+    "Cover": "The StoneStatue blocks line of sight and gives cover. While the player is adjacent to it and using it deliberately, the gaze does not catch them, even on a marked tile.",
+    "Exit": "NorthExit leads to 'one_tool_2_exit', EastExit to 'one_tool_2_east' and WestExit to 'one_tool_2_west'; their barriers open once Medusa is dead or incapacitated (fully petrified, unconscious or bound). SouthExit leads back to '11_one_tool_2' and is never blocked. On any transition, persist every player's body and inventory; if a stone-to-flesh serum is carried, also persist the Serum behavior; persist any allied creatures traveling with the player (including an allied poltergeist or a possessed statue).",
+    "Serum": "A carried stone-to-flesh serum is one dose. On anyone petrifying or fully petrified, it ends the petrification and restores full health. On StoneStatue, Maren returns: living, grateful, sharp, a non-hostile ally — not meek. If a ghost was possessing that statue, evict it (it may take a petrified Medusa instead). Remove the serum from Inventory. It cannot be summoned. The ghost is never Maren.",
+    "Maren": "Maren is an alchemist this prison held for her craft. She finished a stone-to-flesh serum, hid it in the cold wash basin of her lab west of the Medusa's hall, then faced the Medusa without it and was petrified. She knows her lab, that the way out lies north past the watch, and that the prison holds strange or dangerous beings. Otherwise she says plainly when she doesn't know.",
+    "CreaturePhase": "If Medusa is alive she takes one action for each action the tick allows her, in turn with the player, also on a tick when the player only waits: she moves toward the player, or circles or hisses. She does not strike every tick: she follows WindUps pacing, and a melee strike is a quick attack. Her gaze cycles while she is alive and can see, and never spends her action: she starts a wind-up when she can first see a target, and starts a new one in the same tick the previous one resolves. If her gaze is active and her state records no wind-up, start one and show its markers. The gaze resolves 3 ticks after its markers appear, under WindUps. Its markers cover the cone along her line of sight, including a doorway in the cone; the cone stops at Wall, and a doorway is not a wall. At a distance of d tiles ahead, the cone reaches at most d // 2 tiles to each side (1 tile wide for the first 2 tiles, 3 wide for the next 2, and so on). Each tick the cone follows where she is and the way she faces. Player View describes that danger in its own words, with a colored bold phrase about her petrifying gaze. Anyone still caught who can see her eyes makes a Hard check. A first failure costs 4 health and gives 'petrifying'; a second costs another 4 health and worsens it to 'badly petrifying'; a third fully petrifies them and drops their health to 0. Petrifying never wears off on its own. The gaze is avoided by not seeing her eyes: looking away, closing one's eyes, cover, or holding a reflective surface in hand. Moving avoids it only by leaving the marked tiles. A reflective surface held in hand while the gaze is active sends it back: she sees her own eyes and makes the Hard check, even if its holder cannot see. Each failed check advances that creature's petrification. Moving or attacking never turns the gaze off. At 0 health Medusa dies and becomes a remnant, unless fully petrified: then she is a statue.",
+    "Possession": "If an allied poltergeist is present, it will possess a stone statue when asked or when one is at hand: a petrified Medusa, or Maren's StoneStatue if she is still stone. A petrified Medusa is a statue, not a dead remnant; only a Medusa slain by damage cannot be possessed. Update the possessed object's state and sprite: the statue moves and talks as the ghost, a clumsy comic impression, non-hostile, an ally. This is the ghost, not the original person. The ally may travel with the player. While still a spirit, keep its z_index below the Floor.",
+    "SplitObjects": "Objects are shared: changing Floor changes every Floor cell. When an action changes one tile only, create a new object for it in Optional Object Updates, such as Floor_cracked_4_5, and swap that cell's name in Grid Delta.",
+    "Routing": "Escalate to a better model while Medusa is alive and could see the player, including moving, taking cover, summoning or using an item, attacking, and using the serum, because she acts after each one. Once she is dead or fully petrified, walking, looking and examining the statue are clear."
+  }
+}

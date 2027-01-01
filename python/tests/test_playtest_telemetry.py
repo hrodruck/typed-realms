@@ -299,11 +299,11 @@ def test_session_meta_provenance_git_levels_and_runtime(
     hashes = meta["level_hashes"]
     assert isinstance(hashes, dict) and hashes
     levels_dir = Path(__file__).resolve().parents[1] / "levels"
-    one_tool = levels_dir / "00_one_tool.json"
+    one_tool = levels_dir / "00_prompt_warrior.json"
     import hashlib
 
     expected = hashlib.sha256(one_tool.read_bytes()).hexdigest()
-    assert hashes["00_one_tool"] == expected
+    assert hashes["00_prompt_warrior"] == expected
     assert "archive" not in hashes
     for stem, digest in hashes.items():
         assert (levels_dir / f"{stem}.json").is_file()

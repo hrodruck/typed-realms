@@ -28,6 +28,8 @@ class LLMResult:
     text: str
     usage: LLMUsage
     stopped: bool = False  # a streamed call cut short by its caller (should_stop)
+    finish_reason: str | None = None
+    reasoning: str = ""
 
 
 def estimate_tokens(text: str) -> int:

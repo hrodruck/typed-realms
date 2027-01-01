@@ -128,6 +128,9 @@ static func detail(call: Dictionary) -> String:
 	var err := str(call.get("error", ""))
 	if not err.is_empty():
 		out += "\n\n── Error ──\n" + err
+	var reasoning := str(call.get("reasoning", "")).strip_edges()
+	if not reasoning.is_empty():
+		out += "\n\n── Reasoning ──\n" + reasoning
 	out += "\n\n── Reply ──\n" + str(call.get("response", ""))
 	out += "\n\n── Prompt ──\n" + str(call.get("prompt", ""))
 	return out

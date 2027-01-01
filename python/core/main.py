@@ -30,11 +30,19 @@ from fastapi.responses import JSONResponse, Response, StreamingResponse
 
 from core.levels import LevelRepository
 from core.engine import GameSession, TurnOrchestrator
+from core.engine.timeline import is_timeline_level
+from core.engine.timeline_runner import TimelineSessionRunner
+from core.engine.lockstep import is_lockstep_level
+from core.engine.lockstep.runner import LockstepSessionRunner
 from core.engine.tick_chain import (
     create_arrival_client,
     create_tick_router,
     LIVE_CLOCK_WAIT,
     live_clock as realm_live_clock,
+    live_clock_wait as realm_live_clock_wait,
+    fixed_tick as realm_fixed_tick,
+    fixed_tick_ms as realm_fixed_tick_ms,
+    grid_wait_s,
     next_reaction_window_ms,
     realm_max_ticks,
     recompute_enabled as realm_recompute_enabled,
@@ -52,6 +60,7 @@ from .api import (
     SessionCreateRequest,
     SessionCreateResponse,
     CommandRequest,
+    StepRequest,
     build_render_state,
     new_session_id,
     BehaviorsResponse,
@@ -74,6 +83,7 @@ from .api import multiplayer as mp
 from .api.models import MAX_COMMAND_CHARS
 from .api import hotkeys as hk
 from .api import persistent_runtime as pw
+from .api import persistent_world as pw_world
 from .api.language import is_english, normalize_language, translate_render_fields
 from .api.persistent_world import (
     ENTRY_FALLBACK_ROOM,
@@ -738,6 +748,30 @@ def _find_session(session_id: str) -> Dict[str, Any] | None:
         return None
     entry = {**fields, "session": session, "orchestrator": orchestrator, "last_activity": time.time()}
     _sessions[session_id] = entry
+    if entry.get("timeline_session") and entry.get("timeline_runner") is None:
+        level = str(entry.get("timeline_level") or getattr(session, "current_level_name", "") or "")
+        if level and is_timeline_level(_get_repo().get_level(level)):
+            runner = TimelineSessionRunner(
+                session_id=session_id,
+                entry=entry,
+                start_level=level,
+                use_mock=bool(entry.get("use_mock")),
+                on_state_changed=_timeline_push,
+            )
+            entry["timeline_runner"] = runner
+            runner.start()
+    if entry.get("lockstep_session") and entry.get("lockstep_runner") is None:
+        level = str(entry.get("lockstep_level") or getattr(session, "current_level_name", "") or "")
+        if level and is_lockstep_level(_get_repo().get_level(level)):
+            ls_runner = LockstepSessionRunner(
+                session_id=session_id,
+                entry=entry,
+                start_level=level,
+                repo=_get_repo(),
+                on_state_changed=_timeline_push,
+            )
+            entry["lockstep_runner"] = ls_runner
+            ls_runner.start()
     try:
         if log_structured is not None:
             log_structured("session_restored", session_id=session_id, turn=entry.get("turn", 0))
@@ -801,7 +835,7 @@ def _validate_starting_level_config() -> None:
 
 _validate_starting_level_config()
 
-_starting_level_display = DEFAULT_STARTING_LEVEL or "01_treasure_dungeon (default)"
+_starting_level_display = DEFAULT_STARTING_LEVEL or "00_prompt_warrior (default)"
 print(
     f"[PromptWarrior] Starting in {ENV} mode. "
     f"Docs disabled: {DISABLE_DOCS}. "
@@ -856,6 +890,26 @@ def _mark_persistent_deaths(entry: Dict[str, Any], result: Dict[str, Any], sessi
             meta = other.get("persistent") or pw.player_meta(sid) or {}
             if meta:
                 pw.reset_lost_character(meta)
+            _remove_dead_character(sid, other)
+
+
+def _remove_dead_character(sid: str, other: Dict[str, Any]) -> None:
+    """Take the dead character's body and inventory off the room and the board, and drop its sprite."""
+    try:
+        room = _room_entry(other, sid) or other
+        session = room.get("session")
+        member = (mp.ensure_members(other) or [{}])[0]
+        body = str(member.get("body") or "")
+        inventory = str(member.get("inventory") or "")
+        if session is not None and body:
+            pw_world.remove_player_from_room(session, body, inventory)
+        token = str((other.get("persistent") or {}).get("player_token") or "")
+        if token:
+            from core.sprites import player_sprites
+
+            player_sprites.forget_player_sprite(token)
+    except Exception:
+        print("[PromptWarrior] dead character removal failed")
 
 
 def _apply_run_result(entry: Dict[str, Any], result: Dict[str, Any], session_id: str = "") -> None:
@@ -1316,7 +1370,7 @@ async def _start_persistent_world_locked(
         room["last_narrative"] = intro
         pw.checkpoint_room(world_id, room_id)
         window = FIRST_LIVE_WINDOW_MS
-        room["chain_pending"] = LIVE_CLOCK_WAIT
+        room["chain_pending"] = realm_live_clock_wait(orchestrator.session.current_level_template())
         room["chain_tick"] = 0
         room["last_reaction_window_ms"] = window
         room["window_opened_at"] = time.time()
@@ -1368,6 +1422,7 @@ async def _start_persistent_world_locked(
     others = [sid for sid in (pw.occupants(room_sid) if room_sid else []) if sid != session_id]
     if others:
         _ws_push_sessions(others)
+    _reapply_player_sprites(session_id, entry)
     log_screen_size(session_id, entry=entry)
     return localized
 
@@ -1391,7 +1446,7 @@ async def start_session(
     if GAME_CLIENT_TOKEN and provided != GAME_CLIENT_TOKEN:
         raise HTTPException(status_code=401, detail="Invalid client token")
 
-    _require_visible_level((starting_level or DEFAULT_STARTING_LEVEL or "01_treasure_dungeon").strip())
+    _require_visible_level((starting_level or DEFAULT_STARTING_LEVEL or "00_prompt_warrior").strip())
     entry = _get_or_create_session(session_id)
     orchestrator: TurnOrchestrator = entry["orchestrator"]
     entry["last_activity"] = time.time()
@@ -1422,11 +1477,37 @@ async def start_session(
         lang = normalize_language(identity_src["language"])
         entry["language"] = lang
         member["language"] = lang
-    chosen_preview = (starting_level or DEFAULT_STARTING_LEVEL or "01_treasure_dungeon").strip()
+    chosen_preview = (starting_level or DEFAULT_STARTING_LEVEL or "00_prompt_warrior").strip()
     if trusted_persistent_world_config(_get_repo(), chosen_preview):
-        return await _start_persistent_world(
+        store = get_world_store()
+        tok = str(identity_src.get("player_token") or "").strip()
+        code = str(identity_src.get("resume_code") or "").strip().upper()
+        known = bool((code and store.get_player_by_resume_code(code)) or (tok and store.get_player(tok)))
+        if known:
+            from core.sprites import player_sprites as _player_sprites
+
+            saved_tok = tok or str((store.get_player_by_resume_code(code) or {}).get("player_token") or "")
+            if _player_sprites.player_sprite_regen_pending(saved_tok):
+                known = False
+        state = await _start_persistent_world(
             session_id, entry, chosen_level=chosen_preview, identity_src=identity_src, use_mock=use_mock
         )
+        _schedule_player_sprite(session_id, new_player=not known)
+        return state
+    if is_lockstep_level(_get_repo().get_level(chosen_preview)):
+        return await _start_lockstep_session(
+            session_id, entry, chosen_level=chosen_preview, member=member, use_mock=use_mock
+        )
+    if is_timeline_level(_get_repo().get_level(chosen_preview)):
+        return await _start_timeline_session(
+            session_id, entry, chosen_level=chosen_preview, member=member, use_mock=use_mock
+        )
+    old_ls = entry.pop("lockstep_runner", None)
+    if old_ls is not None:
+        await old_ls.stop()
+    old_tl = entry.pop("timeline_runner", None)
+    if old_tl is not None:
+        await old_tl.stop()
     _mp_reset(session_id, entry)
     orchestrator.session.prompt_notes = []
     entry["open_notes"] = []
@@ -1441,7 +1522,7 @@ async def start_session(
     _forget_background_chain(session_id)
     orchestrator.session.designer_note = ""
 
-    chosen_level = (starting_level or DEFAULT_STARTING_LEVEL or "01_treasure_dungeon").strip()
+    chosen_level = (starting_level or DEFAULT_STARTING_LEVEL or "00_prompt_warrior").strip()
     if not orchestrator.session._resolve_level_template(chosen_level):
         raise HTTPException(status_code=400, detail=f"Unknown starting level: {chosen_level}")
 
@@ -1524,10 +1605,11 @@ async def start_session(
         window = FIRST_LIVE_WINDOW_MS if not entry.get("live_opening_used") else \
             int(entry.get("last_reaction_window_ms", 0) or 0) or FIRST_LIVE_WINDOW_MS
         entry["live_opening_used"] = True
-        entry["chain_pending"] = LIVE_CLOCK_WAIT
+        idle_cmd = realm_live_clock_wait(orchestrator.session.current_level_template())
+        entry["chain_pending"] = idle_cmd
         entry["chain_tick"] = 0
         entry["last_reaction_window_ms"] = window
-        state.pending_actions = LIVE_CLOCK_WAIT
+        state.pending_actions = idle_cmd
         state.chain_tick = 0
         state.reaction_window_ms = window
         now_ts = time.time()
@@ -1587,6 +1669,18 @@ async def close_session(
     closed_entry = _sessions.pop(session_id, None)
     closed = closed_entry is not None
     if closed_entry is not None:
+        tl_runner = closed_entry.pop("timeline_runner", None)
+        if tl_runner is not None:
+            try:
+                await asyncio.wait_for(tl_runner.stop(), timeout=2.0)
+            except Exception:
+                pass
+        ls_runner = closed_entry.pop("lockstep_runner", None)
+        if ls_runner is not None:
+            try:
+                await asyncio.wait_for(ls_runner.stop(), timeout=2.0)
+            except Exception:
+                pass
         orch = closed_entry.get("orchestrator")
         # Shared room LLM clients stay open while other occupants remain.
         if not (persistent_close and remaining_occupants) and orch is not None and hasattr(orch, "close_llm_clients"):
@@ -1607,6 +1701,48 @@ async def close_session(
     return {"closed": closed}
 
 
+@app.post("/sessions/{session_id}/step", response_model=RenderState)
+async def step_player(
+    session_id: str,
+    body: StepRequest,
+    x_game_token: str | None = None,
+    x_game_token_header: str | None = Header(default=None, alias="X-Game-Token"),
+    x_member_id: str | None = Header(default=None, alias="X-Member-Id"),
+) -> RenderState:
+    """Instant one-tile player step in Timeline primitives mode (no model call)."""
+    provided = x_game_token or x_game_token_header
+    if GAME_CLIENT_TOKEN and provided != GAME_CLIENT_TOKEN:
+        raise HTTPException(status_code=401, detail="Invalid client token")
+    entry = _find_session(session_id)
+    if entry is None:
+        raise HTTPException(status_code=404, detail="Unknown session_id. Create one first.")
+    ls_runner = entry.get("lockstep_runner")
+    if ls_runner is not None:
+        member = _member_or_403(entry, x_member_id)
+        entry["last_activity"] = time.time()
+        actor_key = str((member or {}).get("body") or "")
+        res = await ls_runner.step_player(body.direction, actor=actor_key)
+        state = await _lockstep_render_state(session_id, entry, member)
+        state.step_cooldown_ms = int(res.get("cooldown_ms") or 0)
+        state.step_blocked = bool(res.get("blocked", False))
+        if res.get("step_seq") is not None:
+            state.step_seq = int(res.get("step_seq") or 0)
+        if res.get("step_result"):
+            state.step_result = str(res.get("step_result"))
+        return state
+    runner = entry.get("timeline_runner")
+    if runner is None or not runner.is_primitives_mode:
+        raise HTTPException(status_code=400, detail="Instant step is only available in Timeline primitives or Lockstep mode.")
+    member = _member_or_403(entry, x_member_id)
+    entry["last_activity"] = time.time()
+    actor_key = (member or {}).get("body") or "PlayerBody"
+    res = await runner.step_player(body.direction, actor=actor_key)
+    state = await _timeline_render_state(session_id, entry, member)
+    state.step_cooldown_ms = int(res.get("cooldown_ms") or 0)
+    state.step_blocked = bool(res.get("blocked", False))
+    return state
+
+
 @app.post("/sessions/{session_id}/command", response_model=RenderState)
 async def send_command(
     session_id: str,
@@ -1625,6 +1761,22 @@ async def send_command(
     first = _find_session(session_id)
     if first is None:
         raise HTTPException(status_code=404, detail="Unknown session_id. Create one first.")
+    if first.get("lockstep_runner") is not None:
+        ls_runner: LockstepSessionRunner = first["lockstep_runner"]
+        member = _member_or_403(first, x_member_id)
+        first["last_activity"] = arrived_at
+        if not body.continue_chain:
+            actor_key = str((member or {}).get("body") or "")
+            ls_runner.enqueue_player_command(body.command, actor=actor_key)
+        return await _lockstep_render_state(session_id, first, member)
+    if first.get("timeline_runner") is not None:
+        runner: TimelineSessionRunner = first["timeline_runner"]
+        member = _member_or_403(first, x_member_id)
+        first["last_activity"] = arrived_at
+        if not body.continue_chain:
+            actor_key = (member or {}).get("body") or "PlayerBody"
+            runner.enqueue_player_command(body.command, actor=actor_key)
+        return await _timeline_render_state(session_id, first, member)
     if mp.is_multiplayer(first):
         return await _mp_command(session_id, first, body, use_mock, x_member_id, arrived_at=arrived_at)
 
@@ -1764,7 +1916,8 @@ async def _play_tick_inner(
 
     # Important: the thin client only sends normal game commands here.
     # Meta commands (snapshot, load, status, etc.) are intentionally unavailable.
-    live = realm_live_clock(orchestrator.session.current_level_template())
+    level_tpl = orchestrator.session.current_level_template()
+    live = realm_live_clock(level_tpl)
     chain = tick_chain_enabled() or live  # a live-clock realm always plays in ticks
     command = body.command
     tick = 1
@@ -1777,6 +1930,14 @@ async def _play_tick_inner(
         tick = int(room.get("chain_tick", 0)) + 1
     room["chain_pending"] = ""
     room["chain_tick"] = 0
+    fixed = realm_fixed_tick(level_tpl)
+    fixed_ms = realm_fixed_tick_ms(level_tpl)
+    if fixed and not use_mock and log_kind != "multiplayer":
+        # Single player: a tick starts on the global grid. A command waits for the next boundary;
+        # a chain tick that arrives just after its boundary (grace) starts at once.
+        wait = grid_wait_s(time.time(), fixed_ms, grace_s=0.25 if body.continue_chain else 0.0)
+        if wait > 0:
+            await asyncio.sleep(wait)
     # What a recompute needs to replay this tick as it was played (see recompute()).
     room["recompute_tick"] = {"continue_chain": body.continue_chain, "tick": tick}
 
@@ -1784,6 +1945,8 @@ async def _play_tick_inner(
     accepted_speculation = False
     feed = _open_feed(session_id, body.request_id)
     publish = _narration_publisher(session_id, entry, feed, skip_member)
+    if fixed:
+        publish = None  # nothing shows before the boundary; the padded state carries the result
     orchestrator.arrival_client = _get_arrival_client()
     if is_telemetry_enabled() and trigger == "command":
         note_attempt(session_id, entry=entry)
@@ -1911,7 +2074,7 @@ async def _play_tick_inner(
         state.live_clock = realm_live_clock(level)
         next_actions = (result.get("next_actions") or "").strip()
         if not next_actions and state.live_clock:
-            next_actions = LIVE_CLOCK_WAIT  # the world does not wait for the player
+            next_actions = realm_live_clock_wait(level)  # the world does not wait for the player
         tick_cap = 10**9 if entry.get("persistent") or getattr(orchestrator.session, "persistent_shared_room", False) else realm_max_ticks(level)
         room_continues = not flags["has_ended"]
         if entry.get("persistent"):
@@ -1931,6 +2094,9 @@ async def _play_tick_inner(
             if arrival_window is not None:
                 window_ms = arrival_window
             state.reaction_window_ms = next_reaction_window_ms(window_ms)
+            if realm_fixed_tick(level):
+                # The next tick starts on the next boundary of the global grid.
+                state.reaction_window_ms = max(0, int(grid_wait_s(time.time(), realm_fixed_tick_ms(level)) * 1000))
             room["last_reaction_window_ms"] = state.reaction_window_ms
             next_opened_at = time.time()
             room["window_opened_at"] = next_opened_at
@@ -1945,6 +2111,18 @@ async def _play_tick_inner(
                 _start_speculation(session_id, orchestrator, next_actions)
     if not chain:
         room["window_opened_at"] = time.time()
+    if fixed and not use_mock:
+        # Updates land on the grid: an early result waits for the next boundary; a result that
+        # missed its boundary (normal turn or arrival) waits for the following one.
+        landing_level = orchestrator.session.current_level_template()
+        if realm_fixed_tick(landing_level):
+            pad = grid_wait_s(time.time(), realm_fixed_tick_ms(landing_level))
+            if pad > 0:
+                await asyncio.sleep(pad)
+            if chain:
+                state.reaction_window_ms = max(0, int(grid_wait_s(time.time() + 0.01, realm_fixed_tick_ms(landing_level)) * 1000))
+                room["last_reaction_window_ms"] = state.reaction_window_ms
+                room["sp_deadline"] = time.time() + state.reaction_window_ms / 1000.0
     if is_telemetry_enabled():
         tel = result.get("_telemetry") or {}
         timed_out = (trigger == "timer")
@@ -2460,6 +2638,12 @@ async def get_state(
 
     entry = _sessions[session_id]
     entry["last_activity"] = time.time()
+    if entry.get("lockstep_runner") is not None:
+        entry["lockstep_runner"].touch()
+        return await _lockstep_render_state(session_id, entry, _member_or_403(entry, x_member_id))
+    if entry.get("timeline_runner") is not None:
+        entry["timeline_runner"].touch()
+        return await _timeline_render_state(session_id, entry, _member_or_403(entry, x_member_id))
     arrival_state: RenderState | None = None
     if entry.get("persistent") and entry.get("pending_join_arrival"):
         async with _turn_lock(_persistent_room_lock_id(session_id)):
@@ -2500,7 +2684,7 @@ async def _current_render_state(session_id: str, entry: Dict[str, Any], adopt: b
     try:
         from core.parser import ResponseParser
         parser = ResponseParser()
-        sections = parser.parse_response_sections(narrative)
+        sections = parser.parse_response_sections(narrative, json_reply=orchestrator._one_tool_3())
         if "player_view" in sections:
             narrative = sections["player_view"]
     except Exception:
@@ -3763,6 +3947,15 @@ def _stamp_versions(state: RenderState, entry: Dict[str, Any],
     room = _room_entry(entry, session_id) or entry
     state.edit_version = int(room.get("edit_version", 0) or 0)
     members = _all_room_members(entry, session_id)
+    if entry.get("persistent"):
+        # Dead players are not listed, so nobody is shown as waiting for them.
+        dead_ids = {
+            m.get("member_id")
+            for _, other in pw.occupant_entries(_room_id(session_id, entry), _sessions.get)
+            if other.get("run_ended")
+            for m in mp.ensure_members(other)
+        }
+        members = [m for m in members if m.get("member_id") not in dead_ids]
     state.members = [{"name": m.get("name", ""), "body": m.get("body", ""), "host": bool(m.get("host"))}
                      for m in members]
     state.multiplayer = bool(mp.is_multiplayer(entry) or len(members) > 1)
@@ -4039,6 +4232,25 @@ def _mp_steps_for_tick(entry: Dict[str, Any], members: List[Dict[str, Any]],
     return {k: v for k, v in steps.items() if k in ids and k not in pending and v}
 
 
+def _mp_is_wait_text(text: str) -> bool:
+    from core.engine.tick_chain import LIVE_CLOCK_WAIT, FIXED_TICK_WAIT
+
+    t = str(text or "").strip()
+    return t in (LIVE_CLOCK_WAIT, FIXED_TICK_WAIT) or t.lower() in ("wait", "i wait")
+
+
+def _mp_chain_is_per_player(members: List[Dict[str, Any]], chain: str) -> bool:
+    """True when the queued text is per-player lines ("Name (Body): command")."""
+    lines = [ln for ln in str(chain or "").splitlines() if ln.strip()]
+    if not lines:
+        return True
+    for m in members:
+        prefix = f"{m.get('name')} ({m.get('body')}):"
+        if any(ln.strip().startswith(prefix) for ln in lines):
+            return True
+    return False
+
+
 def _mp_store_steps(entry: Dict[str, Any], state: RenderState) -> None:
     """After a tick: hold each player's own queued steps from the model's Next Actions."""
     room = _room_entry(entry) or entry
@@ -4048,9 +4260,23 @@ def _mp_store_steps(entry: Dict[str, Any], state: RenderState) -> None:
         room_alive = any(not other.get("run_ended") for _, other in pw.occupant_entries(
             str((entry.get("persistent") or {}).get("room_session_id") or ""), _sessions.get
         ))
-    room["mp_steps"] = mp.split_steps(members, state.pending_actions or "") if room_alive and not (
+    steps_now = mp.split_steps(members, state.pending_actions or "") if room_alive and not (
         entry.get("run_ended") and not entry.get("persistent")
     ) else {}
+    text_now = str(state.pending_actions or "").strip()
+    if (
+        room_alive
+        and not steps_now
+        and len(members) > 1
+        and text_now
+        and not _mp_is_wait_text(text_now)
+        and not mp.next_actions_name_a_player(text_now, [str(m.get("name") or "") for m in members])
+    ):
+        # An unnamed queued line is kept only for the one player who acted this tick.
+        owner = str(room.get("chain_owner") or "")
+        if owner and any(m.get("member_id") == owner for m in members):
+            steps_now = {owner: text_now}
+    room["mp_steps"] = steps_now
 
 
 def _mp_attach_missed(final: RenderState, missed: list) -> None:
@@ -4121,6 +4347,7 @@ def _mp_sync_party(entry: Dict[str, Any]) -> None:
         multi = len(members) > 1
     session.multiplayer_section = mp.multiplayer_rules(
         mp.party(members), persistent=bool(entry.get("persistent") or entry.get("persistent_room")),
+        fixed_tick=realm_fixed_tick(session.current_level_template()),
     ) if multi else ""
 
 
@@ -4157,8 +4384,8 @@ def _mp_connected(session_id: str, entry: Dict[str, Any], requester: str | None 
     out = []
     if entry.get("persistent"):
         for sid, other in pw.occupant_entries(_room_id(session_id, entry), _sessions.get):
-            if other.get("run_ended") and sid != session_id:
-                continue
+            if other.get("run_ended"):
+                continue  # a dead player no longer counts toward the room's tick
             seen = _client_seen.get(sid) or {}
             for m in mp.ensure_members(other):
                 key = "host" if m.get("host") else m["member_id"]
@@ -4331,6 +4558,18 @@ def _mp_reset(session_id: str, entry: Dict[str, Any]) -> None:
 
 def _mp_arm(session_id: str, delay: float) -> None:
     """Run a multiplayer tick after delay seconds; an earlier deadline already set wins."""
+    fixed_entry = _find_session(session_id)
+    if fixed_entry is not None:
+        fixed_level = fixed_entry["orchestrator"].session.current_level_template()
+        if realm_fixed_tick(fixed_level):
+            # Fixed tick: the deadline is a boundary of the global grid.
+            tick_s = realm_fixed_tick_ms(fixed_level) / 1000.0
+            if delay <= tick_s + 0.5:
+                # A normal tick deadline: the next boundary after now (a landing sits on one).
+                delay = grid_wait_s(time.time(), realm_fixed_tick_ms(fixed_level))
+            else:
+                # A longer window (e.g. the opening window) ends on the first boundary after it.
+                delay += grid_wait_s(time.time() + delay, realm_fixed_tick_ms(fixed_level))
     deadline = time.monotonic() + max(delay, 0.0)
     key, room = _clock_key(session_id)
     timer = _mp_timers.get(key)
@@ -4401,11 +4640,146 @@ async def _ws_send(ws: WebSocket, message: Dict[str, Any]) -> bool:
         return False
 
 
+async def _timeline_push(session_id: str) -> None:
+    _ws_push(session_id)
+
+
+async def _timeline_render_state(
+    session_id: str,
+    entry: Dict[str, Any],
+    member: Dict[str, Any],
+) -> RenderState:
+    runner: TimelineSessionRunner = entry["timeline_runner"]
+    orchestrator: TurnOrchestrator = entry["orchestrator"]
+    version = _entry_world_version(entry)
+    if entry.get("adopted_world_version") != version:
+        await _adopt_sprite_descriptions(orchestrator)
+        entry["adopted_world_version"] = version
+    session_data = orchestrator.session.get_render_data()
+    state = build_render_state(
+        session_id=session_id,
+        turn_number=int(entry.get("turn", 1) or 1),
+        session_data=session_data,
+        narrative=runner.displayed_narrative(),
+        has_ended=runner.has_ended,
+        has_won=runner.has_won,
+        has_lost=runner.has_lost,
+        new_level="",
+    )
+    state.live_clock = False
+    state.multiplayer = True
+    state.tick_deadline_ms = 0
+    state.thinking = False
+    state.queued = False
+    state.debug = runner.drain_debug()
+    state.narrative_salience = runner.last_narrative_salience
+    state.ambient_narrative = runner.ambient_narrative
+    state.primitives_mode = runner.is_primitives_mode
+    state.step_animations = runner.step_animations_for_version(version)
+    state.pending_actions = runner.pending_player_actions()
+    state.queued_commands = runner.displayed_queued_commands()
+    state = _stamp_versions(state, entry, member)
+    # Timeline streams over the multiplayer channel, whose client displays suggestion.
+    state.suggestion = state.pending_actions
+    return await _apply_player_language(state, entry, member)
+
+
+async def _lockstep_render_state(
+    session_id: str,
+    entry: Dict[str, Any],
+    member: Dict[str, Any],
+) -> RenderState:
+    runner: LockstepSessionRunner = entry["lockstep_runner"]
+    state = runner.build_render_state_for(member)
+    state = _stamp_versions(state, entry, member)
+    return await _apply_player_language(state, entry, member)
+
+
+async def _start_lockstep_session(
+    session_id: str,
+    entry: Dict[str, Any],
+    chosen_level: str,
+    member: Dict[str, Any],
+    use_mock: bool = False,
+) -> RenderState:
+    prev_ls = entry.pop("lockstep_runner", None)
+    if prev_ls is not None:
+        await prev_ls.stop()
+    prev_tl = entry.pop("timeline_runner", None)
+    if prev_tl is not None:
+        await prev_tl.stop()
+    _mp_reset(session_id, entry)
+    _reset_run_flags(entry)
+    entry["shared"] = True
+    _mp_sync_party(entry)
+    member["in_room"] = True
+    hk.reset_session(entry, mp.ensure_members(entry), _get_repo().get_level(chosen_level))
+    entry["turn"] = 1
+    entry["world_version"] = int(entry.get("world_version", 0)) + 1
+    entry["adopted_world_version"] = 0
+    runner = LockstepSessionRunner(
+        session_id=session_id,
+        entry=entry,
+        start_level=chosen_level,
+        repo=_get_repo(),
+        use_mock=use_mock,
+        on_state_changed=_timeline_push,
+    )
+    entry["lockstep_runner"] = runner
+    runner.start()
+    log_session_meta(session_id, entry=entry)
+    log_screen_size(session_id, entry=entry)
+    return await _lockstep_render_state(session_id, entry, member)
+
+
+async def _start_timeline_session(
+    session_id: str,
+    entry: Dict[str, Any],
+    chosen_level: str,
+    member: Dict[str, Any],
+    use_mock: bool = False,
+) -> RenderState:
+    prev = entry.pop("timeline_runner", None)
+    if prev is not None:
+        await prev.stop()
+    _mp_reset(session_id, entry)
+    _reset_run_flags(entry)
+    entry["shared"] = True
+    _mp_sync_party(entry)
+    member["in_room"] = True
+    hk.reset_session(entry, mp.ensure_members(entry), _get_repo().get_level(chosen_level))  # the realm's hotkeys
+    entry["turn"] = 1
+    entry["world_version"] = int(entry.get("world_version", 0)) + 1
+    entry["adopted_world_version"] = 0
+    runner = TimelineSessionRunner(
+        session_id=session_id,
+        entry=entry,
+        start_level=chosen_level,
+        use_mock=use_mock,
+        on_state_changed=_timeline_push,
+    )
+    entry["timeline_runner"] = runner
+    runner.start()
+    log_session_meta(session_id, entry=entry)
+    log_screen_size(session_id, entry=entry)
+    return await _timeline_render_state(session_id, entry, member)
+
+
 async def _ws_state_message(session_id: str, member_id: str) -> Dict[str, Any] | None:
     entry = _find_session(session_id)
     member = mp.find_member(entry, member_id or None) if entry is not None else None
     if member is None:
         return None
+    if entry.get("lockstep_runner") is not None:
+        entry["lockstep_runner"].touch()
+        state = await _lockstep_render_state(session_id, entry, member)
+        return {"type": "state", "state": state.model_dump()}
+    if entry.get("lockstep_runner") is not None:
+        entry["lockstep_runner"].touch()
+    if entry.get("timeline_runner") is not None:
+        entry["timeline_runner"].touch()
+        state = await _timeline_render_state(session_id, entry, member)
+        return {"type": "state", "state": state.model_dump()}
     state = await _mp_member_state(session_id, entry, member)
     return {"type": "state", "state": state.model_dump()}
 
@@ -4721,6 +5095,17 @@ async def _mp_tick(session_id: str, requester: str | None, use_mock: bool, seq: 
                 })
         chain = room_state.get("chain_pending", "") or ""
         steps = _mp_steps_for_tick(entry, members, pending)
+        if not steps and len(members) > 1 and not _mp_chain_is_per_player(members, chain):
+            # An unnamed queued line belongs to the one player who wrote it. With several players
+            # it is never replayed as a shared command (it would act for players who never asked).
+            owner = str(room_state.get("chain_owner") or "")
+            owner_member = next((m for m in members if m.get("member_id") == owner), None)
+            if owner_member is not None and owner not in pending and chain.strip() and not _mp_is_wait_text(chain):
+                steps = {owner: chain.strip()}
+            elif not pending:
+                from core.engine.tick_chain import LIVE_CLOCK_WAIT
+
+                chain = LIVE_CLOCK_WAIT
         if not pending and not chain:
             return None
         if pending or steps:
@@ -4738,6 +5123,11 @@ async def _mp_tick(session_id: str, requester: str | None, use_mock: bool, seq: 
                 room_state["chain_pending"] = text
             body = CommandRequest.model_construct(command="(chain)", continue_chain=True, request_id=None,
                                                   background_chain=False)
+        commanders = [k for k in pending if k not in elsewhere]
+        if len(commanders) == 1:
+            room_state["chain_owner"] = commanders[0]
+        elif len(commanders) > 1:
+            room_state["chain_owner"] = ""
         room_state["mp_pending"] = {k: v for k, v in (room_state.get("mp_pending") or {}).items() if k in elsewhere}
         room_state["mp_pending_ts"] = {k: v for k, v in (room_state.get("mp_pending_ts") or {}).items() if k in elsewhere}
         room_state["mp_seq"] = int(room_state.get("mp_seq", 0)) + 1
@@ -4765,6 +5155,7 @@ async def _mp_tick(session_id: str, requester: str | None, use_mock: bool, seq: 
                 for m in members:
                     m["room"] = new_room  # they travel together
             _mp_store_steps(entry, state)
+            _reapply_player_sprites(session_id, entry)
             _mp_adopt_renames(entry)
             _stamp_versions(state, entry)
             _mp_deliver(session_id, entry, state, requester)
@@ -4853,6 +5244,8 @@ async def _mp_command(session_id: str, entry: Dict[str, Any], body: CommandReque
         pending_now = room.get("mp_pending") or {}
         everyone_ready = bool(not playing and connected and all(m["member_id"] in pending_now for m in connected))
         play_now = everyone_ready or (not playing and not _mp_armed(session_id))
+        if realm_fixed_tick(live["orchestrator"].session.current_level_template()) and _mp_armed(session_id):
+            play_now = False  # fixed tick: commands wait for the tick deadline
         seq = int(room.get("mp_seq", 0))
     if play_now:
         # Everybody has moved: the others see it now, even if a tick still holds the lock.
@@ -4868,7 +5261,10 @@ async def _mp_command(session_id: str, entry: Dict[str, Any], body: CommandReque
     state.queued = True
     _ws_push_persistent(session_id, skip=member["member_id"])  # the others see who they are waiting for
     pending = room.get("mp_pending") or {}
-    state.waiting_for = [m["name"] for m in members if m["member_id"] not in pending]
+    waiting_ids = {m["member_id"] for m in connected}
+    state.waiting_for = [
+        m["name"] for m in members if m["member_id"] not in pending and m["member_id"] in waiting_ids
+    ]
     return state
 
 
@@ -4896,6 +5292,141 @@ async def presence(
     return {"ok": True}
 
 
+def _player_body_obj(session_id: str, entry: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    room = _room_entry(entry, session_id) or entry
+    session = room.get("session") or getattr(room.get("orchestrator"), "session", None)
+    if session is None:
+        return None
+    member = (mp.ensure_members(entry) or [{}])[0]
+    obj = (session.current_objects or {}).get(member.get("body") or "")
+    return obj if isinstance(obj, dict) else None
+
+
+def _reapply_player_sprites(session_id: str, entry: Dict[str, Any]) -> None:
+    """Keep each persistent player's generated knight on their body across ticks and rooms."""
+    if not entry.get("persistent"):
+        return
+    try:
+        from core.sprites import player_sprites
+    except Exception:
+        return
+    room_sid = str((entry.get("persistent") or {}).get("room_session_id") or "")
+    for sid, other in (pw.occupant_entries(room_sid, _sessions.get) if room_sid else [(session_id, entry)]):
+        meta = other.get("persistent") or {}
+        token = str(meta.get("player_token") or "")
+        obj = _player_body_obj(sid, other)
+        if token and obj is not None:
+            player_sprites.apply_player_sprite(obj, token)
+
+
+async def _generate_player_sprite_task(session_id: str) -> None:
+    from core.sprites import player_sprites
+    from core.sprites.sprite_manager import sprite_style_from_level
+
+    entry = _sessions.get(session_id)
+    if not entry or not entry.get("persistent"):
+        return
+    meta = entry.get("persistent") or {}
+    token = str(meta.get("player_token") or "")
+    obj = _player_body_obj(session_id, entry)
+    if not token or obj is None:
+        return
+    if player_sprites.saved_player_sprite(token):
+        if player_sprites.apply_player_sprite(obj, token):
+            pw.bump_world_version()
+            _ws_push_persistent(session_id)
+        return
+    if str(meta.get("sprite_generated_checked") or "") == "1":
+        return
+    room = _room_entry(entry, session_id) or entry
+    session = room.get("session") or getattr(room.get("orchestrator"), "session", None)
+    style = sprite_style_from_level(session.current_level_template()) if session is not None else ""
+    rec = await player_sprites.generate_player_sprite(token, str(obj.get("sprite_description") or ""), style)
+    live = _sessions.get(session_id)
+    if rec and live is not None and live.get("persistent"):
+        obj = _player_body_obj(session_id, live)
+        if obj is not None and player_sprites.apply_player_sprite(obj, token):
+            pw.bump_world_version()
+            _ws_push_persistent(session_id)
+
+
+def _schedule_player_sprite(session_id: str, *, new_player: bool) -> None:
+    """Once per player: reuse their generated knight, or generate one for a new player."""
+    entry = _sessions.get(session_id)
+    if not entry or not entry.get("persistent"):
+        return
+    meta = entry.get("persistent") or {}
+    token = str(meta.get("player_token") or "")
+    if not token:
+        return
+    from core.sprites import player_sprites
+
+    if not new_player and not player_sprites.saved_player_sprite(token):
+        return
+    try:
+        asyncio.get_running_loop().create_task(_generate_player_sprite_task(session_id))
+    except RuntimeError:
+        pass
+
+
+async def _join_persistent_world(host_session_id: str, host_entry: Dict[str, Any], body: "JoinRequest") -> dict:
+    """Join link into a shared persistent world: the invitee becomes a new player of the host's
+    world, in the room the host is in now, under their own player session."""
+    meta = host_entry.get("persistent") or pw.player_meta(host_session_id) or {}
+    world_id = str(meta.get("world_id") or "")
+    room_id = str(meta.get("room_id") or "")
+    if not world_id or not room_id:
+        room = _room_entry(host_entry, host_session_id) or host_entry
+        info = room.get("persistent_room") or {}
+        world_id = world_id or str(info.get("world_id") or "")
+        room_id = room_id or str(info.get("room_id") or "")
+    if not world_id or not room_id:
+        raise HTTPException(status_code=409, detail="That game is not running anymore. Ask for a new link.")
+    if host_entry.get("run_ended"):
+        raise HTTPException(status_code=409, detail="That run has ended. Ask for a new link.")
+    new_sid = new_session_id()
+    new_entry = _get_or_create_session(new_sid)
+    new_entry["last_activity"] = time.time()
+    new_entry["language"] = host_entry.get("language") or "English"
+    display = str(body.name or "").strip()
+    async with _world_name_lock(world_id):
+        try:
+            identity = pw.resolve_identity(
+                player_token="",
+                resume_code="",
+                language=str(new_entry.get("language") or "English"),
+                display_name=display,
+                world_id=world_id,
+            )
+        except (pw.DisplayNameTaken, DuplicateDisplayNameError) as exc:
+            _sessions.pop(new_sid, None)
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+    identity["current_room"] = room_id
+    room_sid = pw.room_session_id(world_id, room_id)
+    async with _turn_lock(room_sid):
+        state = await _start_persistent_world_locked(
+            new_sid,
+            new_entry,
+            world_id=world_id,
+            room_id=room_id,
+            identity=identity,
+            use_mock=bool(host_entry.get("use_mock")),
+        )
+    member = mp.ensure_members(new_entry)[0]
+    _client_seen.setdefault(new_sid, {})[member["member_id"]] = time.monotonic()
+    await _persist_session(new_sid)
+    _schedule_player_sprite(new_sid, new_player=True)
+    return {
+        "session_id": new_sid,
+        "member_id": member["member_id"],
+        "name": member.get("name", ""),
+        "body": member.get("body", ""),
+        "state": state.model_dump(),
+        "player_token": str((new_entry.get("persistent") or {}).get("player_token") or ""),
+        "resume_code": str((new_entry.get("persistent") or {}).get("resume_code") or ""),
+    }
+
+
 @app.post("/sessions/{session_id}/join")
 async def join_session(
     session_id: str,
@@ -4916,7 +5447,7 @@ async def join_session(
         room = _room_entry(entry, session_id) or entry
         _require_visible_level(room["orchestrator"].session.current_level_name)
         if _is_persistent_shared_room(entry):
-            raise HTTPException(status_code=409, detail=PERSISTENT_JOIN_DISABLED_DETAIL)
+            return await _join_persistent_world(session_id, entry, body)
         if entry.get("run_ended"):
             raise HTTPException(status_code=409, detail="That run has ended. Ask for a new link.")
         back = _mp_reclaimable(session_id, entry, body)
@@ -4944,7 +5475,20 @@ async def join_session(
         _mp_sync_party(entry)
         host = mp.ensure_members(entry)[0]
         start = mp.starting_states(session.current_level_template())
-        _open_note(entry, "join", mp.join_note(member["name"], member["body"], member["inventory"], host["body"], start),
+        join_text = mp.join_note(member["name"], member["body"], member["inventory"], host["body"], start)
+        if entry.get("lockstep_runner") is not None:
+            entry["lockstep_runner"].add_joined_player(member, join_text)
+            state = await _lockstep_render_state(session_id, entry, member)
+            _ws_push(session_id, skip=member["member_id"])
+            return {"session_id": session_id, "member_id": member["member_id"], "name": member["name"],
+                    "body": member["body"], "state": state.model_dump()}
+        if entry.get("timeline_runner") is not None:
+            entry["timeline_runner"].add_joined_player(member, join_text)
+            state = await _timeline_render_state(session_id, entry, member)
+            _ws_push(session_id, skip=member["member_id"])
+            return {"session_id": session_id, "member_id": member["member_id"], "name": member["name"],
+                    "body": member["body"], "state": state.model_dump()}
+        _open_note(entry, "join", join_text,
                    name=member["name"], body=member["body"], member_id=member["member_id"])
         # From now on only the server plays ticks: no client chain, no background play, no speculation.
         _cancel_speculation(session_id)
@@ -5387,6 +5931,7 @@ async def get_sprite_image(
     size: int,
     x_game_token: str | None = None,
     x_game_token_header: str | None = Header(default=None, alias="X-Game-Token"),
+    x_member_id: str | None = Header(default=None, alias="X-Member-Id"),
 ) -> Response:
     """
     Serve a generated sprite PNG for a specific object in the session.
@@ -5403,8 +5948,16 @@ async def get_sprite_image(
         raise HTTPException(status_code=404, detail="Unknown session")
 
     entry = _sessions[session_id]
-    orchestrator: TurnOrchestrator = entry["orchestrator"]
-    current_objects = orchestrator.session.current_objects or {}
+    lockstep: LockstepSessionRunner | None = entry.get("lockstep_runner")
+    lockstep_room = None
+    if lockstep is not None:
+        member = _member_or_403(entry, x_member_id)
+        actor = str(member.get("body") or "")
+        lockstep_room = lockstep.world.room_of(actor) or lockstep.world.rooms[lockstep.start_level]
+        current_objects = lockstep_room.board.objects or {}
+    else:
+        orchestrator: TurnOrchestrator = entry["orchestrator"]
+        current_objects = orchestrator.session.current_objects or {}
 
     obj_data = current_objects.get(object_name)
     if not obj_data:
@@ -5440,7 +5993,11 @@ async def get_sprite_image(
         start = time.time()
         session_token = bind_sprite_session(session_id)
         style_token = bind_sprite_style(
-            sprite_style_from_level(orchestrator.session.current_level_template())
+            sprite_style_from_level(
+                lockstep_room.level_data
+                if lockstep_room is not None
+                else orchestrator.session.current_level_template()
+            )
         )
         try:
             await mgr.adopt_cached_descriptions({object_name: obj_data})

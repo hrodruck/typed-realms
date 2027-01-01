@@ -53,7 +53,8 @@ async def test_nothing_is_hidden_by_default(monkeypatch, value):
     monkeypatch.setattr(main_module, "DEFAULT_STARTING_LEVEL", "05_poem")
     async with _client() as client:
         catalog = await _catalog(client)
-        assert set(HIDDEN) <= set(catalog)
+        # The prototype realms are archived now, so none of them is listed.
+        assert not set(HIDDEN) & set(catalog)
         sid = await _session(client)
         r = await client.post(f"/sessions/{sid}/start?use_mock=true")
         assert r.status_code == 200
@@ -72,7 +73,7 @@ async def test_hidden_realms_are_not_listed_or_started(monkeypatch):
         assert not set(HIDDEN) & set(catalog)
         assert catalog["10_oakhaven_square"]["entrypoint"]
         assert {name for name, item in catalog.items() if item["entrypoint"]} == {
-            "00_one_tool", "03_chess", "10_oakhaven_square", "99_level_template"
+            "00_prompt_warrior", "03_chess", "10_oakhaven_square", "99_level_template"
         }
 
         sid = await _session(client, {"world": "oakhaven", "resume_code": "OAK-AAAA"})

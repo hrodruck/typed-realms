@@ -9,6 +9,7 @@ import json
 import re
 from typing import Any
 
+from core.engine.state_apply import apply_ending_status, apply_object_updates, remove_token_from_grid
 from core.parser.rich_text import strip_markup
 
 
@@ -60,11 +61,14 @@ class ResponseParser:
             return chunks[0]
         return "\n".join(chunks)
 
-    def parse_response_sections(self, response_text: str) -> dict[str, Any]:
+    def parse_response_sections(self, response_text: str, json_reply: bool = False) -> dict[str, Any]:
         """
         Split the response into named sections.
         Only handles v2 sections.
         """
+        if json_reply:
+            return self._parse_json_reply(response_text)
+
         content = self._merged_response_content(response_text)
 
         sections: dict[str, Any] = {
@@ -119,6 +123,76 @@ class ResponseParser:
         return sections
 
 
+
+    def _parse_json_reply(self, response_text: str) -> dict[str, Any]:
+        """One Tool 3: one JSON object, optionally wrapped in a fenced json block."""
+        sections: dict[str, Any] = {
+            "player_view": "",
+            "object_updates": {},
+            "grid_delta": {},
+            "full_grid": [],
+            "ending_status": {},
+            "parse_failed": False,
+            "raw_reasoning": "",
+            "next_actions": "",
+            "reaction_window_ms": None,
+        }
+        text = (response_text or "").strip()
+        if self.is_bare_true(text):
+            sections["parse_failed"] = True
+            return sections
+        fenced = re.search(r"```(?:\s*json)?\s*([\s\S]*?)```", text, flags=re.IGNORECASE)
+        if fenced:
+            text = fenced.group(1).strip()
+        try:
+            data = json.loads(text)
+        except (json.JSONDecodeError, TypeError):
+            sections["parse_failed"] = True
+            return sections
+        if not isinstance(data, dict):
+            sections["parse_failed"] = True
+            return sections
+
+        view = data.get("player_view", "")
+        if not isinstance(view, str):
+            view = "" if view is None else str(view)
+        sections["player_view"] = "" if self.is_bare_true(view) else view
+
+        updates = data.get("object_updates", {})
+        sections["object_updates"] = updates if isinstance(updates, dict) else {}
+        delta = data.get("grid_delta", {})
+        sections["grid_delta"] = delta if isinstance(delta, dict) else {}
+        ending = data.get("ending_status", {})
+        sections["ending_status"] = ending if isinstance(ending, dict) else {}
+        full = data.get("full_grid", [])
+        sections["full_grid"] = full if isinstance(full, list) else []
+
+        reasoning = data.get("reasoning", "")
+        if isinstance(reasoning, str):
+            sections["raw_reasoning"] = reasoning
+        elif reasoning is not None:
+            sections["raw_reasoning"] = json.dumps(reasoning, ensure_ascii=False)
+
+        nxt = data.get("next_actions", "")
+        if isinstance(nxt, list):
+            nxt = "\n".join(str(x) for x in nxt if str(x).strip())
+        elif not isinstance(nxt, str):
+            nxt = "" if nxt is None else str(nxt)
+        sections["next_actions"] = self._clean_next_actions(nxt)
+
+        if "reaction_window" in data and data.get("reaction_window") is not None:
+            rw = data.get("reaction_window")
+            if isinstance(rw, bool):
+                pass
+            elif isinstance(rw, (int, float)):
+                sections["reaction_window_ms"] = self._clean_reaction_window(str(int(rw)))
+            elif isinstance(rw, str):
+                sections["reaction_window_ms"] = self._clean_reaction_window(rw)
+
+        if not (sections.get("player_view") or "").strip():
+            sections["parse_failed"] = True
+        return sections
+
     @staticmethod
     def is_bare_true(text: str) -> bool:
         """A Player View whose only content is the escalate token True (ignore light decoration)."""
@@ -132,13 +206,39 @@ class ResponseParser:
             s = s[:-1].rstrip()
         return s.lower() == "true"
 
+
     @staticmethod
-    def streaming_player_view(partial: str) -> str:
+    def _streaming_json_player_view(partial: str) -> str:
+        """player_view string of a JSON reply that is still arriving."""
+        m = re.search(r'"player_view"\s*:\s*"', partial or '')
+        if not m:
+            return ''
+        i = m.end()
+        out = []
+        while i < len(partial):
+            ch = partial[i]
+            if ch == '\\':
+                if i + 1 >= len(partial):
+                    break
+                nxt = partial[i + 1]
+                out.append({'n': '\n', 't': '\t', '"': '"', '\\': '\\', '/': '/'}.get(nxt, nxt))
+                i += 2
+                continue
+            if ch == '"':
+                break
+            out.append(ch)
+            i += 1
+        return ''.join(out)
+
+    @staticmethod
+    def streaming_player_view(partial: str, json_reply: bool = False) -> str:
         """Player View text of a reply that is still arriving ("" until its header shows up).
 
         Stops at the next ### header or </response>; a half-arrived header or tag at the
         end is held back so it never flashes on screen.
         """
+        if json_reply:
+            return ResponseParser._streaming_json_player_view(partial or "")
         m = re.search(r"###\s*Player View[^\n]*\n", partial or "", re.IGNORECASE)
         if not m:
             return ""
@@ -244,32 +344,15 @@ class ResponseParser:
         # LLM patches are partial: merge into the existing object so omitted
         # fields (z_index, sprite_description, in_grid, …) are preserved.
         object_updates = sections.get("object_updates", {})
-        removed: list[str] = []
-        for obj_name, update in object_updates.items():
-            if update is None:
-                # null removes the object entirely (objects, states and every Grid cell below).
-                if obj_name in current_objects:
-                    current_objects.pop(obj_name, None)
-                    current_states.pop(obj_name, None)
-                    removed.append(obj_name)
-                continue
-            if isinstance(update, dict):
-                # Narrative markup belongs in the Player View only.
-                for field in ("state", "sprite_description"):
-                    if field in update:
-                        update[field] = strip_markup(update[field])
-                existing = current_objects.get(obj_name)
-                if isinstance(existing, dict):
-                    current_objects[obj_name] = {**existing, **update}
-                else:
-                    # A split copy (Floor_hole_3_4) keeps its original's fill_cell.
-                    base = current_objects.get(str(obj_name).split("_", 1)[0])
-                    if "fill_cell" not in update and isinstance(base, dict) and "fill_cell" in base:
-                        update = {**update, "fill_cell": base["fill_cell"]}
-                    current_objects[obj_name] = update
-                # Critical: sync state for next turn's prompt
-                if "state" in update:
-                    current_states[obj_name] = update["state"]
+        removed = apply_object_updates(
+            current_objects,
+            [],
+            object_updates,
+            states=current_states,
+            strip_fn=strip_markup,
+            copy_split_fill_cell=True,
+            clear_grid_on_delete=False,
+        )
 
         # === Apply Grid Delta ===
         grid = level_data.get("grid", level_data.get("keyed_level", []))
@@ -292,20 +375,12 @@ class ResponseParser:
                     pass
 
         if removed and isinstance(grid, list):
-            gone = set(removed)
-            for y, row in enumerate(grid):
-                if not isinstance(row, list):
-                    continue
-                for x, cell in enumerate(row):
-                    if isinstance(cell, str) and any(t in gone for t in cell.split(";")):
-                        kept = [t for t in cell.split(";") if t not in gone]
-                        row[x] = ";".join(kept) if kept else "Floor"
+            for obj_name in removed:
+                remove_token_from_grid(grid, obj_name, empty_fallback="Floor")
 
         # === Ending Status ===
         ending = sections.get("ending_status", {})
-        has_ended = ending.get("HasEnded", False)
-        has_won = ending.get("HasWon", False)
-        has_lost = ending.get("HasLost", False)
+        has_ended, has_won, has_lost = apply_ending_status(ending)
         new_level = ending.get("NewLevel", "") or ""
         if new_level:
             # Normalize: level files are keyed by stem (no .json). Behavior rules

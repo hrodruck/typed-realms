@@ -13,7 +13,7 @@ def _find_levels_root() -> Path:
     start = Path(__file__).resolve()
     for parent in [start] + list(start.parents):
         candidate = parent / "levels"
-        if candidate.is_dir() and (candidate / "01_treasure_dungeon.json").exists():
+        if candidate.is_dir() and (candidate / "00_prompt_warrior.json").exists():
             return candidate
         # Also support running from inside the python/ subtree
         if (parent / "migration" / "levels").is_dir():
@@ -30,6 +30,8 @@ def load_v2_level(name: str) -> dict[str, Any]:
     Load a v2 level JSON and return it in the shape expected by PromptBuilder.
     """
     level_path = LEVELS_ROOT / f"{name}.json"
+    if not level_path.exists():
+        level_path = LEVELS_ROOT / "archive" / f"{name}.json"
 
     if not level_path.exists():
         raise FileNotFoundError(f"Level not found: {level_path}")

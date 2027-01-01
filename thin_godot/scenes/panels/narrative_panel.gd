@@ -8,6 +8,7 @@ class_name NarrativePanel
 const HISTORY_MAX := 200
 const ARROW_SIZE := Vector2(20, 28)
 const ARROW_INSET := 2.0
+const SCROLLBAR_ROOM := 12.0
 const LATEST_HEIGHT := 22.0
 const LATEST_INSET := 4.0
 const PlayerPrefs := preload("res://scripts/player_prefs.gd")
@@ -18,6 +19,9 @@ var _follow_latest := true
 var _older_button: Button
 var _newer_button: Button
 var _latest_button: Button
+var _ambient_text := ""  # latest ambient line, shown in gray inside this same scrolling box
+var _main_source := ""  # the main narration as last set, before ambient lines are appended
+var _last_rendered := ""  # what this panel last wrote, to tell outside writes apart
 
 
 func _ready() -> void:
@@ -35,14 +39,16 @@ func _ready() -> void:
 
 
 ## Narrow the text area so the arrows and Latest sit beside the text, not over it.
+## RichTextLabel draws its text inside the "normal" style box, so every style it can show gets the room.
 func _make_room_for_arrows() -> void:
-	var base := get_theme_stylebox("normal")
-	var box: StyleBox = base.duplicate() if base != null else StyleBoxEmpty.new()
 	var room := ARROW_SIZE.x + ARROW_INSET + 2.0
-	box.content_margin_left = maxf(box.content_margin_left, 0.0) + room
-	box.content_margin_right = maxf(box.content_margin_right, 0.0) + room
-	box.content_margin_bottom = maxf(box.content_margin_bottom, 0.0) + LATEST_HEIGHT + LATEST_INSET + 8.0
-	add_theme_stylebox_override("normal", box)
+	for style_name in ["normal", "focus", "read_only"]:
+		var base := get_theme_stylebox(style_name)
+		var box: StyleBox = base.duplicate() if base != null else StyleBoxEmpty.new()
+		box.content_margin_left = maxf(box.content_margin_left, 0.0) + room
+		box.content_margin_right = maxf(box.content_margin_right, 0.0) + room + SCROLLBAR_ROOM
+		box.content_margin_bottom = maxf(box.content_margin_bottom, 0.0) + LATEST_HEIGHT + LATEST_INSET + 8.0
+		add_theme_stylebox_override(style_name, box)
 
 
 func _make_arrow(label: String, tip: String) -> Button:
@@ -91,6 +97,44 @@ func _place_controls() -> void:
 			maxf(ARROW_INSET, size.x - latest_w - LATEST_INSET),
 			maxf(0.0, size.y - latest_h - LATEST_INSET)
 		)
+func set_ambient_narrative(text: String) -> void:
+	var clean := text.strip_edges().replace("\n", " ")
+	if clean == _ambient_text:
+		return
+	_ambient_text = clean
+	if is_pinned():
+		return
+	_sync_main_source()
+	super.set_text_instant(_compose(_main_source))
+	_last_rendered = text
+
+
+## If something set the text directly, that text is the new main narration.
+func _sync_main_source() -> void:
+	if text != _last_rendered:
+		_main_source = text
+
+
+## Main narration followed by the latest ambient line in gray, in the same box.
+func _compose(main: String) -> String:
+	if _ambient_text.is_empty():
+		return main
+	var ambient := "[color=#8f949c]" + _ambient_text + "[/color]"
+	if main.strip_edges().is_empty():
+		return ambient
+	return main + "\n\n" + ambient
+
+
+func set_text_with_typing(new_text: String) -> void:
+	_main_source = new_text
+	super.set_text_with_typing(_compose(new_text))
+	_last_rendered = text
+
+
+func set_text_instant(new_text: String) -> void:
+	_main_source = new_text
+	super.set_text_instant(_compose(new_text))
+	_last_rendered = text
 
 
 func update_narrative(text: String) -> void:
@@ -152,7 +196,13 @@ func _show_history(index: int) -> void:
 	_history_index = index
 	_follow_latest = index >= _history.size() - 1
 	modulate = Color(1, 1, 1)
-	set_text_instant(_history[index])
+	if _follow_latest:
+		set_text_instant(_history[index])
+	else:
+		# A past entry is shown as it was, without the current ambient line.
+		_main_source = _history[index]
+		super.set_text_instant(_history[index])
+		_last_rendered = text
 	_update_arrows()
 
 

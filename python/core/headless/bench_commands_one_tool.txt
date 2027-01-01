@@ -1,4 +1,4 @@
-# One Tool dungeon benchmark: starts in 00_one_tool (holding cell), continues into one_tool_medusa.
+# One Tool dungeon benchmark: starts in 00_prompt_warrior (holding cell), continues into prompt_warrior_medusa.
 # One command per line. Blank lines and lines starting with # are skipped.
 look around the cell
 walk to the cot

@@ -501,6 +501,8 @@ class GameSession:
         if self.world_clock is not None:
             self._timed_reset_check()
         level_data = self._build_level_data_for_prompt()
+        from .tick_chain import fixed_tick as realm_fixed_tick
+        fixed = chain and realm_fixed_tick(self.current_level_template())
         if prompt_as_code_enabled():
             prompt = build_turn_prompt_pac(level_data, player_input, chain=chain)
         else:
@@ -510,11 +512,13 @@ class GameSession:
                     level_data, player_input, chain=chain,
                     persistent=bool(self.persistent_shared_room),
                     clock_line=clock_lines(self.world_clock)[0],
+                    fixed_tick=fixed,
                 )
             else:
                 prompt = build_turn_prompt_v2(
                     level_data, player_input, chain=chain,
                     persistent=bool(self.persistent_shared_room),
+                    fixed_tick=fixed,
                 )
         return self._order_for_cache(prompt)
 
@@ -556,6 +560,7 @@ class GameSession:
             "glossary": self._prompt_glossary,
             "rule_contracts": self._prompt_contracts,
             "persistent_shared_room": bool(self.persistent_shared_room),
+            "one_tool_3": (self.current_level_template() or {}).get("OneTool3") is True,
         }
 
     # ------------------------------------------------------------------
@@ -715,7 +720,7 @@ class GameSession:
 
     def start_run(self, starting_level: Optional[str] = None) -> str:
         """Initialize a new run on the default (or caller-specified) starting level."""
-        initial_level = starting_level or "01_treasure_dungeon"
+        initial_level = starting_level or "00_prompt_warrior"
         self.load_level(initial_level, trigger="start")
         self._restore_start_body()
         self.persistent_player_data.clear()

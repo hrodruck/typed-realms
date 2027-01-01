@@ -14,6 +14,7 @@ import json
 import random
 import re
 import time
+from contextlib import contextmanager
 from datetime import datetime, timezone
 
 import httpx
@@ -28,7 +29,7 @@ from ..prompt_as_code import enabled as prompt_as_code_enabled
 from ..prompts.prompt_builder import ARRIVAL_RETRY_NOTE, ROUTER_INSTRUCTION, build_arrival_prompt
 from ..llm import BaseLLMClient, create_llm_client, llm_provider, provider_of_client
 from ..llm.mercury_client import SafetyGuardrailError
-from ..llm.cerebras_client import prompt_cache_key_scope
+from ..llm.cerebras_client import prompt_cache_key_scope, output_cap_retry_scope
 from ..llm.scene_config import runtime_scene_llm, runtime_scene_tick_arrival
 from ..llm.streaming import RETRY_AFTER_CAP_SECONDS, parse_retry_after_seconds
 from ..logging import log_llm_interaction
@@ -150,15 +151,16 @@ async def generate_result(client: Any, prompt: str, on_text: Optional[Callable[[
 class _NarrationRelay:
     """Turns a growing reply into Player View updates for on_narration (only when it changes)."""
 
-    def __init__(self, on_narration: Optional[Callable[[str], Any]]):
+    def __init__(self, on_narration: Optional[Callable[[str], Any]], json_reply: bool = False):
         self.on_narration = on_narration
+        self.json_reply = json_reply
         self.last = ""
         self.first_at: Optional[float] = None
 
     async def feed(self, text_so_far: str) -> None:
         if self.on_narration is None:
             return
-        view = ResponseParser.streaming_player_view(text_so_far)
+        view = ResponseParser.streaming_player_view(text_so_far, json_reply=self.json_reply)
         if not view or view == self.last:
             return
         self.last = view
@@ -171,9 +173,14 @@ class _NarrationRelay:
     def first_ms(self, t0: float) -> Optional[float]:
         return None if self.first_at is None else round((self.first_at - t0) * 1000, 1)
 
-
 class TurnOrchestrator:
     """Handles the full game loop for a session (start + turns + transitions)."""
+
+    def _one_tool_3(self) -> bool:
+        """True when the current room has the OneTool3 flag."""
+        template = self.session.current_level_template() or {}
+        return isinstance(template, dict) and template.get("OneTool3") is True
+
 
     def __init__(self, session: GameSession, llm_client: Optional[BaseLLMClient] = None, session_id: Optional[str] = None):
         self.session = session
@@ -330,7 +337,7 @@ class TurnOrchestrator:
                     started_at=started_at, latency_ms=round(latency_ms, 2),
                 )
                 raise
-            if self.parser.parse_response_sections(response_text).get("parse_failed"):
+            if self.parser.parse_response_sections(response_text, json_reply=self._one_tool_3()).get("parse_failed"):
                 try:
                     retry_started = datetime.now(timezone.utc).isoformat(timespec="milliseconds")
                     retry_t0 = time.perf_counter()
@@ -355,7 +362,7 @@ class TurnOrchestrator:
 
         self._last_response_text = response_text
 
-        sections = self.parser.parse_response_sections(response_text)
+        sections = self.parser.parse_response_sections(response_text, json_reply=self._one_tool_3())
         processed = self.parser.process_response_data(
             self.session._build_level_data_for_prompt(), sections
         )
@@ -467,7 +474,7 @@ class TurnOrchestrator:
         self._logged_turn_for_apply = None
         self._remember_program()
         self._bind_scene_llm()
-        narration = _NarrationRelay(on_narration)
+        narration = _NarrationRelay(on_narration, json_reply=self._one_tool_3())
 
         t0 = time.perf_counter()
         generated = await self._generate_turn_reply(
@@ -478,7 +485,7 @@ class TurnOrchestrator:
             return generated
         response_text = generated["response_text"]
         tick_info = generated["tick_info"]
-        if self.parser.parse_response_sections(response_text).get("parse_failed"):
+        if self.parser.parse_response_sections(response_text, json_reply=self._one_tool_3()).get("parse_failed"):
             retry = await self._generate_turn_reply(
                 player_input, prompt, use_mock=use_mock, chain=chain, tick_router=tick_router,
                 narration=narration, on_narration=on_narration, log_kind=log_kind, t0=t0,
@@ -512,12 +519,47 @@ class TurnOrchestrator:
         """One simulator call for compute_turn (mock, router, or main model)."""
         started_at = datetime.now(timezone.utc).isoformat(timespec="milliseconds")
         tick_info: Dict[str, Any] = {}
-        with prompt_cache_key_scope(self._prompt_cache_key()):
+        with prompt_cache_key_scope(self._prompt_cache_key()), self._one_tool_output_cap(command=player_input):
             return await self._generate_turn_reply_call(
                 player_input, prompt, use_mock=use_mock, chain=chain, tick_router=tick_router,
                 narration=narration, on_narration=on_narration, log_kind=log_kind, t0=t0,
                 started_at=started_at, tick_info=tick_info,
             )
+
+    @contextmanager
+    def _one_tool_output_cap(self, *, arrival: bool = False, command: Optional[str] = None):
+        name = self._prompt_cache_key()
+        target = (
+            name == "00_prompt_warrior"
+            or name.startswith("prompt_warrior_")
+        )
+        if not target:
+            yield
+            return
+        level = self.session.current_level_template() or {}
+        cfg = (runtime_scene_tick_arrival(level) if arrival else runtime_scene_llm(level)) if target else None
+        if not target or level.get("Timeline") or (cfg is not None and cfg.max_completion_tokens is not None):
+            yield
+            return
+
+        started_at = datetime.now(timezone.utc).isoformat(timespec="milliseconds")
+        t0 = time.perf_counter()
+
+        def log_truncated(result):
+            self._log_llm_interaction(
+                self._last_prompt_sent,
+                result.text,
+                command="(arrival)" if arrival else command,
+                error="Output cut off at 7000 tokens; retrying once at 12288",
+                kind="arrival" if arrival else "tick",
+                started_at=started_at,
+                latency_ms=round((time.perf_counter() - t0) * 1000, 2),
+                usage=result.usage,
+                provider="cerebras",
+            )
+
+        with output_cap_retry_scope(log_truncated):
+            yield
 
     def _prompt_cache_key(self) -> str:
         """Cerebras prompt_cache_key: the current level, shared by every player in that level."""
@@ -645,7 +687,7 @@ class TurnOrchestrator:
 
         self._last_response_text = response_text
 
-        sections = self.parser.parse_response_sections(response_text)
+        sections = self.parser.parse_response_sections(response_text, json_reply=self._one_tool_3())
         parsed = {
             "player_view": sections.get("player_view") or "",
             "object_updates": sections.get("object_updates") or {},
@@ -1050,7 +1092,8 @@ class TurnOrchestrator:
         client = self._arrival_client_for_scene()
         model = "mock" if use_mock else (_model_of(client) if client is not None else None)
         relay = _NarrationRelay(
-            (lambda view: on_narration(join_arrival_view(departing_view, view))) if on_narration else None
+            (lambda view: on_narration(join_arrival_view(departing_view, view))) if on_narration else None,
+            json_reply=self._one_tool_3(),
         )
 
         prompt, text, problem, attempts = base_prompt, "", "", 0
@@ -1071,7 +1114,7 @@ class TurnOrchestrator:
                 call_started = datetime.now(timezone.utc).isoformat(timespec="milliseconds")
                 call_t0 = time.perf_counter()
                 try:
-                    with prompt_cache_key_scope(self._prompt_cache_key()):
+                    with prompt_cache_key_scope(self._prompt_cache_key()), self._one_tool_output_cap(arrival=True):
                         text = await generate_text(client, prompt, on_text=relay.feed if on_narration else None)
                     self._consume_notes(prompt)  # the model has seen them once
                     call_ms = round((time.perf_counter() - call_t0) * 1000, 2)
@@ -1091,10 +1134,10 @@ class TurnOrchestrator:
                     last_exc = e
                     continue
                 last_exc = None
-            if not re.search(r"###\s*Player View", text or "", re.IGNORECASE):
+            if not self._one_tool_3() and not re.search(r"###\s*Player View", text or "", re.IGNORECASE):
                 problem = "it could not be read (no ### Player View section)"
                 continue
-            sections = self.parser.parse_response_sections(text)
+            sections = self.parser.parse_response_sections(text, json_reply=self._one_tool_3())
             if sections.get("parse_failed") or not (sections.get("player_view") or "").strip():
                 problem = "it could not be read (no ### Player View section)"
                 continue

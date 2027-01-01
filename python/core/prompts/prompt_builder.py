@@ -103,6 +103,22 @@ CHAIN_TICK_INSTRUCTION = (
     "or mob takes at most one action during the tick. Under ### Next Actions, list only the remaining steps the player's Command explicitly asked for, in short plain player-facing words. Something the player only talks about, wonders about or supposes is not a step. Never invent new steps or workarounds, and never include rules, checks, or hidden details. Leave ### Next Actions empty when the Command is done, or when this tick hits a new obstacle, warning, threat, failure, or damage (unless the player explicitly asked to keep retrying). Leaving the room does not end them.\n\n"
 )
 
+# Fixed-tick mode: the chain's one-action rule would contradict a tick that holds several actions,
+# so it is replaced. How many actions fit in a tick is set by the room's Rules.
+FIXED_TICK_INSTRUCTION = (
+    "This turn is one fixed tick of 3 seconds. Resolve the whole Command for this tick, as far as the "
+    "Rules allow actions in one tick, and let the rest of the world act alongside it as the Rules say. "
+    "When an action needs the player somewhere else first, such as next to an object, move toward it "
+    "first, then do the action in the same tick if the Rules still allow; anything left goes under "
+    "### Next Actions. Under ### Next Actions, list only the remaining steps the player's Command "
+    "explicitly asked for, in short plain player-facing words. Something the player only talks about, "
+    "wonders about or supposes is not a step. Never invent new steps or workarounds, and never include "
+    "rules, checks, or hidden details. If the player asked for a repeated action, keep that full request "
+    "under ### Next Actions while it is unfinished. Leave ### Next Actions empty when the Command is done or impossible, or when "
+    "this tick hits a new obstacle, warning, threat, failure, or damage (unless the player explicitly "
+    "asked to keep going or keep retrying, including asking to continue until a stated end). Leaving the room does not end them.\n\n"
+)
+
 NEXT_ACTIONS_SECTION = """### Next Actions
 [The rest of the Command still to do after this tick, as plain text, or empty.]
 
@@ -224,7 +240,7 @@ def build_arrival_prompt(level_data: dict, carried_message: str, persistency_key
         )
     if gap_line:
         arrival_rule = gap_line + "\n" + arrival_rule
-    return prompt + f"""
+    arrival = prompt + f"""
 ### CARRIED CONTEXT FROM PREVIOUS LEVEL:
 {carried_message or "(none)"}
 Carried over (PersistencyKeys): {keys}. Their objects and rules are already in the Data above.
@@ -237,6 +253,9 @@ Carried over (PersistencyKeys): {keys}. Their objects and rules are already in t
 
 {grid_rule}
 """
+    if one_tool_3_enabled(level_data):
+        arrival = as_one_tool_3_json_prompt(arrival)
+    return arrival
 
 
 def _ending_status_block(persistent: bool) -> str:
@@ -284,10 +303,67 @@ Return a JSON object:
   - Departure state: in `Grid Delta`, remove the player's object from its old cell and place it at or adjacent to the exit tile; include the player's actual object key (`z_index`, `state`, `sprite_description`) in `Optional Object Updates` so this room's saved state reflects the exit if the player returns."""
 
 
+
+_JSON_SECTION_NAMES = (
+    ("### Optional Object Updates", "object_updates"),
+    ("### Player View", "player_view"),
+    ("### Grid Delta", "grid_delta"),
+    ("### Ending Status", "ending_status"),
+    ("### Next Actions", "next_actions"),
+    ("### Reaction Window", "reaction_window"),
+    ("### Full Grid", "full_grid"),
+    ("### Reasoning", "reasoning"),
+    ("Optional Object Updates", "object_updates"),
+    ("Grid Delta", "grid_delta"),
+    ("Ending Status", "ending_status"),
+    ("Next Actions", "next_actions"),
+    ("Reaction Window", "reaction_window"),
+    ("Full Grid", "full_grid"),
+    ("Player View", "player_view"),
+)
+
+
+def one_tool_3_enabled(level_data: Optional[dict]) -> bool:
+    """True when this room opted into the One Tool 3 reply format."""
+    return isinstance(level_data, dict) and level_data.get("one_tool_3") is True
+
+
+def as_one_tool_3_json_prompt(prompt: str) -> str:
+    """Rewrite a header-format turn prompt as the One Tool 3 JSON reply format.
+
+    The static instructions stay first. Section guidance is kept and only the
+    section names become snake_case keys.
+    """
+    prompt = prompt.replace(
+        "Respond **ONLY** inside <response> ... </response> using the exact headers below.",
+        "Respond **ONLY** with one JSON object using the exact keys below. "
+        "A fenced json block around the object is allowed.",
+        1,
+    )
+    prompt = prompt.replace(
+        "<response>\n### Player View\n",
+        "Reply with one JSON object. Keys:\nplayer_view\n",
+        1,
+    )
+    prompt = prompt.replace(
+        "### Grid Delta\n",
+        "grid_delta\n",
+        1,
+    )
+    prompt = prompt.replace("\n</response>\n", "\n", 1)
+    prompt = prompt.replace(
+        "Any ### section listed here belongs inside <response> ... </response>, after ### Ending Status:",
+        "Any key listed here belongs in the same JSON object:",
+    )
+    for old, new in _JSON_SECTION_NAMES:
+        prompt = prompt.replace(old, new)
+    return prompt
+
+
 def build_turn_prompt_v2(
     level_data: dict, player_input: str, chain: bool = False, reasoning: Optional[bool] = None,
     reaction_window: Optional[bool] = None, persistent: Optional[bool] = None,
-    clock_line: str = "",
+    clock_line: str = "", fixed_tick: bool = False,
 ) -> str:
     """
     V2 VERSION: For levels using Objects + Grid format.
@@ -323,7 +399,7 @@ def build_turn_prompt_v2(
     # RandomData, so tick and arrival prompts share one prefix through the static rules and Data.
     mode_tail = (REASONING_SECTIONS if reasoning else NO_REASONING_RULE)
     mode_tail += REACTION_WINDOW_SECTION if reaction_window else ""
-    mode_tail += (CHAIN_TICK_INSTRUCTION + NEXT_ACTIONS_SECTION) if chain else ""
+    mode_tail += ((FIXED_TICK_INSTRUCTION if fixed_tick else CHAIN_TICK_INSTRUCTION) + NEXT_ACTIONS_SECTION) if chain else ""
     if mode_tail.strip():
         mode_tail = (
             "\nAdditional instructions and response sections for this call. Any ### section listed "
@@ -379,6 +455,9 @@ Data:
 - Command: {player_input}
 - RandomData: {json.dumps(random_data)}
 """ + mode_tail
+
+    if one_tool_3_enabled(level_data):
+        prompt = as_one_tool_3_json_prompt(prompt)
 
     if clock_line:
         prompt += clock_line + "\n"

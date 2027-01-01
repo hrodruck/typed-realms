@@ -363,7 +363,7 @@ async def _session(client: AsyncClient) -> str:
 async def test_endpoint_returns_reply_patch_and_level_without_quota(api):
     api["client"] = FakeClient({"reply": "Added a lantern.", "patch": LANTERN_PATCH})
     level = _level()
-    level["Behaviors"]["Exit"] = "EastExit leads to '01_treasure_dungeon'."
+    level["Behaviors"]["Exit"] = "EastExit leads to '10_oakhaven_square'."
     async with AsyncClient(transport=ASGITransport(app=main_module.app), base_url="http://test") as c:
         sid = await _session(c)
         r = await c.post(f"/sessions/{sid}/assistant", json={
@@ -379,7 +379,7 @@ async def test_endpoint_returns_reply_patch_and_level_without_quota(api):
     assert "quota" not in data
     assert api["quota"].status().spent_usd > 0  # still charged on the server
     # Linked published repo levels are in the prompt as reference data.
-    assert "- 01_treasure_dungeon [published]" in api["client"].calls[0]["messages"][-1]["content"]
+    assert "- 10_oakhaven_square [published]" in api["client"].calls[0]["messages"][-1]["content"]
 
 
 async def test_endpoint_includes_synced_library_levels(api):

@@ -1,0 +1,505 @@
+{
+  "Mode": "lockstep",
+  "Lockstep": {
+    "enabled": true,
+    "period_s": 3,
+    "cutoff_default_s": 2,
+    "cutoff_min_s": 1.5,
+    "cutoff_max_s": 2.8,
+    "horizon_s": 9,
+    "tick_step_s": 0.1,
+    "model": "inkling-2-small",
+    "reasoning_effort": "low",
+    "max_completion_tokens": 3000,
+    "question_check_interval_s": 3,
+    "question_max_completion_tokens": 2048
+  },
+  "Spawn": [
+    8,
+    5
+  ],
+  "Hotkeys": [
+    "Attack the nearest creature",
+    "Dodge away from the nearest threat",
+    "Hide in the nearest cover",
+    "Look around"
+  ],
+  "SpriteStyle": "base palette #2B2B2E, #4A4A4F, #6E6A63, #8C7B63, #5A4632, #3E4A3A, #C9B98A, #B23A2E for stone, wood, metal and cloth; living things and magic keep their natural colors, slightly muted to sit with the palette; flat tones, even lighting",
+  "InitialMessage": "You step into a final antechamber, the prison's surface gate. An elevated stone platform rises toward a high archway, sealed by a heavy iron grate. A guard sits beside an iron winch, the chain running up to the grate. Two other watchmen are nearby: one dozing on a bench, one playing cards. They look bored.",
+  "PlayerInstructions": "This realm runs in real-time lockstep. Use arrow keys for instant steps (Shift+arrows pick a target), or type commands anytime—they take effect at the next scheduled world tick.\n[b]Special power:[/b] summon one ordinary, non-magical object at a time. A new summon makes the previous one vanish.",
+  "Objects": {
+    "DangerMark": {
+      "z_index": 30,
+      "in_grid": true,
+      "RigidBody": false,
+      "state": "a hollow red square marking a threatened tile",
+      "sprite_description": "thin hollow red square outline, empty transparent center"
+    },
+    "Inventory": {
+      "z_index": 0,
+      "in_grid": false,
+      "state": "ControlledBy: Player 1; empty - you can summon an item!",
+      "sprite_description": "",
+      "ControlledBy": "Player 1"
+    },
+    "Floor": {
+      "z_index": 10,
+      "in_grid": true,
+      "RigidBody": false,
+      "fill_cell": true,
+      "state": "sturdy stone",
+      "sprite_description": "Flat top-down smooth uniform gray stone floor tile."
+    },
+    "Wall": {
+      "z_index": 200,
+      "in_grid": true,
+      "RigidBody": true,
+      "fill_cell": true,
+      "state": "impenetrable",
+      "sprite_description": "Solid flat top-down uniform dark gray stone wall tile."
+    },
+    "Guard": {
+      "z_index": 350,
+      "in_grid": true,
+      "RigidBody": true,
+      "Speed": 0.7,
+      "state": "watch sentry on duty, health 6/6, complacent about non-Medusa threats, not immediately hostile, sitting by the winch; Speed: normal pace, about 0.7 s per tile",
+      "sprite_description": "weary armored guard sitting on a wooden stool beside an iron winch",
+      "Kind": "non_player_actor"
+    },
+    "RaisedPlatform": {
+      "z_index": 150,
+      "in_grid": true,
+      "RigidBody": true,
+      "state": "elevated stone platform several feet high, steep smooth sides",
+      "sprite_description": "raised stone platform with steep edges"
+    },
+    "ElevatedExit": {
+      "z_index": 300,
+      "in_grid": true,
+      "RigidBody": false,
+      "state": "high archway sealed by a heavy iron grate; passing through wins once the grate is open",
+      "sprite_description": "high elevated stone archway blocked by a heavy iron grate"
+    },
+    "SouthExit": {
+      "z_index": 20,
+      "in_grid": true,
+      "RigidBody": false,
+      "state": "passage south back to the medusa chamber",
+      "sprite_description": "stone archway"
+    },
+    "Stool": {
+      "z_index": 100,
+      "in_grid": true,
+      "RigidBody": true,
+      "state": "simple wooden stool",
+      "sprite_description": "wooden stool"
+    },
+    "Winch": {
+      "z_index": 120,
+      "in_grid": true,
+      "RigidBody": true,
+      "state": "iron winch and chain that raises the exit grate, currently locked; the Guard keeps the release",
+      "sprite_description": "iron winch with a heavy chain running up toward a high grate"
+    },
+    "DozingGuard": {
+      "z_index": 400,
+      "in_grid": true,
+      "RigidBody": true,
+      "Speed": 1.1,
+      "state": "watchman dozing, health 6/6, complacent, not immediately hostile; Speed: sluggish, about 1.1 s per tile",
+      "sprite_description": "armored guard slumped asleep on a wooden bench",
+      "Kind": "non_player_actor"
+    },
+    "CardGuard": {
+      "z_index": 400,
+      "in_grid": true,
+      "RigidBody": true,
+      "Speed": 0.7,
+      "state": "watchman at cards, health 6/6, complacent, bored, not immediately hostile; Speed: normal pace, about 0.7 s per tile",
+      "sprite_description": "armored guard sitting at a small table, playing cards",
+      "Kind": "non_player_actor"
+    },
+    "Bench": {
+      "z_index": 80,
+      "in_grid": true,
+      "RigidBody": true,
+      "state": "plain wooden bench",
+      "sprite_description": "plain wooden bench along the wall"
+    },
+    "CardTable": {
+      "z_index": 90,
+      "in_grid": true,
+      "RigidBody": true,
+      "state": "small wooden table with a half-played game of cards",
+      "sprite_description": "small wooden table with a scatter of playing cards"
+    }
+  },
+  "Grid": [
+    [
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall",
+      "RaisedPlatform;ElevatedExit",
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "Floor",
+      "Floor",
+      "RaisedPlatform",
+      "RaisedPlatform",
+      "RaisedPlatform",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "Floor",
+      "Floor",
+      "RaisedPlatform",
+      "RaisedPlatform",
+      "RaisedPlatform",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "Floor",
+      "Floor",
+      "Floor;Guard;Stool",
+      "Floor;Winch",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "Floor",
+      "Floor;DozingGuard;Bench",
+      "Floor",
+      "Floor;PlayerBody",
+      "Floor",
+      "Floor;CardGuard;CardTable",
+      "Floor",
+      "Floor",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Floor",
+      "Wall"
+    ],
+    [
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall",
+      "SouthExit",
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall",
+      "Wall"
+    ]
+  ],
+  "MovementLibrary": {
+    "realm": {
+      "move_to": {
+        "base": "toward",
+        "speed": 1,
+        "stop": "arrived",
+        "animation": "walk",
+        "description": "walk to a target object or anchor",
+        "outcomes": {
+          "reached": "arrived",
+          "blocked": "blocked"
+        }
+      },
+      "move_away": {
+        "base": "away",
+        "speed": 1,
+        "stop": "distance 4",
+        "animation": "walk",
+        "description": "step away from a target until at distance 4",
+        "outcomes": {
+          "reached": "at distance",
+          "no_progress": "no further distance"
+        }
+      },
+      "follow": {
+        "base": "toward",
+        "speed": 1,
+        "stop": "never",
+        "animation": "walk",
+        "description": "keep moving toward a moving target",
+        "outcomes": {
+          "blocked": "blocked"
+        }
+      },
+      "wander": {
+        "base": "random",
+        "speed": 1,
+        "stop": "never",
+        "animation": "walk",
+        "description": "step randomly to adjacent walkable tiles",
+        "outcomes": {
+          "blocked": "blocked"
+        }
+      },
+      "release": {
+        "base": "attach",
+        "detach": true,
+        "description": "detach a carried object so it no longer moves with the actor",
+        "outcomes": {
+          "detached": "detached"
+        }
+      },
+      "carry": {
+        "base": "attach",
+        "speed": 1,
+        "stop": "adjacent",
+        "animation": "walk",
+        "description": "attach an object to the actor so it moves with them",
+        "outcomes": {
+          "attached": "attached",
+          "blocked": "blocked"
+        }
+      },
+      "hold": {
+        "base": "hold",
+        "speed": 1,
+        "stop": "never",
+        "animation": "walk",
+        "description": "hold position until replaced"
+      },
+      "scurry": {
+        "base": "away",
+        "speed": 1.3,
+        "stop": "distance 4",
+        "animation": "scurry",
+        "description": "dart quickly away from a target",
+        "outcomes": {
+          "reached": "at distance",
+          "no_progress": "no further distance"
+        }
+      },
+      "slither": {
+        "base": "toward",
+        "speed": 1,
+        "stop": "adjacent",
+        "animation": "slither",
+        "description": "glide smoothly toward a target",
+        "outcomes": {
+          "reached": "adjacent",
+          "blocked": "blocked"
+        }
+      },
+      "dash": {
+        "base": "toward",
+        "speed": 1.8,
+        "stop": "adjacent",
+        "animation": "dash",
+        "description": "rush swiftly toward a target",
+        "outcomes": {
+          "reached": "adjacent",
+          "blocked": "blocked"
+        }
+      },
+      "leap": {
+        "base": "jump",
+        "offsets": [
+          [
+            -2,
+            0
+          ],
+          [
+            2,
+            0
+          ],
+          [
+            0,
+            -2
+          ],
+          [
+            0,
+            2
+          ],
+          [
+            -2,
+            -2
+          ],
+          [
+            -2,
+            2
+          ],
+          [
+            2,
+            -2
+          ],
+          [
+            2,
+            2
+          ],
+          [
+            -2,
+            -1
+          ],
+          [
+            -2,
+            1
+          ],
+          [
+            2,
+            -1
+          ],
+          [
+            2,
+            1
+          ],
+          [
+            -1,
+            -2
+          ],
+          [
+            1,
+            -2
+          ],
+          [
+            -1,
+            2
+          ],
+          [
+            1,
+            2
+          ]
+        ],
+        "animation": "leap",
+        "description": "bound in a single arc to a walkable tile toward a target",
+        "outcomes": {
+          "reached": "landed",
+          "blocked": "blocked"
+        }
+      }
+    }
+  },
+  "Marks": {
+    "danger": {
+      "object": "DangerMark",
+      "shape": "tiles",
+      "params": {}
+    },
+    "gaze_cone": {
+      "object": "DangerMark",
+      "shape": "cone",
+      "params": {
+        "length": 4
+      }
+    }
+  },
+  "Notices": [
+    {
+      "name": "actor_adjacent",
+      "kind": "distance",
+      "actor_kind": "player",
+      "other_kind": "non_player_actor",
+      "threshold": 1,
+      "hysteresis": 1
+    },
+    {
+      "name": "entered_danger",
+      "kind": "in_mark",
+      "actor_kind": "player",
+      "mark": "danger"
+    },
+    {
+      "name": "entered_gaze_cone",
+      "kind": "in_mark",
+      "actor_kind": "player",
+      "mark": "gaze_cone"
+    }
+  ],
+  "Behaviors": {
+    "General": "When a specific rule and a general rule disagree, follow the specific rule. Keep states and objects consistent.",
+    "Grounding": "The world holds only what objects and rules describe. New objects appear only when a rule allows it; never invent items or hidden features to resolve a command.",
+    "Lockstep": "The world runs in real time on a fixed schedule. Without a new command, a player takes no new action and keeps any active stance while the world continues. A player character only changes rooms when their command asks to pass through an open exit.",
+    "MultiStep": "Begin multi-step commands with what is possible now, and continue after each outcome is reported. Mark a command in done_commands only when all of its requested steps are finished or impossible. Narrate only what the plan actually does; to act somewhere else, move there first and continue after the arrival outcome.",
+    "Interruptions": "When a player's command stops before it is finished, narration says so and why.",
+    "StateSync": "Any state change you narrate must also be written with set_state in the same reply.",
+    "Sprites": "Give every new visible object a sprite_description when it is placed.",
+    "SeveralPlayers": "There may be several players. Every rule about the player applies to each player body identified by ControlledBy.",
+    "Interaction": "Physical interaction with an object or creature requires being adjacent (Chebyshev distance <= 1). Placing, taking, or using an object counts as physical interaction.",
+    "DangerMarkers": "Use mark with danger or gaze_cone to highlight threatened tiles, and clear_mark when the threat ends. Marks are a UI overlay only: nothing collides with them, and narration never mentions marks or overlays.",
+    "Combat": "Damage brackets: Light 1, Medium 2-3, Heavy 3-5, Devastating 5-8. Most creatures have 5-10 health; bosses up to 20. Write health and conditions in state. At 0 health a creature is defeated; at 0 health a player is defeated.",
+    "WindUps": "Telegraph dangerous attacks with a visible wind-up in narration and marks before they resolve, giving players time to react.",
+    "Recovery": "After an attack, the attacker needs time to recover before attacking again; write in its state when it can act again.",
+    "SummonRule": "Each player may have one summoned object at a time, tagged '(summoned by <player>)' in their Inventory state. A new summon removes that player's previous one. It must be an ordinary, non-magical everyday object or mundane weapon, working by real-world physics. Reject clearly magical, legendary, or modern high-tech items. An empty Inventory state reads 'empty - you can summon an item!'.",
+    "Narration": "Write concise, vivid second-person narration. Use salience 'high' for urgent events, 'normal' for ordinary outcomes, and 'ambient' for quiet background movement.",
+    "PlayerView": "End every high and normal narration with two lines: \"Health: <player> <cur>/<max>, <creature> <cur>/<max>, ...\" for the player's body (\"You\" when solo, else their name) and each living visible creature with health; then \"Inventory: <items>\" from Inventory state (\"empty - you can summon an item!\" when empty). When state changes without narration, send a closing_status event with those two lines. Never include closing lines in ambient narration.",
+    "TextStyle": "You may highlight key words in narration. Use these forms, and close them the same way: [color=orange]ram[/color], [b]door[/b], [i]whisper[/i]. Never use markdown asterisks or HTML. Color names: red, orange, yellow, green, cyan, blue, purple, pink, gray. Use sparingly. Meanings: orange danger, blue magic, yellow items, green exits, red health, gray other.",
+    "SplitObjects": "Shared objects affect every tile they occupy. To change one tile of a shared object, create a new object with set_state and place it there.",
+    "Serum": "A carried stone-to-flesh serum is one dose. On anyone petrifying or petrified, it ends petrification and restores full health. On StoneStatue, Maren returns as a living, sharp, non-hostile ally. Remove the serum from Inventory when used. It cannot be summoned.",
+    "Maren": "Maren is an alchemist held for her craft. She hid a stone-to-flesh serum in the cold wash basin of her lab west of the Medusa's hall before being petrified. She knows her lab and that the way out lies north past the watch.",
+    "Possession": "An allied poltergeist can possess a stone statue (Maren's StoneStatue or a petrified Medusa, not a Medusa slain by damage). Update the statue's state to reflect the ghost's clumsy comic impression; it acts as a non-hostile ally.",
+    "Watch": "Three guards (Guard, DozingGuard, CardGuard) watch the gate under orders to keep prisoners in, believing only Medusa is a real threat. Persuading them truthfully that Medusa is dealt with (easier with evidence, Maren, or a possessed statue) convinces them to operate the Winch and raise the grate. Forcing the grate or winch without leave prompts a warning, then combat.",
+    "Escape": "Climbing RaisedPlatform is difficult unaided and easier with a summoned ladder, rope, or plank. Passing through ElevatedExit once the grate is raised wins the run (emit an end event with HasEnded true and HasWon true).",
+    "Exits": "SouthExit leads back to 'lockstep_medusa'."
+  },
+  "WakeQuestions": [
+    "Is any player in danger?"
+  ]
+}

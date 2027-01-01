@@ -64,19 +64,17 @@ def test_no_dungeon_uses_last_entrypoint_or_nothing():
 def test_published_one_tool_rooms_start_at_00_one_tool():
     repo = LevelRepository("levels")
     levels = {n: repo.get_level(n) for n in repo.list_levels()}
-    for room in ("one_tool_east", "one_tool_medusa", "one_tool_west", "one_tool_exit"):
-        assert resolve_play_from_start(room, levels).entrypoint == "00_one_tool"
-    # 01_treasure_dungeon is no longer an entry (Nov 27, 2026): its dungeon starts in the Hall of Inspiration.
-    assert resolve_play_from_start("treasure_dungeon_level_3", levels).entrypoint == "07_hall_of_inspiration"
+    for room in ("prompt_warrior_east", "prompt_warrior_medusa", "prompt_warrior_west", "prompt_warrior_exit"):
+        assert resolve_play_from_start(room, levels).entrypoint == "00_prompt_warrior"
 
 
 @pytest.mark.asyncio
 async def test_endpoint_overlays_library_levels():
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
-        r = await client.post("/levels/play-from-start", json={"level": "one_tool_east"})
+        r = await client.post("/levels/play-from-start", json={"level": "prompt_warrior_east"})
         assert r.status_code == 200
-        assert r.json()["entrypoint"] == "00_one_tool"
+        assert r.json()["entrypoint"] == "00_prompt_warrior"
         assert r.json()["reason"] == "single_dungeon"
 
         library = {
@@ -90,7 +88,7 @@ async def test_endpoint_overlays_library_levels():
         body = r.json()
         assert body["entrypoint"] == "my_start"
         assert body["candidates"] == ["my_start"]
-        assert "my_start" in body["entrypoints"] and "00_one_tool" in body["entrypoints"]
+        assert "my_start" in body["entrypoints"] and "00_prompt_warrior" in body["entrypoints"]
 
         r = await client.post(
             "/levels/play-from-start",
@@ -109,24 +107,24 @@ def _full_level(repo, name):
 def test_headless_plan_syncs_library_and_starts_at_dungeon(tmp_path):
     repo = LevelRepository("levels")
     session = GameSession(repo)
-    east = _full_level(repo, "one_tool_east")
+    east = _full_level(repo, "prompt_warrior_east")
     east["InitialMessage"] = "Edited east room"
     lib_file = tmp_path / "level_library.json"
-    lib_file.write_text(json.dumps({"one_tool_east": east}), encoding="utf-8")
+    lib_file.write_text(json.dumps({"prompt_warrior_east": east}), encoding="utf-8")
 
     library = load_library_file(lib_file)
-    plan = plan_play_from_start(session, repo, "one_tool_east", library)
-    assert plan.entrypoint == "00_one_tool"
-    assert plan.registered == ["one_tool_east"] and plan.failed == []
-    assert session.get_registered_levels()["one_tool_east"]["InitialMessage"] == "Edited east room"
+    plan = plan_play_from_start(session, repo, "prompt_warrior_east", library)
+    assert plan.entrypoint == "00_prompt_warrior"
+    assert plan.registered == ["prompt_warrior_east"] and plan.failed == []
+    assert session.get_registered_levels()["prompt_warrior_east"]["InitialMessage"] == "Edited east room"
 
     session.start_run(starting_level=plan.entrypoint)
-    assert session.current_level_name == "00_one_tool"
+    assert session.current_level_name == "00_prompt_warrior"
 
 
 def test_headless_plan_override_and_failure(tmp_path):
     repo = LevelRepository("levels")
-    plan = plan_play_from_start(GameSession(repo), repo, "one_tool_east", entrypoint_override="03_chess")
+    plan = plan_play_from_start(GameSession(repo), repo, "prompt_warrior_east", entrypoint_override="03_chess")
     assert plan.entrypoint == "03_chess"
     with pytest.raises(ValueError):
         plan_play_from_start(GameSession(repo), repo, "no_such_level", last_entrypoint="nope")

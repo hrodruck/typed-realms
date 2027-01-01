@@ -11,6 +11,7 @@ const MAX_WORLD_LENGTH := 32
 ## Published entry scenes for persistent shared worlds. Share links open these, not a join id.
 const PERSISTENT_ENTRY_LEVELS := {
 	"oakhaven": "10_oakhaven_square",
+	"prompt_warrior": "00_prompt_warrior",
 }
 
 
@@ -172,6 +173,8 @@ static func notices(previous: Dictionary, current: Dictionary, my_name: String, 
 ## opening instruction, no suggestion yet) it sends "wait". Pure, for tests.
 static func empty_enter_command(placeholder: String, first_tick_placeholder: String) -> String:
 	var text := placeholder.strip_edges()
+	if text.begins_with("queued:"):
+		text = text.substr(7).strip_edges()
 	return "wait" if text == first_tick_placeholder.strip_edges() or text == "" else text
 
 
