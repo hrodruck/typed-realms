@@ -5,6 +5,9 @@
 			"version": "0.5.6",
 			"date": "2027-01-01",
 			"items": [
+				"Lockstep rooms: new visible objects get a sprite description when they are placed.",
+				"Lockstep Medusa: Medusa waits after a player enters, paces her threats, resolves her gaze after about 4 seconds, recovers for 6 seconds, and moves more slowly.",
+				"Lockstep: fetching session state now returns the current lockstep state.",
 				"Lockstep: reused a shared state-change applier (state_apply) with Turn and Timeline so set_state and place merge every object field (sprite_description, fill_cell, custom fields) with no fallbacks, null-delete and tile-less remove delete records and tokens, and end events set win/loss/ended flags.",
 				"Lockstep: main calls now include RandomData last and previous_plan_after_takeover; room changes carry optional extra keys off-grid for the model to place without dropping on full grids; joining players go through the room inbox; carried objects can detach via release/place; marks support duration auto-clear; cross-room messages and per-call movement args work; closing lines are realm-owned with closing_status updates.",
 				"Lockstep rooms: updated Interaction, MultiStep, Narration/PlayerView, Escape (end event), and added release to MovementLibrary.",

@@ -2602,6 +2602,7 @@ async def get_state(
     entry["last_activity"] = time.time()
     if entry.get("lockstep_runner") is not None:
         entry["lockstep_runner"].touch()
+        return await _lockstep_render_state(session_id, entry, _member_or_403(entry, x_member_id))
     if entry.get("timeline_runner") is not None:
         entry["timeline_runner"].touch()
         return await _timeline_render_state(session_id, entry, _member_or_403(entry, x_member_id))

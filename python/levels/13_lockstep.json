@@ -444,6 +444,7 @@
     "MultiStep": "Begin multi-step commands with what is possible now, and continue after each outcome is reported. Mark a command in done_commands only when all of its requested steps are finished or impossible. Narrate only what the plan actually does; to act somewhere else, move there first and continue after the arrival outcome.",
     "Interruptions": "When a player's command stops before it is finished, narration says so and why.",
     "StateSync": "Any state change you narrate must also be written with set_state in the same reply.",
+    "Sprites": "Give every new visible object a sprite_description when it is placed.",
     "SeveralPlayers": "There may be several players. Every rule about the player applies to each player body identified by ControlledBy.",
     "Interaction": "Physical interaction with an object or creature requires being adjacent (Chebyshev distance <= 1). Placing, taking, or using an object counts as physical interaction.",
     "DangerMarkers": "Use mark with danger or gaze_cone to highlight threatened tiles, and clear_mark when the threat ends. Marks are a UI overlay only: nothing collides with them, and narration never mentions marks or overlays.",
