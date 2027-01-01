@@ -1411,8 +1411,6 @@ func _apply_state_received(state: Dictionary) -> void:
 			)
 		_hide_game_ui()
 		_refresh_status_from_state(state)
-	if _lockstep_mode:
-		_render_status_line()
 		return
 
 	if entered_room:
@@ -1435,6 +1433,8 @@ func _apply_state_received(state: Dictionary) -> void:
 		narrative_panel.set_ambient_narrative(str(state.get("ambient_narrative", "")))
 
 	_refresh_status_from_state(state)
+	if _lockstep_mode:
+		_render_status_line()
 
 	if safety_note and not _chain_in_flight and input_buffer.text.is_empty():
 		input_buffer.text = _last_sent_command  # rejected: keep it to edit
@@ -2209,10 +2209,19 @@ func _predict_instant_step(delta: Vector2i) -> void:
 	var pred_grid: Array = []
 	for r in range(rows):
 		pred_grid.append((grid[r] as Array).duplicate())
-	var src_toks := Array(str(pred_grid[src.x][src.y]).split(";")).filter(func(t): return t != body_key and not str(t).is_empty())
+	var src_toks := PackedStringArray()
+	for t in str(pred_grid[src.x][src.y]).split(";"):
+		if t != body_key and not t.is_empty():
+			src_toks.append(t)
 	pred_grid[src.x][src.y] = ";".join(src_toks)
-	var dst_toks := Array(str(pred_grid[dst.x][dst.y]).split(";")).filter(func(t): return not str(t).is_empty())
-	if not dst_toks.has(body_key):
+	var dst_toks := PackedStringArray()
+	var has_body := false
+	for t in str(pred_grid[dst.x][dst.y]).split(";"):
+		if not t.is_empty():
+			dst_toks.append(t)
+			if t == body_key:
+				has_body = true
+	if not has_body:
 		dst_toks.append(body_key)
 	pred_grid[dst.x][dst.y] = ";".join(dst_toks)
 	_predicted_step = {"actor": body_key, "from": src, "to": dst}

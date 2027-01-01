@@ -10,7 +10,8 @@
     "tick_step_s": 0.1,
     "model": "inkling-2-small",
     "reasoning_effort": "low",
-    "max_completion_tokens": 3000
+    "max_completion_tokens": 3000,
+    "question_check_interval_s": 3
   },
   "Spawn": [
     5,
@@ -443,9 +444,9 @@
     "Lockstep": "The world runs in real time on a fixed schedule. Without a new command, a player takes no new action and keeps any active stance while the world continues. A player character only changes rooms when their command asks to pass through an open exit.",
     "MultiStep": "Begin multi-step commands with what is possible now, and continue after each outcome is reported. Mark a command in done_commands only when all of its requested steps are finished or impossible.",
     "Interruptions": "When a player's command stops before it is finished, narration says so and why.",
-    "StateSync": "Any state change you narrate—including summoned items, inventory updates, health changes, opened doors, or caught creatures—must also be written with set_state in the same reply.",
+    "StateSync": "Any state change you narrate must also be written with set_state in the same reply.",
     "SeveralPlayers": "There may be several players. Every rule about the player applies to each player body identified by ControlledBy.",
-    "Interaction": "Physical interaction with an object or creature requires being adjacent (Chebyshev distance <= 1). Walk adjacent first before opening, prying, attacking, or picking up.",
+    "Interaction": "Physical interaction with an object or creature requires being adjacent (Chebyshev distance <= 1).",
     "DangerMarkers": "Use mark with danger or gaze_cone to highlight threatened tiles, and clear_mark when the threat ends. Marks are a UI overlay only: nothing collides with them, and narration never mentions marks or overlays.",
     "Combat": "Damage brackets: Light 1, Medium 2-3, Heavy 3-5, Devastating 5-8. Most creatures have 5-10 health; bosses up to 20. Write health and conditions in state. At 0 health a creature is defeated; at 0 health a player is defeated.",
     "WindUps": "Telegraph dangerous attacks with a visible wind-up in narration and marks before they resolve, giving players time to react.",
@@ -457,5 +458,8 @@
     "Possession": "An allied poltergeist can possess a stone statue (Maren's StoneStatue or a petrified Medusa, not a Medusa slain by damage). Update the statue's state to reflect the ghost's clumsy comic impression; it acts as a non-hostile ally.",
     "Poltergeist": "An invisible poltergeist haunts this room. It mocks newcomers briefly and plays mischief on nearby objects, but is bored and open to befriending (becoming a mischievous ally seeking a statue to possess) or banishing with salt, iron, or a rite.",
     "Exit": "WestExit leads back to 'lockstep_medusa' and is always open."
-  }
+  },
+  "WakeQuestions": [
+    "Is any player in danger?"
+  ]
 }

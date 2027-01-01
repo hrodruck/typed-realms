@@ -1,11 +1,11 @@
-"""Prompt builder for lockstep mode.
+"""Prompt builders for lockstep mode (main scheduled call + cheap dormant wake-question check).
 
-KV-cache ordering:
+KV-cache ordering for main calls:
 1. Static engine contract (short, general, no overfitted examples)
-2. Realm Behaviors -> Region Behaviors -> Room Behaviors
+2. Behaviors ordered realm -> region -> room
 3. Realm MovementLibrary and Marks documentation
-4. Dynamic per-call payload: projected state at s + c, committed events in [s, s + c],
-   recent played events, open commands, and inbox.
+4. Dynamic per-call payload with inbox & open_commands prominently first, followed by
+   projected state at s + c, committed events in [s, s + c], and recent played events.
 """
 
 from __future__ import annotations
@@ -27,7 +27,8 @@ Core rules:
 - Code does not know actors' goals; choose movement entries that fit them, and replace a movement when an outcome or notice makes it unfit.
 - Move actors only through MovementLibrary entries using target object keys or named anchors (never raw coordinates). Use place and remove only as the engine fallback for spawning, removing, or repositioning non-walking items.
 - Do not write Health or Inventory closing lines in narration; code derives them from current object state.
-- Set "open": false only when nothing remains pending (no open commands, no active wind-ups, and no awaited outcomes) so the world can sleep; otherwise set "open": true.
+- Say when you next need to judge something: now, after a number of seconds, or never.
+- You may include a "watch" list of temporary yes/no questions to check while sleeping; a new "watch" list replaces the previous one.
 - Reply with one valid JSON object only, no markdown fences or extra prose.
 
 Output JSON schema:
@@ -45,13 +46,14 @@ Output JSON schema:
     {"at": <world_time >= takeover>, "kind": "change_room", "actor": "<key>", "to_room": "<room_id>", "note": "<optional context>"}
   ],
   "done_commands": ["<command_id>"],
-  "open": <true|false>,
+  "next_judgment": "now" | <seconds> | "never",
+  "watch": ["<optional temporary yes/no question>"],
   "next_cutoff": <optional float within realm bounds>
 }"""
 
 
 def _format_behaviors(level_data: dict[str, Any]) -> str:
-    """Format Behaviors strictly in KV-cache order: realm -> region -> room (or ordered dict)."""
+    """Format Behaviors strictly in KV-cache order: realm -> region -> room."""
     sections: list[str] = []
     for key, label in (
         ("RealmBehaviors", "Realm Behaviors"),
@@ -80,7 +82,7 @@ def _format_library(library: dict[str, LibraryEntry], mark_specs: dict[str, Mark
     return "\n".join(lines)
 
 
-def _format_board(board: Board) -> dict[str, Any]:
+def format_board_state(board: Board) -> dict[str, Any]:
     positions: dict[str, list[list[int]]] = {}
     for r, row in enumerate(board.grid):
         for c, cell in enumerate(row):
@@ -143,12 +145,26 @@ def build_lockstep_prompt(
         "send_time": round(send_time, 2),
         "plan_window": [round(takeover_at, 2), round(horizon_end, 2)],
         "cutoff_bounds": [cutoff_min, cutoff_max],
-        "projected_state_at_takeover": _format_board(projected_board),
+        "inbox": inbox,
+        "open_commands": open_commands,
+        "projected_state_at_takeover": format_board_state(projected_board),
         "active_movements_at_takeover": projected_movements,
         "committed_events_before_takeover": committed_in_window[-16:],
         "recent_played_events": recent_events[-16:],
-        "open_commands": open_commands,
-        "inbox": inbox,
     }
 
     return f"{static_prefix}\n\n## Current Call\n{json.dumps(dynamic_payload, ensure_ascii=False)}"
+
+
+def build_wake_question_prompt(*, room_id: str, board: Board, questions: list[str]) -> str:
+    """Cheap dormant check: current board state + yes/no questions only (no Behaviors)."""
+    payload = {
+        "room": room_id,
+        "state": format_board_state(board),
+        "questions": questions,
+    }
+    return (
+        'Answer each yes/no question from the current state. '
+        'Reply with one JSON object only: {"answers": [<true|false>, ...]} matching the questions list in order.\n'
+        + json.dumps(payload, ensure_ascii=False)
+    )

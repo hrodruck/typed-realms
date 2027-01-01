@@ -1,11 +1,11 @@
-"""Room simulation, exact projection to s + c, takeover, dormant/scheduled arrow steps, and multi-room world.
+"""Room simulation, exact projection to s + c, takeover, model-set alarm, wake questions, and multi-room world.
 
 Invariants:
 - One rule: whoever owns the future gets the input.
-  - Dormant: arrow steps execute instantly in code (no model call); NPCs run active primitives.
+  - Dormant: arrow steps execute instantly in code (no main call); NPCs run active primitives;
+    wake questions are checked only on board/state change, throttled by question_check_interval_s.
   - Scheduled: arrow steps queue for the next call and apply atomically at takeover (s + c),
-    included in both the inbox and exact s + c projection so code remains sole position writer
-    while the model owns meaning.
+    included in both the inbox and exact s + c projection.
 - Every entity belongs to at most one room at any time (atomic change_room).
 - Takeover happens strictly at world_time == s + c, discarding old events with at >= s + c.
 - Only narration events are shown as player narration; closing lines are derived from state.
@@ -25,7 +25,7 @@ from .marks import ActiveMark, MarkSpec, load_mark_specs, sync_marks_to_board
 from .notices import NoticeRule, NoticeTracker, load_notice_rules
 from .state_view import find_inventory_key, format_player_narration
 
-WAKE_INBOX_KINDS = frozenset({"notice", "outcome", "command"})
+WAKE_INBOX_KINDS = frozenset({"notice", "outcome", "command", "command_interrupted", "question", "alarm"})
 
 
 @dataclass
@@ -51,7 +51,11 @@ class RoomPlan:
     movements: list[ScheduledMovement] = field(default_factory=list)
     done_commands: list[str] = field(default_factory=list)
     next_cutoff: Optional[float] = None
-    open: bool = True
+    # "now" | "after" | "never" (safe default: "now")
+    next_judgment_mode: str = "now"
+    alarm_delay_s: Optional[float] = None
+    # None means keep existing temporary watch questions; a list replaces them.
+    watch: Optional[list[str]] = None
 
 
 @dataclass
@@ -78,6 +82,10 @@ class RoomSim:
         self.mark_specs: dict[str, MarkSpec] = load_mark_specs(self.level_data)
         self.notice_rules: list[NoticeRule] = load_notice_rules(self.level_data)
         self.anchors: dict[str, tuple[int, int]] = self._load_anchors(self.level_data)
+        self.standing_questions: list[str] = [
+            str(q).strip() for q in (self.level_data.get("WakeQuestions") or []) if str(q).strip()
+        ]
+        self.temp_questions: list[str] = []
 
         self.active_movements: dict[str, ActiveMovement] = {}
         self.active_marks: dict[str, ActiveMark] = {}
@@ -88,11 +96,14 @@ class RoomSim:
         self.committed_movements: list[ScheduledMovement] = []
         self.recent_events: list[dict[str, Any]] = []
         self.inbox: list[dict[str, Any]] = []
-        self.open_commands: dict[str, OpenCommand] = {}  # actor -> OpenCommand
+        self.open_commands: dict[str, OpenCommand] = {}
         self.step_cooldown_until: dict[str, float] = {}
-
-        # Arrow steps queued while scheduled: actor -> {actor, direction, from, to, queued_at, takeover_at}
         self.queued_steps: dict[str, dict[str, Any]] = {}
+
+        # Track board/state changes so wake questions are checked ONLY on change, throttled.
+        self.state_revision: int = 0
+        self.last_question_check_revision: int = 0
+        self.last_question_check_time: float = -1e9
 
         initial_msg = str(self.level_data.get("InitialMessage", "") or "").strip()
         self.player_narrations: dict[str, str] = {}
@@ -115,6 +126,10 @@ class RoomSim:
                 self.player_salience[body_key] = "normal"
 
         sync_marks_to_board(self.board, self.active_marks, self.mark_specs)
+
+    def _mark_state_changed(self) -> None:
+        self.state_revision += 1
+        self.dirty = True
 
     @staticmethod
     def _load_anchors(level_data: dict[str, Any]) -> dict[str, tuple[int, int]]:
@@ -145,8 +160,31 @@ class RoomSim:
     def has_players(self) -> bool:
         return bool(self.player_bodies())
 
+    def all_wake_questions(self) -> list[str]:
+        seen: set[str] = set()
+        out: list[str] = []
+        for q in self.standing_questions + self.temp_questions:
+            if q and q not in seen:
+                seen.add(q)
+                out.append(q)
+        return out
+
+    def should_check_questions(self, now_world: float) -> bool:
+        """True iff dormant, players present, questions exist, board/state changed, and throttle elapsed."""
+        if not self.clock.is_dormant or not self.has_players():
+            return False
+        if not self.all_wake_questions():
+            return False
+        if self.state_revision == self.last_question_check_revision:
+            return False
+        return (now_world - self.last_question_check_time) + 1e-9 >= self.config.question_check_interval_s
+
+    def record_question_check(self, now_world: float) -> None:
+        self.last_question_check_revision = self.state_revision
+        self.last_question_check_time = now_world
+
     def has_wake_trigger(self) -> bool:
-        """True when a realm notice, movement outcome, or player command is waiting in inbox."""
+        """True when a notice, outcome, command, interruption, wake question, or alarm is waiting."""
         return any(item.get("kind") in WAKE_INBOX_KINDS for item in self.inbox)
 
     def enqueue_command(self, actor: str, text: str) -> OpenCommand:
@@ -170,7 +208,7 @@ class RoomSim:
         if prev is not None:
             entry["replaced_command"] = prev.text
         self.inbox.append(entry)
-        self.dirty = True
+        self._mark_state_changed()
         return cmd
 
     def handle_arrow_step(self, actor: str, direction: Any) -> dict[str, Any]:
@@ -201,19 +239,18 @@ class RoomSim:
             "from": [pos[0], pos[1]],
             "to": [nr, nc],
             "queued_at": round(now, 2),
-            "takeover_at": None,  # Assigned when the next scheduled call begins.
+            "takeover_at": None,
         }
         self.queued_steps[actor] = rec
 
-        # If the player had an open command, cancel it and report outcome to inbox for narration.
         cancelled_cmd = self.open_commands.pop(actor, None)
         if cancelled_cmd is not None:
             self.inbox.append({
-                "kind": "outcome",
+                "kind": "command_interrupted",
                 "actor": actor,
-                "outcome": "cancelled by the player's step",
                 "command_id": cancelled_cmd.id,
                 "command": cancelled_cmd.text,
+                "reason": "cancelled by the player's step",
                 "at": round(now, 2),
             })
 
@@ -225,7 +262,7 @@ class RoomSim:
             "to": [nr, nc],
             "at": round(now, 2),
         })
-        self.dirty = True
+        self._mark_state_changed()
         return {
             "ok": True,
             "blocked": False,
@@ -250,7 +287,7 @@ class RoomSim:
         return bound
 
     def instant_step(self, actor: str, direction: Any) -> dict[str, Any]:
-        """Execute an instant one-tile arrow step while dormant (no model call)."""
+        """Execute an instant one-tile arrow step while dormant (no main call)."""
         delta = parse_direction(direction)
         if delta is None:
             return {"ok": False, "blocked": True, "queued": False, "cooldown_ms": 0, "reason": "invalid direction"}
@@ -280,11 +317,11 @@ class RoomSim:
         cancelled_cmd = self.open_commands.pop(actor, None)
         if cancelled_cmd is not None:
             self.inbox.append({
-                "kind": "outcome",
+                "kind": "command_interrupted",
                 "actor": actor,
-                "outcome": "cancelled by the player's step",
                 "command_id": cancelled_cmd.id,
                 "command": cancelled_cmd.text,
+                "reason": "cancelled by the player's step",
                 "at": round(now, 2),
             })
 
@@ -307,7 +344,7 @@ class RoomSim:
             "from": [pos[0], pos[1]],
             "to": [nr, nc],
         })
-        self.dirty = True
+        self._mark_state_changed()
         return {
             "ok": True,
             "blocked": False,
@@ -329,7 +366,6 @@ class RoomSim:
         self.committed_events = [e for e in self.committed_events if e.at < cutoff_t - 1e-9]
         self.committed_movements = [m for m in self.committed_movements if m.at < cutoff_t - 1e-9]
 
-        # Queued arrow steps bound to this takeover execute atomically at cutoff_t (before model events at cutoff_t).
         for st_ev in (bound_steps or []):
             self.committed_events.append(ScheduledEvent(at=round(cutoff_t, 4), kind="queued_step", payload=dict(st_ev.payload)))
 
@@ -354,18 +390,33 @@ class RoomSim:
             for actor in to_remove:
                 self.open_commands.pop(actor, None)
 
-        self.clock.complete_takeover(plan.next_cutoff)
-        self.dirty = True
+        if plan.watch is not None:
+            self.temp_questions = [str(q).strip() for q in plan.watch if str(q).strip()]
 
-    def maybe_sleep(self, plan_open: bool) -> bool:
-        """Go dormant if the model explicitly signalled open == False and nothing remains pending."""
-        if plan_open:
+        self.clock.complete_takeover(plan.next_cutoff)
+        self._mark_state_changed()
+
+    def apply_next_judgment(self, plan: RoomPlan) -> bool:
+        """Apply the model's next_judgment ('now' | 'after' N s | 'never').
+
+        Returns True iff the room transitioned to dormant.
+        """
+        if plan.next_judgment_mode == "now":
             return False
-        if self.open_commands or self.committed_events or self.queued_steps or self.has_wake_trigger():
+        if self.open_commands or self.queued_steps or self.has_wake_trigger():
             return False
-        self.clock.sleep()
-        self.dirty = True
-        return True
+        if plan.next_judgment_mode == "after" and plan.alarm_delay_s is not None and plan.alarm_delay_s > 0:
+            alarm_t = round(plan.takeover_at + plan.alarm_delay_s, 6)
+            self.clock.sleep(alarm_at=alarm_t)
+            self.last_question_check_revision = self.state_revision
+            self.dirty = True
+            return True
+        if plan.next_judgment_mode == "never":
+            self.clock.sleep(alarm_at=None)
+            self.last_question_check_revision = self.state_revision
+            self.dirty = True
+            return True
+        return False
 
     def _apply_one_off(self, ev: ScheduledEvent, *, record_for_display: bool) -> dict[str, Any]:
         """Apply a single one-off event to this RoomSim."""
@@ -397,7 +448,7 @@ class RoomSim:
                             "animation": "walk",
                             "duration_s": dur,
                         })
-                    self.dirty = True
+                    self._mark_state_changed()
                 else:
                     summary.update({"actor": actor, "blocked": True})
 
@@ -415,7 +466,7 @@ class RoomSim:
                         obj[field_name] = p[field_name]
                 summary["object"] = obj_key
                 summary["state"] = obj.get("state", "")
-                self.dirty = True
+                self._mark_state_changed()
 
         elif ev.kind == "place":
             obj_key = str(p.get("object") or p.get("key") or "").strip()
@@ -433,7 +484,7 @@ class RoomSim:
                     self.board.place(obj_key, r, c)
                     summary["object"] = obj_key
                     summary["tile"] = [r, c]
-                    self.dirty = True
+                    self._mark_state_changed()
 
         elif ev.kind == "remove":
             obj_key = str(p.get("object") or p.get("key") or "").strip()
@@ -448,7 +499,7 @@ class RoomSim:
                         child_set.discard(obj_key)
                     self.attachments.pop(obj_key, None)
                 summary["object"] = obj_key
-                self.dirty = True
+                self._mark_state_changed()
 
         elif ev.kind == "mark":
             mark_name = str(p.get("mark") or p.get("name") or "").strip()
@@ -484,7 +535,7 @@ class RoomSim:
                 summary["id"] = mark_id
                 if anchor:
                     summary["anchor"] = anchor
-                self.dirty = True
+                self._mark_state_changed()
 
         elif ev.kind == "clear_mark":
             mark_id = str(p.get("id") or p.get("anchor") or p.get("mark") or "").strip()
@@ -499,7 +550,7 @@ class RoomSim:
                     self.active_marks.pop(mid, None)
             sync_marks_to_board(self.board, self.active_marks, self.mark_specs)
             summary["cleared"] = mark_id or "all"
-            self.dirty = True
+            self._mark_state_changed()
 
         elif ev.kind == "narrate":
             text = str(p.get("text") or "").strip()
@@ -612,7 +663,7 @@ class RoomSim:
                     played.append(step_item)
                     if record_for_display:
                         self._record_recent(step_item)
-                    self.dirty = True
+                    self._mark_state_changed()
                 if res.finished:
                     self.active_movements.pop(actor, None)
                     if res.outcome:
@@ -657,6 +708,8 @@ class RoomSim:
         sim_copy.mark_specs = self.mark_specs
         sim_copy.notice_rules = self.notice_rules
         sim_copy.anchors = self.anchors
+        sim_copy.standing_questions = self.standing_questions
+        sim_copy.temp_questions = list(self.temp_questions)
         sim_copy.active_movements = copy.deepcopy(self.active_movements)
         sim_copy.active_marks = copy.deepcopy(self.active_marks)
         sim_copy.attachments = {k: set(v) for k, v in self.attachments.items()}
@@ -671,6 +724,9 @@ class RoomSim:
         sim_copy.open_commands = {}
         sim_copy.step_cooldown_until = dict(self.step_cooldown_until)
         sim_copy.queued_steps = {}
+        sim_copy.state_revision = self.state_revision
+        sim_copy.last_question_check_revision = self.last_question_check_revision
+        sim_copy.last_question_check_time = self.last_question_check_time
         sim_copy.player_narrations = {}
         sim_copy.player_salience = {}
         sim_copy.ambient_narrative = ""
@@ -695,7 +751,6 @@ class RoomSim:
         return items
 
     def requeue_inbox(self, items: list[dict[str, Any]]) -> None:
-        """Restore inbox items at the front after a failed / 429 model call."""
         if items:
             self.inbox = list(items) + self.inbox
 
@@ -787,7 +842,7 @@ class LockstepWorld:
             "to_room": dest_room_id,
             "at": round(src_room.clock.world_time, 2),
         })
-        src_room.dirty = True
+        src_room._mark_state_changed()
 
         spawn: Optional[tuple[int, int]] = None
         if isinstance(to_tile, (list, tuple)) and len(to_tile) == 2:
@@ -844,7 +899,7 @@ class LockstepWorld:
             "at": round(dest_room.clock.world_time, 2),
         })
         sync_marks_to_board(dest_room.board, dest_room.active_marks, dest_room.mark_specs)
-        dest_room.dirty = True
+        dest_room._mark_state_changed()
         return True
 
     def process_pending_transfers(self) -> list[dict[str, Any]]:
