@@ -2145,7 +2145,7 @@ func _ensure_step_timer() -> void:
 
 func _player_step_ms(delta: Vector2i) -> int:
 	var objs: Dictionary = _current_state.get("objects", {})
-	var body := objs.get(_my_body_key(), {})
+	var body: Variant = objs.get(_my_body_key(), {})
 	var sp := 1.4
 	if body is Dictionary and body.has("Speed"):
 		var raw_sp := float(body.get("Speed", 1.4))
@@ -2187,8 +2187,10 @@ func _predict_instant_step(delta: Vector2i) -> void:
 	var grid = _current_state.get("grid", [])
 	if body_key.is_empty() or not (grid is Array) or grid.is_empty():
 		return
-	var rows := grid.size()
-	var cols := (grid[0] as Array).size() if grid[0] is Array else 0
+	var grid_rows: Array = grid
+	var rows: int = grid_rows.size()
+	var first_row: Array = grid_rows[0] if grid_rows[0] is Array else []
+	var cols: int = first_row.size()
 	var src := Vector2i(-1, -1)
 	for r in range(rows):
 		var row = grid[r]

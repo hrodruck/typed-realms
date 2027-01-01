@@ -5,6 +5,7 @@
 			"version": "0.5.6",
 			"date": "2027-01-01",
 			"items": [
+				"Client: fixed the broken layout (panels cut off, no grid, gray background) caused by a GDScript parse error in main.gd's lockstep step prediction, so the main script loads again.",
 				"Lockstep: added a general Recovery Behavior so attackers need time before attacking again, tracked in state.",
 				"Levels: extended One Tool's uniform gray stone floor and wall tiles to the other levels that used the same dungeon tiles.",
 				"Lockstep alarm & wake questions (13_lockstep): replaced open boolean with model-set next_judgment alarm ('now' | seconds | 'never'), added throttled dormant WakeQuestions and temporary watch checks, cleaned up shared Behaviors and split Medusa rules, improved command-interruption inbox visibility, and fixed main.gd layout/compile bugs.",
