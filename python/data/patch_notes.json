@@ -5,6 +5,7 @@
 			"version": "0.5.6",
 			"date": "2027-01-01",
 			"items": [
+				"Prompt Warrior: a player who dies or can no longer act for good is now marked out of the game, so permadeath takes effect.",
 				"Prompt Warrior: players get 60 seconds to type when anyone is in immediate danger, otherwise 8 seconds.",
 				"Multiplayer: a join link into a shared persistent world now puts the invited player in the host's world and current room as a new player.",
 				"The main menu selects Prompt Warrior for new players. A realm you picked before is still remembered.",
