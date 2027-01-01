@@ -15,7 +15,6 @@
 				"Shared persistent worlds: a queued action of one player is no longer given to another player, and each player's input hint shows only their own queued action.",
 				"Client: the history arrows in the narration panel no longer overlap the text.",
 				"Prompt Warrior client: arrow keys and tile clicks replace the whole command box with go to Row and Column for the picked tile.",
-				"Prompt Warrior: all rooms give 30 seconds to type when any player is in immediate danger, otherwise 2 seconds.",
 				"Shared persistent worlds: when a player dies, they no longer hold up the room's countdown, their screen shows the end screen, and Play again starts a new character at the realm's entry room with a new generated knight. The dead character leaves the room.",
 				"Prompt Warrior: the former One Tool 3 realm is renamed Prompt Warrior, is the default realm, and is listed first.",
 				"Oakhaven Square is listed as a regular realm without the prototype tag.",
