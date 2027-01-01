@@ -487,8 +487,9 @@ func _refresh_options() -> void:
 	for entry_name in names:
 		var label := display_name(entry_name)
 		shown[label] = int(shown.get(label, 0)) + 1
+	# A player's own last choice wins while it is still listed; otherwise the default realm.
 	var last := LevelLibrary.get_last_entrypoint()
-	var select_idx := 0
+	var select_idx := names.find(DEFAULT_LEVEL) if names.has(DEFAULT_LEVEL) else 0
 	for i in range(names.size()):
 		var label := display_name(names[i])
 		if int(shown[label]) > 1:

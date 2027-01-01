@@ -60,7 +60,7 @@ def test_one_tool_3_is_a_separate_copy_of_original_one_tool():
                 assert "When no threat is visible or noticeable, you can move any distance in one tick" in copy[key]
                 assert "up to 3 tiles" in copy[key]
             elif key in ("LLM", "TickArrival"):
-                assert copy[key] == {**original[key], "reasoning_effort": "low"}, (dst, key)
+                assert copy[key] == {**original[key], "reasoning_effort": "medium"}, (dst, key)
             else:
                 assert copy[key] == original[key], (dst, key)
         assert "OneTool3" not in original

@@ -262,9 +262,63 @@ func _setup_play_level_picker() -> void:
 			play_level_picker.play_requested.connect(_on_play_level_requested)
 
 
+var _start_name_dialog: ConfirmationDialog
+var _start_name_edit: LineEdit
+var _start_name_level := ""
+
+
 func _on_play_level_requested(level_name: String) -> void:
 	_editor_return_level = ""
+	_ask_start_name(level_name)
+
+
+## A direct start asks for a name, like the join dialog does. Blank keeps the saved or default name.
+func _ask_start_name(level_name: String) -> void:
+	if _start_name_dialog == null:
+		_start_name_dialog = ConfirmationDialog.new()
+		_start_name_dialog.title = "Your name"
+		_start_name_dialog.ok_button_text = "Play"
+		var box := VBoxContainer.new()
+		var label := Label.new()
+		label.text = "Name shown to other players (leave blank for a default):"
+		box.add_child(label)
+		_start_name_edit = LineEdit.new()
+		_start_name_edit.max_length = 24
+		_start_name_edit.custom_minimum_size = Vector2(360, 0)
+		_start_name_edit.text_submitted.connect(func(_t: String) -> void:
+			_start_name_dialog.hide()
+			_on_start_name_confirmed())
+		box.add_child(_start_name_edit)
+		_start_name_dialog.add_child(box)
+		_start_name_dialog.confirmed.connect(_on_start_name_confirmed)
+		_start_name_dialog.canceled.connect(_on_start_name_canceled)
+		add_child(_start_name_dialog)
+	_start_name_level = level_name
+	_start_name_edit.text = _remembered_name()
+	if play_level_picker:
+		play_level_picker.hide()
+	_start_name_dialog.popup_centered(Vector2i(420, 160))
+	_start_name_edit.grab_focus()
+
+
+func _on_start_name_confirmed() -> void:
+	var level_name := _start_name_level
+	_start_name_level = ""
+	if level_name.is_empty():
+		return
+	var chosen := _start_name_edit.text.strip_edges() if _start_name_edit else ""
+	if chosen != "":
+		_remember_name(chosen)
+		_mp_my_name = chosen
+	if _backend and "start_display_name" in _backend:
+		_backend.start_display_name = chosen
 	_start_session_at(level_name)
+
+
+func _on_start_name_canceled() -> void:
+	_start_name_level = ""
+	if play_level_picker and play_level_picker.has_method("open_picker"):
+		play_level_picker.open_picker()
 
 
 func _on_play_from_start_requested(entrypoint: String, edited_level: String) -> void:
@@ -1158,7 +1212,7 @@ func _on_grid_gui_input(event: InputEvent) -> void:
 	var cell := _grid_cell_at(grid_panel.get_local_mouse_position())
 	if cell.x < 0:
 		return
-	if cell == _selected_cell:
+	if cell == _selected_cell and not _one_tool_3_room():
 		_clear_tile_selection()
 	else:
 		_select_tile(cell)
@@ -1634,7 +1688,8 @@ func _prompt_placeholder_for(state: Dictionary) -> String:
 		_past_first_tick = true
 	if not _past_first_tick:
 		return FIRST_TICK_PLACEHOLDER
-	if _multiplayer:
+	var persistent := str(state.get("persistent_world", "")).strip_edges() != ""
+	if _multiplayer or persistent:
 		# Each player's own line of the model's Next Actions (the shared text can mention the other player).
 		var mine := str(state.get("suggestion", "")).strip_edges()
 		return "queued: " + mine.replace("\n", " ") if mine != "" else LATER_TICK_PLACEHOLDER
@@ -2157,6 +2212,21 @@ func _handle_hotkey(event: InputEventKey) -> bool:
 	var bar := input_buffer.text
 	var delta := Hotkeys.arrow_delta(event.keycode)
 	if delta != Vector2i.ZERO:
+		if _one_tool_3_room() and not event.shift_pressed:
+			# Prompt Warrior: an arrow moves the picked tile and replaces the whole box with its go-to command.
+			var pw_current := _hotkey_target
+			if pw_current.x >= 0 and not Hotkeys.bar_shows_target(bar, pw_current):
+				pw_current = Vector2i(-1, -1)
+			if pw_current.x < 0:
+				pw_current = Hotkeys.parse_target(bar)
+			var pw_target := Hotkeys.next_target(pw_current, Hotkeys.find_player(_current_state.get("grid", []), _my_body_key()), delta, _grid_dims())
+			if pw_target.x < 0:
+				return false
+			_overwrite_command_with_go_to(pw_target)
+			_set_hotkey_target(pw_target)
+			_select_tile(pw_target)
+			input_buffer.grab_focus()
+			return true
 		if not Hotkeys.arrows_allowed(bar):
 			return false
 		if _primitives_mode and not event.shift_pressed:

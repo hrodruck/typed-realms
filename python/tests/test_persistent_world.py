@@ -302,7 +302,7 @@ async def test_persistent_non_english_start_batches_one_translation_call(monkeyp
 
 
 @pytest.mark.asyncio
-async def test_join_rejected_for_persistent_oakhaven_but_works_for_standard_session(monkeypatch):
+async def test_join_link_into_persistent_world_lands_in_host_world_and_room(monkeypatch):
     monkeypatch.setenv("IMG_API_KEY", "test-key")
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
@@ -318,11 +318,15 @@ async def test_join_rejected_for_persistent_oakhaven_but_works_for_standard_sess
         )
         assert started.status_code == 200
         assert started.json().get("persistent_world") == "oakhaven"
-        blocked = await client.post(f"/sessions/{sid}/join", json={"name": "Guest"})
-        assert blocked.status_code == 409
-        assert blocked.json()["detail"] == (
-            "This realm is a shared persistent world. Open the realm directly instead of using a join link."
-        )
+        joined = await client.post(f"/sessions/{sid}/join", json={"name": "Guest"})
+        assert joined.status_code == 200, joined.text
+        body = joined.json()
+        assert body["session_id"] != sid
+        assert body["name"] == "Guest"
+        assert body["state"]["persistent_world"] == "oakhaven"
+        assert body["state"]["level_name"] == started.json()["level_name"]
+        names = sorted(m["name"] for m in body["state"]["members"])
+        assert "Guest" in names and len(names) == 2
 
         standard = await client.post("/sessions")
         assert standard.status_code == 200
