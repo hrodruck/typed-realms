@@ -25,7 +25,7 @@ func show_outro(won: bool, final_message: String = "", persistent_fresh_start: b
 	narrative_label.text = RichText.sanitize(final_message)
 	narrative_label.show()
 
-	start_button.text = "START FRESH IN TOWN" if persistent_fresh_start and not won else "PLAY AGAIN!"
+	start_button.text = "START FRESH" if persistent_fresh_start and not won else "PLAY AGAIN!"
 	show()
 
 
