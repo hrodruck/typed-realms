@@ -1141,11 +1141,32 @@ class RoomPrimitivesState:
         if due:
             due.sort(key=lambda e: e.at)
             self.pending_events = [ev for ev in self.pending_events if ev.at > now + 1e-9]
+            departed: set[str] = set()
             for ev in due:
+                if ev.actor in departed:
+                    continue
                 te = self._start_primitive_event(room.objects, room.grid, ev, now, emit_outcomes=emit_outcomes)
                 if te is not None:
                     played.append(te)
                 board_changed = True
+                if ev.primitive_kind == "change_room":
+                    departed.add(ev.actor)
+                    actor = ev.actor
+                    self.active.pop(actor, None)
+                    self.pending_events = [e for e in self.pending_events if e.actor != actor]
+                    if emit_outcomes:
+                        for c in room.command_queue:
+                            if c.actor == actor and c.is_open:
+                                c.done = True
+                                c.done_at = now
+                        self.outcomes = [
+                            o for o in self.outcomes
+                            if not (o.actor == actor and not o.delivered)
+                        ]
+                        self.notices = [
+                            n for n in self.notices
+                            if not (n.actor == actor and not n.delivered and n.kind != "actor_left_room")
+                        ]
 
         # 4. Execute due movement steps
         for actor, ap in list(self.active.items()):

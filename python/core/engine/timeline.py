@@ -640,6 +640,8 @@ class TimelineWorld:
         """
         if self.config.is_primitives:
             for room_id, room in self.rooms.items():
+                if not room.players:
+                    continue
                 if room.in_flight is not None or room.primitives is None:
                     continue
                 if room.pending_commands(self.now):
