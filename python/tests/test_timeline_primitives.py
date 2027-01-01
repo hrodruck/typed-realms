@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import asyncio
+import copy
 import json
 
 import pytest
 
 from core.engine.timeline import TimelineConfig, TimelineWorld
 from core.engine.timeline_primitives import (
+    InboxNotice,
     PrimitiveEvent,
     RoomPrimitivesState,
     compute_mark_tiles,
@@ -175,3 +177,41 @@ def test_prompt_builder_order():
     assert prompt.index("## Outbox from the cutoff onward") < prompt.index("## Recent Played Events")
     assert prompt.index("## Recent Played Events") < prompt.index("## Inbox")
     assert "Required Actors" in prompt
+
+
+def test_departure_closes_actor_plan_and_empty_room_makes_no_calls():
+    w, rid = _sample_world()
+    room = w.rooms[rid]
+    dest = w.add_room("next", {}, copy.deepcopy(room.grid), behaviors="{}")
+    prim: RoomPrimitivesState = room.primitives
+    cmd = w.enqueue_command(rid, "PlayerBody", "go to the next room")
+    rat_cmd = w.enqueue_command(rid, "Rat", "wait", kind="message")
+    w.advance_to(0.0)
+    prim.add_events([
+        PrimitiveEvent(id="leave", at=0.1, actor="PlayerBody", command_id=cmd.id,
+                       primitive_kind="change_room", primitive_spec={"NewLevel": "next"}),
+        PrimitiveEvent(id="after", at=0.1, actor="PlayerBody", primitive_kind="hold",
+                       primitive_spec={"duration": 2}),
+        PrimitiveEvent(id="later", at=3.0, actor="PlayerBody", primitive_kind="move_to",
+                       primitive_spec={"target": [3, 1], "stop": "on"}),
+        PrimitiveEvent(id="rat", at=2.0, actor="Rat", primitive_kind="hold",
+                       primitive_spec={"duration": 1}),
+    ], cutoff=0.0)
+    prim._emit_outcome(0.0, "PlayerBody", "move_to", "arrived")
+    w.advance_to(0.1)
+
+    assert cmd.done and not cmd.is_open
+    assert rat_cmd.is_open
+    assert "PlayerBody" not in prim.active
+    assert [e.id for e in prim.pending_events] == ["rat"]
+    assert not any(o.actor == "PlayerBody" and not o.delivered for o in prim.outcomes)
+    assert not room.players
+    prim.notices.append(InboxNotice(at=0.1, kind="adjacent", actor="Alice", wake=True))
+    w.enqueue_command(rid, "Rat", "wake", kind="message")
+
+    assert w.pick_next_call() == ("next", "primitives")
+    dest_cmd = dest.command_queue[-1]
+    assert dest_cmd.kind == "arrival" and dest_cmd.is_open
+    w.start_call("next", "primitives")
+    w.advance_to(4.0)
+    assert w.pick_next_call() is None

@@ -5,6 +5,7 @@
 			"version": "0.5.6",
 			"date": "2027-01-01",
 			"items": [
+				"Timeline: primitives mode no longer calls the model for rooms without players, and an actor leaving a room clears its open commands and pending plan there.",
 				"Timeline: added primitives mode (enabled on the Timeline rooms) with a single low-reasoning processor lane, streamed event scheduling, code-executed movement/marks/carrying/wandering, structured RigidBody and Speed fields, outcome and notice wake-ups, and narration salience tags (high/normal/ambient).",
 				"Timeline: commands now stay open in a persistent queue until marked done by the model (or superseded by a newer command), refills rewrite from a 16 s cutoff without overwriting player or reaction plans, joining players get their own character body, and arrival calls have a 16,000-token cap.",
 				"Timeline: reactions now run in parallel with fast player calls at medium reasoning (4.5 s cutoff), arrivals plan 28 s ahead so refills stay ahead of playback, and later calls keep seeing each player's latest command so multi-step orders continue across calls.",
