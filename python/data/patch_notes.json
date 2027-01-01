@@ -5,6 +5,7 @@
 			"version": "0.5.6",
 			"date": "2027-01-01",
 			"items": [
+				"Lockstep: arriving in a room now wakes the narrator so it can place the player, even when no other player is there.",
 				"Lockstep rooms: narration can highlight key words in color again, as in the Timeline realm.",
 				"Lockstep rooms: new visible objects get a sprite description when they are placed.",
 				"Lockstep Medusa: Medusa waits after a player enters, paces her threats, resolves her gaze after about 4 seconds, recovers for 6 seconds, and moves more slowly.",

@@ -123,6 +123,7 @@ class RoomSim:
 
         self.pending_animations: list[dict[str, Any]] = []
         self.pending_room_transfers: list[dict[str, Any]] = []
+        self.pending_arrivals: set[str] = set()
         self.pending_room_messages: list[dict[str, Any]] = []
         self.has_ended: bool = False
         self.has_won: bool = False
@@ -166,8 +167,18 @@ class RoomSim:
             if self.board.find_actor(k) is not None
         ]
 
+    def _present_players(self) -> list[str]:
+        # Players who changed rooms remain present while waiting for the model to place them.
+        players = player_body_keys(self.board.objects)
+        pending = getattr(self, "pending_arrivals", set())
+        for key in list(pending):
+            if key not in players or self.board.find_actor(key) is not None:
+                pending.discard(key)
+        bodies = self.player_bodies()
+        return bodies + [key for key in players if key in pending and key not in bodies]
+
     def has_players(self) -> bool:
-        return bool(self.player_bodies())
+        return bool(self._present_players())
 
     def all_wake_questions(self) -> list[str]:
         seen: set[str] = set()
@@ -672,7 +683,7 @@ class RoomSim:
                 if salience == "ambient" and text:
                     self.ambient_narrative = text.replace("\n", " ").strip()
                 else:
-                    bodies = self.player_bodies()
+                    bodies = self._present_players()
                     if isinstance(visible_to, list) and visible_to:
                         targets = [b for b in bodies if b in visible_to]
                     else:
@@ -692,7 +703,7 @@ class RoomSim:
             visible_to = p.get("visible_to")
             text = str(p.get("text") or "").strip()
             if record_for_display:
-                bodies = self.player_bodies()
+                bodies = self._present_players()
                 if text:
                     if isinstance(visible_to, list) and visible_to:
                         targets = [b for b in bodies if b in visible_to]
@@ -810,6 +821,8 @@ class RoomSim:
             while self.committed_events and self.committed_events[0].at <= t_now + 1e-9:
                 ev = self.committed_events.pop(0)
                 item = self._apply_one_off(ev, record_for_display=record_for_display)
+                if getattr(self, "pending_arrivals", None):
+                    self._present_players()
                 played.append(item)
                 if record_for_display and ev.kind != "narrate":
                     self._record_recent(item)
@@ -917,6 +930,7 @@ class RoomSim:
         sim_copy.initial_message = ""
         sim_copy.pending_animations = []
         sim_copy.pending_room_transfers = []
+        sim_copy.pending_arrivals = set(self.pending_arrivals)
         sim_copy.pending_room_messages = []
         sim_copy.has_ended = self.has_ended
         sim_copy.has_won = self.has_won
@@ -1023,6 +1037,7 @@ class LockstepWorld:
                 already.add(key)
 
         for r in self.rooms.values():
+            r.pending_arrivals.discard(actor)
             r.board.remove(actor)
             r.board.objects.pop(actor, None)
             r.active_movements.pop(actor, None)
@@ -1066,6 +1081,8 @@ class LockstepWorld:
             dest_room.attachments[actor] = set(attached_keys)
 
         self.actor_room[actor] = dest_room_id
+        if actor in player_body_keys(dest_room.board.objects):
+            dest_room.pending_arrivals.add(actor)
         for ak in attached_keys:
             self.actor_room[ak] = dest_room_id
         for ek in extra_keys:
