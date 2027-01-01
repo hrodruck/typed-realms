@@ -97,6 +97,8 @@ var _lockstep_mode := false
 var _lockstep_phase := ""
 var _world_frozen := false
 var _next_call_in_s := 0.0
+var _next_call_at_ms := 0  # local deadline so the countdown flows between server updates
+var _countdown_refresh_ms := 0
 var _predicted_step := {}
 var _queued_step := {}
 var _step_cooldown_until_ms: int = 0
@@ -1373,6 +1375,7 @@ func _apply_state_received(state: Dictionary) -> void:
 	_lockstep_phase = str(state.get("lockstep_phase", ""))
 	_world_frozen = bool(state.get("world_frozen", false))
 	_next_call_in_s = float(state.get("next_call_in_s", 0.0))
+	_next_call_at_ms = Time.get_ticks_msec() + int(_next_call_in_s * 1000.0)
 	var predicted_before: Dictionary = _predicted_step
 	var raw_q = state.get("queued_step", null)
 	_queued_step = raw_q if raw_q is Dictionary else {}
@@ -1539,7 +1542,8 @@ func _render_status_line() -> void:
 		elif _world_frozen:
 			ls_line = "World paused — waiting for narrator..."
 		else:
-			ls_line = "Next tick: %.1fs" % maxf(0.0, _next_call_in_s)
+			var remaining_s: float = maxf(0.0, float(_next_call_at_ms - Time.get_ticks_msec()) / 1000.0)
+			ls_line = "Next tick: %.1fs" % remaining_s
 			if not _queued_step.is_empty():
 				ls_line += " · Step queued"
 	if not ls_line.is_empty():
@@ -1553,6 +1557,17 @@ func _render_status_line() -> void:
 
 ## Pin the countdown to the gap above the prompt. The prompt top is the anchor so the
 ## label cannot sit on the box even if the scene offsets drift.
+## Lockstep: redraw the countdown every 0.1 s so it flows smoothly (UI only).
+func _process(_delta: float) -> void:
+	if not _lockstep_mode or _lockstep_phase == "dormant" or _world_frozen:
+		return
+	var now_ms: int = Time.get_ticks_msec()
+	if now_ms - _countdown_refresh_ms < 100:
+		return
+	_countdown_refresh_ms = now_ms
+	_render_status_line()
+
+
 func _place_live_countdown() -> void:
 	if live_countdown_label == null or input_buffer == null:
 		return
