@@ -5,6 +5,7 @@
 			"version": "0.5.6",
 			"date": "2027-01-01",
 			"items": [
+				"Prototype realm \"One Tool 3\" added as a copy of the original One Tool, with its own realm flag for future adjustments.",
 				"Lockstep client: the debug view shows each call's reasoning note.",
 				"Lockstep: each reply starts with a short reasoning note for debugging; players never see it.",
 				"Lockstep rooms: new Grounding rule, so new objects appear only when a rule allows it.",
