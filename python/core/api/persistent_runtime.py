@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import asyncio
 import copy
 import time
@@ -296,6 +298,17 @@ def save_player_from_room(
     })
 
 
+def _world_entry_room(world_id: str) -> str:
+    """The entry room of this world's realm, read from the published level files."""
+    try:
+        from core.levels.repository import LevelRepository
+
+        levels_dir = Path(__file__).resolve().parents[2] / "levels"
+        return world_entrypoint_room(LevelRepository(str(levels_dir)), world_id)
+    except Exception:
+        return ENTRY_FALLBACK_ROOM
+
+
 def reset_lost_character(
     meta: Dict[str, Any],
     *,
@@ -317,7 +330,7 @@ def reset_lost_character(
         "world_id": str(meta.get("world_id") or saved.get("world_id") or ""),
         "display_name": saved.get("display_name") or meta.get("display_name") or "",
         "language": saved.get("language") or meta.get("language") or "English",
-        "current_room": ENTRY_FALLBACK_ROOM,
+        "current_room": _world_entry_room(str(meta.get("world_id") or saved.get("world_id") or "")),
         "body_state": "",
         "sprite_description": "",
         "inventory": None,

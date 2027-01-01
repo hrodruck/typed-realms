@@ -11,6 +11,7 @@ const MAX_WORLD_LENGTH := 32
 ## Published entry scenes for persistent shared worlds. Share links open these, not a join id.
 const PERSISTENT_ENTRY_LEVELS := {
 	"oakhaven": "10_oakhaven_square",
+	"prompt_warrior": "00_prompt_warrior",
 }
 
 
