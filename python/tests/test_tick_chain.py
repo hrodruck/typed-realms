@@ -431,7 +431,7 @@ async def test_bench_chain_dry_run_logs_ticks(tmp_path):
     cmds.write_text("look around\nsummon a crowbar, then walk to the door and force it\n", encoding="utf-8")
     out = tmp_path / "bench"
     assert await bm.main(["--dry-run", "--configs", "chain-magnus", "--commands", str(cmds),
-                          "--out-dir", str(out)]) == 0
+                          "--out-dir", str(out), "--level", "01_treasure_dungeon"]) == 0
     log = [json.loads(l) for l in (out / "logs" / "chain-magnus-run1.jsonl").read_text(encoding="utf-8").splitlines()]
     ticks = [r for r in log if r["turn"] == 2]
     assert [r["tick"] for r in ticks] == [1, 2, 3]

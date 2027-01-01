@@ -5,6 +5,12 @@
 			"version": "0.5.6",
 			"date": "2027-01-01",
 			"items": [
+				"Prompt Warrior: the former One Tool 3 realm is renamed Prompt Warrior, is the default realm, and is listed first.",
+				"Oakhaven Square is listed as a regular realm without the prototype tag.",
+				"The One Tool and the other prototype realms are archived and no longer listed or started.",
+				"Prompt Warrior: all rooms use low reasoning.",
+				"Client: the main menu title reads Typed Realms.",
+				"Prompt Warrior: the countdown line keeps its seconds and ends with Press Enter to speed it up.",
 				"One Tool 3: all rooms now form a persistent shared world with per-player inventories, multiplayer narration, exit and cross-room rules, lasting effects, and healing.",
 				"Client (all realms): sprites on the game grid, hover preview, and editor are scaled with Lanczos to their on-screen size and cached.",
 				"One Tool 3: moves are not repeated in grid_delta, room rules use the JSON reply key names, and the countdown line only asks the player to press Enter to speed it up.",

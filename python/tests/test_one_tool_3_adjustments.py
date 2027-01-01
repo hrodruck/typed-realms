@@ -6,11 +6,11 @@ from core.prompts.prompt_builder import build_arrival_prompt, build_turn_prompt_
 
 LEVELS = Path(__file__).resolve().parents[1] / "levels"
 ROOMS = [
-    "14_one_tool_3",
-    "one_tool_3_medusa",
-    "one_tool_3_west",
-    "one_tool_3_east",
-    "one_tool_3_exit",
+    "00_prompt_warrior",
+    "prompt_warrior_medusa",
+    "prompt_warrior_west",
+    "prompt_warrior_east",
+    "prompt_warrior_exit",
 ]
 OTHERS = ["00_one_tool", "one_tool_medusa", "11_one_tool_2"]
 
@@ -26,7 +26,7 @@ def _level(name: str, flag: bool) -> dict:
 
 
 def test_one_tool_3_prompt_is_json_and_other_realms_keep_headers():
-    flagged = build_turn_prompt_v2(_level("14_one_tool_3", True), "look", chain=True, fixed_tick=True)
+    flagged = build_turn_prompt_v2(_level("00_prompt_warrior", True), "look", chain=True, fixed_tick=True)
     assert "Respond **ONLY** with one JSON object" in flagged
     assert "<response>" not in flagged
     assert "### Player View" not in flagged
@@ -35,7 +35,7 @@ def test_one_tool_3_prompt_is_json_and_other_realms_keep_headers():
     assert "Cells changed by moves are handled by the engine; never repeat them in grid_delta." in flagged
     assert flagged.index("player_view") < flagged.index("Data:")
 
-    arrival = build_arrival_prompt(_level("14_one_tool_3", True), "", [], "hello", False)
+    arrival = build_arrival_prompt(_level("00_prompt_warrior", True), "", [], "hello", False)
     assert "<response>" not in arrival
     assert "full_grid" in arrival
 

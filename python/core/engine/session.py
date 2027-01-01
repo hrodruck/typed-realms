@@ -720,7 +720,7 @@ class GameSession:
 
     def start_run(self, starting_level: Optional[str] = None) -> str:
         """Initialize a new run on the default (or caller-specified) starting level."""
-        initial_level = starting_level or "01_treasure_dungeon"
+        initial_level = starting_level or "00_prompt_warrior"
         self.load_level(initial_level, trigger="start")
         self._restore_start_body()
         self.persistent_player_data.clear()

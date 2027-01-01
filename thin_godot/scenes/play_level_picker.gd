@@ -7,7 +7,7 @@ signal play_requested(level_name: String)
 ## "Continue" pressed: the saved run should be loaded.
 signal continue_requested()
 
-const DEFAULT_LEVEL := "00_one_tool"
+const DEFAULT_LEVEL := "00_prompt_warrior"
 const DISCORD_URL := "https://discord.gg/ux3dG2xz23"
 
 # Start-screen layout and palette (the card and patch notes share one look).
@@ -32,49 +32,23 @@ const FAINT_TEXT := Color(0.53, 0.55, 0.6, 1)
 
 ## Player-friendly names for the published entrypoints. Anything else gets a tidied-up file name.
 const DISPLAY_NAMES := {
-	"00_one_tool": "The One Tool",
-	"01_treasure_dungeon": "Treasure Realm",
-	"02_dont_wake_the_dragon": "(prototype) Don't Wake the Dragon",
+	"00_prompt_warrior": "Prompt Warrior",
 	"03_chess": "Chess",
-	"05_poem": "(prototype) Poems",
-	"07_hall_of_inspiration": "(prototype) Hall of Inspiration",
-	"08_bramble_hollow": "(prototype) Bramble Hollow",
-	"10_oakhaven_square": "(prototype) Oakhaven Square",
+	"10_oakhaven_square": "Oakhaven Square",
 	"99_level_template": "Scene Template",
-	"98_magic_template": "(prototype) Hall of Three Lamps",
-	"11_one_tool_2": "(prototype) One Tool 2",
-	"one_tool_2_east": "(prototype) One Tool 2 East",
-	"one_tool_2_exit": "(prototype) One Tool 2 Exit",
-	"one_tool_2_medusa": "(prototype) One Tool 2 Medusa",
-	"one_tool_2_west": "(prototype) One Tool 2 West",
-	"12_timeline": "(prototype) Timeline",
-	"13_lockstep": "(prototype) Lockstep",
-	"14_one_tool_3": "(prototype) One Tool 3",
-	"one_tool_3_east": "(prototype) One Tool 3 East",
-	"one_tool_3_exit": "(prototype) One Tool 3 Exit",
-	"one_tool_3_medusa": "(prototype) One Tool 3 Medusa",
-	"one_tool_3_west": "(prototype) One Tool 3 West",
-	"timeline_east": "(prototype) Timeline East",
-	"timeline_exit": "(prototype) Timeline Exit",
-	"timeline_medusa": "(prototype) Timeline Medusa",
-	"timeline_west": "(prototype) Timeline West",
 }
 
 ## Order of the published entrypoints in the picker; any other entrypoint follows, alphabetically.
-const PICKER_ORDER := ["00_one_tool", "03_chess", "99_level_template"]
-
-## Prototype realms always come last, in this order.
-const PROTOTYPE_ORDER := ["02_dont_wake_the_dragon", "05_poem", "07_hall_of_inspiration", "08_bramble_hollow", "98_magic_template", "10_oakhaven_square", "11_one_tool_2", "12_timeline", "13_lockstep", "14_one_tool_3"]
+const PICKER_ORDER := ["00_prompt_warrior", "10_oakhaven_square", "03_chess", "99_level_template"]
 
 
-## Sort group: 0 = PICKER_ORDER, 1 = any other entrypoint, 2 = PROTOTYPE_ORDER.
+
+## Sort group: 0 = PICKER_ORDER, 1 = any other entrypoint.
 static func _picker_group(realm: String) -> int:
-	if PICKER_ORDER.has(realm):
-		return 0
-	return 2 if PROTOTYPE_ORDER.has(realm) else 1
+	return 0 if PICKER_ORDER.has(realm) else 1
 
 
-## Sort for the picker: PICKER_ORDER, then the rest by name, then the prototypes.
+## Sort for the picker: PICKER_ORDER, then the rest by name.
 static func picker_before(a: String, b: String) -> bool:
 	var ga := _picker_group(a)
 	var gb := _picker_group(b)
@@ -82,8 +56,6 @@ static func picker_before(a: String, b: String) -> bool:
 		return ga < gb
 	if ga == 0:
 		return PICKER_ORDER.find(a) < PICKER_ORDER.find(b)
-	if ga == 2:
-		return PROTOTYPE_ORDER.find(a) < PROTOTYPE_ORDER.find(b)
 	return a < b
 
 
@@ -199,7 +171,7 @@ func _build_start_view() -> void:
 	margin.add_child(vbox)
 
 	var title := Label.new()
-	title.text = "Prompt Warrior"
+	title.text = "Typed Realms"
 	title.add_theme_font_size_override("font_size", 38)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	vbox.add_child(title)

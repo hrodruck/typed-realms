@@ -834,7 +834,7 @@ def _validate_starting_level_config() -> None:
 
 _validate_starting_level_config()
 
-_starting_level_display = DEFAULT_STARTING_LEVEL or "01_treasure_dungeon (default)"
+_starting_level_display = DEFAULT_STARTING_LEVEL or "00_prompt_warrior (default)"
 print(
     f"[PromptWarrior] Starting in {ENV} mode. "
     f"Docs disabled: {DISABLE_DOCS}. "
@@ -1424,7 +1424,7 @@ async def start_session(
     if GAME_CLIENT_TOKEN and provided != GAME_CLIENT_TOKEN:
         raise HTTPException(status_code=401, detail="Invalid client token")
 
-    _require_visible_level((starting_level or DEFAULT_STARTING_LEVEL or "01_treasure_dungeon").strip())
+    _require_visible_level((starting_level or DEFAULT_STARTING_LEVEL or "00_prompt_warrior").strip())
     entry = _get_or_create_session(session_id)
     orchestrator: TurnOrchestrator = entry["orchestrator"]
     entry["last_activity"] = time.time()
@@ -1455,7 +1455,7 @@ async def start_session(
         lang = normalize_language(identity_src["language"])
         entry["language"] = lang
         member["language"] = lang
-    chosen_preview = (starting_level or DEFAULT_STARTING_LEVEL or "01_treasure_dungeon").strip()
+    chosen_preview = (starting_level or DEFAULT_STARTING_LEVEL or "00_prompt_warrior").strip()
     if trusted_persistent_world_config(_get_repo(), chosen_preview):
         return await _start_persistent_world(
             session_id, entry, chosen_level=chosen_preview, identity_src=identity_src, use_mock=use_mock
@@ -1488,7 +1488,7 @@ async def start_session(
     _forget_background_chain(session_id)
     orchestrator.session.designer_note = ""
 
-    chosen_level = (starting_level or DEFAULT_STARTING_LEVEL or "01_treasure_dungeon").strip()
+    chosen_level = (starting_level or DEFAULT_STARTING_LEVEL or "00_prompt_warrior").strip()
     if not orchestrator.session._resolve_level_template(chosen_level):
         raise HTTPException(status_code=400, detail=f"Unknown starting level: {chosen_level}")
 

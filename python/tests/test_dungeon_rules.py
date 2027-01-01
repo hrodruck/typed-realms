@@ -171,9 +171,9 @@ async def test_apply_blocks_a_second_entry_in_the_dungeon(api):
     async with AsyncClient(transport=ASGITransport(app=main_module.app), base_url="http://test") as c:
         sid = (await c.post("/sessions")).json()["session_id"]
         # Links into the published one-tool dungeon, whose entry is 00_one_tool.
-        r = await c.post(f"/sessions/{sid}/levels/register", json=_room("my_side_room", "one_tool_east", True))
+        r = await c.post(f"/sessions/{sid}/levels/register", json=_room("my_side_room", "prompt_warrior_east", True))
         assert r.status_code == 400 and "only one entry scene" in r.json()["detail"]
-        r = await c.post(f"/sessions/{sid}/levels/register", json=_room("my_side_room", "one_tool_east", False))
+        r = await c.post(f"/sessions/{sid}/levels/register", json=_room("my_side_room", "prompt_warrior_east", False))
         assert r.status_code == 200, r.text
 
 

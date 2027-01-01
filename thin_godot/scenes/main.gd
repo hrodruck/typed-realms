@@ -1186,7 +1186,7 @@ func _place_caret_for_click_insert() -> void:
 
 func _one_tool_3_room() -> bool:
 	var level := str(_current_state.get("level_name", "")).strip_edges()
-	return level == "14_one_tool_3" or level.begins_with("one_tool_3_")
+	return level == "00_prompt_warrior" or level.begins_with("prompt_warrior_")
 
 
 ## One Tool 3: a selected tile replaces the whole command with the go-to form.
@@ -1546,7 +1546,10 @@ func _chain_wait(token: int, pending: String, deadline_ms: int) -> void:
 ## Live-clock countdown, fully above the prompt box. 18px keeps the sentence on two lines.
 func _show_live_countdown(text: String) -> void:
 	if _one_tool_3_room() and text.begins_with("The world moves in "):
-		text = "Press Enter to speed it up."
+		# Keep the countdown itself; only the instruction after it changes.
+		var dot := text.find(". ")
+		if dot >= 0:
+			text = text.substr(0, dot + 1) + " Press Enter to speed it up."
 	_status_wanted = text
 	_render_status_line()
 
