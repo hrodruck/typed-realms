@@ -356,4 +356,11 @@ def test_lockstep_api_session_start_step_and_command():
     assert r_start.status_code == 200 and r_start.json()["lockstep_phase"] == "dormant"
     r_step = client.post(f"/sessions/{sid}/step", json={"direction": "w"}, headers=headers)
     assert r_step.status_code == 200 and r_step.json()["step_blocked"] is False
+    r_state = client.get(f"/sessions/{sid}/state", headers=headers)
+    assert r_state.status_code == 200
+    state = r_state.json()
+    assert state["lockstep_mode"] is True and state["lockstep_phase"] == "dormant"
+    assert state["level_name"] == "13_lockstep"
+    assert state["grid"] == r_step.json()["grid"]
+    assert "PlayerBody" in state["objects"]
     client.delete(f"/sessions/{sid}", headers=headers)
