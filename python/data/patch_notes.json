@@ -5,6 +5,8 @@
 			"version": "0.5.6",
 			"date": "2027-01-01",
 			"items": [
+				"Client (all realms): sprites on the game grid, hover preview, and editor are scaled with Lanczos to their on-screen size and cached.",
+				"One Tool 3: moves are not repeated in grid_delta, room rules use the JSON reply key names, and the countdown line only asks the player to press Enter to speed it up.",
 				"One Tool 3: selecting a tile fills the command with go to Row and Column, a safe move of any distance takes one tick, replies use one JSON object, and moves relocates an object to the destination the model chose.",
 				"Prototype realm \"One Tool 3\" added as a copy of the original One Tool, with its own realm flag for future adjustments.",
 				"Lockstep client: the debug view shows each call's reasoning note.",

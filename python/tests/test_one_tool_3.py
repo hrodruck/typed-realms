@@ -41,6 +41,15 @@ def test_one_tool_3_is_a_separate_copy_of_original_one_tool():
                         wanted = wanted.replace("'" + a + "'", "'" + b + "'")
                     if name in ("OneAction", "Movement", "TypingWindow"):
                         continue
+                    for old, new in {
+                        "Player View": "player_view",
+                        "Optional Object Updates": "object_updates",
+                        "Grid Delta": "grid_delta",
+                        "Reaction Window": "reaction_window",
+                        "Next Actions": "next_actions",
+                        "Ending Status": "ending_status",
+                    }.items():
+                        wanted = wanted.replace(old, new)
                     assert rest[name] == wanted
             elif key == "PlayerInstructions":
                 assert "When no threat is visible or noticeable, you can move any distance in one tick" in copy[key]

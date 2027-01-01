@@ -1545,6 +1545,8 @@ func _chain_wait(token: int, pending: String, deadline_ms: int) -> void:
 
 ## Live-clock countdown, fully above the prompt box. 18px keeps the sentence on two lines.
 func _show_live_countdown(text: String) -> void:
+	if _one_tool_3_room() and text.begins_with("The world moves in "):
+		text = "Press Enter to speed it up."
 	_status_wanted = text
 	_render_status_line()
 
@@ -1579,6 +1581,9 @@ func _render_status_line() -> void:
 ## label cannot sit on the box even if the scene offsets drift.
 ## Lockstep: redraw the countdown every 0.1 s so it flows smoothly (UI only).
 func _process(_delta: float) -> void:
+	if hover_preview != null and hover_preview.texture != null and hover_preview.is_visible_in_tree():
+		if _hover_rendered_px != _hover_pixel_size():
+			_update_hover_preview()
 	if not _pending_steps.is_empty():
 		var before := _pending_steps.size()
 		_settle_pending_steps({}, false)
@@ -1780,26 +1785,37 @@ func _update_hover_preview() -> void:
 	# (so a dead goblin / item wins over the floor underneath).
 	_update_hover_description(z_list, objects_dict)
 
-	# Composite high-res (256x256) — use a dark base like the grid renderer so transparent
-	# areas (from chroma-keyed sprites) don't pick up whatever UI color is behind the preview.
-	var composite := Image.create(256, 256, false, Image.FORMAT_RGBA8)
+	# Composite at the preview's on-screen pixel size — use a dark base like the grid renderer so
+	# transparent areas (from chroma-keyed sprites) don't pick up whatever UI color is behind the preview.
+	var hover_lanczos = load("res://scripts/lanczos_sprites.gd")
+	var hover_px := _hover_pixel_size()
+	_hover_rendered_px = hover_px
+	var composite := Image.create(hover_px, hover_px, false, Image.FORMAT_RGBA8)
 	composite.fill(Color(0.1, 0.1, 0.12, 1.0))
 
 	for item in z_list:
 		var img: Image = _hover_highres_cache.get(item.name)
-		if img and GridRenderer.fills_cell(objects_dict.get(item.name)):
-			# Same as the map: fill_cell objects cover the whole preview.
-			if not _hover_fill_cache.has(item.name):
-				_hover_fill_cache[item.name] = GridRenderer.fill_image(img, 256)
-			img = _hover_fill_cache[item.name]
 		if img:
-			composite.blend_rect(img, Rect2i(0, 0, 256, 256), Vector2i.ZERO)
+			# Same as the map: fill_cell objects cover the whole preview.
+			img = hover_lanczos.resized(img, Vector2i(hover_px, hover_px), GridRenderer.fills_cell(objects_dict.get(item.name)))
+			composite.blend_rect(img, Rect2i(0, 0, hover_px, hover_px), Vector2i.ZERO)
 
 	if z_list.size() > 0:
 		var tex := ImageTexture.create_from_image(composite)
 		_set_hover_image(tex)
 	else:
 		_set_hover_image(null)
+
+
+var _hover_rendered_px := 0
+
+func _hover_pixel_size() -> int:
+	if hover_preview == null or not hover_preview.is_inside_tree():
+		return 256
+	var box: Vector2 = hover_preview.size * load("res://scripts/lanczos_sprites.gd").pixel_scale(hover_preview)
+	if box.x <= 0.0 or box.y <= 0.0:
+		return 256
+	return clampi(roundi(minf(box.x, box.y)), 1, 4096)
 
 
 func _set_hover_image(tex: Texture2D) -> void:

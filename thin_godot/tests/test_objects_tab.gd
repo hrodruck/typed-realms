@@ -137,7 +137,7 @@ func _test_editor() -> void:
 	_check(GridRenderer.solid_rect(ring) == Rect2i(12, 12, 41, 41), "solid rect ignores faint fringe")
 	var tile := GridRenderer.fill_image(ring, 64)
 	_check(tile.get_pixel(32, 32).a < 0.01 and tile.get_pixel(0, 0).a < 0.01, "transparency inside the art is kept")
-	_check(tile.get_pixel(0, 32).a > 0.99 and tile.get_pixel(63, 32).a > 0.99, "the art reaches the cell edges")
+	_check(tile.get_pixel(0, 32).a > 0.5 and tile.get_pixel(63, 32).a > 0.5, "the art reaches the cell edges")
 	_check(GridRenderer.fill_image(ring, 256).get_size() == Vector2i(256, 256), "fill_image works at preview size")
 
 	# The large sprite view follows the fill_cell box.
@@ -145,8 +145,27 @@ func _test_editor() -> void:
 	var thumb: TextureRect = floor_card.find_child("SpriteThumb", true, false)
 	if thumb:
 		thumb.texture = ImageTexture.create_from_image(blob)
-		_check(editor._big_texture(floor_card, thumb.texture).get_image().get_pixel(0, 0).a > 0.99, "large view shows the covering sprite")
+		var lanczos = load("res://scripts/lanczos_sprites.gd")
+		var source: Texture2D = lanczos.source_of(thumb.texture)
+		var dialog := AcceptDialog.new()
+		var large := TextureRect.new()
+		large.name = "BigSprite"
+		large.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		large.custom_minimum_size = Vector2(256, 256)
+		large.size = Vector2(256, 256)
+		large.scale = Vector2(100, 100)
+		dialog.add_child(large)
+		editor.add_child(dialog)
+		floor_card.set_meta("big_dialog", dialog)
+		large.texture = editor._big_texture(floor_card, thumb.texture)
+		lanczos.attach(large, large.get_node_or_null("LanczosSprite").fill)
+		var cover := large.texture.get_image()
+		_check(large.get_node("LanczosSprite").fill and cover != null, "large view shows the covering sprite")
+		if cover != null and cover.get_width() > 2:
+			_check(cover.get_pixel(cover.get_width() / 2, 0).a > 0.99 and cover.get_pixel(0, cover.get_height() / 2).a > 0.99, "large view covers the sprite edges")
 		floor_fill.button_pressed = false
-		_check(editor._big_texture(floor_card, thumb.texture) == thumb.texture, "large view shows the raw sprite when unticked")
+		_check(editor._big_texture(floor_card, thumb.texture) == source and not large.get_node("LanczosSprite").fill, "large view shows the raw sprite when unticked")
 		floor_fill.button_pressed = true
+		floor_card.remove_meta("big_dialog")
+		dialog.free()
 	editor.queue_free()

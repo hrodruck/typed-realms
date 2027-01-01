@@ -32,6 +32,7 @@ def test_one_tool_3_prompt_is_json_and_other_realms_keep_headers():
     assert "### Player View" not in flagged
     assert "\nmoves\n" in flagged
     assert "You decide whether the path is walkable and choose the destination" in flagged
+    assert "Cells changed by moves are handled by the engine; never repeat them in grid_delta." in flagged
     assert flagged.index("player_view") < flagged.index("Data:")
 
     arrival = build_arrival_prompt(_level("14_one_tool_3", True), "", [], "hello", False)
@@ -44,6 +45,7 @@ def test_one_tool_3_prompt_is_json_and_other_realms_keep_headers():
         assert "### Player View" in plain
         assert "\nmoves\n" not in plain
         assert "one JSON object using the exact keys" not in plain
+        assert "Cells changed by moves are handled by the engine" not in plain
 
 
 def test_json_reply_maps_to_header_sections_and_header_parser_is_unchanged():
