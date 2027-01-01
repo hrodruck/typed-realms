@@ -5,6 +5,7 @@
 			"version": "0.5.6",
 			"date": "2027-01-01",
 			"items": [
+				"One Tool 3: all rooms now form a persistent shared world with per-player inventories, multiplayer narration, exit and cross-room rules, lasting effects, and healing.",
 				"Client (all realms): sprites on the game grid, hover preview, and editor are scaled with Lanczos to their on-screen size and cached.",
 				"One Tool 3: moves are not repeated in grid_delta, room rules use the JSON reply key names, and the countdown line only asks the player to press Enter to speed it up.",
 				"One Tool 3: selecting a tile fills the command with go to Row and Column, a safe move of any distance takes one tick, replies use one JSON object, and moves relocates an object to the destination the model chose.",

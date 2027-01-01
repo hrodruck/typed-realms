@@ -14,6 +14,9 @@ MAP = {
 }
 
 
+ADDED_RULES = ("SafeTravel", "ExitTravel", "CrossRoomSignals", "LastingEffects", "VisibleChanges", "Healing")
+
+
 def test_one_tool_3_is_a_separate_copy_of_original_one_tool():
     repo = LevelRepository(LEVELS)
     catalog = {e["name"]: e for e in repo.list_catalog()}
@@ -33,13 +36,13 @@ def test_one_tool_3_is_a_separate_copy_of_original_one_tool():
                     "When no threat is visible or noticeable to the player, a move of any distance takes one tick. "
                     "A hidden threat may act first and interrupt the move partway."
                 )
-                rest = {k: v for k, v in copy[key].items() if k != "SafeTravel"}
+                rest = {k: v for k, v in copy[key].items() if k not in ADDED_RULES}
                 assert rest.keys() == original[key].keys()
                 for name, text in original[key].items():
                     wanted = text
                     for a, b in MAP.items():
                         wanted = wanted.replace("'" + a + "'", "'" + b + "'")
-                    if name in ("OneAction", "Movement", "TypingWindow"):
+                    if name in ("OneAction", "Movement", "TypingWindow", "PlayerView", "Inventory"):
                         continue
                     for old, new in {
                         "Player View": "player_view",
@@ -62,3 +65,27 @@ def test_one_tool_3_is_a_separate_copy_of_original_one_tool():
         assert catalog[dst]["entrypoint"] == (dst == "14_one_tool_3")
 
     assert reachable_from("14_one_tool_3", links) | {"14_one_tool_3"} == set(MAP.values())
+
+
+def test_one_tool_3_rooms_share_multiplayer_rules_and_persistent_world():
+    from core.api.persistent_world import trusted_persistent_world_config
+
+    repo = LevelRepository(LEVELS)
+    oak = json.loads((LEVELS / "10_oakhaven_square.json").read_text(encoding="utf-8"))
+    prefixes = []
+    for dst in MAP.values():
+        level = repo.get_level(dst)
+        assert level["OneTool3"] is True
+        assert trusted_persistent_world_config(repo, dst) == {"world": "one_tool_3"}
+        assert level["ResetTicks"] == oak["ResetTicks"] == 360
+        behaviors = level["Behaviors"]
+        prefixes.append(list(behaviors.items())[:len(ADDED_RULES)])
+        assert list(behaviors)[:len(ADDED_RULES)] == list(ADDED_RULES)
+        for name in ADDED_RULES[2:]:
+            assert behaviors[name] == oak["Behaviors"][name]
+        assert "player_view" in behaviors["PlayerView"]
+        assert "Player View" not in behaviors["PlayerView"]
+        assert behaviors["Inventory"].endswith(
+            "Each player has their own inventory; an item one player carries can be used by another only after it is given."
+        )
+    assert all(prefix == prefixes[0] for prefix in prefixes)
