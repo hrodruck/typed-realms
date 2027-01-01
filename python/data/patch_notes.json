@@ -6,6 +6,8 @@
 			"date": "2027-01-01",
 			"items": [
 				"Lockstep alarm & wake questions (13_lockstep): replaced open boolean with model-set next_judgment alarm ('now' | seconds | 'never'), added throttled dormant WakeQuestions and temporary watch checks, cleaned up shared Behaviors and split Medusa rules, improved command-interruption inbox visibility, and fixed main.gd layout/compile bugs.",
+				"One Tool: new floor and wall descriptions for uniform gray stone tiles.",
+				"Scene editor: sprite previews now accept sprite styles up to 512 characters.",
 				"One Tool: updated sprite style so each sprite uses only the colors of its own described material, with clean, uniform surfaces.",
 				"Lockstep hybrid (13_lockstep): added dormant/scheduled phases (instant arrow steps while dormant, queued takeover steps with ghost hint while scheduled, explicit open=false sleep), inbox re-queue on failed calls, and bounded single-retry 429 freeze protection.",
 				"Sprites: small grid sprites and cropped sprites now use smooth resizing for less jagged edges.",
