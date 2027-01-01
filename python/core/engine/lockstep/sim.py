@@ -64,6 +64,8 @@ class RoomPlan:
     alarm_delay_s: Optional[float] = None
     # None means keep existing temporary watch questions; a list replaces them.
     watch: Optional[list[str]] = None
+    # Short debugging note from the model; never shown to players.
+    reasoning: str = ""
 
 
 @dataclass
@@ -107,7 +109,12 @@ class RoomSim:
         self.wake_reasons: list[dict[str, Any]] = []
         self.open_commands: dict[str, OpenCommand] = {}
         self.step_cooldown_until: dict[str, float] = {}
-        self.queued_steps: dict[str, dict[str, Any]] = {}
+        # Scheduled phase: ordered arrow path per actor; each press appends one step.
+        self.queued_steps: dict[str, list[dict[str, Any]]] = {}
+        # Dormant phase: arrow steps that arrived during cooldown, applied in order when it ends.
+        self.buffered_steps: dict[str, list[dict[str, Any]]] = {}
+        self.step_seq: int = 0
+        self.step_results: dict[str, dict[str, Any]] = {}
 
         # Track board/state changes so wake questions are checked ONLY on change, throttled.
         self.state_revision: int = 0
@@ -123,6 +130,7 @@ class RoomSim:
 
         self.pending_animations: list[dict[str, Any]] = []
         self.pending_room_transfers: list[dict[str, Any]] = []
+        self.pending_arrivals: set[str] = set()
         self.pending_room_messages: list[dict[str, Any]] = []
         self.has_ended: bool = False
         self.has_won: bool = False
@@ -166,8 +174,18 @@ class RoomSim:
             if self.board.find_actor(k) is not None
         ]
 
+    def _present_players(self) -> list[str]:
+        # Players who changed rooms remain present while waiting for the model to place them.
+        players = player_body_keys(self.board.objects)
+        pending = getattr(self, "pending_arrivals", set())
+        for key in list(pending):
+            if key not in players or self.board.find_actor(key) is not None:
+                pending.discard(key)
+        bodies = self.player_bodies()
+        return bodies + [key for key in players if key in pending and key not in bodies]
+
     def has_players(self) -> bool:
-        return bool(self.player_bodies())
+        return bool(self._present_players())
 
     def all_wake_questions(self) -> list[str]:
         seen: set[str] = set()
@@ -250,27 +268,35 @@ class RoomSim:
         """Queue an arrow press while scheduled: applied atomically at the next send's takeover s + c."""
         delta = parse_direction(direction)
         if delta is None:
-            return {"ok": False, "blocked": True, "queued": False, "cooldown_ms": 0, "reason": "invalid direction"}
+            return {"ok": False, "blocked": True, "queued": False, "cooldown_ms": 0, "reason": "invalid direction",
+                    "step_result": "rejected"}
         pos = self.board.find_actor(actor)
         if pos is None:
-            return {"ok": False, "blocked": True, "queued": False, "cooldown_ms": 0, "reason": "actor not in room"}
+            return {"ok": False, "blocked": True, "queued": False, "cooldown_ms": 0, "reason": "actor not in room",
+                    "step_result": "rejected"}
 
+        path = self.queued_steps.setdefault(actor, [])
+        start = tuple(path[-1]["to"]) if path else pos
         dr, dc = delta
-        nr, nc = pos[0] + dr, pos[1] + dc
+        nr, nc = start[0] + dr, start[1] + dc
         ignored = set(self.attachments.get(actor, ()))
+        seq = self._next_step_seq()
         if not self.board.is_walkable(nr, nc, actor, self.mark_object_keys, ignored):
-            return {"ok": False, "blocked": True, "queued": False, "cooldown_ms": 0, "reason": "blocked"}
+            self._record_step_result(actor, seq, "rejected", "blocked")
+            return {"ok": False, "blocked": True, "queued": False, "cooldown_ms": 0, "reason": "blocked",
+                    "step_seq": seq, "step_result": "rejected"}
 
         now = self.clock.world_time
         rec = {
             "actor": actor,
             "direction": [dr, dc],
-            "from": [pos[0], pos[1]],
+            "from": [start[0], start[1]],
             "to": [nr, nc],
             "queued_at": round(now, 2),
             "takeover_at": None,
+            "seq": seq,
         }
-        self.queued_steps[actor] = rec
+        path.append(rec)
 
         cancelled_cmd = self.open_commands.pop(actor, None)
         if cancelled_cmd is not None:
@@ -300,41 +326,175 @@ class RoomSim:
             "from": [pos[0], pos[1]],
             "to": [nr, nc],
             "cancelled_command": cancelled_cmd.text if cancelled_cmd else None,
+            "step_seq": seq,
+            "step_result": "queued",
         }
 
     def bind_queued_steps_to_takeover(self, takeover_at: float) -> list[ScheduledEvent]:
         """Bind all unassigned queued arrow steps to this call's takeover_at (s + c)."""
-        bound: list[ScheduledEvent] = []
-        for actor, rec in list(self.queued_steps.items()):
-            if rec.get("takeover_at") is None:
-                rec["takeover_at"] = takeover_at
-                bound.append(ScheduledEvent(
-                    at=takeover_at,
-                    kind="queued_step",
-                    payload={"actor": actor, "direction": list(rec["direction"])},
-                ))
-        return bound
+        # Mark unbound path steps as released at this takeover; the room walks them at the player's speed.
+        for path in self.queued_steps.values():
+            for rec in path:
+                if rec.get("takeover_at") is None:
+                    rec["takeover_at"] = takeover_at
+        return []
+
+    def _next_step_seq(self) -> int:
+        self.step_seq += 1
+        return self.step_seq
+
+    def _record_step_result(self, actor: str, seq: int, result: str, reason: str = "") -> None:
+        self.step_results[actor] = {"seq": seq, "result": result, "reason": reason}
+        self.dirty = True
+
+    def queued_path_end(self, actor: str) -> Optional[dict[str, Any]]:
+        path = self.queued_steps.get(actor) or []
+        if not path:
+            return None
+        last = path[-1]
+        return {"actor": actor, "from": list(path[0]["from"]), "to": list(last["to"]),
+                "direction": list(last["direction"]), "length": len(path)}
+
+    def player_queued_paths(self) -> dict[str, list[dict[str, Any]]]:
+        out: dict[str, list[dict[str, Any]]] = {}
+        for actor, path in self.queued_steps.items():
+            if path:
+                out[actor] = [{"from": list(r["from"]), "to": list(r["to"])} for r in path]
+        return out
+
+    def _path_step_due(self, actor: str) -> Optional[float]:
+        path = self.queued_steps.get(actor) or []
+        if not path or path[0].get("takeover_at") is None:
+            return None
+        return max(float(path[0]["takeover_at"]), float(self.step_cooldown_until.get(actor, 0.0)))
+
+    def _walk_paths_at(self, t_now: float, record_for_display: bool) -> list[dict[str, Any]]:
+        played: list[dict[str, Any]] = []
+        for actor in sorted(self.queued_steps.keys()):
+            while True:
+                due = self._path_step_due(actor)
+                if due is None or due > t_now + 1e-9:
+                    break
+                path = self.queued_steps[actor]
+                rec = path[0]
+                delta = parse_direction(rec.get("direction"))
+                pos = self.board.find_actor(actor)
+                summary: dict[str, Any] = {"at": round(t_now, 2), "kind": "queued_step", "actor": actor}
+                if delta is None or pos is None:
+                    path.pop(0)
+                    self._record_step_result(actor, int(rec.get("seq", 0)), "rejected", "actor not in room")
+                    continue
+                dr, dc = delta
+                nr, nc = pos[0] + dr, pos[1] + dc
+                ignored = set(self.attachments.get(actor, ()))
+                if not self.board.is_walkable(nr, nc, actor, self.mark_object_keys, ignored):
+                    # Not applied: keep it and every later step; retry after one step's time.
+                    dur = self.board.step_duration(actor, dr, dc, 1.0)
+                    self.step_cooldown_until[actor] = round(t_now + dur, 4)
+                    summary["blocked"] = True
+                    played.append(summary)
+                    break
+                dur = self.board.step_duration(actor, dr, dc, 1.0)
+                self.board.move_actor(actor, (nr, nc), self.attachments)
+                self.active_movements.pop(actor, None)
+                self.step_cooldown_until[actor] = round(t_now + dur, 4)
+                path.pop(0)
+                self._record_step_result(actor, int(rec.get("seq", 0)), "applied")
+                summary.update({"from": [pos[0], pos[1]], "to": [nr, nc]})
+                if record_for_display:
+                    self.pending_animations.append({
+                        "actor": actor, "from": [pos[0], pos[1]], "to": [nr, nc],
+                        "animation": "walk", "duration_s": dur,
+                    })
+                    self._record_recent({
+                        "at": round(t_now, 2), "kind": "player_step", "actor": actor,
+                        "from": [pos[0], pos[1]], "to": [nr, nc],
+                    })
+                self._mark_state_changed()
+                played.append(summary)
+            if not self.queued_steps.get(actor):
+                self.queued_steps.pop(actor, None)
+        return played
+
+    def apply_due_buffered_steps(self) -> bool:
+        """Dormant: apply arrow steps that arrived during cooldown, in order, once it ends."""
+        changed = False
+        now = self.clock.world_time
+        for actor in sorted(self.buffered_steps.keys()):
+            buf = self.buffered_steps.get(actor) or []
+            while buf and now + 1e-6 >= self.step_cooldown_until.get(actor, 0.0):
+                item = buf.pop(0)
+                if self.clock.is_scheduled:
+                    self.queued_steps.setdefault(actor, []).append({
+                        "actor": actor, "direction": list(item["direction"]),
+                        "from": list(item["from"]), "to": list(item["to"]),
+                        "queued_at": round(now, 2), "takeover_at": None, "seq": item["seq"],
+                    })
+                    changed = True
+                    continue
+                res = self._apply_dormant_step(actor, tuple(item["direction"]), item["seq"])
+                changed = True
+                if res.get("step_result") == "rejected":
+                    # Later buffered steps were planned from this one; they cannot apply either.
+                    for later in buf:
+                        self._record_step_result(actor, int(later["seq"]), "rejected", "previous step blocked")
+                    buf.clear()
+            if not buf:
+                self.buffered_steps.pop(actor, None)
+        if changed:
+            self.dirty = True
+        return changed
 
     def instant_step(self, actor: str, direction: Any) -> dict[str, Any]:
         """Execute an instant one-tile arrow step while dormant (no main call)."""
         delta = parse_direction(direction)
         if delta is None:
-            return {"ok": False, "blocked": True, "queued": False, "cooldown_ms": 0, "reason": "invalid direction"}
+            return {"ok": False, "blocked": True, "queued": False, "cooldown_ms": 0, "reason": "invalid direction",
+                    "step_result": "rejected"}
         pos = self.board.find_actor(actor)
         if pos is None:
-            return {"ok": False, "blocked": True, "queued": False, "cooldown_ms": 0, "reason": "actor not in room"}
+            return {"ok": False, "blocked": True, "queued": False, "cooldown_ms": 0, "reason": "actor not in room",
+                    "step_result": "rejected"}
 
         now = self.clock.world_time
         cd_until = self.step_cooldown_until.get(actor, 0.0)
-        if now + 1e-6 < cd_until:
-            rem_ms = int(round((cd_until - now) * 1000.0))
-            return {"ok": False, "blocked": False, "queued": False, "cooldown_ms": rem_ms, "reason": "cooldown"}
+        seq = self._next_step_seq()
+        buf = self.buffered_steps.setdefault(actor, [])
+        if buf or now + 1e-6 < cd_until:
+            # Arrived during cooldown (or behind earlier buffered steps): keep it and apply in order later.
+            start = tuple(buf[-1]["to"]) if buf else pos
+            dr, dc = delta
+            nr, nc = start[0] + dr, start[1] + dc
+            ignored = set(self.attachments.get(actor, ()))
+            rem_ms = int(round(max(0.0, cd_until - now) * 1000.0))
+            if not self.board.is_walkable(nr, nc, actor, self.mark_object_keys, ignored):
+                if not buf:
+                    self.buffered_steps.pop(actor, None)
+                self._record_step_result(actor, seq, "rejected", "blocked")
+                return {"ok": False, "blocked": True, "queued": False, "cooldown_ms": rem_ms, "reason": "blocked",
+                        "step_seq": seq, "step_result": "rejected"}
+            buf.append({"direction": [dr, dc], "from": [start[0], start[1]], "to": [nr, nc], "seq": seq})
+            self.dirty = True
+            return {"ok": True, "blocked": False, "queued": False, "buffered": True, "cooldown_ms": rem_ms,
+                    "step_seq": seq, "step_result": "buffered"}
+        self.buffered_steps.pop(actor, None)
+        res = self._apply_dormant_step(actor, delta, seq)
+        return res
 
+    def _apply_dormant_step(self, actor: str, delta: tuple[int, int], seq: int) -> dict[str, Any]:
+        pos = self.board.find_actor(actor)
+        if pos is None:
+            self._record_step_result(actor, seq, "rejected", "actor not in room")
+            return {"ok": False, "blocked": True, "queued": False, "cooldown_ms": 0, "reason": "actor not in room",
+                    "step_seq": seq, "step_result": "rejected"}
+        now = self.clock.world_time
         dr, dc = delta
         nr, nc = pos[0] + dr, pos[1] + dc
         ignored = set(self.attachments.get(actor, ()))
         if not self.board.is_walkable(nr, nc, actor, self.mark_object_keys, ignored):
-            return {"ok": False, "blocked": True, "queued": False, "cooldown_ms": 0, "reason": "blocked"}
+            self._record_step_result(actor, seq, "rejected", "blocked")
+            return {"ok": False, "blocked": True, "queued": False, "cooldown_ms": 0, "reason": "blocked",
+                    "step_seq": seq, "step_result": "rejected"}
 
         dur = self.board.step_duration(actor, dr, dc, 1.0)
         self.board.move_actor(actor, (nr, nc), self.attachments)
@@ -374,10 +534,13 @@ class RoomSim:
             "to": [nr, nc],
         })
         self._mark_state_changed()
+        self._record_step_result(actor, seq, "applied")
         return {
             "ok": True,
             "blocked": False,
             "queued": False,
+            "step_seq": seq,
+            "step_result": "applied",
             "cooldown_ms": int(round(dur * 1000.0)),
             "from": [pos[0], pos[1]],
             "to": [nr, nc],
@@ -490,9 +653,11 @@ class RoomSim:
             actor = str(p.get("actor") or "").strip()
             delta = parse_direction(p.get("direction"))
             if record_for_display:
-                rec = self.queued_steps.get(actor)
-                if rec is not None and rec.get("takeover_at") is not None and rec["takeover_at"] <= ev.at + 1e-6:
-                    self.queued_steps.pop(actor, None)
+                path = self.queued_steps.get(actor)
+                if path and path[0].get("takeover_at") is not None and path[0]["takeover_at"] <= ev.at + 1e-6:
+                    path.pop(0)
+                    if not path:
+                        self.queued_steps.pop(actor, None)
             pos = self.board.find_actor(actor) if actor else None
             if actor and delta is not None and pos is not None:
                 dr, dc = delta
@@ -672,7 +837,7 @@ class RoomSim:
                 if salience == "ambient" and text:
                     self.ambient_narrative = text.replace("\n", " ").strip()
                 else:
-                    bodies = self.player_bodies()
+                    bodies = self._present_players()
                     if isinstance(visible_to, list) and visible_to:
                         targets = [b for b in bodies if b in visible_to]
                     else:
@@ -692,7 +857,7 @@ class RoomSim:
             visible_to = p.get("visible_to")
             text = str(p.get("text") or "").strip()
             if record_for_display:
-                bodies = self.player_bodies()
+                bodies = self._present_players()
                 if text:
                     if isinstance(visible_to, list) and visible_to:
                         targets = [b for b in bodies if b in visible_to]
@@ -768,8 +933,10 @@ class RoomSim:
                 if m.clear_at is not None and (next_mark_expire_t is None or m.clear_at < next_mark_expire_t):
                     next_mark_expire_t = m.clear_at
 
+            path_times = [d for d in (self._path_step_due(a) for a in self.queued_steps) if d is not None]
+            next_path_t = min(path_times) if path_times else None
             candidates = [
-                t for t in (next_ev_t, next_mv_start_t, next_step_t, next_mark_expire_t)
+                t for t in (next_ev_t, next_mv_start_t, next_step_t, next_mark_expire_t, next_path_t)
                 if t is not None and t <= target_time + 1e-9
             ]
             if not candidates:
@@ -810,6 +977,8 @@ class RoomSim:
             while self.committed_events and self.committed_events[0].at <= t_now + 1e-9:
                 ev = self.committed_events.pop(0)
                 item = self._apply_one_off(ev, record_for_display=record_for_display)
+                if getattr(self, "pending_arrivals", None):
+                    self._present_players()
                 played.append(item)
                 if record_for_display and ev.kind != "narrate":
                     self._record_recent(item)
@@ -865,6 +1034,8 @@ class RoomSim:
                 elif res.next_step_at is not None:
                     am.next_step_at = res.next_step_at
 
+            played.extend(self._walk_paths_at(t_now, record_for_display))
+
             sync_marks_to_board(self.board, self.active_marks, self.mark_specs)
             notices = self.notice_tracker.evaluate(self.board, self.notice_rules, self.active_marks, t_now)
             if notices and record_for_display:
@@ -872,6 +1043,7 @@ class RoomSim:
                 for n in notices:
                     self._record_recent(n)
 
+        played.extend(self._walk_paths_at(target_time, record_for_display))
         sync_marks_to_board(self.board, self.active_marks, self.mark_specs)
         return played
 
@@ -906,7 +1078,10 @@ class RoomSim:
         sim_copy.inbox = []
         sim_copy.open_commands = {}
         sim_copy.step_cooldown_until = dict(self.step_cooldown_until)
-        sim_copy.queued_steps = {}
+        sim_copy.queued_steps = copy.deepcopy(self.queued_steps)
+        sim_copy.buffered_steps = {}
+        sim_copy.step_seq = self.step_seq
+        sim_copy.step_results = {}
         sim_copy.state_revision = self.state_revision
         sim_copy.last_question_check_revision = self.last_question_check_revision
         sim_copy.last_question_check_time = self.last_question_check_time
@@ -917,6 +1092,7 @@ class RoomSim:
         sim_copy.initial_message = ""
         sim_copy.pending_animations = []
         sim_copy.pending_room_transfers = []
+        sim_copy.pending_arrivals = set(self.pending_arrivals)
         sim_copy.pending_room_messages = []
         sim_copy.has_ended = self.has_ended
         sim_copy.has_won = self.has_won
@@ -1023,12 +1199,14 @@ class LockstepWorld:
                 already.add(key)
 
         for r in self.rooms.values():
+            r.pending_arrivals.discard(actor)
             r.board.remove(actor)
             r.board.objects.pop(actor, None)
             r.active_movements.pop(actor, None)
             r.committed_movements = [m for m in r.committed_movements if m.actor != actor]
             r.open_commands.pop(actor, None)
             r.queued_steps.pop(actor, None)
+            r.buffered_steps.pop(actor, None)
             for mid in [mid for mid, m in r.active_marks.items() if m.anchor == actor]:
                 r.active_marks.pop(mid, None)
             for ak in attached_keys:
@@ -1066,6 +1244,8 @@ class LockstepWorld:
             dest_room.attachments[actor] = set(attached_keys)
 
         self.actor_room[actor] = dest_room_id
+        if actor in player_body_keys(dest_room.board.objects):
+            dest_room.pending_arrivals.add(actor)
         for ak in attached_keys:
             self.actor_room[ak] = dest_room_id
         for ek in extra_keys:

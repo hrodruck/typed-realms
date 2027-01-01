@@ -100,6 +100,9 @@ var _next_call_in_s := 0.0
 var _next_call_at_ms := 0  # local deadline so the countdown flows between server updates
 var _countdown_refresh_ms := 0
 var _predicted_step := {}
+# Dormant arrow steps shown locally but not yet confirmed by their own step result.
+var _pending_steps: Array[Dictionary] = []
+const STEP_PREDICTION_TIMEOUT_MS := 5000
 var _queued_step := {}
 var _step_cooldown_until_ms: int = 0
 var _held_step_dir := Vector2i.ZERO
@@ -1349,6 +1352,11 @@ func _on_state_received(state: Dictionary) -> void:
 			_show_mp_notices(notes)
 			return
 		if _last_world_version >= 0 and int(state.get("world_version", 0)) <= _last_world_version:
+			# A step reply can carry the result without a newer world version; still settle the prediction.
+			if not str(state.get("step_result", "")).is_empty() \
+					and int(state.get("world_version", 0)) == _last_world_version:
+				_settle_pending_steps(state, false)
+				_redraw_pending_steps()
 			_show_mp_notices(notes)
 			return
 		if not MP.should_apply(state, _current_state):
@@ -1380,10 +1388,8 @@ func _apply_state_received(state: Dictionary) -> void:
 	var raw_q = state.get("queued_step", null)
 	_queued_step = raw_q if raw_q is Dictionary else {}
 	if bool(state.get("step_blocked", false)):
-		_predicted_step = {}
 		_step_cooldown_until_ms = 0
-	else:
-		_predicted_step = {}
+	_settle_pending_steps(state, entered_room)
 	var step_cd := int(state.get("step_cooldown_ms", 0))
 	if step_cd > 0:
 		_step_cooldown_until_ms = maxi(_step_cooldown_until_ms, Time.get_ticks_msec() + step_cd)
@@ -1428,7 +1434,8 @@ func _apply_state_received(state: Dictionary) -> void:
 			_selection_overlay.queue_redraw()
 
 	_drop_predicted_step_animation(state, g, predicted_before)
-	grid_panel.update_from_state(state)
+	var shown_state := _state_with_pending_steps(state)
+	grid_panel.update_from_state(shown_state)
 	if grid_panel.has_method("set_queued_step_hint"):
 		grid_panel.set_queued_step_hint(g, _queued_step if _lockstep_phase == "scheduled" else {})
 
@@ -1551,6 +1558,11 @@ func _render_status_line() -> void:
 ## label cannot sit on the box even if the scene offsets drift.
 ## Lockstep: redraw the countdown every 0.1 s so it flows smoothly (UI only).
 func _process(_delta: float) -> void:
+	if not _pending_steps.is_empty():
+		var before := _pending_steps.size()
+		_settle_pending_steps({}, false)
+		if _pending_steps.size() != before:
+			_redraw_pending_steps()
 	if not _lockstep_mode or _lockstep_phase == "dormant" or _world_frozen:
 		return
 	var now_ms: int = Time.get_ticks_msec()
@@ -2247,13 +2259,13 @@ func _predict_instant_step(delta: Vector2i) -> void:
 			break
 	if src.x < 0:
 		return
+	if not _pending_steps.is_empty():
+		src = _pending_steps[-1].get("to", src)
 	var dst := Vector2i(src.x + delta.y, src.y + delta.x)
 	if dst.x < 0 or dst.x >= rows or dst.y < 0 or dst.y >= cols:
 		return
-	# Build predicted grid copy; server confirmation will overwrite or snap back if blocked.
-	var pred_grid: Array = []
-	for r in range(rows):
-		pred_grid.append((grid[r] as Array).duplicate())
+	# Build predicted grid copy from the displayed position; it stays until this step's result arrives.
+	var pred_grid: Array = _grid_with_body_at(grid, body_key, src)
 	var src_toks := PackedStringArray()
 	for t in str(pred_grid[src.x][src.y]).split(";"):
 		if t != body_key and not t.is_empty():
@@ -2270,10 +2282,94 @@ func _predict_instant_step(delta: Vector2i) -> void:
 		dst_toks.append(body_key)
 	pred_grid[dst.x][dst.y] = ";".join(dst_toks)
 	_predicted_step = {"actor": body_key, "from": src, "to": dst}
+	_pending_steps.append({"actor": body_key, "from": src, "to": dst, "seq": 0,
+		"sent_ms": Time.get_ticks_msec()})
 	var pred_state := _current_state.duplicate()
 	pred_state["grid"] = pred_grid
 	if grid_panel and grid_panel.has_method("predict_step"):
 		grid_panel.predict_step(pred_state, body_key, src, dst)
+
+
+
+## Move body_key to rc on a copy of grid (removing it from wherever it is drawn).
+func _grid_with_body_at(grid: Array, body_key: String, rc: Vector2i) -> Array:
+	var out: Array = []
+	for r in range(grid.size()):
+		var row = grid[r]
+		if not (row is Array):
+			out.append(row)
+			continue
+		var new_row: Array = []
+		for c in range((row as Array).size()):
+			var toks := PackedStringArray()
+			for t in str(row[c]).split(";"):
+				if not t.is_empty() and t != body_key:
+					toks.append(t)
+			new_row.append(";".join(toks))
+		out.append(new_row)
+	if rc.x >= 0 and rc.x < out.size() and out[rc.x] is Array and rc.y >= 0 and rc.y < (out[rc.x] as Array).size():
+		var cell := str(out[rc.x][rc.y])
+		out[rc.x][rc.y] = body_key if cell.is_empty() else cell + ";" + body_key
+	return out
+
+
+## Settle local step predictions against the server's explicit step result.
+## Applied or rejected results retire the matching prediction; rejection also drops later
+## predictions planned from it. Predictions expire after a timeout, and a room change clears them.
+func _settle_pending_steps(state: Dictionary, entered_room: bool) -> void:
+	if entered_room:
+		_pending_steps.clear()
+	var result := str(state.get("step_result", ""))
+	var seq := int(state.get("step_seq", 0))
+	if not _pending_steps.is_empty() and seq > 0 and result in ["applied", "rejected"]:
+		var idx := -1
+		for i in range(_pending_steps.size()):
+			if int(_pending_steps[i].get("seq", 0)) == seq:
+				idx = i
+				break
+		if idx == -1:
+			for i in range(_pending_steps.size()):
+				if int(_pending_steps[i].get("seq", 0)) == 0:
+					idx = i
+					break
+		if idx != -1:
+			if result == "rejected":
+				_pending_steps = _pending_steps.slice(0, idx)
+			else:
+				_pending_steps.remove_at(idx)
+	elif not _pending_steps.is_empty() and seq > 0 and result == "buffered":
+		for i in range(_pending_steps.size()):
+			if int(_pending_steps[i].get("seq", 0)) == 0:
+				_pending_steps[i]["seq"] = seq
+				break
+	elif not _pending_steps.is_empty() and result.is_empty() and bool(state.get("step_blocked", false)):
+		_pending_steps.clear()
+	var now_ms := Time.get_ticks_msec()
+	while not _pending_steps.is_empty() \
+			and now_ms - int(_pending_steps[0].get("sent_ms", now_ms)) > STEP_PREDICTION_TIMEOUT_MS:
+		_pending_steps.pop_front()
+	_predicted_step = _pending_steps[-1] if not _pending_steps.is_empty() else {}
+
+
+## The state as displayed: authoritative grid with the player drawn at the last pending prediction.
+func _state_with_pending_steps(state: Dictionary) -> Dictionary:
+	if _pending_steps.is_empty():
+		return state
+	var grid = state.get("grid", [])
+	if not (grid is Array) or grid.is_empty():
+		return state
+	var last: Dictionary = _pending_steps[-1]
+	var shown := state.duplicate()
+	shown["grid"] = _grid_with_body_at(grid, str(last.get("actor", "")), last.get("to", Vector2i(-1, -1)))
+	shown["step_animations"] = []
+	return shown
+
+
+func _redraw_pending_steps() -> void:
+	if grid_panel == null or _current_state.is_empty():
+		return
+	grid_panel.update_from_state(_state_with_pending_steps(_current_state))
+
 
 
 func _on_step_timer_timeout() -> void:

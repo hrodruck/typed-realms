@@ -38,9 +38,10 @@ def debug_call(
     latency_ms: Optional[float],
     escalated: Optional[bool],
     usage: Any,
+    reasoning: Optional[str] = None,
 ) -> Dict[str, Any]:
     """One model call as the debug panel shows it."""
-    return {
+    record = {
         "kind": kind or "",
         "command": command or "",
         "role": role or "",
@@ -52,6 +53,9 @@ def debug_call(
         "escalated": escalated,
         "usage": _usage_fields(usage),
     }
+    if reasoning:
+        record["reasoning"] = reasoning
+    return record
 
 
 def drain(calls: List[Dict[str, Any]]) -> List[Dict[str, Any]]:

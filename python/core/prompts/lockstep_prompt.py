@@ -33,10 +33,12 @@ Core rules:
 - You may include a "watch" list of temporary yes/no questions to check while sleeping; a new "watch" list replaces the previous one.
 - wake_reason says why you were called; it is not an event in the world.
 - Use RandomData for fair uncertain outcomes and ties.
+- reasoning is a short debugging note; players never see it.
 - Reply with one valid JSON object only, no markdown fences or extra prose.
 
 Output JSON schema:
 {
+  "reasoning": "<1-3 sentences: why this plan, naming any RandomData values used>",
   "movements": [
     {"at": <world_time >= takeover>, "actor": "<key>", "entry": "<library_entry>", "target": "<object_or_anchor_or_null>", "<optional per-call args: stop|distance|speed|duration|detach|by>": ...}
   ],
@@ -138,6 +140,7 @@ def build_lockstep_prompt(
     inbox: list[dict[str, Any]],
     wake_reason: Any = None,
     previous_plan_after_takeover: Optional[dict[str, Any]] = None,
+    player_queued_paths: Optional[dict[str, list[dict[str, Any]]]] = None,
     random_data: Optional[list[int]] = None,
 ) -> str:
     """Build the KV-cache-friendly prompt for a single scheduled lockstep call."""
@@ -162,6 +165,7 @@ def build_lockstep_prompt(
         "active_movements_at_takeover": projected_movements,
         "committed_events_before_takeover": committed_in_window[-16:],
         "previous_plan_after_takeover": previous_plan_after_takeover or {"events": [], "movements": []},
+        "player_queued_paths": player_queued_paths or {},
         "recent_played_events": recent_events[-16:],
         "RandomData": list(random_data) if random_data is not None else generate_random_array(),
     }

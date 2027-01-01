@@ -196,8 +196,12 @@ def parse_room_plan(raw_text: str, takeover_at: float) -> RoomPlan:
     if "watch" in data and isinstance(data["watch"], list):
         watch_list = [str(q).strip() for q in data["watch"] if str(q).strip()]
 
+    reasoning_raw = data.get("reasoning")
+    reasoning = reasoning_raw.strip() if isinstance(reasoning_raw, str) else ""
+
     return RoomPlan(
         takeover_at=takeover_at,
+        reasoning=reasoning,
         events=events,
         movements=movements,
         done_commands=done_commands,
