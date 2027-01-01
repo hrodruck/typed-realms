@@ -1051,9 +1051,17 @@ class SpriteManager:
     # ------------------------------------------------------------------
 
     @staticmethod
+    def _smooth_resize(img: Image.Image, size: tuple[int, int]) -> Image.Image:
+        """Lanczos resize with premultiplied alpha, so hidden colors don't bleed into edges."""
+        img = img.convert("RGBA")
+        if img.size == size:
+            return img.copy()
+        return img.convert("RGBa").resize(size, Image.Resampling.LANCZOS).convert("RGBA")
+
+    @staticmethod
     def _force_resize(img: Image.Image, target: int) -> Image.Image:
         if img.width != target or img.height != target:
-            img = img.resize((target, target), Image.NEAREST)
+            return SpriteManager._smooth_resize(img, (target, target))
         if img.mode != "RGBA":
             img = img.convert("RGBA")
         return img
@@ -1197,15 +1205,16 @@ class SpriteManager:
         crop = img.crop(bbox)
         cw, ch = crop.size
         if full:
-            return crop.resize((target, target), Image.NEAREST)
+            return SpriteManager._smooth_resize(crop, (target, target))
 
         inner = max(1, int(round(target * (1.0 - 2 * SpriteManager.PROP_FILL_PAD))))
         scale = min(inner / cw, inner / ch)
         nw = max(1, min(inner, int(round(cw * scale))))
         nh = max(1, min(inner, int(round(ch * scale))))
-        resized = crop.resize((nw, nh), Image.NEAREST)
+        resized = SpriteManager._smooth_resize(crop, (nw, nh))
         canvas = Image.new("RGBA", (target, target), (0, 0, 0, 0))
-        canvas.paste(resized, ((target - nw) // 2, (target - nh) // 2), resized)
+        # Copy onto the empty canvas without using alpha as a mask, which would darken edges.
+        canvas.paste(resized, ((target - nw) // 2, (target - nh) // 2))
         return canvas
 
     @staticmethod
