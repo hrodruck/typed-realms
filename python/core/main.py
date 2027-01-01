@@ -2650,7 +2650,7 @@ async def _current_render_state(session_id: str, entry: Dict[str, Any], adopt: b
     try:
         from core.parser import ResponseParser
         parser = ResponseParser()
-        sections = parser.parse_response_sections(narrative)
+        sections = parser.parse_response_sections(narrative, json_reply=orchestrator._one_tool_3())
         if "player_view" in sections:
             narrative = sections["player_view"]
     except Exception:

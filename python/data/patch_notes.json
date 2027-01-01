@@ -5,6 +5,7 @@
 			"version": "0.5.6",
 			"date": "2027-01-01",
 			"items": [
+				"One Tool 3: selecting a tile fills the command with go to Row and Column, a safe move of any distance takes one tick, replies use one JSON object, and moves relocates an object to the destination the model chose.",
 				"Prototype realm \"One Tool 3\" added as a copy of the original One Tool, with its own realm flag for future adjustments.",
 				"Lockstep client: the debug view shows each call's reasoning note.",
 				"Lockstep: each reply starts with a short reasoning note for debugging; players never see it.",

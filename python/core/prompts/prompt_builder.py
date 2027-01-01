@@ -240,7 +240,7 @@ def build_arrival_prompt(level_data: dict, carried_message: str, persistency_key
         )
     if gap_line:
         arrival_rule = gap_line + "\n" + arrival_rule
-    return prompt + f"""
+    arrival = prompt + f"""
 ### CARRIED CONTEXT FROM PREVIOUS LEVEL:
 {carried_message or "(none)"}
 Carried over (PersistencyKeys): {keys}. Their objects and rules are already in the Data above.
@@ -253,6 +253,9 @@ Carried over (PersistencyKeys): {keys}. Their objects and rules are already in t
 
 {grid_rule}
 """
+    if one_tool_3_enabled(level_data):
+        arrival = as_one_tool_3_json_prompt(arrival)
+    return arrival
 
 
 def _ending_status_block(persistent: bool) -> str:
@@ -298,6 +301,71 @@ Return a JSON object:
   - `PersistencyKeys` may only use `Rules` keys and `Object Names` in Data.
   - Describe how the player left in this room's terms, including the exit used. Do not say where they stand in the next room.
   - Departure state: in `Grid Delta`, remove the player's object from its old cell and place it at or adjacent to the exit tile; include the player's actual object key (`z_index`, `state`, `sprite_description`) in `Optional Object Updates` so this room's saved state reflects the exit if the player returns."""
+
+
+
+MOVES_GUIDANCE = (
+    "moves\n"
+    "[Use moves to relocate objects: a list of {\"object\": \"<key>\", \"to\": [row, col]}. "
+    "You decide whether the path is walkable and choose the destination; the engine places the "
+    "object on that cell. Use grid_delta for other cell changes, such as spawning or terrain. "
+    "Use [] when nothing is relocated.]\n"
+)
+
+_JSON_SECTION_NAMES = (
+    ("### Optional Object Updates", "object_updates"),
+    ("### Player View", "player_view"),
+    ("### Grid Delta", "grid_delta"),
+    ("### Ending Status", "ending_status"),
+    ("### Next Actions", "next_actions"),
+    ("### Reaction Window", "reaction_window"),
+    ("### Full Grid", "full_grid"),
+    ("### Reasoning", "reasoning"),
+    ("Optional Object Updates", "object_updates"),
+    ("Grid Delta", "grid_delta"),
+    ("Ending Status", "ending_status"),
+    ("Next Actions", "next_actions"),
+    ("Reaction Window", "reaction_window"),
+    ("Full Grid", "full_grid"),
+    ("Player View", "player_view"),
+)
+
+
+def one_tool_3_enabled(level_data: Optional[dict]) -> bool:
+    """True when this room opted into the One Tool 3 reply format."""
+    return isinstance(level_data, dict) and level_data.get("one_tool_3") is True
+
+
+def as_one_tool_3_json_prompt(prompt: str) -> str:
+    """Rewrite a header-format turn prompt as the One Tool 3 JSON reply format.
+
+    The static instructions stay first. Section guidance is kept and only the
+    section names become snake_case keys. moves is inserted before grid_delta.
+    """
+    prompt = prompt.replace(
+        "Respond **ONLY** inside <response> ... </response> using the exact headers below.",
+        "Respond **ONLY** with one JSON object using the exact keys below. "
+        "A fenced json block around the object is allowed.",
+        1,
+    )
+    prompt = prompt.replace(
+        "<response>\n### Player View\n",
+        "Reply with one JSON object. Keys:\nplayer_view\n",
+        1,
+    )
+    prompt = prompt.replace(
+        "### Grid Delta\n",
+        MOVES_GUIDANCE + "\ngrid_delta\n",
+        1,
+    )
+    prompt = prompt.replace("\n</response>\n", "\n", 1)
+    prompt = prompt.replace(
+        "Any ### section listed here belongs inside <response> ... </response>, after ### Ending Status:",
+        "Any key listed here belongs in the same JSON object:",
+    )
+    for old, new in _JSON_SECTION_NAMES:
+        prompt = prompt.replace(old, new)
+    return prompt
 
 
 def build_turn_prompt_v2(
@@ -395,6 +463,9 @@ Data:
 - Command: {player_input}
 - RandomData: {json.dumps(random_data)}
 """ + mode_tail
+
+    if one_tool_3_enabled(level_data):
+        prompt = as_one_tool_3_json_prompt(prompt)
 
     if clock_line:
         prompt += clock_line + "\n"
