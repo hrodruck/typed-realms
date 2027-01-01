@@ -5,6 +5,7 @@
 			"version": "0.5.6",
 			"date": "2027-01-01",
 			"items": [
+				"Chess (03_chess): updated sprite style so each sprite uses only the colors of its own described material, with clean, uniform surfaces.",
 				"Lockstep (13_lockstep): added clean lockstep architecture with fixed s+c takeover and freeze-on-late-reply, exact code-owned projection, realm-defined movement library, actor-anchored marks, geometric notices, state-derived Health/Inventory closing lines, and client arrow-step prediction.",
 				"Timeline: the player now walks faster, about 1.0 s per tile instead of 1.4 s.",
 				"Timeline: added scene-defined movement libraries built on generic engine bases (toward, away, random, jump, attach, hold) with per-entry step animations (walk, dash, scurry, leap), instant arrow-key stepping with Shift+arrows for tile targeting, wrapping ambient narration, and cleaned up legacy Timeline Behaviors.",
