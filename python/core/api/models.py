@@ -117,6 +117,10 @@ class RenderState(BaseModel):
     step_cooldown_ms: int = 0
     # True when an instant arrow step was blocked.
     step_blocked: bool = False
+    # Lockstep mode fields: world-time countdown to next scheduled call and freeze indicator.
+    lockstep_mode: bool = False
+    next_call_in_s: float = 0.0
+    world_frozen: bool = False
     # "safety" means the narrative is a guardrail apology and the world did not change.
     narrative_tone: str = ""
     player_instructions: str = ""

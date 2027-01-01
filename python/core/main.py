@@ -32,6 +32,8 @@ from core.levels import LevelRepository
 from core.engine import GameSession, TurnOrchestrator
 from core.engine.timeline import is_timeline_level
 from core.engine.timeline_runner import TimelineSessionRunner
+from core.engine.lockstep import is_lockstep_level
+from core.engine.lockstep.runner import LockstepSessionRunner
 from core.engine.tick_chain import (
     create_arrival_client,
     create_tick_router,
@@ -757,6 +759,18 @@ def _find_session(session_id: str) -> Dict[str, Any] | None:
             )
             entry["timeline_runner"] = runner
             runner.start()
+    if entry.get("lockstep_session") and entry.get("lockstep_runner") is None:
+        level = str(entry.get("lockstep_level") or getattr(session, "current_level_name", "") or "")
+        if level and is_lockstep_level(_get_repo().get_level(level)):
+            ls_runner = LockstepSessionRunner(
+                session_id=session_id,
+                entry=entry,
+                start_level=level,
+                repo=_get_repo(),
+                on_state_changed=_timeline_push,
+            )
+            entry["lockstep_runner"] = ls_runner
+            ls_runner.start()
     try:
         if log_structured is not None:
             log_structured("session_restored", session_id=session_id, turn=entry.get("turn", 0))
@@ -1446,10 +1460,17 @@ async def start_session(
         return await _start_persistent_world(
             session_id, entry, chosen_level=chosen_preview, identity_src=identity_src, use_mock=use_mock
         )
+    if is_lockstep_level(_get_repo().get_level(chosen_preview)):
+        return await _start_lockstep_session(
+            session_id, entry, chosen_level=chosen_preview, member=member, use_mock=use_mock
+        )
     if is_timeline_level(_get_repo().get_level(chosen_preview)):
         return await _start_timeline_session(
             session_id, entry, chosen_level=chosen_preview, member=member, use_mock=use_mock
         )
+    old_ls = entry.pop("lockstep_runner", None)
+    if old_ls is not None:
+        await old_ls.stop()
     old_tl = entry.pop("timeline_runner", None)
     if old_tl is not None:
         await old_tl.stop()
@@ -1620,6 +1641,12 @@ async def close_session(
                 await asyncio.wait_for(tl_runner.stop(), timeout=2.0)
             except Exception:
                 pass
+        ls_runner = closed_entry.pop("lockstep_runner", None)
+        if ls_runner is not None:
+            try:
+                await asyncio.wait_for(ls_runner.stop(), timeout=2.0)
+            except Exception:
+                pass
         orch = closed_entry.get("orchestrator")
         # Shared room LLM clients stay open while other occupants remain.
         if not (persistent_close and remaining_occupants) and orch is not None and hasattr(orch, "close_llm_clients"):
@@ -1655,9 +1682,19 @@ async def step_player(
     entry = _find_session(session_id)
     if entry is None:
         raise HTTPException(status_code=404, detail="Unknown session_id. Create one first.")
+    ls_runner = entry.get("lockstep_runner")
+    if ls_runner is not None:
+        member = _member_or_403(entry, x_member_id)
+        entry["last_activity"] = time.time()
+        actor_key = str((member or {}).get("body") or "")
+        res = await ls_runner.step_player(body.direction, actor=actor_key)
+        state = await _lockstep_render_state(session_id, entry, member)
+        state.step_cooldown_ms = int(res.get("cooldown_ms") or 0)
+        state.step_blocked = bool(res.get("blocked", False))
+        return state
     runner = entry.get("timeline_runner")
     if runner is None or not runner.is_primitives_mode:
-        raise HTTPException(status_code=400, detail="Instant step is only available in Timeline primitives mode.")
+        raise HTTPException(status_code=400, detail="Instant step is only available in Timeline primitives or Lockstep mode.")
     member = _member_or_403(entry, x_member_id)
     entry["last_activity"] = time.time()
     actor_key = (member or {}).get("body") or "PlayerBody"
@@ -1686,6 +1723,14 @@ async def send_command(
     first = _find_session(session_id)
     if first is None:
         raise HTTPException(status_code=404, detail="Unknown session_id. Create one first.")
+    if first.get("lockstep_runner") is not None:
+        ls_runner: LockstepSessionRunner = first["lockstep_runner"]
+        member = _member_or_403(first, x_member_id)
+        first["last_activity"] = arrived_at
+        if not body.continue_chain:
+            actor_key = str((member or {}).get("body") or "")
+            ls_runner.enqueue_player_command(body.command, actor=actor_key)
+        return await _lockstep_render_state(session_id, first, member)
     if first.get("timeline_runner") is not None:
         runner: TimelineSessionRunner = first["timeline_runner"]
         member = _member_or_403(first, x_member_id)
@@ -2555,6 +2600,8 @@ async def get_state(
 
     entry = _sessions[session_id]
     entry["last_activity"] = time.time()
+    if entry.get("lockstep_runner") is not None:
+        entry["lockstep_runner"].touch()
     if entry.get("timeline_runner") is not None:
         entry["timeline_runner"].touch()
         return await _timeline_render_state(session_id, entry, _member_or_403(entry, x_member_id))
@@ -4556,6 +4603,54 @@ async def _timeline_render_state(
     return await _apply_player_language(state, entry, member)
 
 
+async def _lockstep_render_state(
+    session_id: str,
+    entry: Dict[str, Any],
+    member: Dict[str, Any],
+) -> RenderState:
+    runner: LockstepSessionRunner = entry["lockstep_runner"]
+    state = runner.build_render_state_for(member)
+    state = _stamp_versions(state, entry, member)
+    return await _apply_player_language(state, entry, member)
+
+
+async def _start_lockstep_session(
+    session_id: str,
+    entry: Dict[str, Any],
+    chosen_level: str,
+    member: Dict[str, Any],
+    use_mock: bool = False,
+) -> RenderState:
+    prev_ls = entry.pop("lockstep_runner", None)
+    if prev_ls is not None:
+        await prev_ls.stop()
+    prev_tl = entry.pop("timeline_runner", None)
+    if prev_tl is not None:
+        await prev_tl.stop()
+    _mp_reset(session_id, entry)
+    _reset_run_flags(entry)
+    entry["shared"] = True
+    _mp_sync_party(entry)
+    member["in_room"] = True
+    hk.reset_session(entry, mp.ensure_members(entry), _get_repo().get_level(chosen_level))
+    entry["turn"] = 1
+    entry["world_version"] = int(entry.get("world_version", 0)) + 1
+    entry["adopted_world_version"] = 0
+    runner = LockstepSessionRunner(
+        session_id=session_id,
+        entry=entry,
+        start_level=chosen_level,
+        repo=_get_repo(),
+        use_mock=use_mock,
+        on_state_changed=_timeline_push,
+    )
+    entry["lockstep_runner"] = runner
+    runner.start()
+    log_session_meta(session_id, entry=entry)
+    log_screen_size(session_id, entry=entry)
+    return await _lockstep_render_state(session_id, entry, member)
+
+
 async def _start_timeline_session(
     session_id: str,
     entry: Dict[str, Any],
@@ -4594,6 +4689,12 @@ async def _ws_state_message(session_id: str, member_id: str) -> Dict[str, Any] |
     member = mp.find_member(entry, member_id or None) if entry is not None else None
     if member is None:
         return None
+    if entry.get("lockstep_runner") is not None:
+        entry["lockstep_runner"].touch()
+        state = await _lockstep_render_state(session_id, entry, member)
+        return {"type": "state", "state": state.model_dump()}
+    if entry.get("lockstep_runner") is not None:
+        entry["lockstep_runner"].touch()
     if entry.get("timeline_runner") is not None:
         entry["timeline_runner"].touch()
         state = await _timeline_render_state(session_id, entry, member)
@@ -5139,6 +5240,12 @@ async def join_session(
         host = mp.ensure_members(entry)[0]
         start = mp.starting_states(session.current_level_template())
         join_text = mp.join_note(member["name"], member["body"], member["inventory"], host["body"], start)
+        if entry.get("lockstep_runner") is not None:
+            entry["lockstep_runner"].add_joined_player(member, join_text)
+            state = await _lockstep_render_state(session_id, entry, member)
+            _ws_push(session_id, skip=member["member_id"])
+            return {"session_id": session_id, "member_id": member["member_id"], "name": member["name"],
+                    "body": member["body"], "state": state.model_dump()}
         if entry.get("timeline_runner") is not None:
             entry["timeline_runner"].add_joined_player(member, join_text)
             state = await _timeline_render_state(session_id, entry, member)
