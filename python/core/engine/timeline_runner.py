@@ -139,6 +139,7 @@ class TimelineSessionRunner:
                 grid=grid,
                 behaviors=json.dumps(raw.get("Behaviors") or {}, ensure_ascii=False),
                 players={"PlayerBody"} if name == start_level else set(),
+                movement_library=raw.get("MovementLibrary"),
             )
 
         self.start_mono = time.monotonic()
@@ -146,6 +147,8 @@ class TimelineSessionRunner:
         self.last_narrative: str = str(start_raw.get("InitialMessage") or "")
         self.last_narrative_salience: str = "normal"
         self.ambient_narrative: str = ""
+        self.last_step_animations: list[dict[str, Any]] = []
+        self.last_step_animations_version: int = -1
         self.queued_display_commands: list[Any] = []
         self.has_ended: bool = False
         self.has_won: bool = False
@@ -349,6 +352,46 @@ class TimelineSessionRunner:
         self.pending_debug.clear()
         return out
 
+    def step_animations_for_version(self, world_version: int) -> list[dict[str, Any]]:
+        if world_version == self.last_step_animations_version:
+            return list(self.last_step_animations)
+        return []
+
+    @property
+    def is_primitives_mode(self) -> bool:
+        return bool(self.config.is_primitives)
+
+    async def step_player(self, direction: Any, actor: str = "PlayerBody") -> dict[str, Any]:
+        """Execute an immediate one-tile player step in primitives mode with no model call."""
+        self.touch()
+        if not self.config.is_primitives:
+            return {"ok": False, "blocked": True, "reason": "not_primitives_mode", "cooldown_ms": 0}
+        async with self._lock:
+            room_id = self.room_id_for_actor(actor)
+            room = self.world.rooms.get(room_id)
+            if room is None or room.primitives is None:
+                return {"ok": False, "blocked": True, "reason": "no_room", "cooldown_ms": 0}
+            now = snap_time(self._elapsed_s(), self.config.tick_step_s)
+            res = room.primitives.execute_instant_step(room, actor, direction, now)
+            if actor == "PlayerBody":
+                self.queued_display_commands.clear()
+            if res.get("ok"):
+                self._sync_orchestrator_state()
+                self.entry["turn"] = int(self.entry.get("turn", 1)) + 1
+                new_ver = int(self.entry.get("world_version", 0)) + 1
+                self.entry["world_version"] = new_ver
+                anim = res.get("animation")
+                self.last_step_animations = [anim] if anim else []
+                self.last_step_animations_version = new_ver
+                if res.get("woke"):
+                    self._wake.set()
+            elif res.get("blocked") and res.get("message"):
+                self.ambient_narrative = str(res["message"])
+                self.entry["world_version"] = int(self.entry.get("world_version", 0)) + 1
+        if (res.get("ok") or res.get("blocked")) and self.on_state_changed is not None:
+            await self.on_state_changed(self.session_id)
+        return res
+
     async def _clock_loop(self) -> None:
         step = self.config.tick_step_s
         tick = 1
@@ -367,6 +410,7 @@ class TimelineSessionRunner:
                     played = self.world.advance_to(self._elapsed_s())
                     if played:
                         player_lines: list[tuple[str, str]] = []
+                        tick_step_anims: list[dict[str, Any]] = []
                         for rec in played:
                             end = rec.event.ending_status or {}
                             if end.get("HasEnded") is True:
@@ -379,6 +423,8 @@ class TimelineSessionRunner:
                                 self.queued_display_commands = [
                                     cmd for cmd in self.queued_display_commands if cmd.id not in ids
                                 ]
+                            if getattr(rec.event, "step_animations", None):
+                                tick_step_anims.extend(rec.event.step_animations)
                             txt = rec.narrations.get("PlayerBody")
                             if txt:
                                 sal = str(getattr(rec.event, "salience", "normal") or "normal").lower()
@@ -391,7 +437,11 @@ class TimelineSessionRunner:
                             self.last_narrative_salience = "high" if any(sl == "high" for sl, _ in player_lines) else "normal"
                         self._sync_orchestrator_state()
                         self.entry["turn"] = int(self.entry.get("turn", 1)) + 1
-                        self.entry["world_version"] = int(self.entry.get("world_version", 0)) + 1
+                        new_ver = int(self.entry.get("world_version", 0)) + 1
+                        self.entry["world_version"] = new_ver
+                        if tick_step_anims:
+                            self.last_step_animations = tick_step_anims
+                            self.last_step_animations_version = new_ver
                         self._wake.set()
                 if played and self.on_state_changed is not None:
                     await self.on_state_changed(self.session_id)
@@ -497,7 +547,8 @@ class TimelineSessionRunner:
             return f"<response>\n{mock_json}\n</response>", {"input_tokens": 100, "output_tokens": 60, "reasoning_tokens": 0}, (time.monotonic() - t0) * 1000.0, "stop", 0
 
         client = self._client_for(ctx.profile)
-        parser = IncrementalEventsParser(ctx.cutoff)
+        lib_keys = list((ctx.movement_library or {}).keys())
+        parser = IncrementalEventsParser(ctx.cutoff, library_keys=lib_keys)
 
         async def _on_text(text_so_far: str) -> None:
             if on_event is None:
@@ -553,7 +604,9 @@ class TimelineSessionRunner:
                     ctx, prompt, on_event=on_ev
                 )
                 streamed_count = n_streamed if attempt == 0 else 0
-                events, done_commands, parse_err = parse_primitives_reply(raw_text, ctx.cutoff)
+                events, done_commands, parse_err = parse_primitives_reply(
+                    raw_text, ctx.cutoff, library_keys=(ctx.movement_library or {}).keys()
+                )
                 written = {ev.actor for ev in events}
                 missing = [a for a in (ctx.required_actors or []) if a not in written]
                 empty_bad = (not events and not done_commands and bool(ctx.required_actors))

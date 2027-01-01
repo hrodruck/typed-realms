@@ -37,24 +37,175 @@ DIRS: dict[str, tuple[int, int]] = {
     "sw": (1, -1),
 }
 
-PRIMITIVE_KEYS = (
-    "move_to",
-    "move_away",
-    "follow",
-    "wander",
-    "carry",
-    "hold",
+MOVEMENT_BASES = ("toward", "away", "random", "jump", "attach", "hold")
+STEP_BASES = ("toward", "away", "random", "jump")
+
+ENGINE_PRIMITIVE_KEYS = (
+    "continue",
     "mark",
     "place",
     "remove",
     "set_state",
     "change_room",
     "cancel",
-    "continue",
 )
 
+DEFAULT_MOVEMENT_LIBRARY: dict[str, dict[str, Any]] = {
+    "move_to": {
+        "base": "toward",
+        "stop": "on",
+        "animation": "walk",
+        "description": "path over walkable cells toward a target object or tile (stop: 'on' or 'adjacent')",
+    },
+    "move_away": {
+        "base": "away",
+        "stop": "distance 3",
+        "animation": "walk",
+        "description": "move away from a target toward distance (or as far as possible)",
+    },
+    "follow": {
+        "base": "toward",
+        "stop": "never",
+        "animation": "walk",
+        "description": "keep near a target at keep_distance until cancelled",
+    },
+    "wander": {
+        "base": "random",
+        "stop": "never",
+        "animation": "walk",
+        "description": "idle random walkable steps inside an area (center+radius or tiles) at pace until cancelled",
+    },
+    "carry": {
+        "base": "attach",
+        "description": "object moves with its holder ('by': null releases it)",
+    },
+    "hold": {
+        "base": "hold",
+        "description": "stay in place for duration seconds (wind-ups, stances, cooldowns)",
+    },
+}
+
+PRIMITIVE_KEYS = tuple(list(DEFAULT_MOVEMENT_LIBRARY.keys()) + list(ENGINE_PRIMITIVE_KEYS))
 MOVEMENT_PRIMITIVES = ("move_to", "move_away", "follow", "wander")
 VALID_SALIENCE = ("high", "normal", "ambient")
+
+_DIRECTION_MAP: dict[str, tuple[int, int]] = {
+    "n": (-1, 0), "north": (-1, 0), "up": (-1, 0),
+    "s": (1, 0), "south": (1, 0), "down": (1, 0),
+    "w": (0, -1), "west": (0, -1), "left": (0, -1),
+    "e": (0, 1), "east": (0, 1), "right": (0, 1),
+    "nw": (-1, -1), "northwest": (-1, -1),
+    "ne": (-1, 1), "northeast": (-1, 1),
+    "sw": (1, -1), "southwest": (1, -1),
+    "se": (1, 1), "southeast": (1, 1),
+}
+
+
+def normalize_step_direction(raw: Any) -> Optional[tuple[int, int]]:
+    """Parse a 1-tile step direction from [dr, dc] or a direction string."""
+    if isinstance(raw, str):
+        return _DIRECTION_MAP.get(raw.strip().lower())
+    if isinstance(raw, (list, tuple)) and len(raw) == 2:
+        try:
+            dr, dc = int(raw[0]), int(raw[1])
+        except (ValueError, TypeError):
+            return None
+        if dr in (-1, 0, 1) and dc in (-1, 0, 1) and (dr != 0 or dc != 0):
+            return (dr, dc)
+    if isinstance(raw, dict):
+        if "dr" in raw and "dc" in raw:
+            return normalize_step_direction([raw["dr"], raw["dc"]])
+        if "dx" in raw and "dy" in raw:
+            return normalize_step_direction([raw["dy"], raw["dx"]])
+    return None
+
+
+def _normalize_library_entry(raw: Any) -> Optional[dict[str, Any]]:
+    if not isinstance(raw, dict):
+        return None
+    base = str(raw.get("base") or "").strip().lower()
+    if base not in MOVEMENT_BASES:
+        return None
+    entry: dict[str, Any] = {"base": base}
+    raw_speed = raw.get("speed")
+    if isinstance(raw_speed, (int, float)) and float(raw_speed) > 0:
+        entry["speed"] = float(raw_speed)
+    raw_stop = raw.get("stop")
+    if isinstance(raw_stop, str) and raw_stop.strip():
+        entry["stop"] = raw_stop.strip().lower()
+    raw_offsets = raw.get("offsets")
+    if isinstance(raw_offsets, list):
+        clean_offsets: list[list[int]] = []
+        for item in raw_offsets:
+            if isinstance(item, (list, tuple)) and len(item) == 2:
+                try:
+                    dr, dc = int(item[0]), int(item[1])
+                except (ValueError, TypeError):
+                    continue
+                if dr != 0 or dc != 0:
+                    clean_offsets.append([dr, dc])
+        if clean_offsets:
+            entry["offsets"] = clean_offsets
+    raw_area = raw.get("area")
+    if isinstance(raw_area, dict) and raw_area:
+        entry["area"] = copy.deepcopy(raw_area)
+    raw_anim = raw.get("animation")
+    if isinstance(raw_anim, str) and raw_anim.strip():
+        entry["animation"] = raw_anim.strip().lower()
+    elif base in STEP_BASES:
+        entry["animation"] = "leap" if base == "jump" else "walk"
+    raw_desc = raw.get("description")
+    if isinstance(raw_desc, str) and raw_desc.strip():
+        entry["description"] = raw_desc.strip()
+    return entry
+
+
+def resolve_movement_library(raw_lib: Any = None) -> dict[str, dict[str, Any]]:
+    """Resolve a scene's movement library in KV-cache order: defaults -> realm -> region -> room."""
+    resolved: dict[str, dict[str, Any]] = {
+        k: copy.deepcopy(v) for k, v in DEFAULT_MOVEMENT_LIBRARY.items()
+    }
+    if not isinstance(raw_lib, dict) or not raw_lib:
+        return resolved
+
+    def _merge(block: Any) -> None:
+        if not isinstance(block, dict):
+            return
+        for name, spec in block.items():
+            key = str(name).strip()
+            if not key or key in ENGINE_PRIMITIVE_KEYS:
+                continue
+            norm = _normalize_library_entry(spec)
+            if norm is not None:
+                resolved[key] = norm
+
+    layered_keys = ("realm", "region", "room")
+    if any(k in raw_lib and isinstance(raw_lib[k], dict) and "base" not in raw_lib[k] for k in layered_keys):
+        for layer in layered_keys:
+            _merge(raw_lib.get(layer))
+    else:
+        _merge(raw_lib)
+    return resolved
+
+
+def parse_stop_spec(raw_stop: Any) -> tuple[str, Optional[int]]:
+    """Parse stop setting ('on'/'arrived', 'adjacent', 'distance N', 'never')."""
+    s = str(raw_stop or "").strip().lower()
+    if not s or s in ("on", "arrived"):
+        return ("on", None)
+    if s == "adjacent":
+        return ("adjacent", None)
+    if s == "never":
+        return ("never", None)
+    if s.startswith("distance"):
+        parts = s.split()
+        if len(parts) >= 2:
+            try:
+                return ("distance", max(1, int(parts[1])))
+            except ValueError:
+                pass
+        return ("distance", 1)
+    return ("on", None)
 
 
 def normalize_salience(raw: Any) -> str:
@@ -457,32 +608,41 @@ def compute_wander_area(spec: dict[str, Any], current_pos: tuple[int, int]) -> s
 @dataclass
 class ActivePrimitive:
     actor: str
-    kind: str  # move_to, move_away, follow, wander, hold
+    kind: str  # library entry name (e.g. move_to, scurry, slither, leap, hold)
     spec: dict[str, Any]
     started_at: float
     command_id: Optional[str] = None
+    base: str = ""  # toward, away, random, jump, hold
+    animation: str = "walk"
+    speed_mult: float = 1.0
+    stop_spec: str = ""
+    offsets: list[tuple[int, int]] = field(default_factory=list)
+    default_area: Optional[dict[str, Any]] = None
     next_step_at: Optional[float] = None
     pending_step: Optional[tuple[tuple[int, int], tuple[int, int], bool]] = None
+    step_duration: float = 0.0
     start_dist: Optional[int] = None
     partial: bool = False
     waiting: bool = False
     end_at: Optional[float] = None
 
     def summary(self) -> str:
-        if self.kind == "move_to":
-            return f"move_to target={self.spec.get('target')} stop={self.spec.get('stop', 'on')}"
-        if self.kind == "move_away":
-            return f"move_away from={self.spec.get('from')} distance={self.spec.get('distance')}"
-        if self.kind == "follow":
-            return f"follow target={self.spec.get('target')} keep_distance={self.spec.get('keep_distance', 1)}"
-        if self.kind == "wander":
+        if self.base == "toward":
+            if self.stop_spec == "never":
+                return f"{self.kind} target={self.spec.get('target')} keep_distance={self.spec.get('keep_distance', 1)}"
+            return f"{self.kind} target={self.spec.get('target')} stop={self.spec.get('stop', self.stop_spec or 'on')}"
+        if self.base == "away":
+            return f"{self.kind} from={self.spec.get('from', self.spec.get('target'))} distance={self.spec.get('distance', self.stop_spec)}"
+        if self.base == "random":
             if "center" in self.spec:
-                return f"wander center={self.spec.get('center')} radius={self.spec.get('radius', 2)} pace={self.spec.get('pace', 'speed')}"
+                return f"{self.kind} center={self.spec.get('center')} radius={self.spec.get('radius', 2)} pace={self.spec.get('pace', 'speed')}"
             if "tiles" in self.spec:
-                return f"wander tiles={len(self.spec.get('tiles') or [])} pace={self.spec.get('pace', 'speed')}"
-            return f"wander {self.spec}"
-        if self.kind == "hold":
-            return f"hold until={self.end_at:.1f}s" if self.end_at is not None else "hold"
+                return f"{self.kind} tiles={len(self.spec.get('tiles') or [])} pace={self.spec.get('pace', 'speed')}"
+            return f"{self.kind} {self.spec}"
+        if self.base == "jump":
+            return f"{self.kind} target={self.spec.get('target', self.spec.get('offset'))}"
+        if self.base == "hold" or self.kind == "hold":
+            return f"{self.kind} until={self.end_at:.1f}s" if self.end_at is not None else self.kind
         return f"{self.kind} {self.spec}"
 
 
@@ -601,7 +761,11 @@ def living_creatures_on_board(objects: dict[str, Any], grid: list[list[str]], pl
 class RoomPrimitivesState:
     """Per-room runtime state for primitives mode."""
 
-    def __init__(self, seed: int = 17):
+    def __init__(self, seed: int = 17, movement_library: Optional[dict[str, dict[str, Any]]] = None):
+        self.movement_library: dict[str, dict[str, Any]] = (
+            copy.deepcopy(movement_library) if movement_library is not None else resolve_movement_library(None)
+        )
+        self.actor_busy_until: dict[str, float] = {}
         self.active: dict[str, ActivePrimitive] = {}
         self.marks: list[ActiveMark] = []
         self.pending_events: list[PrimitiveEvent] = []
@@ -694,6 +858,11 @@ class RoomPrimitivesState:
             )
         )
 
+    def _entry_for(self, kind: Optional[str]) -> Optional[dict[str, Any]]:
+        if not kind:
+            return None
+        return self.movement_library.get(kind)
+
     def _goals_for(
         self,
         objects: dict[str, Any],
@@ -705,16 +874,40 @@ class RoomPrimitivesState:
         if not here:
             return None, "actor_not_on_board"
         pos = here[0]
-        k = ap.kind
+        base = ap.base
         v = ap.spec
+        stop_kind, stop_dist = parse_stop_spec(v.get("stop") or ap.stop_spec)
 
-        if k == "move_to":
+        if base == "toward":
             tgt = v.get("target")
-            stop = str(v.get("stop") or "on").strip().lower()
             tc = target_cells(grid, tgt)
             if not tc:
-                return None, "target_gone"
-            if stop == "adjacent":
+                return None, "lost_target" if stop_kind == "never" else "target_gone"
+            if stop_kind == "never":
+                keep = int(v.get("keep_distance", 1) if v.get("keep_distance") is not None else 1)
+                if keep > 0 and min(cheb(pos, x) for x in tc) <= keep:
+                    return [pos], None
+                goals: list[tuple[int, int]] = []
+                for r in range(len(grid)):
+                    for c in range(len(grid[r])):
+                        d = min(cheb((r, c), x) for x in tc)
+                        if keep == 0:
+                            if d == 0 and is_passable(objects, grid, (r, c), actor):
+                                goals.append((r, c))
+                        elif 0 < d <= keep and (is_passable(objects, grid, (r, c), actor) or (r, c) == pos):
+                            goals.append((r, c))
+                return goals, None
+            if stop_kind == "distance" and stop_dist is not None:
+                if min(cheb(pos, x) for x in tc) <= stop_dist:
+                    return [pos], None
+                goals = []
+                for r in range(len(grid)):
+                    for c in range(len(grid[r])):
+                        d = min(cheb((r, c), x) for x in tc)
+                        if 0 < d <= stop_dist and (is_passable(objects, grid, (r, c), actor) or (r, c) == pos):
+                            goals.append((r, c))
+                return goals, None
+            if stop_kind == "adjacent":
                 adj = [g for g in adjacent_cells(grid, tc) if is_passable(objects, grid, g, actor) or g == pos]
                 if pos in adj:
                     return [pos], None
@@ -724,34 +917,16 @@ class RoomPrimitivesState:
             passable_tc = [g for g in tc if is_passable(objects, grid, g, actor)]
             return passable_tc, None
 
-        if k == "follow":
-            tgt = v.get("target")
-            keep = int(v.get("keep_distance", 1) if v.get("keep_distance") is not None else 1)
-            tc = target_cells(grid, tgt)
-            if not tc:
-                return None, "lost_target"
-            if keep > 0 and min(cheb(pos, x) for x in tc) <= keep:
-                return [pos], None
-            goals: list[tuple[int, int]] = []
-            for r in range(len(grid)):
-                for c in range(len(grid[r])):
-                    d = min(cheb((r, c), x) for x in tc)
-                    if keep == 0:
-                        if d == 0 and is_passable(objects, grid, (r, c), actor):
-                            goals.append((r, c))
-                    elif 0 < d <= keep and (is_passable(objects, grid, (r, c), actor) or (r, c) == pos):
-                        goals.append((r, c))
-            return goals, None
-
-        if k == "move_away":
-            src = v.get("from")
+        if base == "away":
+            src = v.get("from") if v.get("from") is not None else v.get("target")
             tc = target_cells(grid, src)
             if not tc:
                 return [pos], None
             cur = min(cheb(pos, x) for x in tc)
             if ap.start_dist is None:
                 ap.start_dist = cur
-            dist = int(v.get("distance", 1) or 1)
+            default_dist = stop_dist if (stop_kind == "distance" and stop_dist is not None) else 1
+            dist = int(v.get("distance") or default_dist)
             if cur >= dist:
                 return [pos], None
             reach = reachable_cells(objects, grid, pos, actor)
@@ -783,10 +958,12 @@ class RoomPrimitivesState:
             ap.next_step_at = None
             return
         pos = here_list[0]
-        sp = actor_speed(objects, actor)
+        sp = actor_speed(objects, actor) / max(0.1, float(ap.speed_mult or 1.0))
 
-        if ap.kind == "wander":
-            area = compute_wander_area(ap.spec, pos)
+        if ap.base == "random":
+            area_spec = dict(ap.default_area or {})
+            area_spec.update(ap.spec)
+            area = compute_wander_area(area_spec, pos)
             opts = [
                 n for n, _ in neighbors(grid, pos)
                 if is_passable(objects, grid, n, actor) and (not area or n in area)
@@ -794,17 +971,75 @@ class RoomPrimitivesState:
             pace = sp
             raw_pace = ap.spec.get("pace")
             if isinstance(raw_pace, (int, float)) and raw_pace > 0:
-                pace = float(raw_pace)
+                pace = float(raw_pace) / max(0.1, float(ap.speed_mult or 1.0))
             if not opts:
                 ap.pending_step = None
                 ap.next_step_at = round(now + pace, 2)
                 return
             nxt = self.rng.choice(opts)
             diag = nxt[0] != pos[0] and nxt[1] != pos[1]
+            dur = round(pace * (2.0 if diag else 1.0), 2)
             ap.pending_step = (pos, nxt, diag)
-            ap.next_step_at = round(now + pace * (2.0 if diag else 1.0), 2)
+            ap.step_duration = dur
+            ap.next_step_at = round(now + dur, 2)
             ap.waiting = False
             return
+
+        if ap.base == "jump":
+            if ap.partial:
+                if emit_outcomes:
+                    self._emit_outcome(
+                        now, actor, ap.kind, "arrived",
+                        tile=pos,
+                        target=ap.spec.get("target") or ap.spec.get("offset"),
+                        command_id=ap.command_id,
+                    )
+                ap.next_step_at = None
+                self.active.pop(actor, None)
+                return
+            rows = len(grid)
+            cols = len(grid[0]) if rows else 0
+            offsets = list(ap.offsets)
+            req_offset = ap.spec.get("offset")
+            if isinstance(req_offset, (list, tuple)) and len(req_offset) == 2:
+                try:
+                    pair = (int(req_offset[0]), int(req_offset[1]))
+                    if not offsets or pair in offsets:
+                        offsets = [pair]
+                except (ValueError, TypeError):
+                    pass
+            candidates: list[tuple[int, int]] = []
+            for dr, dc in offsets:
+                nr, nc = pos[0] + dr, pos[1] + dc
+                if 0 <= nr < rows and 0 <= nc < cols and is_passable(objects, grid, (nr, nc), actor):
+                    candidates.append((nr, nc))
+            if not candidates:
+                if emit_outcomes:
+                    self._emit_outcome(
+                        now, actor, ap.kind, "blocked",
+                        tile=pos,
+                        target=ap.spec.get("target") or ap.spec.get("offset"),
+                        command_id=ap.command_id,
+                    )
+                ap.next_step_at = None
+                self.active.pop(actor, None)
+                return
+            tgt = ap.spec.get("target")
+            tc = target_cells(grid, tgt) if tgt is not None else []
+            if tc:
+                nxt = min(candidates, key=lambda rc: (min(cheb(rc, x) for x in tc), abs(rc[0] - tc[0][0]) + abs(rc[1] - tc[0][1])))
+            else:
+                nxt = self.rng.choice(candidates)
+            dur = round(sp, 2)
+            ap.pending_step = (pos, nxt, False)
+            ap.step_duration = dur
+            ap.next_step_at = round(now + dur, 2)
+            ap.partial = True
+            ap.waiting = False
+            return
+
+        stop_kind, _ = parse_stop_spec(ap.spec.get("stop") or ap.stop_spec)
+        is_ongoing = (ap.base == "toward" and stop_kind == "never")
 
         goals, err = self._goals_for(objects, grid, actor, ap)
         if err:
@@ -820,7 +1055,7 @@ class RoomPrimitivesState:
             return
 
         if not goals:
-            outcome = "cornered" if ap.kind == "move_away" else "blocked"
+            outcome = "cornered" if ap.base == "away" else "blocked"
             if emit_outcomes:
                 self._emit_outcome(
                     now, actor, ap.kind, outcome,
@@ -828,7 +1063,7 @@ class RoomPrimitivesState:
                     target=ap.spec.get("target") or ap.spec.get("from"),
                     command_id=ap.command_id,
                 )
-            if ap.kind == "follow":
+            if is_ongoing:
                 ap.waiting = True
                 ap.next_step_at = round(now + sp, 2)
             else:
@@ -837,11 +1072,11 @@ class RoomPrimitivesState:
             return
 
         if pos in set(goals):
-            if ap.kind == "follow":
+            if is_ongoing:
                 ap.waiting = True
                 ap.next_step_at = round(now + sp, 2)
                 return
-            outcome = "arrived" if ap.kind == "move_to" else ("safe_as_far_as_possible" if ap.partial else "safe")
+            outcome = "arrived" if ap.base == "toward" else ("safe_as_far_as_possible" if ap.partial else "safe")
             if emit_outcomes:
                 self._emit_outcome(
                     now, actor, ap.kind, outcome,
@@ -855,7 +1090,7 @@ class RoomPrimitivesState:
 
         path = dijkstra_path(objects, grid, pos, goals, actor)
         if not path or len(path) < 2:
-            outcome = "cornered" if ap.kind == "move_away" else "blocked"
+            outcome = "cornered" if ap.base == "away" else "blocked"
             if emit_outcomes:
                 self._emit_outcome(
                     now, actor, ap.kind, outcome,
@@ -863,7 +1098,7 @@ class RoomPrimitivesState:
                     target=ap.spec.get("target") or ap.spec.get("from"),
                     command_id=ap.command_id,
                 )
-            if ap.kind == "follow":
+            if is_ongoing:
                 ap.waiting = True
                 ap.next_step_at = round(now + sp, 2)
             else:
@@ -873,8 +1108,10 @@ class RoomPrimitivesState:
 
         nxt = path[1]
         diag = nxt[0] != pos[0] and nxt[1] != pos[1]
+        dur = round(sp * (2.0 if diag else 1.0), 2)
         ap.pending_step = (pos, nxt, diag)
-        ap.next_step_at = round(now + sp * (2.0 if diag else 1.0), 2)
+        ap.step_duration = dur
+        ap.next_step_at = round(now + dur, 2)
         ap.waiting = False
 
     def _start_primitive_event(
@@ -890,6 +1127,8 @@ class RoomPrimitivesState:
         actor = ev.actor
         k = ev.primitive_kind
         v = ev.primitive_spec
+        lib_entry = self._entry_for(k)
+        lib_base = str(lib_entry.get("base") or "") if lib_entry else ""
 
         # A new command for an actor replaces that actor's ongoing primitive from the cutoff.
         if (
@@ -900,19 +1139,30 @@ class RoomPrimitivesState:
         ):
             self.active.pop(actor, None)
 
-        if k in MOVEMENT_PRIMITIVES:
-            spec = v if isinstance(v, dict) else {"target": v}
+        if lib_entry is not None and lib_base in STEP_BASES:
+            spec = v if isinstance(v, dict) else ({"from": v} if lib_base == "away" else {"target": v})
+            offsets = [
+                (int(o[0]), int(o[1]))
+                for o in (lib_entry.get("offsets") or [])
+                if isinstance(o, (list, tuple)) and len(o) == 2
+            ]
             ap = ActivePrimitive(
                 actor=actor,
-                kind=k,
+                kind=str(k),
                 spec=copy.deepcopy(spec),
                 started_at=now,
                 command_id=ev.command_id,
+                base=lib_base,
+                animation=str(lib_entry.get("animation") or ("leap" if lib_base == "jump" else "walk")),
+                speed_mult=float(lib_entry.get("speed") or 1.0),
+                stop_spec=str(lib_entry.get("stop") or ""),
+                offsets=offsets,
+                default_area=copy.deepcopy(lib_entry.get("area")) if isinstance(lib_entry.get("area"), dict) else None,
             )
             self.active[actor] = ap
             self._plan_next(objects, grid, actor, ap, now, emit_outcomes=emit_outcomes)
 
-        elif k == "hold":
+        elif lib_entry is not None and lib_base == "hold":
             dur = 0.0
             if isinstance(v, dict):
                 dur = float(v.get("duration", 0) or 0)
@@ -921,10 +1171,11 @@ class RoomPrimitivesState:
             if dur > 0:
                 self.active[actor] = ActivePrimitive(
                     actor=actor,
-                    kind="hold",
+                    kind=str(k),
                     spec={"duration": dur},
                     started_at=now,
                     command_id=ev.command_id,
+                    base="hold",
                     end_at=round(now + dur, 2),
                 )
             else:
@@ -937,7 +1188,7 @@ class RoomPrimitivesState:
         elif k == "continue":
             pass
 
-        elif k == "carry":
+        elif lib_entry is not None and lib_base == "attach":
             if isinstance(v, dict):
                 obj_key = v.get("object")
                 holder = v.get("by")
@@ -1128,11 +1379,11 @@ class RoomPrimitivesState:
 
         # 2. Expire holds
         for actor, ap in list(self.active.items()):
-            if ap.kind == "hold" and ap.end_at is not None and ap.end_at <= now + 1e-9:
+            if (ap.base == "hold" or ap.kind == "hold") and ap.end_at is not None and ap.end_at <= now + 1e-9:
                 self.active.pop(actor, None)
                 if emit_outcomes:
                     self._emit_outcome(
-                        now, actor, "hold", "expired",
+                        now, actor, ap.kind, "expired",
                         command_id=ap.command_id,
                     )
 
@@ -1170,7 +1421,7 @@ class RoomPrimitivesState:
 
         # 4. Execute due movement steps
         for actor, ap in list(self.active.items()):
-            if ap.kind not in MOVEMENT_PRIMITIVES:
+            if ap.base not in STEP_BASES:
                 continue
             if ap.next_step_at is None or ap.next_step_at > now + 1e-9:
                 continue
@@ -1198,6 +1449,13 @@ class RoomPrimitivesState:
 
             move_actor_on_grid(room.objects, room.grid, actor, src, dst)
             board_changed = True
+            step_anim = {
+                "actor": actor,
+                "from": [src[0], src[1]],
+                "to": [dst[0], dst[1]],
+                "animation": ap.animation or "walk",
+                "duration_s": round(ap.step_duration or actor_speed(room.objects, actor), 2),
+            }
             played.append(
                 TimelineEvent(
                     id=f"step_{uuid.uuid4().hex[:8]}",
@@ -1208,6 +1466,7 @@ class RoomPrimitivesState:
                     narration="",
                     source_command_ids=[ap.command_id] if ap.command_id else [],
                     source_call_type="primitives",  # type: ignore[arg-type]
+                    step_animations=[step_anim],
                 )
             )
             self._plan_next(room.objects, room.grid, actor, ap, now, emit_outcomes=emit_outcomes)
@@ -1247,7 +1506,7 @@ class RoomPrimitivesState:
             behaviors=room.behaviors,
             players=set(room.players),
         )
-        sim_prim = RoomPrimitivesState(seed=17)
+        sim_prim = RoomPrimitivesState(seed=17, movement_library=self.movement_library)
         sim_prim.active = copy.deepcopy(self.active)
         sim_prim.marks = copy.deepcopy(self.marks)
         sim_prim.pending_events = copy.deepcopy(self.pending_events)
@@ -1263,3 +1522,101 @@ class RoomPrimitivesState:
         summaries = {actor: ap.summary() for actor, ap in sorted(sim_prim.active.items())}
         future_outbox = [ev for ev in sim_prim.pending_events if ev.at >= cutoff - 1e-9]
         return sim_room.objects, sim_room.grid, summaries, future_outbox
+
+    def execute_instant_step(
+        self,
+        room: "RoomState",
+        actor: str,
+        direction: Any,
+        now: float,
+    ) -> dict[str, Any]:
+        """Run an immediate one-tile player step with no model call."""
+        from core.engine.timeline import TimelineEvent
+
+        delta = normalize_step_direction(direction)
+        if delta is None:
+            return {"ok": False, "blocked": True, "reason": "invalid_direction", "cooldown_ms": 0}
+        dr, dc = delta
+
+        # Cancel running movement, pending future events, and open commands for this actor.
+        self.active.pop(actor, None)
+        self.pending_events = [e for e in self.pending_events if e.actor != actor]
+        for c in room.command_queue:
+            if c.actor == actor and c.is_open:
+                c.done = True
+                c.done_at = now
+
+        busy_until = float(self.actor_busy_until.get(actor, 0.0) or 0.0)
+        if now < busy_until - 1e-6:
+            wait_s = max(0.0, busy_until - now)
+            return {
+                "ok": False,
+                "blocked": False,
+                "reason": "cooldown",
+                "cooldown_ms": int(round(wait_s * 1000)),
+            }
+
+        here = find_object(room.grid, actor)
+        if not here:
+            return {"ok": False, "blocked": True, "reason": "actor_not_on_board", "cooldown_ms": 0}
+        r, c = here[0]
+        nr, nc = r + dr, c + dc
+        rows = len(room.grid)
+        cols = len(room.grid[0]) if rows else 0
+        if not (0 <= nr < rows and 0 <= nc < cols):
+            return {
+                "ok": False,
+                "blocked": True,
+                "reason": "out_of_bounds",
+                "message": "Blocked at the edge of the room.",
+                "cooldown_ms": 0,
+            }
+        if not is_passable(room.objects, room.grid, (nr, nc), actor):
+            blockers = rigid_occupants(room.objects, room.grid, (nr, nc), actor)
+            who = ", ".join(blockers) if blockers else "an obstacle"
+            return {
+                "ok": False,
+                "blocked": True,
+                "reason": "blocked",
+                "by": blockers,
+                "message": f"Blocked by {who}.",
+                "cooldown_ms": 0,
+            }
+
+        diag = (dr != 0 and dc != 0)
+        dur = round(actor_speed(room.objects, actor) * (2.0 if diag else 1.0), 2)
+        move_actor_on_grid(room.objects, room.grid, actor, (r, c), (nr, nc))
+        self.actor_busy_until[actor] = round(now + dur, 2)
+
+        step_anim = {
+            "actor": actor,
+            "from": [r, c],
+            "to": [nr, nc],
+            "animation": "walk",
+            "duration_s": dur,
+        }
+        ev = TimelineEvent(
+            id=f"istep_{uuid.uuid4().hex[:8]}",
+            at=now,
+            kind="intent",
+            actor=actor,
+            perceivers=["all"],
+            narration=f"Stepped to [{nr}, {nc}].",
+            source_call_type="primitives",  # type: ignore[arg-type]
+            step_animations=[step_anim],
+        )
+        room.played_history.append((now, ev))
+        if len(room.played_history) > 80:
+            room.played_history = room.played_history[-80:]
+
+        self._check_key_notices(room, now)
+        return {
+            "ok": True,
+            "blocked": False,
+            "from": [r, c],
+            "to": [nr, nc],
+            "duration_s": dur,
+            "cooldown_ms": int(round(dur * 1000)),
+            "animation": step_anim,
+            "woke": self.has_wake_items(),
+        }

@@ -53,7 +53,7 @@ func _ready() -> void:
 	col.add_child(title)
 
 	var arrows := Label.new()
-	arrows.text = "↑ ↓ ← →  Move the target tile (fixed). The prompt shows its coordinate; Enter sends it, Esc clears it."
+	arrows.text = "↑ ↓ ← →  Step one tile in Timeline (hold to keep moving). Shift + ↑ ↓ ← →  Move the target tile (Enter sends it, Esc clears it)."
 	arrows.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	arrows.add_theme_font_size_override("font_size", 14)
 	col.add_child(arrows)

@@ -664,6 +664,13 @@ func hold_chain(action: String) -> void:
 	_enqueue_tools_request("chain_hold", HTTPClient.METHOD_POST, "/sessions/%s/chain" % session_id, {"action": action})
 
 
+func send_player_step(direction: Array) -> void:
+	"""Send an instant one-tile step in Timeline primitives mode (no model call)."""
+	if session_id.is_empty() or _run_ended:
+		return
+	_enqueue_tools_request("step", HTTPClient.METHOD_POST, "/sessions/%s/step" % session_id, {"direction": direction})
+
+
 const NarrationStream := preload("res://scripts/narration_stream.gd")
 var _narration_stream: Node = null
 
@@ -882,7 +889,7 @@ func _pump_tools_queue() -> void:
 	var url = backend_url + endpoint
 	var headers: PackedStringArray = ["X-Game-Token: " + game_client_token, PROTOCOL_HEADER, _member_header()]
 	var err: Error = OK
-	var silent: bool = _tools_pending_type == "chain_hold"
+	var silent: bool = _tools_pending_type in ["chain_hold", "step"]
 	_tools_http_busy = true
 	if method == HTTPClient.METHOD_GET:
 		err = _tools_http.request(url, headers, HTTPClient.METHOD_GET)
@@ -986,6 +993,12 @@ func _on_tools_request_completed(result: int, response_code: int, headers: Packe
 	_finish_tools_request()
 	if req_type == "chain_hold":
 		return  # best effort, nothing to show
+	if req_type == "step":
+		if result == HTTPRequest.RESULT_SUCCESS and response_code == 200:
+			var parsed_step = JSON.parse_string(body.get_string_from_utf8())
+			if parsed_step is Dictionary:
+				state_received.emit(parsed_step)
+		return
 	if req_type == "play_from_start":
 		# Never an error popup: the editor falls back to the local entrypoint list.
 		var parsed = JSON.parse_string(body.get_string_from_utf8()) if result == HTTPRequest.RESULT_SUCCESS else null

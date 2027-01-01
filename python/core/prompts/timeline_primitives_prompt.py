@@ -6,16 +6,24 @@ import json
 import random
 import re
 import uuid
-from typing import Any, Optional
+from typing import Any, Iterable, Optional
 
 from core.engine.timeline import CallContext
 from core.engine.timeline_primitives import (
+    DEFAULT_MOVEMENT_LIBRARY,
+    ENGINE_PRIMITIVE_KEYS,
     PRIMITIVE_KEYS,
     PrimitiveEvent,
     normalize_salience,
+    resolve_movement_library,
 )
 
-PRIMITIVES_CONTRACT = """Respond ONLY with valid JSON inside <response> ... </response>.
+WANDER_GOAL_NOTE = (
+    "Code doesn't know the actor's goals, so choose an area that fits them, "
+    "and replace the primitive when a notice or outcome makes it unfit."
+)
+
+PRIMITIVES_CONTRACT_HEAD = """Respond ONLY with valid JSON inside <response> ... </response>.
 
 You write primitives: high-level timestamped events for a room's outbox. Code turns movement, markers, placement and carrying into board changes, paths and timing. You decide what happens and why; do not write grid_delta or per-tile steps.
 
@@ -24,12 +32,7 @@ Output JSON inside <response> ... </response>:
   "done_commands": ["cmd_..."],
   "events": [
     {"at": number, "actor": string, "command_id": string,
-     "move_to": {"target": "<ObjectKey>" | [row, col], "stop": "on" | "adjacent"},
-     "move_away": {"from": "<ObjectKey>" | [row, col], "distance": number},
-     "follow": {"target": "<ObjectKey>", "keep_distance": number},
-     "wander": {"center": [row, col], "radius": number, "pace": number} | {"tiles": [[row, col], ...], "pace": number},
-     "carry": {"object": "<ObjectKey>", "by": "<ObjectKey>" | null},
-     "hold": {"duration": number},
+     "<library_entry>": { ... },
      "continue": true,
      "mark": {"shape": "tiles" | "radius" | "cone" | "line", "tiles": [[row, col], ...], "origin": [row, col] | "<ObjectKey>", "radius": number, "direction": "north" | "south" | "east" | "west" | [dr, dc], "length": number, "width": number, "marker": "DangerMark", "duration": number},
      "place": {"object": "<ObjectKey>", "tile": [row, col]},
@@ -42,24 +45,19 @@ Output JSON inside <response> ... </response>:
      "cancel": {"actor": "<ObjectKey>"},
      "dangerous": boolean, "perceivers": ["all"]}
   ]
-}
+}"""
 
-Primitives:
-- One event holds one primitive, and may add "narrate" (with "salience"). "at" is when it starts.
-- move_to: code paths over walkable cells at the actor's Speed and re-paths each step. stop "on" ends on the target; stop "adjacent" ends on a walkable tile next to it. Prefer an object as target when there is one. Outcomes: arrived, blocked, target_gone.
-- move_away: code moves the actor away toward the distance, or as far as possible if unreachable. Outcomes: safe, safe_as_far_as_possible, cornered (only when no distance can be gained).
-- follow: code keeps the actor near the target at keep_distance until cancelled. Outcomes: lost_target, blocked.
-- wander: idle movement; code takes random walkable steps inside {"center": [row, col], "radius": number} or {"tiles": [[row, col], ...]} at pace (seconds per step; default the actor's Speed), until cancelled.
-- carry: the object moves with its holder ("by": null releases it).
-- hold: stays in place for duration seconds (wind-ups, stances, cooldowns). Outcome: expired.
+PRIMITIVES_CONTRACT_ENGINE = """Engine primitives (always available):
+- One event holds one primitive (a movement library entry or an engine primitive below), and may add "narrate" (with "salience"). "at" is when it starts.
 - continue: true: explicitly keeps an actor's ongoing primitive running unchanged.
 - mark: code computes the tiles of the shape, places the marker, and clears it after duration.
-- place / remove: puts an object on a tile or takes it off the board, keeping other objects in the cell. Also the explicit fallback for movement the other primitives do not cover, such as a jump (remove, then place at the landing time).
+- place / remove: puts an object on a tile or takes it off the board, keeping other objects in the cell. Also the explicit fallback for movement the library does not cover.
 - set_state: merges fields into an object, creates it, or deletes it (null).
 - cancel: stops that actor's ongoing primitive.
 - change_room: moves an actor to another room with NewLevel, MessageToNewLevel, PersistencyKeys.
 
 Rules:
+- Call movement library entries by name with object targets (e.g. {"target": "IronDoor"} or {"from": "PlayerBody"}), not coordinates, whenever an object exists.
 - Use one primitive per goal, not one per tile. Ongoing primitives continue until they finish or are cancelled.
 - A new command for an actor replaces that actor's ongoing primitive from the cutoff. Other actors are unaffected unless you write them.
 - Actions that depend on reaching a target wait for the movement's outcome (such as "arrived") before acting; do not resolve them before the actor arrives.
@@ -68,6 +66,54 @@ Rules:
 - Your reply replaces the outbox from the cutoff onward for each actor you write; other actors' outbox entries stay.
 - Narrate when an action starts and when its outcome lands, not while it continues; silence is the default for creatures going about their business. Tag each narrate with "salience": "high" (involves the player, danger, or something they asked for), "normal", or "ambient" (background color).
 - All times are absolute seconds; keep cutoff <= at <= horizon_target. Omit empty fields."""
+
+
+def format_movement_library(library: Optional[dict[str, dict[str, Any]]] = None) -> str:
+    """Format the scene's resolved movement library as the prompt's tool list."""
+    lib = library if library else DEFAULT_MOVEMENT_LIBRARY
+    lines: list[str] = ["Movement library (call by entry name on an event):"]
+    for name, entry in lib.items():
+        base = str(entry.get("base") or "")
+        meta: list[str] = [f"base: {base}"]
+        if entry.get("speed") is not None and float(entry["speed"]) != 1.0:
+            meta.append(f"speed: {entry['speed']}x")
+        if entry.get("stop"):
+            meta.append(f"stop: {entry['stop']}")
+        if entry.get("animation"):
+            meta.append(f"anim: {entry['animation']}")
+        desc = str(entry.get("description") or "").strip()
+        args_hint = ""
+        if base == "toward":
+            if str(entry.get("stop") or "") == "never":
+                args_hint = 'Args: {"target": "<ObjectKey>", "keep_distance": number}. Outcomes: lost_target, blocked.'
+            else:
+                args_hint = 'Args: {"target": "<ObjectKey>", "stop": "on" | "adjacent"}. Outcomes: arrived, blocked, target_gone.'
+        elif base == "away":
+            args_hint = 'Args: {"from": "<ObjectKey>", "distance": number}. Outcomes: safe, safe_as_far_as_possible, cornered.'
+        elif base == "random":
+            args_hint = (
+                'Args: {"center": [row, col], "radius": number, "pace": number} or {"tiles": [[row, col], ...], "pace": number}. '
+                + WANDER_GOAL_NOTE
+            )
+        elif base == "jump":
+            args_hint = 'Args: {"target": "<ObjectKey>"} (or {"offset": [dr, dc]}). Outcomes: arrived, blocked.'
+        elif base == "attach":
+            args_hint = 'Args: {"object": "<ObjectKey>", "by": "<ObjectKey>" | null}.'
+        elif base == "hold":
+            args_hint = 'Args: {"duration": number}. Outcome: expired.'
+        body = " ".join(part for part in (desc + ("." if desc and not desc.endswith(".") else ""), args_hint) if part)
+        lines.append(f"- {name} ({', '.join(meta)}): {body}")
+    return "\n".join(lines)
+
+
+# Backwards-compatible default contract string
+PRIMITIVES_CONTRACT = (
+    PRIMITIVES_CONTRACT_HEAD
+    + "\n\n"
+    + format_movement_library(DEFAULT_MOVEMENT_LIBRARY)
+    + "\n\n"
+    + PRIMITIVES_CONTRACT_ENGINE
+)
 
 
 def _format_compact_grid(grid: list[list[str]]) -> str:
@@ -81,12 +127,17 @@ def build_primitives_prompt(
 ) -> str:
     """Build the cache-ordered primitives prompt."""
     lines: list[str] = []
+    lib = ctx.movement_library or resolve_movement_library(None)
 
-    # 1. Static prefix: Rules (Behaviors) + Primitive Contract
+    # 1. Static prefix: Rules (Behaviors) + Primitive Contract + Scene Movement Library
     lines.append("## Rules (Behaviors)")
     lines.append(ctx.behaviors)
     lines.append("")
-    lines.append(PRIMITIVES_CONTRACT)
+    lines.append(PRIMITIVES_CONTRACT_HEAD)
+    lines.append("")
+    lines.append(format_movement_library(lib))
+    lines.append("")
+    lines.append(PRIMITIVES_CONTRACT_ENGINE)
     lines.append("")
 
     # 2. Projected World at cutoff
@@ -155,9 +206,22 @@ def build_primitives_prompt(
     return "\n".join(lines)
 
 
+def _allowed_primitive_keys(library_keys: Optional[Iterable[str]] = None) -> tuple[str, ...]:
+    if not library_keys:
+        return PRIMITIVE_KEYS
+    ordered: list[str] = []
+    seen: set[str] = set()
+    for k in list(library_keys) + list(ENGINE_PRIMITIVE_KEYS):
+        if k not in seen:
+            seen.add(k)
+            ordered.append(k)
+    return tuple(ordered)
+
+
 def _dict_to_primitive_event(
     item: dict[str, Any],
     default_at: float,
+    library_keys: Optional[Iterable[str]] = None,
 ) -> Optional[PrimitiveEvent]:
     if not isinstance(item, dict):
         return None
@@ -173,7 +237,7 @@ def _dict_to_primitive_event(
 
     prim_kind: Optional[str] = None
     prim_spec: Any = None
-    for k in PRIMITIVE_KEYS:
+    for k in _allowed_primitive_keys(library_keys):
         if k in item and item[k] not in (None, "", {}, []):
             if k == "continue" and not item[k]:
                 continue
@@ -231,8 +295,9 @@ def _dict_to_primitive_event(
 class IncrementalEventsParser:
     """Incrementally extracts complete JSON event objects from a streamed reply."""
 
-    def __init__(self, default_at: float):
+    def __init__(self, default_at: float, library_keys: Optional[Iterable[str]] = None):
         self.default_at = default_at
+        self.library_keys: Optional[tuple[str, ...]] = tuple(library_keys) if library_keys else None
         self._scan_pos: int = 0
         self._array_start: Optional[int] = None
         self._array_done: bool = False
@@ -305,7 +370,7 @@ class IncrementalEventsParser:
             except json.JSONDecodeError:
                 continue
             if isinstance(obj, dict):
-                ev = _dict_to_primitive_event(obj, self.default_at)
+                ev = _dict_to_primitive_event(obj, self.default_at, self.library_keys)
                 if ev is not None:
                     self.emitted_count += 1
                     newly_parsed.append(ev)
@@ -316,6 +381,7 @@ class IncrementalEventsParser:
 def parse_primitives_reply(
     raw_content: str,
     default_at: float,
+    library_keys: Optional[Iterable[str]] = None,
 ) -> tuple[list[PrimitiveEvent], list[str], Optional[str]]:
     """Parse a complete primitives reply into (events, done_commands, error)."""
     text = (raw_content or "").strip()
@@ -351,7 +417,7 @@ def parse_primitives_reply(
     raw_events = data.get("events")
     if isinstance(raw_events, list):
         for item in raw_events:
-            ev = _dict_to_primitive_event(item, default_at)
+            ev = _dict_to_primitive_event(item, default_at, library_keys)
             if ev is not None:
                 events.append(ev)
 

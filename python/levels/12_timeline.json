@@ -208,32 +208,32 @@
   ],
   "Behaviors": {
     "General": "When a specific rule and a general rule disagree, follow the specific rule. Keep the grid, the states, and ObjectKey consistent.",
-    "Timeline": "The world runs on a continuous timeline in seconds (0.1 s steps). Schedule multi-step or repeated player commands across future timestamps up to the horizon. A player character only changes rooms when the command says so. Opening, unlocking, or breaking a passage does not itself move a character through it.",
+    "Timeline": "The world runs on a continuous timeline in seconds (0.1 s steps). Begin multi-step commands with what is possible now, and continue after each outcome is reported. A player character only changes rooms when the command says so. Opening, unlocking, or breaking a passage does not itself move a character through it.",
     "NoWaiting": "This realm does not wait for the player. Without a new player command, the player takes no new action, keeps any active stance, and the world goes on along the timeline. Continuing an open command is not a new action. Repeated requested actions continue as scheduled events until finished or impossible; asking to keep acting until a stated end is not cancelled by damage or new threats.",
     "OngoingOrders": "Record ongoing player orders in the character's state, and remove them when they finish or change.",
     "SeveralPlayers": "There may be several players. Every rule about the player applies to each player.",
-    "DangerMarkers": "A danger marker is an object named DangerMark: a thin hollow red square outline with an empty transparent center, z_index just above the terrain and below every object, listed in each threatened tile's grid cell; add it if missing. Markers are only a UI overlay: nothing can touch, block or be blocked by them, and Neither Player View nor narration describes or mentions the markers themselves. As threatened tiles change, move existing markers onto the new tiles; add one only where none is. When markers appear and clear follows WindUps and Aggression. For a melee threat, the threatened tiles are those next to the threat.",
-    "Combat": "Every hit deals damage from one bracket, chosen by the source's force:\n- Light, 1: unarmed blows, kicks, small thrown objects.\n- Medium, 2-3: one-handed weapons and natural weapons.\n- Heavy, 3-5: two-handed weapons, large beasts, falls, crushing objects.\n- Devastating, 5-8: explosions, collapses, fire or acid floods.\nThe bracket is the most one action can deal to one target. Several strikes in one action are still one attack, with one roll and one bracket's damage.\nA level rule that gives an exact damage overrides the bracket. An attack hits on a d20 roll of 8 or more, 12 or more if the target's state says armored or agile. A sleeping, distracted or surprised target is hit automatically. Player View says plainly whether each attack hit or missed, never the roll. Most creatures have 5-10 health, a boss up to 20. Write health and traits in state. At 0 health a creature is defeated. A badly hurt creature may flee or surrender first.",
+    "DangerMarkers": "Use mark with DangerMark to highlight threatened tiles. Markers are only a UI overlay: nothing can touch, block, or be blocked by them, and narration never describes or mentions the markers themselves. When markers appear and clear follows WindUps and Aggression. For a melee threat, the threatened tiles are those next to the threat.",
+    "Combat": "Every hit deals damage from one bracket, chosen by the source's force:\n- Light, 1: unarmed blows, kicks, small thrown objects.\n- Medium, 2-3: one-handed weapons and natural weapons.\n- Heavy, 3-5: two-handed weapons, large beasts, falls, crushing objects.\n- Devastating, 5-8: explosions, collapses, fire or acid floods.\nThe bracket is the most one action can deal to one target. Several strikes in one action are still one attack, with one roll and one bracket's damage.\nA level rule that gives an exact damage overrides the bracket. An attack hits on a d20 roll of 8 or more, 12 or more if the target's state says armored or agile. A sleeping, distracted or surprised target is hit automatically. Narration says plainly whether each attack hit or missed, never the roll. Most creatures have 5-10 health, a boss up to 20. Write health and traits in state. At 0 health a creature is defeated. A badly hurt creature may flee or surrender first.",
     "Aggression": "Danger means a real threat of harm and lasts only while that threat exists; actions that threaten no real harm are not danger. Show danger markers only on tiles threatened by actual harm. A player's attack is never delayed by its markers: markers appear with the attack event and clear about 3 seconds later.",
-    "WindUps": "Creatures pace their strikes so an unguarded target in a normal fight can endure roughly 30 seconds. Quick attacks resolve with a normal hit roll and show danger markers without a wind-up. Dangerous or deadly attacks and telegraphed effects MUST schedule their danger markers/telegraph at least one cutoff (about 5 s) — and for deadly attacks, 9.0 s — before the harm event lands (kind='consequence'). Record pending wind-ups in the source's state until they resolve or are interrupted; landing a wind-up spends no further action. After any strike or resolved wind-up, a creature keeps that pace and does not attack again right away.",
+    "WindUps": "Creatures pace their strikes so an unguarded target in a normal fight can endure roughly 30 seconds. Quick attacks resolve with a normal hit roll and show danger markers without a wind-up. Dangerous or deadly attacks and telegraphed effects MUST schedule their danger markers/telegraph at least one cutoff (about 5 s) — and for deadly attacks, 9.0 s — before the harm event lands. Record pending wind-ups in the source's state until they resolve or are interrupted; landing a wind-up spends no further action. After any strike or resolved wind-up, a creature keeps that pace and does not attack again right away.",
     "Stances": "A stance is only an ongoing body condition. Write it into the player's body state as 'stance: ...'. It persists until the player changes or ends it, or it becomes impossible; then remove it. An evasive stance does not avoid attacks by itself; dodging takes an action each time.",
     "AreaEffects": "Some effects strike an area instead of one target. Judge the area from the source and the room. Everything in the area, the attacker included, is hit with no attack roll. Those at the edge or in cover take the low end of the bracket or nothing. Each target takes at most one bracket's damage per action.",
     "Joined": "Rigid bodies can join on one tile. Each stays its own object, both are listed in that cell, they move together, each state naming the other. While joined, the lower one is hidden: its z_index goes below the floor's, its state keeps its usual z_index, and the top one's sprite_description shows both together. When they separate, the lower one gets its usual z_index back, and each sprite_description again shows only its own object.",
     "Removal": "When something is destroyed, replace it with a remnant rather than deleting it entirely.",
     "LossCondition": "When every player's body is at 0 health, set HasEnded true, HasLost true. A player at 0 health is down and can't act until revived.",
-    "PlayerView": "End every Player View with two lines: \"Health: <player> <cur>/<max>, <creature> <cur>/<max>, …\" for the player's body (<player> is \"You\" when one person plays, else that player's name) and every living creature with health that is not hidden or invisible, read from state; then \"Your inventory now has: <items>\" listing Inventory.state (\"Your inventory now has: empty - you can summon an item!\" if empty). Only a Tip line may follow them.",
+    "PlayerView": "End narration with two lines: \"Health: <player> <cur>/<max>, <creature> <cur>/<max>, …\" for the player's body (<player> is \"You\" when one person plays, else that player's name) and every living creature with health that is not hidden or invisible, read from state; then \"Your inventory now has: <items>\" listing Inventory.state (\"Your inventory now has: empty - you can summon an item!\" if empty). Only a Tip line may follow them.",
     "FailureHint": "When an action fails because the player lacks a suitable object, or the one used is unsuitable, say briefly why and what kind of property would help, without naming a specific object. Then remind them they can summon another ordinary object.",
     "Crafting": "Making something takes fitting materials and tools, and uses up the materials. A magical result also needs genuine ingredients and a proper workplace found in the world, and is a Hard check. Summoned objects can serve as tools, never as those ingredients.",
     "Sprites": "Sprite descriptions stay mild: never blood, gore, wounds, corpses, or body parts; show the dead or hurt as fallen, still, or cracked stone.",
     "PlayerHealth": "Read current and maximum health from the player's body state; never raise current health above its maximum.",
-    "HiddenStaysHidden": "A hidden object, creature, or item stays hidden until the player discovers it through an action or a rule reveals it. While hidden, keep its z_index at 1-9, below Floor, and Player View must not describe it. On discovery, raise its z_index to 100-500 and remove hidden from its state on that same turn.",
-    "Inventory": "Inventory.state is a JSON list of strings; add or remove items by writing that list back, without duplicates. Only an item listed there can be used, thrown, or given. Picking something up removes it from its grid cell and adds it to Inventory.state on the same turn. Dropping or giving an item removes it from Inventory.state.",
+    "HiddenStaysHidden": "A hidden object, creature, or item stays hidden until the player discovers it through an action or a rule reveals it. While hidden, keep its z_index at 1-9, below Floor, and narration must not describe it. On discovery, raise its z_index to 100-500 and remove hidden from its state right away.",
+    "Inventory": "Inventory.state is a JSON list of strings; add or remove items by writing that list back, without duplicates. Only an item listed there can be used, thrown, or given. Picking something up removes it from the board and adds it to Inventory.state right away. Dropping or giving an item removes it from Inventory.state.",
     "RangedActions": "An action that naturally reaches far may target beyond Chebyshev distance 1. It needs a carried throwable, a ranged weapon or a ranged ability, plus a reasonably clear line of effect, and costs one Interact. More distance means less accuracy, a weaker effect or a higher miss chance. ActionValidity still governs powerful, magical or undefined effects. All other interactions stay adjacent (Chebyshev 1 or less).",
     "OtherCharacters": "Other characters act for themselves according to ActionDuration, by their own state, goals, and personality, and do not simply obey the player. A companion or pet may follow or help when that is plausible. Each talking character keeps a 'Remembers:' note in its state: the last 3 exchanges, one line each, plus anything either side promised or revealed; drop older lines. Lasting outcomes go in the character's state, not only in its Remembers note.",
     "Allies": "An ally may move through the player's tile but never stops there or where it blocks the way. Allies cooperate without a social check; other checks still apply. When an ally is freed or restored, it stands on its own.",
-    "TextStyle": "You may highlight key words in Player View. Use these forms, and close them the same way: [color=orange]ram[/color], [b]door[/b], [i]whisper[/i]. Never use markdown asterisks or HTML. Color names: red, orange, yellow, green, cyan, blue, purple, pink, gray. Use sparingly. Meanings: orange danger, blue magic, yellow items, green exits, red health, gray other.",
-    "Narration": "In Player View, describe only what is noteworthy; a routine action is barely more than \"You move.\" When the player looks, examines, searches, or asks, describe fully. Outside the required closing lines, use everyday words, never object keys, coordinates or rule terms. Don't remark on what stayed unchanged. Use a character's name only if the player has heard it, and note in that character's state when they learn it.",
-    "Movement": "Each movement event moves one tile to an adjacent tile, diagonals included; every step takes the time per tile given by the character's Speed. A diagonal step may pass the corner of an obstacle. Write a moving RigidBody only where it stops, never on two coordinates. Movement cannot pass through another RigidBody.",
+    "TextStyle": "You may highlight key words in narration. Use these forms, and close them the same way: [color=orange]ram[/color], [b]door[/b], [i]whisper[/i]. Never use markdown asterisks or HTML. Color names: red, orange, yellow, green, cyan, blue, purple, pink, gray. Use sparingly. Meanings: orange danger, blue magic, yellow items, green exits, red health, gray other.",
+    "Narration": "In narration, describe only what is noteworthy; a routine action is barely more than \"You move.\" When the player looks, examines, searches, or asks, describe fully. Outside the required closing lines, use everyday words, never object keys, coordinates or rule terms. Don't remark on what stayed unchanged. Use a character's name only if the player has heard it, and note in that character's state when they learn it.",
+    "Movement": "Movement uses the scene's movement library; code handles paths, per-tile timing from each character's Speed, and collisions. A diagonal step may pass the corner of an obstacle. Movement cannot pass through another RigidBody.",
     "ActionDuration": "Every action takes time, according to the character's speed in its state. Every character, including the player character, acts again only once its last action has finished.",
     "CoreSystems": "A player's body is a RigidBody. The player acts according to ActionDuration.",
     "Rat": "The Rat is harmless: it never attacks or deals damage. It proactively scurries across open Floor, avoiding tiles occupied by other RigidBodies.",
@@ -245,8 +245,44 @@
     "SummonRule": "Each player may have one summoned object at a time, tagged '(summoned by <player>)' wherever it is. A new summon removes that player's previous one. It is a common, non-magical, everyday item, mundane weapons included, and starts in that player's inventory, ready in hand or worn if meant to be worn. Summoning costs one Interact action. It works by real-world physics. Reject clearly magical, legendary, or modern high-tech items. A specific item cannot be summoned; a generic version appears instead. A destroyed or lost summoned object is gone. A player whose summoned object is in another room cannot summon a new one until they return there.",
     "IronDoor": "The IronDoor can be opened with a sensible summoned tool via an Interact action on an Easy (5+) or Moderate (10+) check depending on fit. Once opened, change its state and allow passage north to the next level 'timeline_medusa'. Include every player's body and inventory in PersistencyKeys. In MessageToNewLevel note each player's summoned object.",
     "NoOtherExits": "There are no other exits until the door is opened.",
-    "Observation": "This is the player's holding cell. When the JailerSlate is read, quote in Player View only: 'Subject appeared from elsewhere. Calls forth ordinary objects, one at a time. Hold until it is decided what is to be done with him.' Do not reveal this unprompted.",
-    "SplitObjects": "Objects are shared: changing Floor changes every Floor cell. When an action changes one tile only, create a new object for it in Optional Object Updates, such as Floor_cracked_4_5, and swap that cell's name in Grid Delta."
+    "Observation": "This is the player's holding cell. When the JailerSlate is read, quote in narration only: 'Subject appeared from elsewhere. Calls forth ordinary objects, one at a time. Hold until it is decided what is to be done with him.' Do not reveal this unprompted.",
+    "SplitObjects": "Objects are shared: changing a shared object changes every cell that uses it. When an action changes one tile only, create a new object for that tile with set_state and place it there."
+  },
+  "MovementLibrary": {
+    "realm": {
+      "scurry": {
+        "base": "away",
+        "speed": 1.3,
+        "stop": "distance 4",
+        "animation": "scurry",
+        "description": "dart quickly away from a threat"
+      },
+      "slither": {
+        "base": "toward",
+        "speed": 1.0,
+        "stop": "adjacent",
+        "animation": "slither",
+        "description": "glide smoothly toward a target"
+      },
+      "dash": {
+        "base": "toward",
+        "speed": 1.8,
+        "stop": "adjacent",
+        "animation": "dash",
+        "description": "rush swiftly toward a target"
+      },
+      "leap": {
+        "base": "jump",
+        "offsets": [
+          [-2, 0], [2, 0], [0, -2], [0, 2],
+          [-2, -2], [-2, 2], [2, -2], [2, 2],
+          [-2, -1], [-2, 1], [2, -1], [2, 1],
+          [-1, -2], [1, -2], [-1, 2], [1, 2]
+        ],
+        "animation": "leap",
+        "description": "bound in a single arc to a nearby walkable tile toward a target"
+      }
+    }
   },
   "Timeline": {
     "enabled": true,

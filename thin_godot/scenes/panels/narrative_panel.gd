@@ -83,9 +83,10 @@ func _make_ambient() -> Label:
 	var l := Label.new()
 	l.name = "AmbientLabel"
 	l.visible = false
-	l.clip_text = true
-	l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	l.max_lines_visible = 1
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.clip_text = false
+	l.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
+	l.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
 	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	l.add_theme_font_size_override("font_size", 12)
 	l.add_theme_color_override("font_color", Color(0.82, 0.84, 0.88, 0.55))
@@ -112,8 +113,14 @@ func _place_controls() -> void:
 		var left_x := ARROW_SIZE.x + ARROW_INSET + 4.0
 		var right_reserve := (maxf(_latest_button.get_combined_minimum_size().x, 72.0) + LATEST_INSET + 8.0) if _latest_button else 80.0
 		var amb_w := maxf(40.0, size.x - left_x - right_reserve)
-		_ambient_label.size = Vector2(amb_w, LATEST_HEIGHT)
-		_ambient_label.position = Vector2(left_x, maxf(0.0, size.y - LATEST_HEIGHT - LATEST_INSET + 2.0))
+		_ambient_label.custom_minimum_size = Vector2(amb_w, 0.0)
+		_ambient_label.size.x = amb_w
+		var line_h := float(maxi(_ambient_label.get_line_height(), 16))
+		var lines := maxi(_ambient_label.get_line_count(), 1) if not _ambient_label.text.is_empty() else 1
+		var max_h := maxf(LATEST_HEIGHT, size.y * 0.45)
+		var amb_h := clampf(maxf(LATEST_HEIGHT, float(lines) * line_h + 2.0), LATEST_HEIGHT, max_h)
+		_ambient_label.size = Vector2(amb_w, amb_h)
+		_ambient_label.position = Vector2(left_x, maxf(0.0, size.y - amb_h - LATEST_INSET))
 
 
 func set_ambient_narrative(text: String) -> void:
@@ -122,6 +129,8 @@ func set_ambient_narrative(text: String) -> void:
 	var clean := text.strip_edges().replace("\n", " ")
 	_ambient_label.text = clean
 	_ambient_label.visible = not clean.is_empty()
+	_place_controls()
+	call_deferred("_place_controls")
 
 
 func update_narrative(text: String) -> void:

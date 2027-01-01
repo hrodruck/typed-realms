@@ -58,6 +58,7 @@ from .api import (
     SessionCreateRequest,
     SessionCreateResponse,
     CommandRequest,
+    StepRequest,
     build_render_state,
     new_session_id,
     BehaviorsResponse,
@@ -1637,6 +1638,34 @@ async def close_session(
             await _ws_close(ws)
     await asyncio.to_thread(_session_store.delete, session_id)
     return {"closed": closed}
+
+
+@app.post("/sessions/{session_id}/step", response_model=RenderState)
+async def step_player(
+    session_id: str,
+    body: StepRequest,
+    x_game_token: str | None = None,
+    x_game_token_header: str | None = Header(default=None, alias="X-Game-Token"),
+    x_member_id: str | None = Header(default=None, alias="X-Member-Id"),
+) -> RenderState:
+    """Instant one-tile player step in Timeline primitives mode (no model call)."""
+    provided = x_game_token or x_game_token_header
+    if GAME_CLIENT_TOKEN and provided != GAME_CLIENT_TOKEN:
+        raise HTTPException(status_code=401, detail="Invalid client token")
+    entry = _find_session(session_id)
+    if entry is None:
+        raise HTTPException(status_code=404, detail="Unknown session_id. Create one first.")
+    runner = entry.get("timeline_runner")
+    if runner is None or not runner.is_primitives_mode:
+        raise HTTPException(status_code=400, detail="Instant step is only available in Timeline primitives mode.")
+    member = _member_or_403(entry, x_member_id)
+    entry["last_activity"] = time.time()
+    actor_key = (member or {}).get("body") or "PlayerBody"
+    res = await runner.step_player(body.direction, actor=actor_key)
+    state = await _timeline_render_state(session_id, entry, member)
+    state.step_cooldown_ms = int(res.get("cooldown_ms") or 0)
+    state.step_blocked = bool(res.get("blocked", False))
+    return state
 
 
 @app.post("/sessions/{session_id}/command", response_model=RenderState)
@@ -4517,6 +4546,8 @@ async def _timeline_render_state(
     state.debug = runner.drain_debug()
     state.narrative_salience = runner.last_narrative_salience
     state.ambient_narrative = runner.ambient_narrative
+    state.primitives_mode = runner.is_primitives_mode
+    state.step_animations = runner.step_animations_for_version(version)
     state.pending_actions = runner.pending_player_actions()
     state.queued_commands = runner.displayed_queued_commands()
     state = _stamp_versions(state, entry, member)
