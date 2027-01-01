@@ -25,6 +25,7 @@ var _cached_for: Dictionary = {}
 var _retry_pending: Dictionary = {}  # object_name -> true while a retry timer is waiting
 # object_name -> the sprite cropped to its art and stretched to the whole cell (fill_cell objects).
 var _fill_cache: Dictionary = {}
+var _hidden_actors: Dictionary = {}  # actor_name -> true while mid-tween overlay draws it
 
 # Reference to BackendClient (set by parent)
 var backend_client: Node = null
@@ -81,6 +82,8 @@ func _redraw_from_cache() -> void:
 
 			var layers: Array = _get_sorted_layers(cell)
 			for layer_name in layers:
+				if _hidden_actors.get(layer_name, false):
+					continue
 				var sprite := _sprite_cache.get(layer_name) as Image
 				if sprite and fills_cell(_current_objects.get(layer_name)):
 					if not _fill_cache.has(layer_name):
@@ -301,3 +304,27 @@ func _draw_fallback_marker(img: Image, pos: Vector2i, name: String) -> void:
 		for xx in range(r.position.x, r.position.x + r.size.x):
 			if xx >= 0 and yy >= 0 and xx < img.get_width() and yy < img.get_height():
 				img.set_pixel(xx, yy, color)
+
+func set_actor_hidden(actor_name: String, hidden: bool) -> void:
+	if hidden:
+		_hidden_actors[actor_name] = true
+	else:
+		_hidden_actors.erase(actor_name)
+
+
+func redraw() -> void:
+	_redraw_from_cache()
+
+
+func get_actor_sprite_texture(actor_name: String) -> Texture2D:
+	var sprite := _sprite_cache.get(actor_name) as Image
+	if sprite:
+		if fills_cell(_current_objects.get(actor_name)):
+			if not _fill_cache.has(actor_name):
+				_fill_cache[actor_name] = fill_image(sprite, cell_size)
+			sprite = _fill_cache[actor_name]
+		return ImageTexture.create_from_image(sprite)
+	var fallback := Image.create(cell_size, cell_size, false, Image.FORMAT_RGBA8)
+	fallback.fill(Color(0, 0, 0, 0))
+	_draw_fallback_marker(fallback, Vector2i.ZERO, actor_name)
+	return ImageTexture.create_from_image(fallback)

@@ -92,6 +92,11 @@ var _chain_paused := false  # a key was pressed; do not auto-resume
 # there is no pause or Esc stop, and the next tick is requested after every window while the
 # half-typed command stays in the box. A command sent in time replaces the queued "wait".
 var _live_clock := false
+var _primitives_mode := false
+var _step_cooldown_until_ms: int = 0
+var _held_step_dir := Vector2i.ZERO
+var _queued_step_dir := Vector2i.ZERO
+var _step_timer: Timer
 var _queued_command := ""  # submitted while a chain tick was playing: sent right after it
 var _last_sent_command := ""  # restored to the box when the server rejects it
 var _narration_streamed := false  # this turn's narration was already shown as it streamed in
@@ -843,6 +848,7 @@ func _submit_command() -> void:
 	_command_history.push(cmd)
 	_last_sent_command = cmd
 	input_buffer.text = ""  # anything typed from now on is the next command
+	_clear_hotkey_target()
 	_clear_tile_selection()
 	status_label.text = ("Chain stopped. Sending: " if replaced_chain and not _live_clock else "Sending: ") + cmd
 	_backend.send_player_command(cmd)
@@ -999,6 +1005,11 @@ func _pause_chain_for_typing(event: InputEventKey) -> void:
 
 
 func _input(event: InputEvent) -> void:
+	if event is InputEventKey and not event.pressed:
+		var rel_delta := Hotkeys.arrow_delta(event.keycode)
+		if rel_delta != Vector2i.ZERO and rel_delta == _held_step_dir:
+			_held_step_dir = Vector2i.ZERO
+		return
 	# Existing Enter key handling for input
 	if event is InputEventKey and event.pressed:
 		if _handle_hotkey(event):
@@ -1350,10 +1361,15 @@ func _apply_state_received(state: Dictionary) -> void:
 	_join_request_pending = false
 	if state.has("queued_commands"):
 		_render_status_line()
-	_reset_hotkey_target_for_turn()
+	_live_clock = bool(state.get("live_clock", false))
+	_primitives_mode = bool(state.get("primitives_mode", false))
+	var step_cd := int(state.get("step_cooldown_ms", 0))
+	if step_cd > 0:
+		_step_cooldown_until_ms = maxi(_step_cooldown_until_ms, Time.get_ticks_msec() + step_cd)
+	if entered_room or (not _live_clock and not _primitives_mode):
+		_reset_hotkey_target_for_turn()
 	if input_buffer:
 		input_buffer.placeholder_text = _prompt_placeholder_for(state)
-	_live_clock = bool(state.get("live_clock", false))
 	_update_recompute_button()
 	_apply_player_instructions(str(state.get("player_instructions", "")))
 	_refresh_language_button()
@@ -2033,9 +2049,9 @@ func _handle_hotkey(event: InputEventKey) -> bool:
 			and not (_hotkey_target.x >= 0 and Hotkeys.bar_shows_target(input_buffer.text, _hotkey_target)):
 		_begin_kb_pick()
 		return true
-	if event.ctrl_pressed or event.alt_pressed or event.meta_pressed or event.shift_pressed:
+	if event.ctrl_pressed or event.alt_pressed or event.meta_pressed:
 		return false
-	if _hotkeys_menu_open() and event.keycode == KEY_ESCAPE:
+	if _hotkeys_menu_open() and event.keycode == KEY_ESCAPE and not event.shift_pressed:
 		hotkeys_menu.close_menu()
 		return true
 	if _hotkeys_blocked():
@@ -2045,9 +2061,10 @@ func _handle_hotkey(event: InputEventKey) -> bool:
 	if delta != Vector2i.ZERO:
 		if not Hotkeys.arrows_allowed(bar):
 			return false
-		# Continue from the active target, or from a coordinate already in the bar (e.g. a tile
-		# click, including the "go to" form); with neither, the first press selects the player's
-		# neighbor in that direction. An empty box still writes only the bare coordinate.
+		if _primitives_mode and not event.shift_pressed:
+			_trigger_instant_step(delta)
+			return true
+		# Shift+arrows (or plain arrows outside primitives mode) move the target tile.
 		var current := _hotkey_target
 		if current.x >= 0 and not Hotkeys.bar_shows_target(bar, current):
 			current = Vector2i(-1, -1)
@@ -2063,6 +2080,8 @@ func _handle_hotkey(event: InputEventKey) -> bool:
 		_set_hotkey_target(target)
 		input_buffer.grab_focus()
 		return true
+	if event.shift_pressed:
+		return false
 	var slot := Hotkeys.digit_slot(event.keycode)
 	if slot > 0:
 		var text: String = hotkeys.slot_text(slot).strip_edges()
@@ -2080,6 +2099,62 @@ func _handle_hotkey(event: InputEventKey) -> bool:
 		_clear_hotkey_target()
 		return true
 	return false
+
+
+func _ensure_step_timer() -> void:
+	if _step_timer != null:
+		return
+	_step_timer = Timer.new()
+	_step_timer.one_shot = true
+	_step_timer.timeout.connect(_on_step_timer_timeout)
+	add_child(_step_timer)
+
+
+func _player_step_ms(delta: Vector2i) -> int:
+	var objs: Dictionary = _current_state.get("objects", {})
+	var body := objs.get(_my_body_key(), {})
+	var sp := 1.4
+	if body is Dictionary and body.has("Speed"):
+		var raw_sp := float(body.get("Speed", 1.4))
+		if raw_sp > 0.0:
+			sp = raw_sp
+	if delta.x != 0 and delta.y != 0:
+		sp *= 2.0
+	return int(round(sp * 1000.0))
+
+
+func _trigger_instant_step(delta: Vector2i) -> void:
+	_held_step_dir = delta
+	var now_ms := Time.get_ticks_msec()
+	if now_ms < _step_cooldown_until_ms:
+		_queued_step_dir = delta
+		_ensure_step_timer()
+		if _step_timer.is_stopped():
+			_step_timer.start(maxf(0.05, float(_step_cooldown_until_ms - now_ms) / 1000.0))
+		return
+	_send_instant_step(delta)
+
+
+func _send_instant_step(delta: Vector2i) -> void:
+	if not _primitives_mode or _is_run_ended():
+		return
+	var step_ms := _player_step_ms(delta)
+	_step_cooldown_until_ms = Time.get_ticks_msec() + step_ms
+	_queued_step_dir = Vector2i.ZERO
+	if _backend and _backend.has_method("send_player_step"):
+		_backend.send_player_step([delta.y, delta.x])
+	_ensure_step_timer()
+	_step_timer.start(maxf(0.05, float(step_ms) / 1000.0))
+
+
+func _on_step_timer_timeout() -> void:
+	if not _primitives_mode or _is_run_ended():
+		_held_step_dir = Vector2i.ZERO
+		_queued_step_dir = Vector2i.ZERO
+		return
+	var next_dir := _queued_step_dir if _queued_step_dir != Vector2i.ZERO else _held_step_dir
+	if next_dir != Vector2i.ZERO:
+		_send_instant_step(next_dir)
 
 
 ## Enter pressed while a request was in flight (not a chain tick): send it once input is free.

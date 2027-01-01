@@ -215,3 +215,144 @@ def test_departure_closes_actor_plan_and_empty_room_makes_no_calls():
     w.start_call("next", "primitives")
     w.advance_to(4.0)
     assert w.pick_next_call() is None
+
+
+# ---------------------------------------------------------------------------
+# Scene-defined movement libraries, step animations, and instant arrow steps
+# ---------------------------------------------------------------------------
+
+def test_movement_library_inheritance_and_kv_order():
+    from core.engine.timeline_primitives import resolve_movement_library
+
+    lib = resolve_movement_library({
+        "realm": {
+            "scurry": {"base": "away", "speed": 1.3, "stop": "distance 4", "animation": "scurry"},
+            "leap": {"base": "jump", "offsets": [[-2, 0], [2, 0]], "animation": "leap"},
+        },
+        "region": {
+            "slither": {"base": "toward", "stop": "adjacent", "animation": "slither"},
+        },
+        "room": {
+            "charge": {"base": "toward", "speed": 2.0, "stop": "adjacent", "animation": "dash"},
+        },
+    })
+    keys = list(lib.keys())
+    # Engine defaults come first, then realm, then region, then room
+    assert keys.index("move_to") < keys.index("scurry") < keys.index("slither") < keys.index("charge")
+    assert lib["charge"]["speed"] == 2.0
+    assert lib["charge"]["animation"] == "dash"
+    assert lib["leap"]["base"] == "jump"
+    assert lib["leap"]["offsets"] == [[-2, 0], [2, 0]]
+
+
+def test_custom_library_entries_execute_and_emit_animations():
+    from core.engine.timeline import TimelineConfig, TimelineWorld
+    from core.prompts.timeline_primitives_prompt import (
+        WANDER_GOAL_NOTE,
+        build_primitives_prompt,
+        parse_primitives_reply,
+    )
+
+    cfg = TimelineConfig(mode="primitives")
+    world = TimelineWorld(cfg)
+    objs = {
+        "Floor": {"RigidBody": False, "in_grid": True},
+        "Wall": {"RigidBody": True, "in_grid": True},
+        "PlayerBody": {"RigidBody": True, "Speed": 1.0, "in_grid": True, "state": "health 15/15"},
+        "Rat": {"RigidBody": True, "Speed": 1.0, "in_grid": True, "state": "health 1/1"},
+    }
+    grid = [
+        ["Wall"] * 7,
+        ["Wall", "Floor", "Floor", "Floor", "Floor", "Floor", "Wall"],
+        ["Wall", "Floor", "Floor", "Floor", "Floor", "Floor", "Wall"],
+        ["Wall", "Floor", "Floor;PlayerBody", "Floor", "Floor;Rat", "Floor", "Wall"],
+        ["Wall", "Floor", "Floor", "Floor", "Floor", "Floor", "Wall"],
+        ["Wall"] * 7,
+    ]
+    custom_lib = {
+        "realm": {
+            "dash": {"base": "toward", "speed": 2.0, "stop": "adjacent", "animation": "dash", "description": "rush"},
+            "leap": {"base": "jump", "offsets": [[-2, 0], [0, 2]], "animation": "leap", "description": "bound"},
+        }
+    }
+    room = world.add_room("r1", objs, grid, "{}", players={"PlayerBody"}, movement_library=custom_lib)
+    ctx = world._start_primitives_call("r1")
+    prompt = build_primitives_prompt(ctx)
+    assert "dash (base: toward, speed: 2.0x, stop: adjacent, anim: dash)" in prompt
+    assert "leap (base: jump, anim: leap)" in prompt
+    assert WANDER_GOAL_NOTE in prompt
+
+    raw = '<response>{"done_commands": [], "events": [{"at": 0.0, "actor": "PlayerBody", "leap": {"target": "Rat"}}]}</response>'
+    events, done, err = parse_primitives_reply(raw, 0.0, library_keys=room.movement_library.keys())
+    assert err is None and len(events) == 1 and events[0].primitive_kind == "leap"
+
+    room.primitives.add_events(events, 0.0)
+    anims = []
+    for step in range(25):
+        t = round(step * 0.1, 2)
+        played = room.primitives.tick(room, t)
+        for ev in played:
+            anims.extend(ev.step_animations)
+    assert any(a["actor"] == "PlayerBody" and a["animation"] == "leap" and a["to"] == [1, 2] for a in anims)
+    assert any(o.primitive == "leap" and o.outcome == "arrived" for o in room.primitives.outcomes)
+
+
+def test_instant_step_moves_cancels_enforces_cooldown_and_reports_block():
+    from core.engine.timeline import TimelineConfig, TimelineWorld
+    from core.engine.timeline_primitives import PrimitiveEvent
+
+    cfg = TimelineConfig(mode="primitives")
+    world = TimelineWorld(cfg)
+    objs = {
+        "Floor": {"RigidBody": False, "in_grid": True},
+        "Wall": {"RigidBody": True, "in_grid": True},
+        "PlayerBody": {"RigidBody": True, "Speed": 1.4, "in_grid": True, "state": "health 15/15"},
+    }
+    grid = [
+        ["Wall", "Wall", "Wall", "Wall"],
+        ["Wall", "Floor;PlayerBody", "Floor", "Wall"],
+        ["Wall", "Floor", "Floor", "Wall"],
+        ["Wall", "Wall", "Wall", "Wall"],
+    ]
+    room = world.add_room("r1", objs, grid, "{}", players={"PlayerBody"})
+    world.enqueue_command("r1", "PlayerBody", "walk to the corner", send_time=0.0)
+    room.primitives.add_events(
+        [PrimitiveEvent(id="p1", at=0.0, actor="PlayerBody", primitive_kind="move_to", primitive_spec={"target": [2, 2]})],
+        0.0,
+    )
+    room.primitives.tick(room, 0.0)
+    assert "PlayerBody" in room.primitives.active
+
+    # Step east: succeeds, cancels active movement & open command, sets 1.4s cooldown
+    res = room.primitives.execute_instant_step(room, "PlayerBody", [0, 1], now=1.0)
+    assert res["ok"] is True and res["to"] == [1, 2] and res["cooldown_ms"] == 1400
+    assert "PlayerBody" not in room.primitives.active
+    assert all(not c.is_open for c in room.command_queue)
+    assert any(ev.actor == "PlayerBody" for _, ev in room.played_history)
+
+    # Immediate second step during cooldown is deferred
+    cd = room.primitives.execute_instant_step(room, "PlayerBody", [1, 0], now=1.5)
+    assert cd["ok"] is False and cd["reason"] == "cooldown" and cd["cooldown_ms"] > 0
+
+    # Blocked step into Wall at [1, 3] after cooldown reports immediately
+    blk = room.primitives.execute_instant_step(room, "PlayerBody", [0, 1], now=2.5)
+    assert blk["ok"] is False and blk["blocked"] is True and "Wall" in blk["by"]
+
+    # Diagonal step takes 2x speed (2.8s)
+    diag = room.primitives.execute_instant_step(room, "PlayerBody", [1, -1], now=2.5)
+    assert diag["ok"] is True and diag["to"] == [2, 1] and diag["cooldown_ms"] == 2800
+
+
+def test_timeline_levels_have_movement_library_and_clean_behaviors():
+    import json
+    from pathlib import Path
+
+    levels_dir = Path(__file__).resolve().parents[1] / "levels"
+    for fn in ("12_timeline.json", "timeline_medusa.json", "timeline_west.json", "timeline_east.json", "timeline_exit.json"):
+        data = json.loads((levels_dir / fn).read_text())
+        assert "MovementLibrary" in data and "realm" in data["MovementLibrary"]
+        for entry in ("scurry", "slither", "dash", "leap"):
+            assert entry in data["MovementLibrary"]["realm"]
+        tl_beh = data["Behaviors"]["Timeline"]
+        assert "Begin multi-step commands with what is possible now, and continue after each outcome is reported." in tl_beh
+        assert "Schedule multi-step" not in tl_beh

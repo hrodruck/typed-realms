@@ -208,6 +208,7 @@ class TimelineEvent:
     dangerous: bool = False
     closing_status: str = ""
     salience: str = "normal"
+    step_animations: list[dict[str, Any]] = field(default_factory=list)
 
     def narration_for(self, actor: str) -> Optional[str]:
         if "all" not in self.perceivers and actor not in self.perceivers:
@@ -275,6 +276,7 @@ class CallContext:
     inbox_outcomes: list[dict[str, Any]] = field(default_factory=list)
     inbox_notices: list[dict[str, Any]] = field(default_factory=list)
     required_actors: list[str] = field(default_factory=list)
+    movement_library: dict[str, dict[str, Any]] = field(default_factory=dict)
 
 
 @dataclass
@@ -363,6 +365,7 @@ class RoomState:
     needs_followup_react: bool = False
     last_call_started_at: float = 0.0
     primitives: Any = None
+    movement_library: dict[str, dict[str, Any]] = field(default_factory=dict)
 
     def open_commands(self, now: float) -> list[CommandEntry]:
         return [
@@ -418,7 +421,10 @@ class TimelineWorld:
         grid: list[list[str]],
         behaviors: str,
         players: Optional[set[str]] = None,
+        movement_library: Any = None,
     ) -> RoomState:
+        from core.engine.timeline_primitives import RoomPrimitivesState, resolve_movement_library
+        resolved_lib = resolve_movement_library(movement_library)
         room = RoomState(
             room_id=room_id,
             objects=copy.deepcopy(objects),
@@ -429,10 +435,10 @@ class TimelineWorld:
             dormant=not players,
             visited=bool(players),
             horizon_until=self.now,
+            movement_library=resolved_lib,
         )
         if self.config.is_primitives:
-            from core.engine.timeline_primitives import RoomPrimitivesState
-            room.primitives = RoomPrimitivesState()
+            room.primitives = RoomPrimitivesState(movement_library=resolved_lib)
         self.rooms[room_id] = room
         return room
 
@@ -1156,6 +1162,7 @@ class TimelineWorld:
             inbox_outcomes=[o.to_dict() for o in outcomes],
             inbox_notices=[n.to_dict() for n in notices],
             required_actors=required_actors,
+            movement_library=room.movement_library,
         )
 
     def apply_streamed_primitive_event(
