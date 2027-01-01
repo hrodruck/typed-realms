@@ -122,10 +122,10 @@ class LockstepSessionRunner:
         if room is None:
             return {"ok": False, "blocked": True, "queued": False, "cooldown_ms": 0}
         res = room.handle_arrow_step(actor, direction)
-        if res.get("ok"):
-            anims = room.drain_animations()
-            self._bump_version(anims)
-            await self._push()
+        anims = room.drain_animations()
+        # Every step gets its own version so the client always receives the explicit step result.
+        self._bump_version(anims)
+        await self._push()
         return res
 
     def add_joined_player(self, member: dict[str, Any], join_text: str) -> None:
@@ -237,6 +237,7 @@ class LockstepSessionRunner:
             inbox=sent_inbox,
             wake_reason=wake_reason,
             previous_plan_after_takeover=room.future_plan_after(takeover_at),
+            player_queued_paths=room.player_queued_paths(),
         )
 
         timeout_s = max(0.5, round(call.next_send_at - call.send_time, 3))
@@ -327,6 +328,9 @@ class LockstepSessionRunner:
 
                 # Advance deterministic simulation up to current world_time.
                 room.advance_to(room.clock.world_time, record_for_display=True)
+                if room.apply_due_buffered_steps():
+                    room.advance_to(room.clock.world_time, record_for_display=True)
+                    changed = True
                 anims = room.drain_animations()
                 if anims:
                     all_anims.extend(anims)
@@ -381,11 +385,12 @@ class LockstepSessionRunner:
         if not player_debug_enabled():
             return
         attempts = list(getattr(tel, "attempts", None) or [])
+        reasoning = _reply_reasoning(getattr(tel, "raw_reply", "") or "") if kind == "lockstep_main" else ""
         if not attempts:
             self._debug_log.append(debug_call(
                 kind=kind, command=command, role=role, model=tel.model, prompt=prompt,
                 response=tel.raw_reply, error=tel.error, latency_ms=round(tel.latency_s * 1000.0, 1),
-                escalated=None, usage=getattr(tel, "usage", None),
+                escalated=None, reasoning=reasoning, usage=getattr(tel, "usage", None),
             ))
         for att in attempts:
             self._debug_log.append(debug_call(
@@ -397,7 +402,7 @@ class LockstepSessionRunner:
                 response=att.response,
                 error=att.error,
                 latency_ms=round(att.latency_ms, 1),
-                escalated=None,
+                escalated=None, reasoning=reasoning,
                 usage=att.usage,
             ))
         if len(self._debug_log) > 40:
@@ -439,12 +444,11 @@ class LockstepSessionRunner:
         state.lockstep_phase = room.clock.phase
         state.next_call_in_s = room.clock.seconds_until_next_call()
         state.world_frozen = room.clock.frozen
-        q_step = room.queued_steps.get(actor)
-        state.queued_step = (
-            {"actor": actor, "from": q_step["from"], "to": q_step["to"], "direction": q_step["direction"]}
-            if q_step is not None
-            else None
-        )
+        state.queued_step = room.queued_path_end(actor)
+        step_res = room.step_results.get(actor)
+        if step_res is not None:
+            state.step_seq = int(step_res.get("seq", 0))
+            state.step_result = str(step_res.get("result", ""))
         state.narrative_salience = room.player_salience.get(actor, "normal")
         state.ambient_narrative = room.ambient_narrative
         state.step_animations = list(self._version_animations.get(version, []))
@@ -454,3 +458,14 @@ class LockstepSessionRunner:
         state.suggestion = state.pending_actions
         state.debug = self.drain_debug()
         return state
+
+
+def _reply_reasoning(raw_reply: str) -> str:
+    """The model's reasoning note from a lockstep reply, for the debug panel only."""
+    from .model_call import parse_room_plan
+    if not raw_reply:
+        return ""
+    try:
+        return parse_room_plan(raw_reply, 0.0).reasoning
+    except Exception:
+        return ""

@@ -1691,6 +1691,10 @@ async def step_player(
         state = await _lockstep_render_state(session_id, entry, member)
         state.step_cooldown_ms = int(res.get("cooldown_ms") or 0)
         state.step_blocked = bool(res.get("blocked", False))
+        if res.get("step_seq") is not None:
+            state.step_seq = int(res.get("step_seq") or 0)
+        if res.get("step_result"):
+            state.step_result = str(res.get("step_result"))
         return state
     runner = entry.get("timeline_runner")
     if runner is None or not runner.is_primitives_mode:

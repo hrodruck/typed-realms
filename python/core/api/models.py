@@ -123,6 +123,9 @@ class RenderState(BaseModel):
     next_call_in_s: float = 0.0
     world_frozen: bool = False
     queued_step: Optional[Dict[str, Any]] = None
+    # Explicit result of the latest arrow step for this player: applied | buffered | queued | rejected.
+    step_seq: int = 0
+    step_result: str = ""
     # "safety" means the narrative is a guardrail apology and the world did not change.
     narrative_tone: str = ""
     player_instructions: str = ""

@@ -5,6 +5,12 @@
 			"version": "0.5.6",
 			"date": "2027-01-01",
 			"items": [
+				"Lockstep client: the debug view shows each call's reasoning note.",
+				"Lockstep: each reply starts with a short reasoning note for debugging; players never see it.",
+				"Lockstep rooms: new Grounding rule, so new objects appear only when a rule allows it.",
+				"Lockstep rooms: Health and Inventory closing lines end only high and normal narration, never ambient narration.",
+				"Lockstep: while the world is awake, each arrow press adds a step to an ordered path that the player walks at their own speed across ticks; the ghost marks the end of the path.",
+				"Lockstep: an arrow step pressed slightly early while the world sleeps is kept and applied when the step cooldown ends, and the client keeps its predicted position until that step's result arrives.",
 				"Lockstep: arriving in a room now wakes the narrator so it can place the player, even when no other player is there.",
 				"Lockstep rooms: narration can highlight key words in color again, as in the Timeline realm.",
 				"Lockstep rooms: new visible objects get a sprite description when they are placed.",
