@@ -65,6 +65,8 @@ async def run_call(name, reasons, *, arrival=False, streamed=False):
     ("one_tool_east", True),
     ("11_one_tool_2", False),
     ("one_tool_2_medusa", True),
+    ("14_one_tool_3", False),
+    ("one_tool_3_medusa", True),
 ])
 async def test_one_tool_retries_cut_off_reply(monkeypatch, name, arrival, streamed):
     waits = []

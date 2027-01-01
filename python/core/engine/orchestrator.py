@@ -524,7 +524,7 @@ class TurnOrchestrator:
     def _one_tool_output_cap(self, *, arrival: bool = False, command: Optional[str] = None):
         name = self._prompt_cache_key()
         target = (
-            name in ("00_one_tool", "11_one_tool_2")
+            name in ("00_one_tool", "11_one_tool_2", "14_one_tool_3")
             or name.startswith("one_tool_")
         )
         if not target:
