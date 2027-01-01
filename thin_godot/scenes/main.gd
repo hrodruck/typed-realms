@@ -1373,6 +1373,7 @@ func _apply_state_received(state: Dictionary) -> void:
 	_lockstep_phase = str(state.get("lockstep_phase", ""))
 	_world_frozen = bool(state.get("world_frozen", false))
 	_next_call_in_s = float(state.get("next_call_in_s", 0.0))
+	var predicted_before: Dictionary = _predicted_step
 	var raw_q = state.get("queued_step", null)
 	_queued_step = raw_q if raw_q is Dictionary else {}
 	if bool(state.get("step_blocked", false)):
@@ -1423,6 +1424,7 @@ func _apply_state_received(state: Dictionary) -> void:
 		elif _selection_overlay:
 			_selection_overlay.queue_redraw()
 
+	_drop_predicted_step_animation(state, g, predicted_before)
 	grid_panel.update_from_state(state)
 	if grid_panel.has_method("set_queued_step_hint"):
 		grid_panel.set_queued_step_hint(g, _queued_step if _lockstep_phase == "scheduled" else {})
@@ -2180,6 +2182,40 @@ func _send_instant_step(delta: Vector2i) -> void:
 		_backend.send_player_step([delta.y, delta.x])
 	_ensure_step_timer()
 	_step_timer.start(maxf(0.05, float(step_ms) / 1000.0))
+
+
+## A predicted step already animated locally. When the authoritative state confirms the actor
+## at the predicted tile, drop that actor's copy of the same move so it does not animate twice.
+func _drop_predicted_step_animation(state: Dictionary, grid: Array, predicted: Dictionary) -> void:
+	if predicted.is_empty():
+		return
+	var actor := str(predicted.get("actor", ""))
+	var to_rc: Vector2i = predicted.get("to", Vector2i(-1, -1))
+	var anims = state.get("step_animations", [])
+	if actor.is_empty() or not (anims is Array) or (anims as Array).is_empty():
+		return
+	if not _grid_has_actor_at(grid, actor, to_rc):
+		return
+	var kept: Array = []
+	for item in anims:
+		if item is Dictionary:
+			var d: Dictionary = item
+			var dst = d.get("to", [])
+			if str(d.get("actor", "")) == actor and dst is Array and (dst as Array).size() >= 2 \
+					and int(dst[0]) == to_rc.x and int(dst[1]) == to_rc.y:
+				continue
+		kept.append(item)
+	state["step_animations"] = kept
+
+
+func _grid_has_actor_at(grid: Array, actor: String, rc: Vector2i) -> bool:
+	if rc.x < 0 or rc.x >= grid.size():
+		return false
+	var row = grid[rc.x]
+	if not (row is Array) or rc.y < 0 or rc.y >= (row as Array).size():
+		return false
+	var cell := str(row[rc.y])
+	return actor in cell.split(";")
 
 
 func _predict_instant_step(delta: Vector2i) -> void:

@@ -18,7 +18,9 @@ var _follow_latest := true
 var _older_button: Button
 var _newer_button: Button
 var _latest_button: Button
-var _ambient_label: Label
+var _ambient_text := ""  # latest ambient line, shown in gray inside this same scrolling box
+var _main_source := ""  # the main narration as last set, before ambient lines are appended
+var _last_rendered := ""  # what this panel last wrote, to tell outside writes apart
 
 
 func _ready() -> void:
@@ -27,7 +29,6 @@ func _ready() -> void:
 	_older_button = _make_arrow("‹", "Previous Player View")
 	_newer_button = _make_arrow("›", "Next Player View")
 	_latest_button = _make_latest()
-	_ambient_label = _make_ambient()
 	_older_button.pressed.connect(func() -> void: _show_history(_history_index - 1))
 	_newer_button.pressed.connect(func() -> void: _show_history(_history_index + 1))
 	_latest_button.pressed.connect(show_newest)
@@ -79,22 +80,6 @@ func _make_latest() -> Button:
 	return b
 
 
-func _make_ambient() -> Label:
-	var l := Label.new()
-	l.name = "AmbientLabel"
-	l.visible = false
-	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	l.clip_text = false
-	l.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
-	l.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
-	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	l.add_theme_font_size_override("font_size", 12)
-	l.add_theme_color_override("font_color", Color(0.82, 0.84, 0.88, 0.55))
-	l.z_index = 1
-	add_child(l)
-	return l
-
-
 func _place_controls() -> void:
 	if _older_button == null:
 		return
@@ -109,28 +94,44 @@ func _place_controls() -> void:
 			maxf(ARROW_INSET, size.x - latest_w - LATEST_INSET),
 			maxf(0.0, size.y - latest_h - LATEST_INSET)
 		)
-	if _ambient_label:
-		var left_x := ARROW_SIZE.x + ARROW_INSET + 4.0
-		var right_reserve := (maxf(_latest_button.get_combined_minimum_size().x, 72.0) + LATEST_INSET + 8.0) if _latest_button else 80.0
-		var amb_w := maxf(40.0, size.x - left_x - right_reserve)
-		_ambient_label.custom_minimum_size = Vector2(amb_w, 0.0)
-		_ambient_label.size.x = amb_w
-		var line_h := float(maxi(_ambient_label.get_line_height(), 16))
-		var lines := maxi(_ambient_label.get_line_count(), 1) if not _ambient_label.text.is_empty() else 1
-		var max_h := maxf(LATEST_HEIGHT, size.y * 0.45)
-		var amb_h := clampf(maxf(LATEST_HEIGHT, float(lines) * line_h + 2.0), LATEST_HEIGHT, max_h)
-		_ambient_label.size = Vector2(amb_w, amb_h)
-		_ambient_label.position = Vector2(left_x, maxf(0.0, size.y - amb_h - LATEST_INSET))
-
-
 func set_ambient_narrative(text: String) -> void:
-	if _ambient_label == null:
-		return
 	var clean := text.strip_edges().replace("\n", " ")
-	_ambient_label.text = clean
-	_ambient_label.visible = not clean.is_empty()
-	_place_controls()
-	call_deferred("_place_controls")
+	if clean == _ambient_text:
+		return
+	_ambient_text = clean
+	if is_pinned():
+		return
+	_sync_main_source()
+	super.set_text_instant(_compose(_main_source))
+	_last_rendered = text
+
+
+## If something set the text directly, that text is the new main narration.
+func _sync_main_source() -> void:
+	if text != _last_rendered:
+		_main_source = text
+
+
+## Main narration followed by the latest ambient line in gray, in the same box.
+func _compose(main: String) -> String:
+	if _ambient_text.is_empty():
+		return main
+	var ambient := "[color=#8f949c]" + _ambient_text + "[/color]"
+	if main.strip_edges().is_empty():
+		return ambient
+	return main + "\n\n" + ambient
+
+
+func set_text_with_typing(new_text: String) -> void:
+	_main_source = new_text
+	super.set_text_with_typing(_compose(new_text))
+	_last_rendered = text
+
+
+func set_text_instant(new_text: String) -> void:
+	_main_source = new_text
+	super.set_text_instant(_compose(new_text))
+	_last_rendered = text
 
 
 func update_narrative(text: String) -> void:
@@ -192,7 +193,13 @@ func _show_history(index: int) -> void:
 	_history_index = index
 	_follow_latest = index >= _history.size() - 1
 	modulate = Color(1, 1, 1)
-	set_text_instant(_history[index])
+	if _follow_latest:
+		set_text_instant(_history[index])
+	else:
+		# A past entry is shown as it was, without the current ambient line.
+		_main_source = _history[index]
+		super.set_text_instant(_history[index])
+		_last_rendered = text
 	_update_arrows()
 
 

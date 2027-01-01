@@ -27,6 +27,7 @@ class LockstepConfig:
     horizon_s: float = 9.0
     tick_step_s: float = 0.1
     question_check_interval_s: float = 3.0
+    question_max_completion_tokens: int = 2048
     model: str = "inkling-2-small"
     reasoning_effort: str = "low"
     max_completion_tokens: int = 3000
@@ -65,6 +66,11 @@ class LockstepConfig:
         model = str(raw.get("model", "inkling-2-small") or "inkling-2-small")
         reasoning_effort = str(raw.get("reasoning_effort", "low") or "low")
         max_tokens = int(raw.get("max_completion_tokens", 3000) or 3000)
+        try:
+            q_max_tokens = int(raw.get("question_max_completion_tokens", 2048) or 2048)
+        except (TypeError, ValueError):
+            q_max_tokens = 2048
+        q_max_tokens = max(256, q_max_tokens)
         return cls(
             period_s=period_s,
             cutoff_default_s=c_def,
@@ -76,6 +82,7 @@ class LockstepConfig:
             model=model,
             reasoning_effort=reasoning_effort,
             max_completion_tokens=max_tokens,
+            question_max_completion_tokens=q_max_tokens,
         )
 
 

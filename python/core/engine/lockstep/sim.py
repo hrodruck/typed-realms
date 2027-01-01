@@ -25,7 +25,8 @@ from .marks import ActiveMark, MarkSpec, load_mark_specs, sync_marks_to_board
 from .notices import NoticeRule, NoticeTracker, load_notice_rules
 from .state_view import find_inventory_key, format_player_narration
 
-WAKE_INBOX_KINDS = frozenset({"notice", "outcome", "command", "command_interrupted", "question", "alarm"})
+# The inbox holds only world events; engine wake reasons (scheduled check, watch hits) live apart.
+WAKE_INBOX_KINDS = frozenset({"notice", "outcome", "command", "command_interrupted"})
 
 
 @dataclass
@@ -96,6 +97,7 @@ class RoomSim:
         self.committed_movements: list[ScheduledMovement] = []
         self.recent_events: list[dict[str, Any]] = []
         self.inbox: list[dict[str, Any]] = []
+        self.wake_reasons: list[dict[str, Any]] = []
         self.open_commands: dict[str, OpenCommand] = {}
         self.step_cooldown_until: dict[str, float] = {}
         self.queued_steps: dict[str, dict[str, Any]] = {}
@@ -180,12 +182,32 @@ class RoomSim:
         return (now_world - self.last_question_check_time) + 1e-9 >= self.config.question_check_interval_s
 
     def record_question_check(self, now_world: float) -> None:
-        self.last_question_check_revision = self.state_revision
+        """Note that a check started now (throttle); the revision is marked checked only on success."""
         self.last_question_check_time = now_world
 
+    def confirm_question_check(self, revision: int) -> None:
+        """Mark the board revision a successful check covered; a failed check leaves it for retry."""
+        self.last_question_check_revision = max(self.last_question_check_revision, revision)
+
     def has_wake_trigger(self) -> bool:
-        """True when a notice, outcome, command, interruption, wake question, or alarm is waiting."""
+        """True when a notice, outcome, command, or interruption is waiting, or a wake reason is pending."""
+        if self.wake_reasons:
+            return True
         return any(item.get("kind") in WAKE_INBOX_KINDS for item in self.inbox)
+
+    def add_wake_reason(self, reason: dict[str, Any]) -> None:
+        """Record why the model is being called (not a world event)."""
+        self.wake_reasons.append(reason)
+        self.dirty = True
+
+    def drain_wake_reasons(self) -> list[dict[str, Any]]:
+        items = list(self.wake_reasons)
+        self.wake_reasons.clear()
+        return items
+
+    def requeue_wake_reasons(self, items: list[dict[str, Any]]) -> None:
+        if items:
+            self.wake_reasons = list(items) + self.wake_reasons
 
     def enqueue_command(self, actor: str, text: str) -> OpenCommand:
         """Record a typed player command for the next scheduled call (wakes if dormant)."""

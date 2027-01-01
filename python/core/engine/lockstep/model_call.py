@@ -9,7 +9,7 @@ from __future__ import annotations
 import asyncio
 import json
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Optional
 
 from core.llm.cerebras_client import CerebrasClient
@@ -30,6 +30,72 @@ class CallTelemetry:
     empty_retries: int = 0
     error: Optional[str] = None
     raw_reply: str = ""
+    usage: Any = None  # full provider usage of the last attempt (reasoning, cached tokens included)
+    finish_reason: Optional[str] = None
+    attempts: list["CallAttempt"] = field(default_factory=list)  # one entry per provider attempt
+
+
+@dataclass
+class CallAttempt:
+    """One provider attempt of a lockstep call, for logs and the player debug panel."""
+    attempt: int
+    response: str = ""
+    error: Optional[str] = None
+    latency_ms: float = 0.0
+    usage: Any = None
+    finish_reason: Optional[str] = None
+    reasoning: str = ""
+
+
+def _sum_usage(attempts: list[CallAttempt]) -> Any:
+    """Add up usage across attempts so a retried call accounts for every attempt."""
+    used = [a.usage for a in attempts if a.usage is not None]
+    if not used:
+        return None
+    if len(used) == 1:
+        return used[0]
+    from core.llm.usage import LLMUsage
+    return LLMUsage(
+        model=str(getattr(used[0], "model", "") or ""),
+        input_tokens=sum(int(getattr(u, "input_tokens", 0) or 0) for u in used),
+        output_tokens=sum(int(getattr(u, "output_tokens", 0) or 0) for u in used),
+        reasoning_tokens=sum(int(getattr(u, "reasoning_tokens", 0) or 0) for u in used),
+        cached_tokens=sum(int(getattr(u, "cached_tokens", 0) or 0) for u in used),
+    )
+
+
+def _log_attempts(
+    *,
+    session_id: str,
+    turn: int,
+    prompt: str,
+    command: str,
+    kind: str,
+    role: str,
+    model: str,
+    attempts: list[CallAttempt],
+) -> None:
+    """Log every attempt like the Timeline path: latency, usage, provider, finish reason."""
+    for att in attempts:
+        try:
+            log_llm_interaction(
+                session_id=session_id,
+                turn=turn,
+                prompt=prompt,
+                response=att.response or None,
+                command=command,
+                error=att.error,
+                model=model,
+                kind=kind,
+                latency_ms=round(att.latency_ms, 2),
+                role=f"{role} · attempt {att.attempt}"
+                + (f" · finish_reason={att.finish_reason}" if att.finish_reason else ""),
+                usage=att.usage,
+                provider="cerebras",
+                reasoning=att.reasoning or None,
+            )
+        except Exception:
+            pass
 
 
 def _parse_next_judgment(raw: Any) -> tuple[str, Optional[float]]:
@@ -123,6 +189,27 @@ def parse_room_plan(raw_text: str, takeover_at: float) -> RoomPlan:
     )
 
 
+def parse_wake_question_reply(raw_text: str, questions: list[str]) -> Optional[list[str]]:
+    """Subset of questions answered true, or None when the reply is not a valid answers object."""
+    data = extract_json_object(raw_text) if raw_text else None
+    if not isinstance(data, dict):
+        try:
+            data = json.loads(raw_text) if raw_text else None
+        except Exception:
+            data = None
+    if not isinstance(data, dict):
+        return None
+    answers = data.get("answers")
+    if isinstance(answers, list):
+        if len(answers) < len(questions):
+            return None
+        return [q for q, ans in zip(questions, answers) if ans is True]
+    # Also accept {question: true/false} mapping
+    if questions and not any(q in data for q in questions):
+        return None
+    return [q for q in questions if data.get(q) is True]
+
+
 def parse_wake_question_answers(raw_text: str, questions: list[str]) -> list[str]:
     """Return the subset of questions answered true from strict JSON {"answers": [bool, ...]}."""
     data = extract_json_object(raw_text) if raw_text else None
@@ -176,13 +263,15 @@ async def run_lockstep_model_call(
     error_msg: Optional[str] = None
     prompt_tokens = 0
     completion_tokens = 0
+    attempts: list[CallAttempt] = []
 
-    for _ in range(2):
+    for i in range(2):
         rem = deadline - time.monotonic()
         if rem <= 0.15:
             if not raw_reply and not error_msg:
                 error_msg = "TimeoutError('lockstep call exceeded period budget')"
             break
+        a0 = time.monotonic()
         try:
             res = await asyncio.wait_for(
                 client.generate_stream(prompt, model=config.model),
@@ -192,30 +281,49 @@ async def run_lockstep_model_call(
             if res.usage is not None:
                 prompt_tokens += int(getattr(res.usage, "input_tokens", 0) or 0)
                 completion_tokens += int(getattr(res.usage, "output_tokens", 0) or 0)
+            attempts.append(CallAttempt(
+                attempt=i + 1,
+                response=raw_reply,
+                error=None if raw_reply else "empty reply",
+                latency_ms=(time.monotonic() - a0) * 1000.0,
+                usage=res.usage,
+                finish_reason=getattr(res, "finish_reason", None),
+                reasoning=getattr(res, "reasoning", "") or "",
+            ))
             if raw_reply:
                 break
             empty_retries += 1
         except asyncio.TimeoutError:
             error_msg = "TimeoutError('lockstep call exceeded period budget')"
+            attempts.append(CallAttempt(
+                attempt=i + 1,
+                error=error_msg,
+                latency_ms=(time.monotonic() - a0) * 1000.0,
+            ))
             break
         except Exception as exc:
             error_msg = repr(exc)
+            attempts.append(CallAttempt(
+                attempt=i + 1,
+                error=error_msg,
+                latency_ms=(time.monotonic() - a0) * 1000.0,
+            ))
             break
 
     latency_s = round(time.monotonic() - t0, 3)
+    if not raw_reply and not error_msg and attempts:
+        error_msg = "empty reply"
 
-    try:
-        log_llm_interaction(
-            session_id=session_id,
-            turn=call_index,
-            prompt=prompt,
-            response=raw_reply or None,
-            command=f"lockstep:{room_id}",
-            error=error_msg or (None if raw_reply else "empty reply"),
-            model=config.model,
-        )
-    except Exception:
-        pass
+    _log_attempts(
+        session_id=session_id,
+        turn=call_index,
+        prompt=prompt,
+        command=f"lockstep:{room_id}",
+        kind="lockstep_main",
+        role=f"lockstep · main · {room_id}",
+        model=config.model,
+        attempts=attempts,
+    )
 
     plan = parse_room_plan(raw_reply, takeover_at) if raw_reply else RoomPlan(takeover_at=takeover_at, next_judgment_mode="now")
     tel = CallTelemetry(
@@ -227,6 +335,9 @@ async def run_lockstep_model_call(
         empty_retries=empty_retries,
         error=error_msg,
         raw_reply=raw_reply,
+        usage=_sum_usage(attempts),
+        finish_reason=attempts[-1].finish_reason if attempts else None,
+        attempts=attempts,
     )
     return plan, tel
 
@@ -249,7 +360,7 @@ async def run_wake_question_check(
     client = CerebrasClient(
         default_model=config.model,
         reasoning_effort="low",
-        max_completion_tokens=256,
+        max_completion_tokens=config.question_max_completion_tokens,
         timeout=2.5,
         prompt_cache_key=f"lockstep-q:{room_id}",
     )
@@ -261,10 +372,16 @@ async def run_wake_question_check(
     error_msg: Optional[str] = None
     prompt_tokens = 0
     completion_tokens = 0
+    usage: Any = None
+    finish_reason: Optional[str] = None
+    reasoning = ""
 
     try:
         res = await asyncio.wait_for(client.generate_stream(prompt, model=config.model), timeout=2.5)
         raw_reply = (res.text or "").strip()
+        usage = res.usage
+        finish_reason = getattr(res, "finish_reason", None)
+        reasoning = getattr(res, "reasoning", "") or ""
         if res.usage is not None:
             prompt_tokens = int(getattr(res.usage, "input_tokens", 0) or 0)
             completion_tokens = int(getattr(res.usage, "output_tokens", 0) or 0)
@@ -273,20 +390,39 @@ async def run_wake_question_check(
 
     latency_s = round(time.monotonic() - t0, 3)
 
-    try:
-        log_llm_interaction(
-            session_id=session_id,
-            turn=10000 + check_index,
-            prompt=prompt,
-            response=raw_reply or None,
-            command=f"lockstep-question:{room_id}",
-            error=error_msg,
-            model=config.model,
-        )
-    except Exception:
-        pass
+    matched: list[str] = []
+    if not error_msg:
+        if not raw_reply:
+            error_msg = f"empty reply (finish_reason={finish_reason})"
+        elif finish_reason == "length":
+            error_msg = "truncated reply (finish_reason=length)"
+        else:
+            parsed = parse_wake_question_reply(raw_reply, questions)
+            if parsed is None:
+                error_msg = "invalid JSON reply"
+            else:
+                matched = parsed
 
-    matched = parse_wake_question_answers(raw_reply, questions) if raw_reply else []
+    attempt = CallAttempt(
+        attempt=1,
+        response=raw_reply,
+        error=error_msg,
+        latency_ms=latency_s * 1000.0,
+        usage=usage,
+        finish_reason=finish_reason,
+        reasoning=reasoning,
+    )
+    _log_attempts(
+        session_id=session_id,
+        turn=10000 + check_index,
+        prompt=prompt,
+        command=f"lockstep-question:{room_id}",
+        kind="lockstep_question",
+        role=f"lockstep · question · {room_id}",
+        model=config.model,
+        attempts=[attempt],
+    )
+
     tel = CallTelemetry(
         model=config.model,
         latency_s=latency_s,
@@ -295,5 +431,8 @@ async def run_wake_question_check(
         completion_tokens=completion_tokens,
         error=error_msg,
         raw_reply=raw_reply,
+        usage=usage,
+        finish_reason=finish_reason,
+        attempts=[attempt],
     )
     return matched, tel
