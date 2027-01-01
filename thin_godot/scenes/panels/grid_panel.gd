@@ -87,6 +87,7 @@ func _play_step_animations(grid: Array, anims: Array) -> void:
 		_clear_actor_tween(actor)
 		var sprite_node := TextureRect.new()
 		sprite_node.texture = renderer.get_actor_sprite_texture(actor)
+		sprite_node.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 		sprite_node.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		sprite_node.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		sprite_node.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -174,6 +175,7 @@ func set_queued_step_hint(grid: Array, queued_step) -> void:
 	var cell_sz := Vector2(rect.size.x / float(cols), rect.size.y / float(rows))
 	var ghost := TextureRect.new()
 	ghost.texture = renderer.get_actor_sprite_texture(actor)
+	ghost.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 	ghost.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	ghost.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	ghost.mouse_filter = Control.MOUSE_FILTER_IGNORE

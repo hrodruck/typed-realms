@@ -26,6 +26,8 @@ var _retry_pending: Dictionary = {}  # object_name -> true while a retry timer i
 # object_name -> the sprite cropped to its art and stretched to the whole cell (fill_cell objects).
 var _fill_cache: Dictionary = {}
 var _hidden_actors: Dictionary = {}  # actor_name -> true while mid-tween overlay draws it
+var _display_cell_size := 0
+var _resize_queued := false
 
 # Reference to BackendClient (set by parent)
 var backend_client: Node = null
@@ -34,7 +36,12 @@ func setup(texture_rect: TextureRect, client: Node = null) -> void:
 	_texture_rect = texture_rect
 	_texture_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	_texture_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_texture_rect.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 	backend_client = client
+	if not _texture_rect.resized.is_connected(_queue_size_check):
+		_texture_rect.resized.connect(_queue_size_check)
+	if is_inside_tree() and not get_viewport().size_changed.is_connected(_queue_size_check):
+		get_viewport().size_changed.connect(_queue_size_check)
 
 	if not backend_client:
 		push_error("GridRenderer.setup: received null client — sprite requests for the grid will not work.")
@@ -61,6 +68,48 @@ func render_grid(grid: Array, objects: Dictionary, sprite_urls: Dictionary = {})
 	_redraw_from_cache()
 
 
+func _lanczos():
+	return load("res://scripts/lanczos_sprites.gd")
+
+
+func _cell_pixels(rows: int, cols: int) -> int:
+	if _texture_rect == null or not _texture_rect.is_inside_tree() or rows <= 0 or cols <= 0:
+		return cell_size
+	var box: Vector2 = _texture_rect.size * _lanczos().pixel_scale(_texture_rect)
+	if box.x <= 0.0 or box.y <= 0.0:
+		return cell_size
+	var px := roundi(minf(box.x / float(cols), box.y / float(rows)))
+	# Stay within common GPU texture limits.
+	px = mini(px, maxi(1, int(8192 / maxi(rows, cols))))
+	return maxi(1, px)
+
+
+func _queue_size_check() -> void:
+	if _resize_queued:
+		return
+	_resize_queued = true
+	_check_display_size.call_deferred()
+
+
+func _process(_delta: float) -> void:
+	# Viewport stretch and parent zoom can change without resizing the control itself.
+	# Only compare sizes here; sprites are resized when the pixel size actually changes.
+	_check_display_size()
+
+
+func _check_display_size() -> void:
+	_resize_queued = false
+	if _current_grid.is_empty() or not (_current_grid[0] is Array):
+		return
+	var wanted := _cell_pixels(_current_grid.size(), (_current_grid[0] as Array).size())
+	if wanted != _display_cell_size:
+		_redraw_from_cache()
+
+
+func _sprite_for_display(layer_name: String, sprite: Image, size: int) -> Image:
+	return _lanczos().resized(sprite, Vector2i(size, size), fills_cell(_current_objects.get(layer_name)))
+
+
 func _redraw_from_cache() -> void:
 	if _current_grid.is_empty():
 		_draw_blank()
@@ -72,25 +121,25 @@ func _redraw_from_cache() -> void:
 		return
 	var cols = _current_grid[0].size() if rows > 0 else 0
 
-	var img = Image.create(cols * cell_size, rows * cell_size, false, Image.FORMAT_RGBA8)
+	var size := _cell_pixels(rows, cols)
+	_display_cell_size = size
+	var img = Image.create(cols * size, rows * size, false, Image.FORMAT_RGBA8)
 	img.fill(Color(0.1, 0.1, 0.12, 1.0))  # dark floor base
 
 	for y in range(rows):
 		for x in range(cols):
 			var cell: String = _current_grid[y][x]
-			var pos := Vector2i(x * cell_size, y * cell_size)
+			var pos := Vector2i(x * size, y * size)
 
 			var layers: Array = _get_sorted_layers(cell)
 			for layer_name in layers:
 				if _hidden_actors.get(layer_name, false):
 					continue
 				var sprite := _sprite_cache.get(layer_name) as Image
-				if sprite and fills_cell(_current_objects.get(layer_name)):
-					if not _fill_cache.has(layer_name):
-						_fill_cache[layer_name] = fill_image(sprite, cell_size)
-					sprite = _fill_cache[layer_name]
 				if sprite:
-					img.blend_rect(sprite, Rect2i(0, 0, cell_size, cell_size), pos)
+					sprite = _sprite_for_display(layer_name, sprite, size)
+				if sprite:
+					img.blend_rect(sprite, Rect2i(0, 0, size, size), pos)
 				else:
 					# Fallback colored marker while sprite loads
 					_draw_fallback_marker(img, pos, layer_name)
@@ -247,8 +296,25 @@ static func fill_image(img: Image, size: int) -> Image:
 	var scale := maxf(float(size) / out.get_width(), float(size) / out.get_height())
 	var w := maxi(size, ceili(out.get_width() * scale))
 	var h := maxi(size, ceili(out.get_height() * scale))
-	out.resize(w, h, Image.INTERPOLATE_NEAREST)
-	return out.get_region(Rect2i((w - size) / 2, (h - size) / 2, size, size))
+	# Extend the edge pixels before filtering so Lanczos does not fade the tile borders
+	# toward transparency, which would leave seams between neighboring floor or wall tiles.
+	var sw := out.get_width()
+	var sh := out.get_height()
+	var edge := 3
+	var padded := Image.create(sw + edge * 2, sh + edge * 2, false, Image.FORMAT_RGBA8)
+	padded.blit_rect(out, Rect2i(0, 0, sw, sh), Vector2i(edge, edge))
+	for i in edge:
+		padded.blit_rect(out, Rect2i(0, 0, sw, 1), Vector2i(edge, i))
+		padded.blit_rect(out, Rect2i(0, sh - 1, sw, 1), Vector2i(edge, edge + sh + i))
+	for i in edge:
+		padded.blit_rect(padded, Rect2i(edge, 0, 1, sh + edge * 2), Vector2i(i, 0))
+		padded.blit_rect(padded, Rect2i(edge + sw - 1, 0, 1, sh + edge * 2), Vector2i(edge + sw + i, 0))
+
+	# Choose a final padded size whose border maps as closely as possible to whole pixels.
+	var px := maxi(1, roundi(float(edge) * float(w) / float(sw)))
+	var py := maxi(1, roundi(float(edge) * float(h) / float(sh)))
+	padded.resize(w + px * 2, h + py * 2, Image.INTERPOLATE_LANCZOS)
+	return padded.get_region(Rect2i(px + (w - size) / 2, py + (h - size) / 2, size, size))
 
 
 ## Placeholder color for an object whose sprite is not loaded yet. Shared with the editor's grid.
@@ -298,12 +364,10 @@ func _draw_blank() -> void:
 
 func _draw_fallback_marker(img: Image, pos: Vector2i, name: String) -> void:
 	var color := fallback_color(name, _current_objects.get(name, {}))
-
-	var r := Rect2i(pos.x, pos.y, cell_size, cell_size)
-	for yy in range(r.position.y, r.position.y + r.size.y):
-		for xx in range(r.position.x, r.position.x + r.size.x):
-			if xx >= 0 and yy >= 0 and xx < img.get_width() and yy < img.get_height():
-				img.set_pixel(xx, yy, color)
+	var size := _display_cell_size if _display_cell_size > 0 else cell_size
+	var r := Rect2i(pos.x, pos.y, size, size).intersection(Rect2i(Vector2i.ZERO, img.get_size()))
+	if r.has_area():
+		img.fill_rect(r, color)
 
 func set_actor_hidden(actor_name: String, hidden: bool) -> void:
 	if hidden:
@@ -317,14 +381,11 @@ func redraw() -> void:
 
 
 func get_actor_sprite_texture(actor_name: String) -> Texture2D:
+	var size := _display_cell_size if _display_cell_size > 0 else cell_size
 	var sprite := _sprite_cache.get(actor_name) as Image
 	if sprite:
-		if fills_cell(_current_objects.get(actor_name)):
-			if not _fill_cache.has(actor_name):
-				_fill_cache[actor_name] = fill_image(sprite, cell_size)
-			sprite = _fill_cache[actor_name]
-		return ImageTexture.create_from_image(sprite)
-	var fallback := Image.create(cell_size, cell_size, false, Image.FORMAT_RGBA8)
+		return ImageTexture.create_from_image(_sprite_for_display(actor_name, sprite, size))
+	var fallback := Image.create(size, size, false, Image.FORMAT_RGBA8)
 	fallback.fill(Color(0, 0, 0, 0))
 	_draw_fallback_marker(fallback, Vector2i.ZERO, actor_name)
 	return ImageTexture.create_from_image(fallback)

@@ -1,5 +1,7 @@
 extends Control
 
+const LanczosSprites := preload("res://scripts/lanczos_sprites.gd")
+
 ## Full-screen level editor — grid, objects, behaviors, initial message.
 ## "Save" applies the full level via the /level/apply endpoint (which always performs
 ## structural + behaviors validation + moderation). Client only does cheap structural checks
@@ -2088,7 +2090,7 @@ func _build_sprite_row(card: VBoxContainer) -> HBoxContainer:
 	thumb.custom_minimum_size = Vector2(96, 96)
 	thumb.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	thumb.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	thumb.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	LanczosSprites.attach(thumb)
 	thumb.tooltip_text = "Click to see it bigger."
 	thumb.mouse_filter = Control.MOUSE_FILTER_STOP
 	thumb.gui_input.connect(func(ev: InputEvent) -> void:
@@ -2363,7 +2365,9 @@ func _show_big_sprite(card: VBoxContainer) -> void:
 	big.custom_minimum_size = Vector2(BIG_SPRITE_PX, BIG_SPRITE_PX)
 	big.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	big.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	big.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	var big_fill: CheckBox = card.find_child("FillCellCheck", true, false)
+	LanczosSprites.attach(big, big_fill != null and big_fill.button_pressed)
+	card.set_meta("big_dialog", dialog)
 	big.texture = _big_texture(card, thumb.texture)
 	frame.add_child(big)
 	box.add_child(frame)
@@ -2408,12 +2412,14 @@ func _update_big_sprite(card: VBoxContainer, note_text: String = "") -> void:
 ## What the large view shows: the sprite as the map draws it (scaled to cover the tile when fill_cell is ticked).
 func _big_texture(card: VBoxContainer, tex: Texture2D) -> Texture2D:
 	var fill_check: CheckBox = card.find_child("FillCellCheck", true, false)
-	if tex == null or fill_check == null or not fill_check.button_pressed:
-		return tex
-	var img := tex.get_image()
-	if img == null:
-		return tex
-	return ImageTexture.create_from_image(GridRenderer.fill_image(img, maxi(img.get_width(), img.get_height())))
+	tex = LanczosSprites.source_of(tex)
+	var fill := tex != null and fill_check != null and fill_check.button_pressed
+	var dialog = card.get_meta("big_dialog", null)
+	if dialog != null and is_instance_valid(dialog):
+		var big: TextureRect = dialog.find_child("BigSprite", true, false)
+		if big != null:
+			LanczosSprites.attach(big, fill)
+	return tex
 
 
 ## Redraws an open large view after the fill_cell box is toggled (its note stays).
@@ -2721,7 +2727,7 @@ func _refresh_tile_inspector(objects: Dictionary) -> void:
 		icon.custom_minimum_size = Vector2(32, 32)
 		icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		icon.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		LanczosSprites.attach(icon)
 		icon.texture = _thumb_texture(layer_name)
 		if icon.texture == null:
 			icon.texture = EditorPaletteItem._placeholder_icon(layer_name)

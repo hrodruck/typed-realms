@@ -4,6 +4,7 @@ extends Button
 ## Drag it onto a tile, or click it and then click tiles.
 
 const DRAG_TYPE := "pw_editor_object"
+const Lanczos := preload("res://scripts/lanczos_sprites.gd")
 
 var obj_name := ""
 var texture: Texture2D
@@ -21,6 +22,7 @@ func setup(name_: String, tex: Texture2D, info: String) -> void:
 	expand_icon = false
 	icon = tex if tex else _placeholder_icon(name_)
 	add_theme_constant_override("icon_max_width", 40)
+	Lanczos.attach(self)
 
 
 static func _placeholder_icon(name_: String) -> Texture2D:
@@ -35,7 +37,7 @@ func _get_drag_data(_at_position: Vector2):
 	preview.custom_minimum_size = Vector2(48, 48)
 	preview.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	preview.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	preview.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	Lanczos.attach(preview)
 	preview.modulate = Color(1, 1, 1, 0.8)
 	if get_viewport() and get_viewport().gui_is_dragging():
 		set_drag_preview(preview)

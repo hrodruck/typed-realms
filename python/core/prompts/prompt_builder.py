@@ -309,7 +309,7 @@ MOVES_GUIDANCE = (
     "[Use moves to relocate objects: a list of {\"object\": \"<key>\", \"to\": [row, col]}. "
     "You decide whether the path is walkable and choose the destination; the engine places the "
     "object on that cell. Use grid_delta for other cell changes, such as spawning or terrain. "
-    "Use [] when nothing is relocated.]\n"
+    "Use [] when nothing is relocated. Cells changed by moves are handled by the engine; never repeat them in grid_delta.]\n"
 )
 
 _JSON_SECTION_NAMES = (
