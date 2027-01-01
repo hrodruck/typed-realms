@@ -11,11 +11,12 @@ KV-cache ordering for main calls:
 from __future__ import annotations
 
 import json
-from typing import Any
+from typing import Any, Optional
 
 from core.engine.lockstep.board import Board
 from core.engine.lockstep.library import LibraryEntry
 from core.engine.lockstep.marks import MarkSpec
+from core.prompts.prompt_builder import generate_random_array
 
 ENGINE_RULES = """You are the game master for a real-time grid realm running in lockstep mode.
 Code owns positions, paths, walkability, timing, and overlays. You own meaning, outcomes, combat, semantic state, and narration.
@@ -25,26 +26,31 @@ Core rules:
 - When a player's command stops before it is finished, narration says so and why.
 - Any state change you narrate must also be written with set_state in the same reply.
 - Code does not know actors' goals; choose movement entries that fit them, and replace a movement when an outcome or notice makes it unfit.
-- Move actors only through MovementLibrary entries using target object keys or named anchors (never raw coordinates). Use place and remove only as the engine fallback for spawning, removing, or repositioning non-walking items.
-- Do not write Health or Inventory closing lines in narration; code derives them from current object state.
+- Move actors only through MovementLibrary entries using target object keys or named anchors (never raw coordinates). Use place and remove for spawning, removing, or placing objects (including arriving or joining actors).
+- set_state and place merge every object field given (such as state, sprite_description, fill_cell, z_index, RigidBody, Speed, or custom fields); sprite_description may be set or changed anytime. Deleting an object via set_state (state/value null or delete true) or remove without a tile deletes both its record and grid tokens.
+- previous_plan_after_takeover is what was planned after takeover; your reply replaces it, so repeat anything that should still happen.
 - Say when you next need to judge something: now, after a number of seconds, or never.
 - You may include a "watch" list of temporary yes/no questions to check while sleeping; a new "watch" list replaces the previous one.
 - wake_reason says why you were called; it is not an event in the world.
+- Use RandomData for fair uncertain outcomes and ties.
 - Reply with one valid JSON object only, no markdown fences or extra prose.
 
 Output JSON schema:
 {
   "movements": [
-    {"at": <world_time >= takeover>, "actor": "<key>", "entry": "<library_entry>", "target": "<object_or_anchor_or_null>"}
+    {"at": <world_time >= takeover>, "actor": "<key>", "entry": "<library_entry>", "target": "<object_or_anchor_or_null>", "<optional per-call args: stop|distance|speed|duration|detach|by>": ...}
   ],
   "events": [
-    {"at": <world_time >= takeover>, "kind": "set_state", "object": "<key>", "state": "<new state string>", "RigidBody": <optional bool>, "Sprite": <optional str>},
-    {"at": <world_time >= takeover>, "kind": "place", "object": "<key>", "tile": [row, col], "state": "<optional>"},
-    {"at": <world_time >= takeover>, "kind": "remove", "object": "<key>", "tile": <optional [row, col]>},
-    {"at": <world_time >= takeover>, "kind": "mark", "id": "<id>", "mark": "<mark_name>", "shape": "<tiles|radius|line|cone>", "anchor": "<optional actor key>", "origin": <optional [row, col]>, "facing": <optional "n"|"s"|"e"|"w"|[dr,dc]>, "params": {<optional>}},
+    {"at": <world_time >= takeover>, "kind": "set_state", "object": "<key>", "state": "<new state string or null to delete>", "sprite_description": "<optional>", "fill_cell": <optional bool>, "z_index": <optional int>, "RigidBody": <optional bool>, "Speed": <optional float>, "<any object field>": ...},
+    {"at": <world_time >= takeover>, "kind": "place", "object": "<key>", "tile": [row, col], "unique": <optional bool, default false>, "<any object field>": ...},
+    {"at": <world_time >= takeover>, "kind": "remove", "object": "<key>", "tile": <optional [row, col]; omit to delete object>},
+    {"at": <world_time >= takeover>, "kind": "mark", "id": "<id>", "mark": "<mark_name>", "shape": "<tiles|radius|line|cone>", "anchor": "<optional actor key>", "origin": <optional [row, col]>, "facing": <optional "n"|"s"|"e"|"w"|[dr,dc]>, "duration": <optional seconds>, "params": {<optional>}},
     {"at": <world_time >= takeover>, "kind": "clear_mark", "id": "<id or mark_name or all>"},
     {"at": <world_time >= takeover>, "kind": "narrate", "salience": "high|normal|ambient", "visible_to": ["<player_body_key>"], "text": "<player-facing narration>"},
-    {"at": <world_time >= takeover>, "kind": "change_room", "actor": "<key>", "to_room": "<room_id>", "note": "<optional context>"}
+    {"at": <world_time >= takeover>, "kind": "closing_status", "visible_to": ["<player_body_key>"], "text": "<updated closing lines when state changes without narration>"},
+    {"at": <world_time >= takeover>, "kind": "change_room", "actor": "<key>", "to_room": "<room_id>", "carry": ["<optional extra object keys>"], "note": "<optional context>"},
+    {"at": <world_time >= takeover>, "kind": "message_room", "to_room": "<room_id>", "note": "<context delivered to that room's inbox>"},
+    {"at": <world_time >= takeover>, "kind": "end", "HasEnded": true, "HasWon": <bool>, "HasLost": <bool>}
   ],
   "done_commands": ["<command_id>"],
   "next_judgment": "now" | <seconds> | "never",
@@ -131,6 +137,8 @@ def build_lockstep_prompt(
     open_commands: list[dict[str, Any]],
     inbox: list[dict[str, Any]],
     wake_reason: Any = None,
+    previous_plan_after_takeover: Optional[dict[str, Any]] = None,
+    random_data: Optional[list[int]] = None,
 ) -> str:
     """Build the KV-cache-friendly prompt for a single scheduled lockstep call."""
     static_prefix = "\n\n".join(
@@ -153,7 +161,9 @@ def build_lockstep_prompt(
         "projected_state_at_takeover": format_board_state(projected_board),
         "active_movements_at_takeover": projected_movements,
         "committed_events_before_takeover": committed_in_window[-16:],
+        "previous_plan_after_takeover": previous_plan_after_takeover or {"events": [], "movements": []},
         "recent_played_events": recent_events[-16:],
+        "RandomData": list(random_data) if random_data is not None else generate_random_array(),
     }
 
     return f"{static_prefix}\n\n## Current Call\n{json.dumps(dynamic_payload, ensure_ascii=False)}"

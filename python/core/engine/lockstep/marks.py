@@ -30,6 +30,7 @@ class ActiveMark:
     facing: Optional[tuple[int, int]] = None  # None when anchored => follow anchor's facing
     params: dict[str, Any] = field(default_factory=dict)
     tiles: set[tuple[int, int]] = field(default_factory=set)
+    clear_at: Optional[float] = None
 
 
 def load_mark_specs(level_data: dict[str, Any]) -> dict[str, MarkSpec]:

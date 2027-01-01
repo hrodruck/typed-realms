@@ -5,6 +5,10 @@
 			"version": "0.5.6",
 			"date": "2027-01-01",
 			"items": [
+				"Lockstep: reused a shared state-change applier (state_apply) with Turn and Timeline so set_state and place merge every object field (sprite_description, fill_cell, custom fields) with no fallbacks, null-delete and tile-less remove delete records and tokens, and end events set win/loss/ended flags.",
+				"Lockstep: main calls now include RandomData last and previous_plan_after_takeover; room changes carry optional extra keys off-grid for the model to place without dropping on full grids; joining players go through the room inbox; carried objects can detach via release/place; marks support duration auto-clear; cross-room messages and per-call movement args work; closing lines are realm-owned with closing_status updates.",
+				"Lockstep rooms: updated Interaction, MultiStep, Narration/PlayerView, Escape (end event), and added release to MovementLibrary.",
+				"Client: removed the yellow Queued command lines from the status label and prefixed queued input placeholders with \"queued: \".",
 				"Lockstep client: the \"Next tick\" countdown now flows smoothly in 0.1 s steps between server updates.",
 				"Lockstep: player debug records for main and wake-question calls now use the shared debug format (prompt, reply, latency, tokens, error empty on success); calls log usage, provider, latency, and finish reason, including both attempts when a main call retries.",
 				"Lockstep: the wake-question check token limit is a realm setting (question_max_completion_tokens, 2048 in the lockstep rooms); empty, truncated, or invalid replies count as errors and the check is retried.",

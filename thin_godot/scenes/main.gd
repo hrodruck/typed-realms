@@ -1529,11 +1529,6 @@ func _render_status_line() -> void:
 		return
 	var busy: bool = _backend != null and _backend.has_method("is_turn_busy") and _backend.is_turn_busy()
 	var text := MP.WORLD_MOVING_TEXT if busy and not _current_state.is_empty() else _status_wanted
-	var queued_commands = _current_state.get("queued_commands", [])
-	var queue_lines: Array[String] = []
-	if queued_commands is Array and not bool(_current_state.get("has_ended", false)):
-		for command in queued_commands:
-			queue_lines.append("Queued: " + str(command).replace("\n", " "))
 	_place_live_countdown()
 	var ls_line := ""
 	if _lockstep_mode and not bool(_current_state.get("has_ended", false)):
@@ -1547,10 +1542,7 @@ func _render_status_line() -> void:
 			if not _queued_step.is_empty():
 				ls_line += " · Step queued"
 	if not ls_line.is_empty():
-		queue_lines.push_front(ls_line)
-	if not queue_lines.is_empty():
-		text = "\n".join(queue_lines)
-		live_countdown_label.offset_top = live_countdown_label.offset_bottom - maxf(64.0, 26.0 * queue_lines.size())
+		text = ls_line
 	live_countdown_label.text = text
 	live_countdown_label.visible = not text.is_empty()
 
@@ -1604,9 +1596,9 @@ func _prompt_placeholder_for(state: Dictionary) -> String:
 	if _multiplayer:
 		# Each player's own line of the model's Next Actions (the shared text can mention the other player).
 		var mine := str(state.get("suggestion", "")).strip_edges()
-		return mine.replace("\n", " ") if mine != "" else LATER_TICK_PLACEHOLDER
+		return "queued: " + mine.replace("\n", " ") if mine != "" else LATER_TICK_PLACEHOLDER
 	if queued:
-		return pending.replace("\n", " ")
+		return "queued: " + pending.replace("\n", " ")
 	return LATER_TICK_PLACEHOLDER
 
 
