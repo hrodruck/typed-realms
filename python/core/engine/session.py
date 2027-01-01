@@ -560,6 +560,7 @@ class GameSession:
             "glossary": self._prompt_glossary,
             "rule_contracts": self._prompt_contracts,
             "persistent_shared_room": bool(self.persistent_shared_room),
+            "one_tool_3": (self.current_level_template() or {}).get("OneTool3") is True,
         }
 
     # ------------------------------------------------------------------

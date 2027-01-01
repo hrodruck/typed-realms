@@ -151,15 +151,16 @@ async def generate_result(client: Any, prompt: str, on_text: Optional[Callable[[
 class _NarrationRelay:
     """Turns a growing reply into Player View updates for on_narration (only when it changes)."""
 
-    def __init__(self, on_narration: Optional[Callable[[str], Any]]):
+    def __init__(self, on_narration: Optional[Callable[[str], Any]], json_reply: bool = False):
         self.on_narration = on_narration
+        self.json_reply = json_reply
         self.last = ""
         self.first_at: Optional[float] = None
 
     async def feed(self, text_so_far: str) -> None:
         if self.on_narration is None:
             return
-        view = ResponseParser.streaming_player_view(text_so_far)
+        view = ResponseParser.streaming_player_view(text_so_far, json_reply=self.json_reply)
         if not view or view == self.last:
             return
         self.last = view
@@ -172,9 +173,14 @@ class _NarrationRelay:
     def first_ms(self, t0: float) -> Optional[float]:
         return None if self.first_at is None else round((self.first_at - t0) * 1000, 1)
 
-
 class TurnOrchestrator:
     """Handles the full game loop for a session (start + turns + transitions)."""
+
+    def _one_tool_3(self) -> bool:
+        """True when the current room has the OneTool3 flag."""
+        template = self.session.current_level_template() or {}
+        return isinstance(template, dict) and template.get("OneTool3") is True
+
 
     def __init__(self, session: GameSession, llm_client: Optional[BaseLLMClient] = None, session_id: Optional[str] = None):
         self.session = session
@@ -331,7 +337,7 @@ class TurnOrchestrator:
                     started_at=started_at, latency_ms=round(latency_ms, 2),
                 )
                 raise
-            if self.parser.parse_response_sections(response_text).get("parse_failed"):
+            if self.parser.parse_response_sections(response_text, json_reply=self._one_tool_3()).get("parse_failed"):
                 try:
                     retry_started = datetime.now(timezone.utc).isoformat(timespec="milliseconds")
                     retry_t0 = time.perf_counter()
@@ -356,7 +362,7 @@ class TurnOrchestrator:
 
         self._last_response_text = response_text
 
-        sections = self.parser.parse_response_sections(response_text)
+        sections = self.parser.parse_response_sections(response_text, json_reply=self._one_tool_3())
         processed = self.parser.process_response_data(
             self.session._build_level_data_for_prompt(), sections
         )
@@ -468,7 +474,7 @@ class TurnOrchestrator:
         self._logged_turn_for_apply = None
         self._remember_program()
         self._bind_scene_llm()
-        narration = _NarrationRelay(on_narration)
+        narration = _NarrationRelay(on_narration, json_reply=self._one_tool_3())
 
         t0 = time.perf_counter()
         generated = await self._generate_turn_reply(
@@ -479,7 +485,7 @@ class TurnOrchestrator:
             return generated
         response_text = generated["response_text"]
         tick_info = generated["tick_info"]
-        if self.parser.parse_response_sections(response_text).get("parse_failed"):
+        if self.parser.parse_response_sections(response_text, json_reply=self._one_tool_3()).get("parse_failed"):
             retry = await self._generate_turn_reply(
                 player_input, prompt, use_mock=use_mock, chain=chain, tick_router=tick_router,
                 narration=narration, on_narration=on_narration, log_kind=log_kind, t0=t0,
@@ -681,7 +687,7 @@ class TurnOrchestrator:
 
         self._last_response_text = response_text
 
-        sections = self.parser.parse_response_sections(response_text)
+        sections = self.parser.parse_response_sections(response_text, json_reply=self._one_tool_3())
         parsed = {
             "player_view": sections.get("player_view") or "",
             "object_updates": sections.get("object_updates") or {},
@@ -1086,7 +1092,8 @@ class TurnOrchestrator:
         client = self._arrival_client_for_scene()
         model = "mock" if use_mock else (_model_of(client) if client is not None else None)
         relay = _NarrationRelay(
-            (lambda view: on_narration(join_arrival_view(departing_view, view))) if on_narration else None
+            (lambda view: on_narration(join_arrival_view(departing_view, view))) if on_narration else None,
+            json_reply=self._one_tool_3(),
         )
 
         prompt, text, problem, attempts = base_prompt, "", "", 0
@@ -1127,10 +1134,10 @@ class TurnOrchestrator:
                     last_exc = e
                     continue
                 last_exc = None
-            if not re.search(r"###\s*Player View", text or "", re.IGNORECASE):
+            if not self._one_tool_3() and not re.search(r"###\s*Player View", text or "", re.IGNORECASE):
                 problem = "it could not be read (no ### Player View section)"
                 continue
-            sections = self.parser.parse_response_sections(text)
+            sections = self.parser.parse_response_sections(text, json_reply=self._one_tool_3())
             if sections.get("parse_failed") or not (sections.get("player_view") or "").strip():
                 problem = "it could not be read (no ### Player View section)"
                 continue

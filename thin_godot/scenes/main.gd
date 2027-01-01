@@ -1184,7 +1184,28 @@ func _place_caret_for_click_insert() -> void:
 	_set_caret_flat(input_buffer.text.length())
 
 
+func _one_tool_3_room() -> bool:
+	var level := str(_current_state.get("level_name", "")).strip_edges()
+	return level == "14_one_tool_3" or level.begins_with("one_tool_3_")
+
+
+## One Tool 3: a selected tile replaces the whole command with the go-to form.
+func _overwrite_command_with_go_to(cell: Vector2i) -> void:
+	var filled := Hotkeys.go_to_text(cell)
+	input_buffer.text = filled
+	_click_span_on = true
+	_click_span_at = 0
+	_click_span_len = filled.length()
+	_click_span_snapshot = filled
+	_kb_start = 0
+	_kb_len = filled.length()
+	_set_caret_flat(filled.length())
+
+
 func _insert_tile_reference(cell: Vector2i) -> void:
+	if _one_tool_3_room():
+		_overwrite_command_with_go_to(cell)
+		return
 	var coord := "Row: %d, Column: %d" % [cell.y, cell.x]
 	var text := input_buffer.text
 	# Empty box: fill the go-to command. A later click before typing replaces the coordinate
@@ -2035,6 +2056,10 @@ func _begin_kb_pick() -> void:
 
 ## Write the target's coordinate at the cursor, replacing the one inserted before.
 func _write_kb_coordinate(target: Vector2i) -> void:
+	if _one_tool_3_room():
+		_overwrite_command_with_go_to(target)
+		_set_hotkey_target(target)
+		return
 	var text := input_buffer.text
 	var ref := Hotkeys.coordinate_text(target)
 	if _kb_start > 0 and text.substr(_kb_start - 1, 1).strip_edges() != "":

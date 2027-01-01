@@ -28,12 +28,23 @@ def test_one_tool_3_is_a_separate_copy_of_original_one_tool():
         assert links.get(dst, set()) == {MAP[n] for n in links.get(src, set())}
         for key in original:
             if key == "Behaviors":
-                assert copy[key].keys() == original[key].keys()
+                assert list(copy[key])[0] == "SafeTravel"
+                assert copy[key]["SafeTravel"] == (
+                    "When no threat is visible or noticeable to the player, a move of any distance takes one tick. "
+                    "A hidden threat may act first and interrupt the move partway."
+                )
+                rest = {k: v for k, v in copy[key].items() if k != "SafeTravel"}
+                assert rest.keys() == original[key].keys()
                 for name, text in original[key].items():
                     wanted = text
                     for a, b in MAP.items():
                         wanted = wanted.replace("'" + a + "'", "'" + b + "'")
-                    assert copy[key][name] == wanted
+                    if name in ("OneAction", "Movement", "TypingWindow"):
+                        continue
+                    assert rest[name] == wanted
+            elif key == "PlayerInstructions":
+                assert "When no threat is visible or noticeable, you can move any distance in one tick" in copy[key]
+                assert "up to 3 tiles" in copy[key]
             else:
                 assert copy[key] == original[key], (dst, key)
         assert "OneTool3" not in original

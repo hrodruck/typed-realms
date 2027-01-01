@@ -160,3 +160,28 @@ def apply_ending_status(
     if has_won or has_lost:
         has_ended = True
     return (has_ended, has_won, has_lost)
+
+def add_token_to_cell(grid: list[list[str]], obj_key: str, row: int, col: int) -> bool:
+    """Add obj_key to one cell, keeping the other layers already written there."""
+    if not obj_key or not isinstance(grid, list):
+        return False
+    if not (0 <= row < len(grid) and isinstance(grid[row], list) and 0 <= col < len(grid[row])):
+        return False
+    toks = [t for t in str(grid[row][col]).split(";") if t]
+    if obj_key not in toks:
+        toks.append(obj_key)
+    grid[row][col] = ";".join(toks)
+    return True
+
+
+def teleport_token(grid: list[list[str]], obj_key: str, row: int, col: int) -> bool:
+    """Move obj_key straight to (row, col): clear it from every cell, then add it to the target.
+
+    No path or walkability check: the caller already chose the destination.
+    """
+    if not obj_key or not isinstance(grid, list):
+        return False
+    if not (0 <= row < len(grid) and isinstance(grid[row], list) and 0 <= col < len(grid[row])):
+        return False
+    remove_token_from_grid(grid, obj_key)
+    return add_token_to_cell(grid, obj_key, row, col)
