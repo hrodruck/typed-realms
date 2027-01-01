@@ -939,7 +939,14 @@ def test_process_image_preserves_purple_and_pink_content():
         if out_purple.getpixel((x, y))[3] > 0
     ]
     assert len(opaque) > 1400
-    assert all(px[:3] == (100, 50, 160) for px in opaque)
+    assert out_purple.getpixel((32, 32)) == (100, 50, 160, 255)
+    # Smooth edges keep the purple hue; ignore nearly transparent pixels, where
+    # converting back from premultiplied alpha magnifies rounding.
+    for r, g, b, a in opaque:
+        assert a > 0
+        if a >= 64:
+            assert b > r > g
+            assert abs(r - 100) <= 24 and abs(g - 50) <= 24 and abs(b - 160) <= 40
 
     pink = Image.new("RGBA", (64, 64), (255, 0, 255, 255))
     ImageDraw.Draw(pink).rectangle([16, 16, 47, 47], fill=(255, 200, 210, 255))
