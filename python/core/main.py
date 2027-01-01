@@ -5695,6 +5695,7 @@ async def get_sprite_image(
     size: int,
     x_game_token: str | None = None,
     x_game_token_header: str | None = Header(default=None, alias="X-Game-Token"),
+    x_member_id: str | None = Header(default=None, alias="X-Member-Id"),
 ) -> Response:
     """
     Serve a generated sprite PNG for a specific object in the session.
@@ -5711,8 +5712,16 @@ async def get_sprite_image(
         raise HTTPException(status_code=404, detail="Unknown session")
 
     entry = _sessions[session_id]
-    orchestrator: TurnOrchestrator = entry["orchestrator"]
-    current_objects = orchestrator.session.current_objects or {}
+    lockstep: LockstepSessionRunner | None = entry.get("lockstep_runner")
+    lockstep_room = None
+    if lockstep is not None:
+        member = _member_or_403(entry, x_member_id)
+        actor = str(member.get("body") or "")
+        lockstep_room = lockstep.world.room_of(actor) or lockstep.world.rooms[lockstep.start_level]
+        current_objects = lockstep_room.board.objects or {}
+    else:
+        orchestrator: TurnOrchestrator = entry["orchestrator"]
+        current_objects = orchestrator.session.current_objects or {}
 
     obj_data = current_objects.get(object_name)
     if not obj_data:
@@ -5748,7 +5757,11 @@ async def get_sprite_image(
         start = time.time()
         session_token = bind_sprite_session(session_id)
         style_token = bind_sprite_style(
-            sprite_style_from_level(orchestrator.session.current_level_template())
+            sprite_style_from_level(
+                lockstep_room.level_data
+                if lockstep_room is not None
+                else orchestrator.session.current_level_template()
+            )
         )
         try:
             await mgr.adopt_cached_descriptions({object_name: obj_data})
