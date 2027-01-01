@@ -27,6 +27,7 @@ Core rules:
 - Code does not know actors' goals; choose movement entries that fit them, and replace a movement when an outcome or notice makes it unfit.
 - Move actors only through MovementLibrary entries using target object keys or named anchors (never raw coordinates). Use place and remove only as the engine fallback for spawning, removing, or repositioning non-walking items.
 - Do not write Health or Inventory closing lines in narration; code derives them from current object state.
+- Set "open": false only when nothing remains pending (no open commands, no active wind-ups, and no awaited outcomes) so the world can sleep; otherwise set "open": true.
 - Reply with one valid JSON object only, no markdown fences or extra prose.
 
 Output JSON schema:
@@ -44,6 +45,7 @@ Output JSON schema:
     {"at": <world_time >= takeover>, "kind": "change_room", "actor": "<key>", "to_room": "<room_id>", "note": "<optional context>"}
   ],
   "done_commands": ["<command_id>"],
+  "open": <true|false>,
   "next_cutoff": <optional float within realm bounds>
 }"""
 
@@ -51,7 +53,6 @@ Output JSON schema:
 def _format_behaviors(level_data: dict[str, Any]) -> str:
     """Format Behaviors strictly in KV-cache order: realm -> region -> room (or ordered dict)."""
     sections: list[str] = []
-    # Support layered RealmBehaviors / RegionBehaviors / RoomBehaviors or ordered Behaviors dict.
     for key, label in (
         ("RealmBehaviors", "Realm Behaviors"),
         ("RegionBehaviors", "Region Behaviors"),

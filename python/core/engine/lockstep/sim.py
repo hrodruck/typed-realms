@@ -1,7 +1,11 @@
-"""Room simulation, exact projection to s + c, takeover, arrow steps, and multi-room world.
+"""Room simulation, exact projection to s + c, takeover, dormant/scheduled arrow steps, and multi-room world.
 
 Invariants:
-- Code is the sole writer of positions.
+- One rule: whoever owns the future gets the input.
+  - Dormant: arrow steps execute instantly in code (no model call); NPCs run active primitives.
+  - Scheduled: arrow steps queue for the next call and apply atomically at takeover (s + c),
+    included in both the inbox and exact s + c projection so code remains sole position writer
+    while the model owns meaning.
 - Every entity belongs to at most one room at any time (atomic change_room).
 - Takeover happens strictly at world_time == s + c, discarding old events with at >= s + c.
 - Only narration events are shown as player narration; closing lines are derived from state.
@@ -14,18 +18,20 @@ import uuid
 from dataclasses import dataclass, field
 from typing import Any, Callable, Optional
 
-from .board import Board, DIRS_8, controlled_by_name, parse_direction, player_body_keys
+from .board import Board, parse_direction, player_body_keys
 from .clock import LockstepConfig, WorldClock
 from .library import ActiveMovement, LibraryEntry, load_movement_library, step_movement
 from .marks import ActiveMark, MarkSpec, load_mark_specs, sync_marks_to_board
 from .notices import NoticeRule, NoticeTracker, load_notice_rules
 from .state_view import find_inventory_key, format_player_narration
 
+WAKE_INBOX_KINDS = frozenset({"notice", "outcome", "command"})
+
 
 @dataclass
 class ScheduledEvent:
     at: float
-    kind: str  # "set_state" | "place" | "remove" | "mark" | "clear_mark" | "narrate" | "change_room"
+    kind: str  # "set_state" | "place" | "remove" | "mark" | "clear_mark" | "narrate" | "change_room" | "queued_step"
     payload: dict[str, Any] = field(default_factory=dict)
 
 
@@ -45,6 +51,7 @@ class RoomPlan:
     movements: list[ScheduledMovement] = field(default_factory=list)
     done_commands: list[str] = field(default_factory=list)
     next_cutoff: Optional[float] = None
+    open: bool = True
 
 
 @dataclass
@@ -84,14 +91,15 @@ class RoomSim:
         self.open_commands: dict[str, OpenCommand] = {}  # actor -> OpenCommand
         self.step_cooldown_until: dict[str, float] = {}
 
-        # Per-player display state (populated only from narrate events).
+        # Arrow steps queued while scheduled: actor -> {actor, direction, from, to, queued_at, takeover_at}
+        self.queued_steps: dict[str, dict[str, Any]] = {}
+
         initial_msg = str(self.level_data.get("InitialMessage", "") or "").strip()
         self.player_narrations: dict[str, str] = {}
         self.player_salience: dict[str, str] = {}
         self.ambient_narrative: str = ""
         self.initial_message: str = initial_msg
 
-        # Pending animations collected during the latest advance step.
         self.pending_animations: list[dict[str, Any]] = []
         self.pending_room_transfers: list[dict[str, Any]] = []
         self.has_ended: bool = False
@@ -99,7 +107,6 @@ class RoomSim:
         self.has_lost: bool = False
         self.dirty: bool = True
 
-        # Initialize opening narration for any initial player body.
         if initial_msg:
             for body_key in self.player_bodies():
                 self.player_narrations[body_key] = format_player_narration(
@@ -138,8 +145,12 @@ class RoomSim:
     def has_players(self) -> bool:
         return bool(self.player_bodies())
 
+    def has_wake_trigger(self) -> bool:
+        """True when a realm notice, movement outcome, or player command is waiting in inbox."""
+        return any(item.get("kind") in WAKE_INBOX_KINDS for item in self.inbox)
+
     def enqueue_command(self, actor: str, text: str) -> OpenCommand:
-        """Record a typed player command for the next scheduled call (takes effect at s + c)."""
+        """Record a typed player command for the next scheduled call (wakes if dormant)."""
         clean = str(text or "").strip()
         prev = self.open_commands.get(actor)
         cmd = OpenCommand(
@@ -162,37 +173,110 @@ class RoomSim:
         self.dirty = True
         return cmd
 
-    def instant_step(self, actor: str, direction: Any) -> dict[str, Any]:
-        """Execute an instant one-tile arrow step in world time (no model call)."""
+    def handle_arrow_step(self, actor: str, direction: Any) -> dict[str, Any]:
+        """Route an arrow press by who owns the future: instant while dormant, queued while scheduled."""
+        if self.clock.is_scheduled:
+            return self.queue_scheduled_step(actor, direction)
+        return self.instant_step(actor, direction)
+
+    def queue_scheduled_step(self, actor: str, direction: Any) -> dict[str, Any]:
+        """Queue an arrow press while scheduled: applied atomically at the next send's takeover s + c."""
         delta = parse_direction(direction)
         if delta is None:
-            return {"ok": False, "blocked": True, "cooldown_ms": 0, "reason": "invalid direction"}
+            return {"ok": False, "blocked": True, "queued": False, "cooldown_ms": 0, "reason": "invalid direction"}
         pos = self.board.find_actor(actor)
         if pos is None:
-            return {"ok": False, "blocked": True, "cooldown_ms": 0, "reason": "actor not in room"}
-
-        now = self.clock.world_time
-        cd_until = self.step_cooldown_until.get(actor, 0.0)
-        if now + 1e-6 < cd_until:
-            rem_ms = int(round((cd_until - now) * 1000.0))
-            return {"ok": False, "blocked": False, "cooldown_ms": rem_ms, "reason": "cooldown"}
+            return {"ok": False, "blocked": True, "queued": False, "cooldown_ms": 0, "reason": "actor not in room"}
 
         dr, dc = delta
         nr, nc = pos[0] + dr, pos[1] + dc
         ignored = set(self.attachments.get(actor, ()))
         if not self.board.is_walkable(nr, nc, actor, self.mark_object_keys, ignored):
-            return {"ok": False, "blocked": True, "cooldown_ms": 0, "reason": "blocked"}
+            return {"ok": False, "blocked": True, "queued": False, "cooldown_ms": 0, "reason": "blocked"}
+
+        now = self.clock.world_time
+        rec = {
+            "actor": actor,
+            "direction": [dr, dc],
+            "from": [pos[0], pos[1]],
+            "to": [nr, nc],
+            "queued_at": round(now, 2),
+            "takeover_at": None,  # Assigned when the next scheduled call begins.
+        }
+        self.queued_steps[actor] = rec
+
+        # If the player had an open command, cancel it and report outcome to inbox for narration.
+        cancelled_cmd = self.open_commands.pop(actor, None)
+        if cancelled_cmd is not None:
+            self.inbox.append({
+                "kind": "outcome",
+                "actor": actor,
+                "outcome": "cancelled by the player's step",
+                "command_id": cancelled_cmd.id,
+                "command": cancelled_cmd.text,
+                "at": round(now, 2),
+            })
+
+        self.inbox.append({
+            "kind": "player_step_queued",
+            "actor": actor,
+            "direction": [dr, dc],
+            "from": [pos[0], pos[1]],
+            "to": [nr, nc],
+            "at": round(now, 2),
+        })
+        self.dirty = True
+        return {
+            "ok": True,
+            "blocked": False,
+            "queued": True,
+            "cooldown_ms": 0,
+            "from": [pos[0], pos[1]],
+            "to": [nr, nc],
+            "cancelled_command": cancelled_cmd.text if cancelled_cmd else None,
+        }
+
+    def bind_queued_steps_to_takeover(self, takeover_at: float) -> list[ScheduledEvent]:
+        """Bind all unassigned queued arrow steps to this call's takeover_at (s + c)."""
+        bound: list[ScheduledEvent] = []
+        for actor, rec in list(self.queued_steps.items()):
+            if rec.get("takeover_at") is None:
+                rec["takeover_at"] = takeover_at
+                bound.append(ScheduledEvent(
+                    at=takeover_at,
+                    kind="queued_step",
+                    payload={"actor": actor, "direction": list(rec["direction"])},
+                ))
+        return bound
+
+    def instant_step(self, actor: str, direction: Any) -> dict[str, Any]:
+        """Execute an instant one-tile arrow step while dormant (no model call)."""
+        delta = parse_direction(direction)
+        if delta is None:
+            return {"ok": False, "blocked": True, "queued": False, "cooldown_ms": 0, "reason": "invalid direction"}
+        pos = self.board.find_actor(actor)
+        if pos is None:
+            return {"ok": False, "blocked": True, "queued": False, "cooldown_ms": 0, "reason": "actor not in room"}
+
+        now = self.clock.world_time
+        cd_until = self.step_cooldown_until.get(actor, 0.0)
+        if now + 1e-6 < cd_until:
+            rem_ms = int(round((cd_until - now) * 1000.0))
+            return {"ok": False, "blocked": False, "queued": False, "cooldown_ms": rem_ms, "reason": "cooldown"}
+
+        dr, dc = delta
+        nr, nc = pos[0] + dr, pos[1] + dc
+        ignored = set(self.attachments.get(actor, ()))
+        if not self.board.is_walkable(nr, nc, actor, self.mark_object_keys, ignored):
+            return {"ok": False, "blocked": True, "queued": False, "cooldown_ms": 0, "reason": "blocked"}
 
         dur = self.board.step_duration(actor, dr, dc, 1.0)
         self.board.move_actor(actor, (nr, nc), self.attachments)
         self.step_cooldown_until[actor] = round(now + dur, 4)
 
-        # Cancel any running movement for this body.
         self.active_movements.pop(actor, None)
-        # Cancel any scheduled future movement for this body before the next takeover.
         self.committed_movements = [m for m in self.committed_movements if m.actor != actor]
 
-        # If the player had an open command, cancel it and report outcome to inbox for narration.
         cancelled_cmd = self.open_commands.pop(actor, None)
         if cancelled_cmd is not None:
             self.inbox.append({
@@ -227,6 +311,7 @@ class RoomSim:
         return {
             "ok": True,
             "blocked": False,
+            "queued": False,
             "cooldown_ms": int(round(dur * 1000.0)),
             "from": [pos[0], pos[1]],
             "to": [nr, nc],
@@ -238,18 +323,20 @@ class RoomSim:
         if len(self.recent_events) > 40:
             self.recent_events = self.recent_events[-40:]
 
-    def apply_takeover(self, plan: RoomPlan) -> None:
+    def apply_takeover(self, plan: RoomPlan, *, bound_steps: Optional[list[ScheduledEvent]] = None) -> None:
         """Apply a model plan at fixed world time s + c, discarding old events at >= s + c."""
         cutoff_t = plan.takeover_at
-        # Discard any old uncommitted events & movements at or after takeover_at.
         self.committed_events = [e for e in self.committed_events if e.at < cutoff_t - 1e-9]
         self.committed_movements = [m for m in self.committed_movements if m.at < cutoff_t - 1e-9]
 
-        # Install new plan events & movements (clamped to >= takeover_at).
+        # Queued arrow steps bound to this takeover execute atomically at cutoff_t (before model events at cutoff_t).
+        for st_ev in (bound_steps or []):
+            self.committed_events.append(ScheduledEvent(at=round(cutoff_t, 4), kind="queued_step", payload=dict(st_ev.payload)))
+
         for ev in plan.events:
             at = max(cutoff_t, float(ev.at))
             self.committed_events.append(ScheduledEvent(at=round(at, 4), kind=ev.kind, payload=dict(ev.payload)))
-        self.committed_events.sort(key=lambda e: e.at)
+        self.committed_events.sort(key=lambda e: (e.at, 0 if e.kind == "queued_step" else 1))
 
         for mv in plan.movements:
             at = max(cutoff_t, float(mv.at))
@@ -258,7 +345,6 @@ class RoomSim:
             )
         self.committed_movements.sort(key=lambda m: m.at)
 
-        # Mark done_commands finished.
         done_set = {str(x).strip() for x in plan.done_commands if str(x).strip()}
         if done_set:
             to_remove = [
@@ -271,12 +357,51 @@ class RoomSim:
         self.clock.complete_takeover(plan.next_cutoff)
         self.dirty = True
 
+    def maybe_sleep(self, plan_open: bool) -> bool:
+        """Go dormant if the model explicitly signalled open == False and nothing remains pending."""
+        if plan_open:
+            return False
+        if self.open_commands or self.committed_events or self.queued_steps or self.has_wake_trigger():
+            return False
+        self.clock.sleep()
+        self.dirty = True
+        return True
+
     def _apply_one_off(self, ev: ScheduledEvent, *, record_for_display: bool) -> dict[str, Any]:
         """Apply a single one-off event to this RoomSim."""
         p = ev.payload
         summary: dict[str, Any] = {"at": round(ev.at, 2), "kind": ev.kind}
 
-        if ev.kind == "set_state":
+        if ev.kind == "queued_step":
+            actor = str(p.get("actor") or "").strip()
+            delta = parse_direction(p.get("direction"))
+            if record_for_display:
+                rec = self.queued_steps.get(actor)
+                if rec is not None and rec.get("takeover_at") is not None and rec["takeover_at"] <= ev.at + 1e-6:
+                    self.queued_steps.pop(actor, None)
+            pos = self.board.find_actor(actor) if actor else None
+            if actor and delta is not None and pos is not None:
+                dr, dc = delta
+                nr, nc = pos[0] + dr, pos[1] + dc
+                ignored = set(self.attachments.get(actor, ()))
+                if self.board.is_walkable(nr, nc, actor, self.mark_object_keys, ignored):
+                    dur = self.board.step_duration(actor, dr, dc, 1.0)
+                    self.board.move_actor(actor, (nr, nc), self.attachments)
+                    self.active_movements.pop(actor, None)
+                    summary.update({"actor": actor, "from": [pos[0], pos[1]], "to": [nr, nc]})
+                    if record_for_display:
+                        self.pending_animations.append({
+                            "actor": actor,
+                            "from": [pos[0], pos[1]],
+                            "to": [nr, nc],
+                            "animation": "walk",
+                            "duration_s": dur,
+                        })
+                    self.dirty = True
+                else:
+                    summary.update({"actor": actor, "blocked": True})
+
+        elif ev.kind == "set_state":
             obj_key = str(p.get("object") or p.get("key") or "").strip()
             if obj_key:
                 obj = self.board.objects.get(obj_key)
@@ -418,24 +543,20 @@ class RoomSim:
     def advance_to(self, target_time: float, *, record_for_display: bool = True) -> list[dict[str, Any]]:
         """Deterministically advance simulation events and movements up to target_time."""
         played: list[dict[str, Any]] = []
-        # Step through chronologically so movement steps, marks, notices, and one-offs interleave accurately.
         while True:
             next_ev_t = self.committed_events[0].at if self.committed_events else None
             next_mv_start_t = self.committed_movements[0].at if self.committed_movements else None
             next_step_t: Optional[float] = None
-            next_step_actor: Optional[str] = None
             for actor in sorted(self.active_movements.keys()):
                 am = self.active_movements[actor]
                 if next_step_t is None or am.next_step_at < next_step_t:
                     next_step_t = am.next_step_at
-                    next_step_actor = actor
 
             candidates = [t for t in (next_ev_t, next_mv_start_t, next_step_t) if t is not None and t <= target_time + 1e-9]
             if not candidates:
                 break
             t_now = min(candidates)
 
-            # 1. Start scheduled movements due at t_now.
             while self.committed_movements and self.committed_movements[0].at <= t_now + 1e-9:
                 mv = self.committed_movements.pop(0)
                 if mv.entry in self.library and self.board.find_actor(mv.actor) is not None:
@@ -452,7 +573,6 @@ class RoomSim:
                     if record_for_display:
                         self._record_recent(item)
 
-            # 2. Fire one-off events due at t_now.
             while self.committed_events and self.committed_events[0].at <= t_now + 1e-9:
                 ev = self.committed_events.pop(0)
                 item = self._apply_one_off(ev, record_for_display=record_for_display)
@@ -460,7 +580,6 @@ class RoomSim:
                 if record_for_display and ev.kind != "narrate":
                     self._record_recent(item)
 
-            # 3. Step active movements due at t_now.
             due_actors = [
                 a for a in sorted(self.active_movements.keys())
                 if self.active_movements[a].next_step_at <= t_now + 1e-9
@@ -512,7 +631,6 @@ class RoomSim:
                 elif res.next_step_at is not None:
                     am.next_step_at = res.next_step_at
 
-            # 4. Sync anchored marks and evaluate geometric notices after any board change at t_now.
             sync_marks_to_board(self.board, self.active_marks, self.mark_specs)
             notices = self.notice_tracker.evaluate(self.board, self.notice_rules, self.active_marks, t_now)
             if notices and record_for_display:
@@ -523,8 +641,12 @@ class RoomSim:
         sync_marks_to_board(self.board, self.active_marks, self.mark_specs)
         return played
 
-    def project_to(self, target_time: float) -> tuple[Board, dict[str, dict[str, Any]], list[dict[str, Any]]]:
-        """Exact deterministic projection of this room to target_time (s + c)."""
+    def project_to(
+        self,
+        target_time: float,
+        extra_events: Optional[list[ScheduledEvent]] = None,
+    ) -> tuple[Board, dict[str, dict[str, Any]], list[dict[str, Any]]]:
+        """Exact deterministic projection of this room to target_time (s + c), including queued steps."""
         sim_copy = RoomSim.__new__(RoomSim)
         sim_copy.room_id = self.room_id
         sim_copy.level_data = self.level_data
@@ -540,11 +662,15 @@ class RoomSim:
         sim_copy.attachments = {k: set(v) for k, v in self.attachments.items()}
         sim_copy.notice_tracker = self.notice_tracker.clone()
         sim_copy.committed_events = copy.deepcopy(self.committed_events)
+        for ev in (extra_events or []):
+            sim_copy.committed_events.append(copy.deepcopy(ev))
+        sim_copy.committed_events.sort(key=lambda e: (e.at, 0 if e.kind == "queued_step" else 1))
         sim_copy.committed_movements = copy.deepcopy(self.committed_movements)
         sim_copy.recent_events = []
         sim_copy.inbox = []
         sim_copy.open_commands = {}
         sim_copy.step_cooldown_until = dict(self.step_cooldown_until)
+        sim_copy.queued_steps = {}
         sim_copy.player_narrations = {}
         sim_copy.player_salience = {}
         sim_copy.ambient_narrative = ""
@@ -567,6 +693,11 @@ class RoomSim:
         items = list(self.inbox)
         self.inbox.clear()
         return items
+
+    def requeue_inbox(self, items: list[dict[str, Any]]) -> None:
+        """Restore inbox items at the front after a failed / 429 model call."""
+        if items:
+            self.inbox = list(items) + self.inbox
 
     def drain_animations(self) -> list[dict[str, Any]]:
         items = list(self.pending_animations)
@@ -591,7 +722,6 @@ class LockstepWorld:
         if not isinstance(data, dict):
             raise ValueError(f"Unknown level: {room_id}")
         room = RoomSim(room_id, data)
-        # If this is not the start room, remove default player body template so players only enter via change_room.
         if room_id != self.start_level:
             for pb in list(room.player_bodies()):
                 inv_k = find_inventory_key(room.board.objects, pb)
@@ -629,7 +759,6 @@ class LockstepWorld:
             return False
         dest_room = self._load_room(dest_room_id)
 
-        # Snapshot actor object, inventory object, and attached objects before removing from source.
         actor_obj = copy.deepcopy(src_room.board.objects.get(actor))
         if not isinstance(actor_obj, dict):
             return False
@@ -638,12 +767,12 @@ class LockstepWorld:
         attached_keys = sorted(src_room.attachments.pop(actor, set()))
         attached_objs = {k: copy.deepcopy(src_room.board.objects.get(k)) for k in attached_keys}
 
-        # Remove actor and carried objects from ALL rooms (strict single-room invariant).
         for r in self.rooms.values():
             r.board.remove(actor)
             r.active_movements.pop(actor, None)
             r.committed_movements = [m for m in r.committed_movements if m.actor != actor]
             r.open_commands.pop(actor, None)
+            r.queued_steps.pop(actor, None)
             for mid in [mid for mid, m in r.active_marks.items() if m.anchor == actor]:
                 r.active_marks.pop(mid, None)
             for ak in attached_keys:
@@ -651,7 +780,6 @@ class LockstepWorld:
                 r.active_movements.pop(ak, None)
             sync_marks_to_board(r.board, r.active_marks, r.mark_specs)
 
-        # Emit engine-level actor_left_room notice in source room.
         src_room.inbox.append({
             "kind": "notice",
             "name": "actor_left_room",
@@ -661,21 +789,18 @@ class LockstepWorld:
         })
         src_room.dirty = True
 
-        # Choose walkable spawn tile in destination room.
         spawn: Optional[tuple[int, int]] = None
         if isinstance(to_tile, (list, tuple)) and len(to_tile) == 2:
             tr, tc = int(to_tile[0]), int(to_tile[1])
             if dest_room.board.is_walkable(tr, tc, actor, dest_room.mark_object_keys):
                 spawn = (tr, tc)
         if spawn is None:
-            # Prefer a walkable tile near the room's default Spawn or center-bottom.
             default_spawn = dest_room.level_data.get("Spawn")
             if isinstance(default_spawn, (list, tuple)) and len(default_spawn) == 2:
                 sr, sc = int(default_spawn[0]), int(default_spawn[1])
                 if dest_room.board.is_walkable(sr, sc, actor, dest_room.mark_object_keys):
                     spawn = (sr, sc)
         if spawn is None:
-            # Fall back to first walkable tile scanning from bottom-center outward.
             cr, cc = dest_room.board.rows - 2, dest_room.board.cols // 2
             candidates = [
                 (r, c)
@@ -704,7 +829,6 @@ class LockstepWorld:
         for ak in attached_keys:
             self.actor_room[ak] = dest_room_id
 
-        # Carry arrival narration / notice into destination room.
         if dest_room.initial_message:
             dest_room.player_narrations[actor] = format_player_narration(
                 dest_room.initial_message, dest_room.board.objects, actor

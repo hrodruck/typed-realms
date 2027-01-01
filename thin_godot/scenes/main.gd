@@ -94,9 +94,11 @@ var _chain_paused := false  # a key was pressed; do not auto-resume
 var _live_clock := false
 var _primitives_mode := false
 var _lockstep_mode := false
+var _lockstep_phase := ""
 var _world_frozen := false
 var _next_call_in_s := 0.0
 var _predicted_step := {}
+var _queued_step := {}
 var _step_cooldown_until_ms: int = 0
 var _held_step_dir := Vector2i.ZERO
 var _queued_step_dir := Vector2i.ZERO
@@ -1368,8 +1370,11 @@ func _apply_state_received(state: Dictionary) -> void:
 	_live_clock = bool(state.get("live_clock", false))
 	_primitives_mode = bool(state.get("primitives_mode", false))
 	_lockstep_mode = bool(state.get("lockstep_mode", false))
+	_lockstep_phase = str(state.get("lockstep_phase", ""))
 	_world_frozen = bool(state.get("world_frozen", false))
 	_next_call_in_s = float(state.get("next_call_in_s", 0.0))
+	var raw_q = state.get("queued_step", null)
+	_queued_step = raw_q if raw_q is Dictionary else {}
 	if bool(state.get("step_blocked", false)):
 		_predicted_step = {}
 		_step_cooldown_until_ms = 0
@@ -1421,6 +1426,8 @@ func _apply_state_received(state: Dictionary) -> void:
 			_selection_overlay.queue_redraw()
 
 	grid_panel.update_from_state(state)
+	if grid_panel.has_method("set_queued_step_hint"):
+		grid_panel.set_queued_step_hint(g, _queued_step if _lockstep_phase == "scheduled" else {})
 
 	var safety_note := str(state.get("narrative_tone", "")) == "safety"
 	_show_narrative(str(state.get("narrative", "")), safety_note)
@@ -1525,10 +1532,14 @@ func _render_status_line() -> void:
 	_place_live_countdown()
 	var ls_line := ""
 	if _lockstep_mode and not bool(_current_state.get("has_ended", false)):
-		if _world_frozen:
+		if _lockstep_phase == "dormant":
+			ls_line = "Dormant (instant arrows)"
+		elif _world_frozen:
 			ls_line = "World paused — waiting for narrator..."
 		else:
 			ls_line = "Next tick: %.1fs" % maxf(0.0, _next_call_in_s)
+			if not _queued_step.is_empty():
+				ls_line += " · Step queued"
 	if not ls_line.is_empty():
 		queue_lines.push_front(ls_line)
 	if not queue_lines.is_empty():
@@ -2163,7 +2174,8 @@ func _send_instant_step(delta: Vector2i) -> void:
 	var step_ms := _player_step_ms(delta)
 	_step_cooldown_until_ms = Time.get_ticks_msec() + step_ms
 	_queued_step_dir = Vector2i.ZERO
-	_predict_instant_step(delta)
+	if not (_lockstep_mode and _lockstep_phase == "scheduled"):
+		_predict_instant_step(delta)
 	if _backend and _backend.has_method("send_player_step"):
 		_backend.send_player_step([delta.y, delta.x])
 	_ensure_step_timer()
