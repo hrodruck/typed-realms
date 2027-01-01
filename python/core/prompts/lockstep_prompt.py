@@ -29,6 +29,7 @@ Core rules:
 - Do not write Health or Inventory closing lines in narration; code derives them from current object state.
 - Say when you next need to judge something: now, after a number of seconds, or never.
 - You may include a "watch" list of temporary yes/no questions to check while sleeping; a new "watch" list replaces the previous one.
+- wake_reason says why you were called; it is not an event in the world.
 - Reply with one valid JSON object only, no markdown fences or extra prose.
 
 Output JSON schema:
@@ -129,6 +130,7 @@ def build_lockstep_prompt(
     recent_events: list[dict[str, Any]],
     open_commands: list[dict[str, Any]],
     inbox: list[dict[str, Any]],
+    wake_reason: Any = None,
 ) -> str:
     """Build the KV-cache-friendly prompt for a single scheduled lockstep call."""
     static_prefix = "\n\n".join(
@@ -146,6 +148,7 @@ def build_lockstep_prompt(
         "plan_window": [round(takeover_at, 2), round(horizon_end, 2)],
         "cutoff_bounds": [cutoff_min, cutoff_max],
         "inbox": inbox,
+        "wake_reason": wake_reason,
         "open_commands": open_commands,
         "projected_state_at_takeover": format_board_state(projected_board),
         "active_movements_at_takeover": projected_movements,

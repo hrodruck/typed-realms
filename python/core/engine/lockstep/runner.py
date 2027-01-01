@@ -10,6 +10,7 @@ from typing import Any, Awaitable, Callable, Optional
 from core.api import multiplayer as mp
 from core.api.models import RenderState
 from core.api.render_adapter import build_render_state
+from core.engine.player_debug import debug_call, player_debug_enabled
 from core.levels.repository import LevelRepository
 from core.prompts.lockstep_prompt import build_lockstep_prompt, build_wake_question_prompt
 
@@ -44,6 +45,7 @@ class LockstepSessionRunner:
         self._question_check_counter: int = 0
         self._call_bound_steps: dict[tuple[str, int], list[ScheduledEvent]] = {}
         self._call_sent_inbox: dict[tuple[str, int], list[dict[str, Any]]] = {}
+        self._call_sent_wake: dict[tuple[str, int], list[dict[str, Any]]] = {}
         self._stopped = False
         self._last_touch = time.monotonic()
         self._debug_log: list[dict[str, Any]] = []
@@ -145,7 +147,7 @@ class LockstepSessionRunner:
 
         room.board.objects[body_key] = template_body
         room.board.objects[inv_key] = {
-            "state": f"ControlledBy: {player_name}; empty",
+            "state": f"ControlledBy: {player_name}; empty - you can summon an item!",
             "ControlledBy": player_name,
             "in_grid": False,
         }
@@ -181,6 +183,7 @@ class LockstepSessionRunner:
         if not questions:
             return
         room.record_question_check(room.clock.world_time)
+        checked_revision = room.state_revision
         check_idx = self._question_check_counter
         self._question_check_counter += 1
         prompt = build_wake_question_prompt(room_id=room.room_id, board=room.board, questions=questions)
@@ -195,24 +198,18 @@ class LockstepSessionRunner:
                 config=room.config,
                 use_mock=self.use_mock,
             )
-            if matched and room.clock.is_dormant:
-                room.inbox.append({
-                    "kind": "question",
-                    "questions": matched,
-                    "at": round(room.clock.world_time, 2),
-                })
-                room.dirty = True
-            self._debug_log.append({
-                "call_type": "question",
-                "room": room.room_id,
-                "call_index": check_idx,
-                "model": tel.model,
-                "latency_s": tel.latency_s,
-                "prompt_tokens": tel.prompt_tokens,
-                "completion_tokens": tel.completion_tokens,
-                "matched": matched,
-                "error": tel.error,
-            })
+            if not tel.error:
+                room.confirm_question_check(checked_revision)
+            if matched and not tel.error and room.clock.is_dormant:
+                for q in matched:
+                    room.add_wake_reason({"kind": "watch", "question": q})
+            self._record_debug(
+                tel=tel,
+                prompt=prompt,
+                kind="lockstep_question",
+                role=f"lockstep · question · {room.room_id}",
+                command=f"lockstep-question:{room.room_id}",
+            )
             if len(self._debug_log) > 40:
                 self._debug_log = self._debug_log[-40:]
 
@@ -233,6 +230,14 @@ class LockstepSessionRunner:
         )
         sent_inbox = room.drain_inbox()
         self._call_sent_inbox[(room.room_id, call.call_index)] = sent_inbox
+        sent_wake = room.drain_wake_reasons()
+        self._call_sent_wake[(room.room_id, call.call_index)] = sent_wake
+        if not sent_wake:
+            wake_reason: Any = None
+        elif len(sent_wake) == 1:
+            wake_reason = sent_wake[0]
+        else:
+            wake_reason = sent_wake
 
         open_cmds = [
             {"id": c.id, "actor": c.actor, "text": c.text, "received_at": c.received_at}
@@ -254,6 +259,7 @@ class LockstepSessionRunner:
             recent_events=room.recent_events,
             open_commands=open_cmds,
             inbox=sent_inbox,
+            wake_reason=wake_reason,
         )
 
         timeout_s = max(0.5, round(call.next_send_at - call.send_time, 3))
@@ -273,31 +279,19 @@ class LockstepSessionRunner:
             if failed:
                 saved = self._call_sent_inbox.pop((room.room_id, call.call_index), [])
                 room.requeue_inbox(saved)
+                room.requeue_wake_reasons(self._call_sent_wake.pop((room.room_id, call.call_index), []))
             else:
                 self._call_sent_inbox.pop((room.room_id, call.call_index), None)
+                self._call_sent_wake.pop((room.room_id, call.call_index), None)
 
             room.clock.deliver_reply(call.call_index, plan, failed=failed)
-            self._debug_log.append({
-                "call_type": "main",
-                "room": room.room_id,
-                "call_index": call.call_index,
-                "phase": room.clock.phase,
-                "send_time": call.send_time,
-                "takeover_at": takeover_at,
-                "model": tel.model,
-                "latency_s": tel.latency_s,
-                "prompt_tokens": tel.prompt_tokens,
-                "completion_tokens": tel.completion_tokens,
-                "empty_retries": tel.empty_retries,
-                "error": tel.error,
-                "next_judgment": plan.alarm_delay_s if plan.next_judgment_mode == "after" else plan.next_judgment_mode,
-                "watch_count": len(room.temp_questions),
-                "freeze_count": room.clock.freeze_count,
-                "total_freeze_s": round(room.clock.total_freeze_s, 3),
-                "max_freeze_s": round(room.clock.max_freeze_s, 3),
-            })
-            if len(self._debug_log) > 40:
-                self._debug_log = self._debug_log[-40:]
+            self._record_debug(
+                tel=tel,
+                prompt=prompt,
+                kind="lockstep_main",
+                role=f"lockstep · main · {room.room_id}",
+                command=f"lockstep:{room.room_id}",
+            )
 
         self._call_tasks[room.room_id] = asyncio.create_task(
             _run(), name=f"lockstep-call-{self.session_id}-{room.room_id}-{call.call_index}"
@@ -336,6 +330,7 @@ class LockstepSessionRunner:
                         task.cancel()
                     saved = self._call_sent_inbox.pop((room.room_id, stale.call_index), [])
                     room.requeue_inbox(saved)
+                    room.requeue_wake_reasons(self._call_sent_wake.pop((room.room_id, stale.call_index), []))
                     room.clock.deliver_reply(
                         stale.call_index,
                         RoomPlan(takeover_at=stale.takeover_at, next_judgment_mode="now"),
@@ -362,7 +357,7 @@ class LockstepSessionRunner:
 
                 # Fire model-set alarm when due while dormant.
                 if room.clock.alarm_due():
-                    room.inbox.append({"kind": "alarm", "at": round(room.clock.world_time, 2)})
+                    room.add_wake_reason({"kind": "scheduled_check"})
                     room.clock.wake(room.clock.world_time)
                     changed = True
 
@@ -395,6 +390,41 @@ class LockstepSessionRunner:
                 if any(r.has_players() and r.clock.is_scheduled for r in self.world.rooms.values()):
                     last_countdown_push = now_real
                     await self._push()
+
+    def _record_debug(
+        self,
+        *,
+        tel: Any,
+        prompt: str,
+        kind: str,
+        role: str,
+        command: str,
+    ) -> None:
+        """Player debug records in the shared debug_call shape, one per provider attempt."""
+        if not player_debug_enabled():
+            return
+        attempts = list(getattr(tel, "attempts", None) or [])
+        if not attempts:
+            self._debug_log.append(debug_call(
+                kind=kind, command=command, role=role, model=tel.model, prompt=prompt,
+                response=tel.raw_reply, error=tel.error, latency_ms=round(tel.latency_s * 1000.0, 1),
+                escalated=None, usage=getattr(tel, "usage", None),
+            ))
+        for att in attempts:
+            self._debug_log.append(debug_call(
+                kind=kind,
+                command=command,
+                role=role if len(attempts) == 1 else f"{role} · attempt {att.attempt}",
+                model=tel.model,
+                prompt=prompt,
+                response=att.response,
+                error=att.error,
+                latency_ms=round(att.latency_ms, 1),
+                escalated=None,
+                usage=att.usage,
+            ))
+        if len(self._debug_log) > 40:
+            self._debug_log = self._debug_log[-40:]
 
     def drain_debug(self) -> list[dict[str, Any]]:
         out = list(self._debug_log)

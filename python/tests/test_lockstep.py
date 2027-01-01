@@ -96,6 +96,10 @@ def test_wake_questions_only_on_change_throttled_yes_wakes_and_temp_replaces():
     assert sim.should_check_questions(0.0)
     sim.record_question_check(0.0)
 
+    # A check that failed does not mark the revision: retried once the throttle interval elapsed
+    assert sim.should_check_questions(5.0)
+    sim.confirm_question_check(sim.state_revision)
+
     # No new change => does NOT re-check even after throttle interval
     assert not sim.should_check_questions(5.0)
 
@@ -106,14 +110,17 @@ def test_wake_questions_only_on_change_throttled_yes_wakes_and_temp_replaces():
     # After interval (>= 3.0s) => eligible again
     assert sim.should_check_questions(3.0)
 
-    # Parse a yes answer and confirm it wakes with kind="question" in inbox
+    # Parse a yes answer and confirm it wakes as a watch wake reason, not an inbox event
     qs = sim.all_wake_questions()
     q_prompt = build_wake_question_prompt(room_id=sim.room_id, board=sim.board, questions=qs)
     assert "## Behaviors" not in q_prompt
     matched = parse_wake_question_answers(json.dumps({"answers": [True]}), qs)
     assert matched == ["Is any player in danger?"]
-    sim.inbox.append({"kind": "question", "questions": matched, "at": 3.0})
+    for q in matched:
+        sim.add_wake_reason({"kind": "watch", "question": q})
     assert sim.has_wake_trigger()
+    assert sim.drain_inbox() == []
+    assert sim.drain_wake_reasons() == [{"kind": "watch", "question": "Is any player in danger?"}]
 
     # Temporary watch questions replace old ones
     p1 = parse_room_plan(json.dumps({"watch": ["Did the rat enter a corner?"], "next_judgment": "now"}), 5.0)

@@ -5,6 +5,12 @@
 			"version": "0.5.6",
 			"date": "2027-01-01",
 			"items": [
+				"Lockstep: player debug records for main and wake-question calls now use the shared debug format (prompt, reply, latency, tokens, error empty on success); calls log usage, provider, latency, and finish reason, including both attempts when a main call retries.",
+				"Lockstep: the wake-question check token limit is a realm setting (question_max_completion_tokens, 2048 in the lockstep rooms); empty, truncated, or invalid replies count as errors and the check is retried.",
+				"Lockstep: the inbox now holds only world events; why the model was called is sent separately as wake_reason (scheduled_check or watch).",
+				"Lockstep: an empty Inventory shows the summon tip again.",
+				"Client: gray ambient narration is shown inside the scrolling narration box instead of a separate overlay.",
+				"Client: a predicted arrow step in lockstep no longer animates a second time when the server confirms it.",
 				"Lockstep: fixed missing sprites for tiles, players, and other objects; the sprite endpoint now serves the requesting player's current room.",
 				"Client: fixed the broken layout (panels cut off, no grid, gray background) caused by a GDScript parse error in main.gd's lockstep step prediction, so the main script loads again.",
 				"Lockstep: added a general Recovery Behavior so attackers need time before attacking again, tracked in state.",
