@@ -85,7 +85,7 @@ def crop_fill_cache(cache_dir: Path, pause: float = 0.0) -> dict[str, int]:
     """Crop-to-fill every cached PNG in cache_dir. Returns counts; never raises.
 
     A generated pair (64 and 256) is refit at 256 and the 64 file is derived from it
-    with the same nearest-neighbour resize as generation, when the old 64 file was such
+    with the same Lanczos resize as generation, when the old 64 file was such
     a derivative. Any other 64 file (for example a designer pick) is refit on its own.
     Fallback and rejected tiles are left unchanged.
     """
