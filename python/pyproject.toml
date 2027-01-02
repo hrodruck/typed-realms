@@ -39,6 +39,10 @@ line-length = 100
 asyncio_mode = "auto"
 testpaths = ["tests"]
 pythonpath = ["."]
+markers = [
+    "live: opt-in tests that call live models (not run in CI)",
+    "slow: tests that rely on real sleeps, timers, or long simulations (local only; not run in CI)",
+]
 
 [tool.coverage.run]
 source = ["core"]

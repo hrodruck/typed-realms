@@ -372,10 +372,11 @@ async def test_levels_catalog_lists_entrypoints():
         assert r.status_code == 200
         levels = r.json().get("levels", [])
         names = {item["name"] for item in levels}
-        assert "01_treasure_dungeon" in names
+        assert "prompt_warrior_east" in names
+        assert "01_treasure_dungeon" not in names  # archived realms are not listed
         entrypoints = {item["name"] for item in levels if item.get("entrypoint")}
-        assert "01_treasure_dungeon" not in entrypoints  # its dungeon starts in 07_hall_of_inspiration
-        assert entrypoints == {"00_one_tool", "02_dont_wake_the_dragon", "07_hall_of_inspiration", "05_poem", "03_chess", "99_level_template", "08_bramble_hollow", "98_magic_template", "10_oakhaven_square"}
+        assert "prompt_warrior_east" not in entrypoints
+        assert entrypoints == {"00_prompt_warrior", "03_chess", "10_oakhaven_square", "99_level_template"}
 
 
 @pytest.mark.asyncio
