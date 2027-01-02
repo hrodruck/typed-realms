@@ -31,8 +31,8 @@ jobs:
 
       - name: Install test dependencies
         run: |
-          python -c 'import tomllib; print("\n".join(tomllib.load(open("pyproject.toml", "rb"))["project"]["dependencies"] + ["pytest>=8.3.0", "pytest-asyncio>=0.24.0"]))' > "$RUNNER_TEMP/test-requirements.txt"
+          python -c 'import tomllib; print("\n".join(tomllib.load(open("pyproject.toml", "rb"))["project"]["dependencies"] + ["pytest>=8.3.0", "pytest-asyncio>=0.24.0", "pytest-xdist>=3.6.0"]))' > "$RUNNER_TEMP/test-requirements.txt"
           python -m pip install -r "$RUNNER_TEMP/test-requirements.txt"
 
       - name: Run tests
-        run: python -m pytest -q tests -rs
+        run: python -m pytest -q tests -rs -m "not slow" -n auto

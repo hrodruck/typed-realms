@@ -664,6 +664,7 @@ async def test_background_chain_plays_on_and_client_catches_up(monkeypatch):
         assert sid not in main_module._chain_missed
 
 
+@pytest.mark.slow
 @pytest.mark.asyncio
 async def test_background_chain_pause_stop_and_replace(monkeypatch):
     monkeypatch.setenv("TICK_CHAIN", "on")

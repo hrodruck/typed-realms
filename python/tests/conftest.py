@@ -83,6 +83,36 @@ from core.engine import GameSession, TurnOrchestrator
 collect_ignore_glob = ["archive/*"]  # tests of archived realms are kept but not run
 
 
+@pytest.fixture(scope="session")
+def _fallback_sprite_original():
+    from core.sprites import sprite_manager
+
+    return sprite_manager._colorful_question_mark
+
+
+@pytest.fixture(scope="session")
+def _fallback_sprite_cache(_fallback_sprite_original):
+    cache = {}
+
+    def cached(size: int = 256):
+        if size not in cache:
+            cache[size] = _fallback_sprite_original(size)
+        # Every caller gets its own image, as it did when each one was rendered.
+        return cache[size].copy()
+
+    return cached
+
+
+@pytest.fixture(autouse=True)
+def _reuse_fallback_sprite(request, monkeypatch: pytest.MonkeyPatch, _fallback_sprite_cache) -> None:
+    """Offline tests repeatedly draw the same deterministic fallback image."""
+    from core.sprites import sprite_manager
+
+    # Keep the dedicated rendering test exercising the uncached implementation.
+    if request.node.name != "test_fallback_question_mark_is_colorful_and_transparent":
+        monkeypatch.setattr(sprite_manager, "_colorful_question_mark", _fallback_sprite_cache)
+
+
 @pytest.fixture(autouse=True)
 def _disable_live_sprite_judge(monkeypatch: pytest.MonkeyPatch) -> None:
     """Sprite tests must not call Jev unless they inject a judge."""
