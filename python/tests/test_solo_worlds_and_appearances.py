@@ -334,6 +334,7 @@ async def test_oakhaven_and_pw_new_players_request_realm_specific_sprites(monkey
         await asyncio.sleep(0.05)
         assert len(captured) == 1
         assert captured[0].startswith("adventurer in ")
+        assert "empty-handed with no weapons, shields, or carried items" in captured[0]
 
         # Prompt Warrior new player -> knight description from 00_prompt_warrior.json
         s_pw = (await client.post("/sessions", json={"player_token": "pw-look-1", "display_name": "Liam"})).json()["session_id"]
@@ -345,4 +346,5 @@ async def test_oakhaven_and_pw_new_players_request_realm_specific_sprites(monkey
         await asyncio.sleep(0.05)
         assert len(captured) == 2
         assert captured[1].startswith("knight in ")
+        assert "empty-handed with no weapons, shields, or carried items" in captured[1]
         assert main_module._sessions[s_oak] is not None

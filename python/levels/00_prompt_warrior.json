@@ -10,13 +10,11 @@
   "TickArrival": {"reasoning_effort": "medium"},
   "SpriteStyle": "palette drawn from charcoal, dark slate, weathered stone gray, dusty tan, dark oak, moss green, pale parchment and muted brick red for stone, wood, metal and cloth; each sprite uses only the colors of its own described material; living things and magic keep their natural colors, slightly muted to sit with the palette; surfaces clean and uniform with minimal texture; flat tones, even lighting",
   "PlayerAppearance": {
-    "template": "knight in {armor} armor, wearing {helmet}, with {cape}, carrying {shield} and {weapon}",
+    "template": "knight in {armor} armor, wearing {helmet}, with {cape}, empty-handed with no weapons, shields, or carried items",
     "choices": {
       "armor": ["polished silver", "dark iron", "bronze", "deep blue enamelled", "forest green enamelled", "crimson enamelled", "blackened steel", "white enamelled", "copper", "gold-trimmed steel"],
       "helmet": ["a closed visored helmet", "an open-faced helmet with a tall plume", "a rounded kettle helm", "a winged helmet", "a horned helmet", "no helmet, short hair showing", "a hooded mail coif", "a crested helm with a red crest"],
-      "cape": ["a flowing red cape", "a short blue cape", "a green cloak", "a purple cape", "a white cloak", "a black cape", "an orange cape", "no cape"],
-      "shield": ["a round wooden shield", "a kite shield", "a small buckler", "no shield"],
-      "weapon": ["a sword at the hip", "a spear", "a battle axe", "a mace", "nothing in hand"]
+      "cape": ["a flowing red cape", "a short blue cape", "a green cloak", "a purple cape", "a white cloak", "a black cape", "an orange cape", "no cape"]
     }
   },
   "InitialMessage": "You stand in a bare stone cell. A heavy iron door blocks the way north, its rusted latch bolted shut with a narrow gap along the frame. A slate is fixed to the wall. A calm voice in your mind says: \"You can summon one ordinary object at a time—like a rope or a lantern. When you summon another, the first vanishes.\"",
