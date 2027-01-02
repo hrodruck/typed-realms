@@ -370,6 +370,12 @@ async def test_scene_tick_speculate_false_overrides_env(monkeypatch):
 @pytest.mark.asyncio
 async def test_recompute_false_realm_refuses_and_tells_the_client(monkeypatch):
     monkeypatch.setenv("TICK_SPECULATE", "off")
+    from core.api.behaviors_moderation import ModerationResult
+
+    async def approve(behaviors):
+        return ModerationResult(approved=True, reason="")
+
+    monkeypatch.setattr(main_module, "moderate_behaviors", approve)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         sid = (await client.post("/sessions")).json()["session_id"]
         start = (await client.post(f"/sessions/{sid}/start?use_mock=true&starting_level=08_bramble_hollow")).json()

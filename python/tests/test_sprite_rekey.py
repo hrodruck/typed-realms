@@ -52,7 +52,7 @@ def test_rekey_cleans_fringe_once_and_writes_marker(tmp_path):
     assert (tmp_path / rekey.MARKER_NAME).exists()
 
     # Same file names, no leftovers, bad file untouched.
-    names = sorted(p.name for p in tmp_path.iterdir())
+    names = sorted(p.name for p in tmp_path.iterdir() if not p.name.startswith("persistent_worlds.db"))
     assert names == sorted(
         ["Door_1.png", "Door_1_highres.png", "Gem_2.png", "Gem_2_highres.png", "Broken_3.png", rekey.MARKER_NAME]
     )

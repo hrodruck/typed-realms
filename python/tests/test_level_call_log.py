@@ -134,7 +134,7 @@ def test_log_rotates_by_size(monkeypatch, tmp_path):
     monkeypatch.setenv("LEVEL_CALL_LOG_BACKUPS", "2")
     for i in range(60):
         call_log.log_call("/x", n=i, message="m" * 100)
-    files = sorted(p.name for p in tmp_path.iterdir())
+    files = sorted(p.name for p in tmp_path.iterdir() if not p.name.startswith("persistent_worlds.db"))
     assert files == ["calls.jsonl", "calls.jsonl.1", "calls.jsonl.2"]
     assert all(os.path.getsize(tmp_path / f) <= 2000 for f in files)
     last = json.loads(path.read_text().splitlines()[-1])

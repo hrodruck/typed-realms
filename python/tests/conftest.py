@@ -2,9 +2,80 @@
 
 from __future__ import annotations
 
+import os
+import socket
+import sys
+from pathlib import Path
+
 import pytest
 
-from pathlib import Path
+# Normal test runs are offline. Only explicitly requested live evals may use real services.
+def _live_evals_requested() -> bool:
+    if os.environ.get("RUN_LIVE_EVALS") == "1":
+        return True
+    for i, arg in enumerate(sys.argv[1:], start=1):
+        expr = ""
+        if arg == "-m" and i + 1 < len(sys.argv):
+            expr = sys.argv[i + 1]
+        elif arg.startswith("-m") and arg != "-m" and not arg.startswith("--"):
+            expr = arg[2:]
+        words = expr.replace("(", " ").replace(")", " ").split()
+        if "live" in words and "not" not in words:
+            return True
+    return False
+
+
+LIVE_EVALS = _live_evals_requested()
+
+if not LIVE_EVALS:
+    import dotenv
+
+    # A developer's local .env must not turn a normal test run into a live one.
+    dotenv.load_dotenv = lambda *args, **kwargs: False
+    for _key in (
+        "ANTHROPIC_API_KEY", "CELERIS_API_KEY", "CEREBRAS_API_KEY", "FAL_API_KEY",
+        "GROK_API_KEY", "IMG_API_KEY", "MERCURY_API_KEY", "OPENAI_API_KEY",
+        "OPENROUTER_API_KEY", "OPEN_ROUTER_API_KEY", "RUNWARE_API_KEY",
+        "TYPESAFE_API_KEY", "XAI_API_KEY", "IMG_API_URL", "IMG_URL",
+    ):
+        os.environ.pop(_key, None)
+    # Placeholder lets the sprite manager start; without IMG_API_URL it makes no request
+    # and returns the usual fallback image.
+    OFFLINE_IMAGE_KEY = "offline-test-image-key"
+
+    def _is_local(host) -> bool:
+        if host is None:
+            return True
+        if isinstance(host, bytes):
+            host = host.decode(errors="ignore")
+        host = str(host)
+        return host in ("", "localhost", "::1", "::", "0.0.0.0") or host.startswith("127.")
+
+    _connect = socket.socket.connect
+    _connect_ex = socket.socket.connect_ex
+    _getaddrinfo = socket.getaddrinfo
+
+    def _check_address(sock, address):
+        if sock.family in (socket.AF_INET, socket.AF_INET6) and isinstance(address, tuple):
+            if not _is_local(address[0]):
+                raise OSError("External network is disabled during tests; mock this request.")
+
+    def _offline_connect(self, address):
+        _check_address(self, address)
+        return _connect(self, address)
+
+    def _offline_connect_ex(self, address):
+        _check_address(self, address)
+        return _connect_ex(self, address)
+
+    def _offline_getaddrinfo(host, *args, **kwargs):
+        if not _is_local(host):
+            raise socket.gaierror("External network is disabled during tests; mock this request.")
+        return _getaddrinfo(host, *args, **kwargs)
+
+    socket.socket.connect = _offline_connect
+    socket.socket.connect_ex = _offline_connect_ex
+    socket.getaddrinfo = _offline_getaddrinfo
 
 from core.levels import LevelRepository
 from core.engine import GameSession, TurnOrchestrator
@@ -19,6 +90,9 @@ def _disable_live_sprite_judge(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("FAL_API_KEY", raising=False)
     # Never let a test app start re-key the developer's real sprite cache.
     monkeypatch.setenv("SPRITE_REKEY_ON_STARTUP", "0")
+    if not LIVE_EVALS:
+        if not any(os.environ.get(k) for k in ("IMG_API_KEY", "RUNWARE_API_KEY")):
+            monkeypatch.setenv("IMG_API_KEY", OFFLINE_IMAGE_KEY)
 
 
 @pytest.fixture(autouse=True)

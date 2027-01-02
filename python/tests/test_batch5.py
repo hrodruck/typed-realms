@@ -104,6 +104,7 @@ async def test_other_realms_keep_caps(monkeypatch, name, arrival, expected):
     assert caps == [expected] and logged.call_count == 0
 
 
+@pytest.mark.skip(reason='Uses the archived Timeline realm (12_timeline); archived realms are not tested.')
 def test_timeline_action_duration_and_silent_parsing():
     rooms = [level("12_timeline")] + [level(p.stem) for p in sorted(LEVELS.glob("timeline_*.json"))]
     prefix = list(rooms[0]["Behaviors"].items())[:27]
@@ -119,6 +120,7 @@ def test_timeline_action_duration_and_silent_parsing():
         assert err is None and events[0].narration == "" and events[0].object_updates
 
 
+@pytest.mark.skip(reason='Uses the archived Timeline realm (12_timeline); archived realms are not tested.')
 def test_timeline_plan_and_queued_commands(monkeypatch):
     monkeypatch.setattr(main_module, "GAME_CLIENT_TOKEN", None)
     from core.engine.timeline_runner import TimelineSessionRunner

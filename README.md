@@ -1,3 +1,5 @@
+[![Tests](https://github.com/hrodruck/typed-realms/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/hrodruck/typed-realms/actions/workflows/tests.yml?query=branch%3Amain)
+
 # Typed Realms
 
 Typed Realms is an engine for LLM-driven persistent text-and-grid worlds, authored by typing.
