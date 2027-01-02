@@ -1,9 +1,10 @@
-"""A generated random knight sprite for each new player of a shared persistent world.
+"""A generated random player sprite for each new player of a persistent world.
 
 One image per new player, generated once by the sprite provider and stored as a pick, so the
-appearance matcher never swaps it for another knight. The pick id and its description are kept
+appearance matcher never swaps it for another look. The pick id and its description are kept
 per player token in a small JSON file beside the sprite cache, so rejoining or moving rooms
-reuses the same sprite. If generation fails or is slow, the player keeps the realm's knight.
+reuses the same sprite. Appearance descriptions come from the realm's level JSON. If
+generation fails or is slow, the player keeps the realm's starter look.
 """
 from __future__ import annotations
 
@@ -20,33 +21,27 @@ log = logging.getLogger(__name__)
 
 GENERATE_TIMEOUT_SEC = float(os.getenv("PLAYER_SPRITE_TIMEOUT_SEC", "45") or 45)
 
-ARMOR = [
-    "polished silver", "dark iron", "bronze", "deep blue enamelled", "forest green enamelled",
-    "crimson enamelled", "blackened steel", "white enamelled", "copper", "gold-trimmed steel",
-]
-HELMET = [
-    "a closed visored helmet", "an open-faced helmet with a tall plume", "a rounded kettle helm",
-    "a winged helmet", "a horned helmet", "no helmet, short hair showing", "a hooded mail coif",
-    "a crested helm with a red crest",
-]
-CAPE = [
-    "a flowing red cape", "a short blue cape", "a green cloak", "a purple cape", "a white cloak",
-    "a black cape", "an orange cape", "no cape",
-]
-SHIELD = [
-    "a round wooden shield", "a kite shield", "a small buckler", "no shield",
-]
-WEAPON = [
-    "a sword at the hip", "a spear", "a battle axe", "a mace", "nothing in hand",
-]
 
-
-def random_knight_description(rng: Optional[random.Random] = None) -> str:
+def random_appearance_description(spec: Any, rng: Optional[random.Random] = None) -> str:
+    """Build a randomized appearance description from a realm JSON PlayerAppearance spec."""
+    if isinstance(spec, str):
+        return spec.strip()
+    if not isinstance(spec, dict):
+        return ""
     r = rng or random.SystemRandom()
-    return (
-        f"knight in {r.choice(ARMOR)} armor, wearing {r.choice(HELMET)}, with {r.choice(CAPE)}, "
-        f"carrying {r.choice(SHIELD)} and {r.choice(WEAPON)}"
-    )
+    template = str(spec.get("template") or "").strip()
+    choices = spec.get("choices")
+    picked: Dict[str, str] = {}
+    if isinstance(choices, dict):
+        for key, options in choices.items():
+            if isinstance(options, list) and options:
+                picked[str(key)] = str(r.choice(options))
+    if template:
+        try:
+            return template.format(**picked).strip()
+        except Exception:
+            return template
+    return ", ".join(picked.values()).strip()
 
 
 def _store_path() -> Path:
@@ -73,7 +68,7 @@ def saved_player_sprite(player_token: str) -> Optional[Dict[str, str]]:
 
 
 def forget_player_sprite(player_token: str) -> None:
-    """A dead player's next character gets a new generated knight."""
+    """An ended player's next character gets a new generated appearance."""
     if not player_token:
         return
     path = _store_path()
@@ -126,17 +121,24 @@ def apply_player_sprite(body_obj: Any, player_token: str) -> bool:
     return True
 
 
-async def generate_player_sprite(player_token: str, default_description: str, style: str = "") -> Optional[Dict[str, Any]]:
-    """Generate one random knight for this player and store it. Returns the record or None."""
+async def generate_player_sprite(
+    player_token: str,
+    default_description: str,
+    style: str = "",
+    appearance_spec: Any = None,
+) -> Optional[Dict[str, Any]]:
+    """Generate one random appearance for this player and store it. Returns the record or None."""
     if not player_token or os.getenv("PYTEST_CURRENT_TEST"):
         return None
     existing = saved_player_sprite(player_token)
     if existing:
         return existing
+    description = random_appearance_description(appearance_spec)
+    if not description:
+        return None
     from core.sprites import preview as sprite_preview
     from core.sprites.sprite_manager import bind_sprite_style, get_sprite_manager, reset_sprite_style
 
-    description = random_knight_description()
     mgr = get_sprite_manager()
     token = bind_sprite_style(style or "")
     started = time.monotonic()

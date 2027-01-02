@@ -2535,9 +2535,11 @@ var play_together_button: Button
 var _invite_dialog: AcceptDialog
 var _invite_box: VBoxContainer
 var _invite_intro_label: Label
+var _invite_link_row: HBoxContainer
 var _invite_link_edit: LineEdit
 var _invite_link_label: Label
 var _invite_copy_button: Button
+var _invite_share_button: Button
 var _invite_name_edit: LineEdit
 var _invite_members_label: Label
 var _invite_resume_hint: Label
@@ -2597,19 +2599,24 @@ func _setup_multiplayer() -> void:
 	_invite_intro_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_invite_intro_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_invite_box.add_child(_invite_intro_label)
-	var link_row := HBoxContainer.new()
-	link_row.add_theme_constant_override("separation", 10)
+	_invite_link_row = HBoxContainer.new()
+	_invite_link_row.add_theme_constant_override("separation", 10)
 	_invite_link_edit = LineEdit.new()  # kept for the copy button; the wrapped label shows the link
 	_invite_link_label = Label.new()
 	_invite_link_label.autowrap_mode = TextServer.AUTOWRAP_ARBITRARY
 	_invite_link_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_invite_link_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	link_row.add_child(_invite_link_label)
+	_invite_link_row.add_child(_invite_link_label)
 	_invite_copy_button = Button.new()
 	_invite_copy_button.text = "Copy link"
 	_invite_copy_button.pressed.connect(_copy_invite_link)
-	link_row.add_child(_invite_copy_button)
-	_invite_box.add_child(link_row)
+	_invite_link_row.add_child(_invite_copy_button)
+	_invite_box.add_child(_invite_link_row)
+	_invite_share_button = Button.new()
+	_invite_share_button.text = "Enable sharing"
+	_invite_share_button.visible = false
+	_invite_share_button.pressed.connect(_on_enable_sharing_pressed)
+	_invite_box.add_child(_invite_share_button)
 	var gap_above := Control.new()
 	gap_above.custom_minimum_size = Vector2(0, 14)
 	_invite_box.add_child(gap_above)
@@ -2733,6 +2740,8 @@ func _setup_multiplayer() -> void:
 				_mp_countdown_tick())
 		_backend.session_gone.connect(_on_mp_session_gone)
 		_backend.member_name_saved.connect(_on_member_name_saved)
+		if _backend.has_signal("world_shared"):
+			_backend.world_shared.connect(_on_world_shared)
 	_check_join_link.call_deferred()
 
 
@@ -2751,6 +2760,10 @@ func _is_persistent_world() -> bool:
 	if level.is_empty():
 		level = _share_level.strip_edges()
 	return level.begins_with("10_oakhaven") or level.begins_with("oakhaven")
+
+
+func _is_persistent_world_shared() -> bool:
+	return bool(_current_state.get("persistent_world_shared", true))
 
 
 func _persistent_resume_code() -> String:
@@ -2782,9 +2795,20 @@ func _open_invite_dialog() -> void:
 		if current_level.is_empty():
 			current_level = _lock_level if not _lock_level.strip_edges().is_empty() else _share_level
 		var entry_level := MP.persistent_entry_level(world_id, current_level)
-		_invite_link_edit.text = MP.realm_share_link(_page_url(), entry_level, _persistent_share_world())
+		var is_shared := _is_persistent_world_shared()
+		_invite_link_edit.text = MP.realm_share_link(_page_url(), entry_level, _persistent_share_world()) if is_shared else ""
+		if _invite_link_row:
+			_invite_link_row.visible = is_shared
+		if _invite_share_button:
+			_invite_share_button.visible = not is_shared
+			_invite_share_button.disabled = false
+			_invite_share_button.text = "Enable sharing"
 		if _invite_intro_label:
-			_invite_intro_label.text = "Send this realm link to a friend so they can join the shared world."
+			_invite_intro_label.text = (
+				"Send this realm link to a friend so they can join the shared world."
+				if is_shared
+				else "This world is private (solo). Enable sharing to get a link friends can join."
+			)
 		var resume := _persistent_resume_code()
 		var show_resume := not resume.is_empty()
 		if _invite_resume_hint:
@@ -2804,6 +2828,10 @@ func _open_invite_dialog() -> void:
 			_invite_resume_error.text = ""
 	else:
 		_invite_link_edit.text = MP.join_link(_page_url(), _backend.session_id)
+		if _invite_link_row:
+			_invite_link_row.visible = true
+		if _invite_share_button:
+			_invite_share_button.visible = false
 		if _invite_intro_label:
 			_invite_intro_label.text = "Send this link to a friend so they can join this scene."
 		if _invite_resume_hint:
@@ -2838,6 +2866,41 @@ func _fit_invite_box() -> void:
 	for lab in [_invite_link_label, _invite_resume_label]:
 		if lab:
 			lab.custom_minimum_size.x = maxf(160.0, w - 120.0)
+
+
+func _on_enable_sharing_pressed() -> void:
+	if _backend == null or not _backend.has_method("enable_world_sharing"):
+		return
+	if _invite_share_button:
+		_invite_share_button.disabled = true
+		_invite_share_button.text = "Enabling..."
+	_backend.enable_world_sharing()
+
+
+func _on_world_shared(world_id: String) -> void:
+	_current_state["persistent_world_shared"] = true
+	if not world_id.strip_edges().is_empty():
+		_current_state["persistent_world"] = world_id.strip_edges()
+	var wid := str(_current_state.get("persistent_world", "")).strip_edges()
+	var current_level := str(_current_state.get("level_name", "")).strip_edges()
+	var entry_level := MP.persistent_entry_level(wid, current_level)
+	_invite_link_edit.text = MP.realm_share_link(_page_url(), entry_level, _persistent_share_world())
+	if _invite_link_label:
+		_invite_link_label.text = _invite_link_edit.text
+	if _invite_link_row:
+		_invite_link_row.visible = true
+	if _invite_share_button:
+		_invite_share_button.visible = false
+		_invite_share_button.disabled = false
+	if _invite_intro_label:
+		_invite_intro_label.text = "Send this realm link to a friend so they can join the shared world."
+	_fit_invite_box()
+	if _invite_dialog and _invite_dialog.visible:
+		_invite_dialog.reset_size()
+	var resume := _persistent_resume_code()
+	if not resume.is_empty():
+		_sync_resume_query(resume)
+	status_label.text = "World sharing enabled."
 
 
 func _copy_invite_link() -> void:
@@ -2906,7 +2969,7 @@ func _search_with_resume(search: String, code: String) -> String:
 				parts.append(part)
 	if not found and not code.is_empty():
 		parts.append("resume=" + code.uri_encode())
-	var world := _persistent_share_world()
+	var world := _persistent_share_world() if (_is_persistent_world_shared() or not _share_world.strip_edges().is_empty()) else ""
 	if not world.is_empty():
 		var has_world := false
 		for existing in parts:

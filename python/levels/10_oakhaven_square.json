@@ -4,6 +4,14 @@
   "MaxTicks": 30,
   "Hotkeys": ["Attack the nearest creature", "Dodge away from the nearest threat", "Hide in the nearest cover", "Look around"],
   "SpriteStyle": "natural varied colors, flat even tones, soft shadows",
+  "PlayerAppearance": {
+    "template": "adventurer in {outfit}, with {headgear} and {cloak}, empty-handed with no weapons, shields, or carried items",
+    "choices": {
+      "outfit": ["a weathered leather tunic", "a hooded ranger coat", "a dark wool traveler's coat", "studded leather armor", "a forest green tunic", "a quilted gambeson", "a linen shirt and leather vest", "an apprentice's slate robe"],
+      "headgear": ["a wide-brimmed traveler's hat", "a pulled-back hood", "short windswept hair", "a braided headband", "a woolen cap", "shoulder-length hair", "a leather circlet"],
+      "cloak": ["a mossy green cloak", "a dusty brown cloak", "a faded crimson scarf", "a dark navy mantle", "a patched gray cloak", "a tan shoulder cape", "no cloak"]
+    }
+  },
   "LLM": {
     "provider": "cerebras",
     "model": "inkling-2-small",
@@ -18,7 +26,7 @@
     "max_completion_tokens": 16000
   },
   "TickSpeculate": false,
-  "PersistentWorld": {"world": "oakhaven"},
+  "PersistentWorld": {"world": "oakhaven", "default_access": "shared"},
   "ResetTicks": 360,
   "InitialMessage": "You stand on the south road into Oakhaven Square. Cobbles open around a stone Town Well, and a Notice Board stands nearby. Town Elder Mara waits by the plaza. Roads leave north toward the gate, west toward the market, and east toward the tavern.",
   "PlayerInstructions": "This town does not wait for you. After your first command the world acts every few seconds, whether you type or not.\nExplore Oakhaven on foot. You can move up to 3 tiles or do one thing per tick: talk, trade, or Interact with something beside you. Click a tile to put its coordinates in your command, like \"move to 3,5\". Walk onto a road exit to visit the next district. Talk with townsfolk, read the notices, and trade with gold.",
