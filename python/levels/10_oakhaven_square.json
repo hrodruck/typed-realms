@@ -5,12 +5,11 @@
   "Hotkeys": ["Attack the nearest creature", "Dodge away from the nearest threat", "Hide in the nearest cover", "Look around"],
   "SpriteStyle": "natural varied colors, flat even tones, soft shadows",
   "PlayerAppearance": {
-    "template": "adventurer in {outfit}, with {headgear} and {cloak}, carrying {gear}",
+    "template": "adventurer in {outfit}, with {headgear} and {cloak}, empty-handed with no weapons, shields, or carried items",
     "choices": {
       "outfit": ["a weathered leather tunic", "a hooded ranger coat", "a dark wool traveler's coat", "studded leather armor", "a forest green tunic", "a quilted gambeson", "a linen shirt and leather vest", "an apprentice's slate robe"],
       "headgear": ["a wide-brimmed traveler's hat", "a pulled-back hood", "short windswept hair", "a braided headband", "a woolen cap", "shoulder-length hair", "a leather circlet"],
-      "cloak": ["a mossy green cloak", "a dusty brown cloak", "a faded crimson scarf", "a dark navy mantle", "a patched gray cloak", "a tan shoulder cape", "no cloak"],
-      "gear": ["a worn dagger and a leather satchel", "a wooden quarterstaff and a pack", "a short bow and a quiver", "a lantern and a belt pouch", "a shortsword at the hip and a rolled bedroll", "a walking stick and a herbalist's satchel"]
+      "cloak": ["a mossy green cloak", "a dusty brown cloak", "a faded crimson scarf", "a dark navy mantle", "a patched gray cloak", "a tan shoulder cape", "no cloak"]
     }
   },
   "LLM": {
