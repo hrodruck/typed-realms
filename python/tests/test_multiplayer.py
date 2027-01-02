@@ -1,6 +1,7 @@
 """Playing together: members, the server-owned clock and per-member delivery (core.api.multiplayer)."""
 
 import asyncio
+import time
 import copy
 
 import pytest
@@ -1009,7 +1010,7 @@ async def test_coming_back_after_everybody_was_gone_gets_the_catch_up_note():
         assert session.prompt_notes == []  # the player never left
         for k in main_module._client_seen[sid]:
             main_module._client_seen[sid][k] -= 200
-        entry["last_tick_mono"] = 0.0
+        entry["last_tick_mono"] = time.monotonic() - 200  # not 0.0: that depends on machine uptime
         await client.get(f"/sessions/{sid}/state", headers=host)
         assert len(session.prompt_notes) == 1 and session.prompt_notes[0].startswith(
             "No player was in this room for about 3 minutes.")
