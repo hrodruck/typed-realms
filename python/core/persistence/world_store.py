@@ -215,6 +215,48 @@ class WorldStore:
             "created_at": row["created_at"],
         }
 
+    def is_world_shared(self, world_id: str) -> bool:
+        """True unless this world was explicitly created as private and not yet shared."""
+        world = self.get_world(world_id)
+        if world is None:
+            return True
+        meta = world.get("meta")
+        if isinstance(meta, dict) and "shared" in meta:
+            return bool(meta["shared"])
+        return True
+
+    def set_world_shared(self, world_id: str, shared: bool) -> None:
+        now = time.time()
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT meta_json FROM worlds WHERE world_id = ?",
+                (world_id,),
+            ).fetchone()
+            meta = _json_load(row["meta_json"], {}) if row is not None else {"world": world_id}
+            if not isinstance(meta, dict):
+                meta = {"world": world_id}
+            meta["shared"] = bool(shared)
+            self._conn.execute(
+                """
+                INSERT INTO worlds(world_id, meta_json, created_at)
+                VALUES (?, ?, ?)
+                ON CONFLICT(world_id) DO UPDATE SET meta_json = excluded.meta_json
+                """,
+                (world_id, _json_dump(meta), now),
+            )
+            self._conn.commit()
+
+    def delete_world(self, world_id: str) -> None:
+        """Drop a world and all of its saved rooms and room reset markers."""
+        with self._lock:
+            self._conn.execute("DELETE FROM rooms WHERE world_id = ?", (world_id,))
+            self._conn.execute("DELETE FROM worlds WHERE world_id = ?", (world_id,))
+            self._conn.execute(
+                "DELETE FROM runtime_meta WHERE key LIKE ?",
+                (f"reset_boundary:{world_id}:%",),
+            )
+            self._conn.commit()
+
     def save_room(
         self,
         world_id: str,

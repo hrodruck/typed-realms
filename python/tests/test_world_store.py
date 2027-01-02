@@ -98,7 +98,7 @@ def test_trusted_disk_levels_opt_in_and_custom_overlay_does_not():
     repo = LevelRepository("levels")
     square = trusted_persistent_world_config(repo, "10_oakhaven_square")
     forest = trusted_persistent_world_config(repo, "oakhaven_forest_ambush")
-    assert square == {"world": "oakhaven"}
+    assert square == {"world": "oakhaven", "default_access": "shared"}
     assert forest == {"world": "oakhaven", "reset_after_empty_seconds": 900}
     assert trusted_persistent_world_config(repo, "custom_spoof_town") is None
 

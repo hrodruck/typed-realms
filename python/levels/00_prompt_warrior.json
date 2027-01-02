@@ -2,13 +2,23 @@
   "Entrypoint": true,
   "LiveClock": true,
   "OneTool3": true,
-  "PersistentWorld": {"world": "prompt_warrior"},
+  "PersistentWorld": {"world": "prompt_warrior", "default_access": "private"},
   "ResetTicks": 360,
   "MaxTicks": 30,
   "Hotkeys": ["Attack the nearest creature", "Dodge away from the nearest threat", "Hide in the nearest cover", "Look around"],
   "LLM": {"reasoning_effort": "medium"},
   "TickArrival": {"reasoning_effort": "medium"},
   "SpriteStyle": "palette drawn from charcoal, dark slate, weathered stone gray, dusty tan, dark oak, moss green, pale parchment and muted brick red for stone, wood, metal and cloth; each sprite uses only the colors of its own described material; living things and magic keep their natural colors, slightly muted to sit with the palette; surfaces clean and uniform with minimal texture; flat tones, even lighting",
+  "PlayerAppearance": {
+    "template": "knight in {armor} armor, wearing {helmet}, with {cape}, carrying {shield} and {weapon}",
+    "choices": {
+      "armor": ["polished silver", "dark iron", "bronze", "deep blue enamelled", "forest green enamelled", "crimson enamelled", "blackened steel", "white enamelled", "copper", "gold-trimmed steel"],
+      "helmet": ["a closed visored helmet", "an open-faced helmet with a tall plume", "a rounded kettle helm", "a winged helmet", "a horned helmet", "no helmet, short hair showing", "a hooded mail coif", "a crested helm with a red crest"],
+      "cape": ["a flowing red cape", "a short blue cape", "a green cloak", "a purple cape", "a white cloak", "a black cape", "an orange cape", "no cape"],
+      "shield": ["a round wooden shield", "a kite shield", "a small buckler", "no shield"],
+      "weapon": ["a sword at the hip", "a spear", "a battle axe", "a mace", "nothing in hand"]
+    }
+  },
   "InitialMessage": "You stand in a bare stone cell. A heavy iron door blocks the way north, its rusted latch bolted shut with a narrow gap along the frame. A slate is fixed to the wall. A calm voice in your mind says: \"You can summon one ordinary object at a time—like a rope or a lantern. When you summon another, the first vanishes.\"",
   "PlayerInstructions": "This realm does not wait for you. After your first command the world acts every few seconds, whether you type or not. A rat on the floor scurries whether you type or not.\nWhen no threat is visible or noticeable, you can move any distance in one tick; otherwise you can move up to 3 tiles or do one thing per tick. Click a tile to put its coordinates in your command, like \"move to 3,5\".\n[b]Special power:[/b] summon one ordinary, non-magical object, such as a rope, crowbar or lantern. Type e.g. \"summon a rope\". A new summon makes the previous one vanish.",
   "Objects": {

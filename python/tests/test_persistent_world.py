@@ -3048,18 +3048,19 @@ def _win_response(original, body: str):
     return win
 
 
-async def _win_and_restart(client, monkeypatch, *, level: str, entry_room: str, tag: str) -> None:
+async def _win_and_restart(client, monkeypatch, *, level: str, entry_room: str, tag: str, world: str = "") -> None:
     import core.main as main_module
     from core.sprites import player_sprites
 
     store = get_world_store()
     tok_a, tok_b = f"{tag}-a", f"{tag}-b"
-    sid_a = (await client.post("/sessions", json={"player_token": tok_a, "display_name": "Ann"})).json()["session_id"]
-    sid_b = (await client.post("/sessions", json={"player_token": tok_b, "display_name": "Ben"})).json()["session_id"]
+    extra = {"world": world} if world else {}
+    sid_a = (await client.post("/sessions", json={"player_token": tok_a, "display_name": "Ann", **extra})).json()["session_id"]
+    sid_b = (await client.post("/sessions", json={"player_token": tok_b, "display_name": "Ben", **extra})).json()["session_id"]
     for sid, tok, name in ((sid_a, tok_a, "Ann"), (sid_b, tok_b, "Ben")):
         started = await client.post(
             f"/sessions/{sid}/start?use_mock=true&starting_level={level}",
-            json={"player_token": tok, "display_name": name},
+            json={"player_token": tok, "display_name": name, **extra},
         )
         assert started.status_code == 200, started.text
         assert started.json().get("persistent_world")
@@ -3149,5 +3150,5 @@ async def test_persistent_win_resets_character_in_prompt_warrior(monkeypatch):
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         await _win_and_restart(
-            client, monkeypatch, level="prompt_warrior_exit", entry_room="00_prompt_warrior", tag="win-pw"
+            client, monkeypatch, level="prompt_warrior_exit", entry_room="00_prompt_warrior", tag="win-pw", world="win-pw-shared"
         )
