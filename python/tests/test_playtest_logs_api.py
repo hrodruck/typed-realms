@@ -566,6 +566,10 @@ def test_first_turn_failure_lists_tagged_session(
     logs_dir: Path, monkeypatch: pytest.MonkeyPatch
 ):
     monkeypatch.setenv("PLAYTEST_TELEMETRY", "1")
+    from core.engine import orchestrator
+
+    monkeypatch.setattr(orchestrator, "ARRIVAL_RETRY_BACKOFF_SECONDS", 0)
+    monkeypatch.setattr(orchestrator, "ARRIVAL_RETRY_JITTER_SECONDS", 0)
     client = TestClient(api_main.app, raise_server_exceptions=False)
     created = client.post("/sessions", json={"participant": "first", "cohort": "boot"})
     sid = created.json()["session_id"]

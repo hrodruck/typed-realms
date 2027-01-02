@@ -5,6 +5,7 @@
 			"version": "0.5.6",
 			"date": "2027-01-02",
 			"items": [
+				"Development: added a faster automated offline test workflow, which runs tests in parallel, and a test status badge to the README.",
 				"Prompt Warrior: starting without a ?world= link now puts each player in their own private solo world, tied to their resume code. Enable sharing in Multiplayer settings to get a link friends can join. Dying or winning in a private world resets the whole world; in a shared world only the player resets.",
 				"Player appearances: Oakhaven new players now get a random generated adventurer appearance, and both Prompt Warrior knights and Oakhaven adventurers are generated empty-handed (no weapons, shields, or carried items).",
 				"Prompt Warrior: a player who wins is now marked out of the game, like a player who dies, so the winner gets the victory screen and a fresh start.",
