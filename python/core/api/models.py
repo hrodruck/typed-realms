@@ -193,6 +193,7 @@ class RenderState(BaseModel):
     resume_code: str = ""
     sprite_view: Dict[str, Any] = Field(default_factory=dict)
     persistent_world: str = ""
+    persistent_world_shared: bool = True
 
 
 class BehaviorsResponse(BaseModel):

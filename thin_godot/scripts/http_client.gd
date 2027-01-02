@@ -11,6 +11,7 @@ extends Node
 ## - Emits clean RenderState dicts matching the contract in RENDER_STATE.md v0.9+.
 
 signal state_received(state: Dictionary)
+signal world_shared(world_id: String)
 ## Mid-game language change: translated instructions, Sprite View, and latest narration.
 signal language_updated(state: Dictionary)
 signal error_occurred(message: String)
@@ -1250,7 +1251,11 @@ func _on_request_completed(result: int, response_code: int, headers: PackedStrin
 	if json is Dictionary and (json.has("narrative") or json.has("grid")):
 		_update_run_ended_from_state(json)
 		if json.has("persistent_world") and str(json.get("persistent_world", "")).strip_edges() != "":
-			PlayerPrefs.bind_world(MP.share_world_param(page_world, str(json.get("persistent_world"))))
+			var is_shared: bool = bool(json.get("persistent_world_shared", true))
+			if is_shared or not page_world.strip_edges().is_empty():
+				PlayerPrefs.bind_world(MP.share_world_param(page_world, str(json.get("persistent_world"))))
+			else:
+				PlayerPrefs.bind_world("")
 		if json.has("player_token") and str(json.get("player_token", "")).strip_edges() != "":
 			PlayerPrefs.save_player_token(str(json.get("player_token")))
 		if json.has("resume_code") and str(json.get("resume_code", "")).strip_edges() != "":
@@ -1393,6 +1398,19 @@ func join_session(id: String, player_name: String) -> void:
 
 
 ## Saves this player's display name in the session (shown to the other player and the model).
+## Marks this persistent world shared on the server so others can join via its link.
+func enable_world_sharing() -> void:
+	if session_id.is_empty():
+		return
+	_one_shot_request("/sessions/%s/share" % session_id, HTTPClient.METHOD_POST, {}, TOOLS_TIMEOUT_SEC,
+		func(result: int, code: int, text: String) -> void:
+			var json = JSON.parse_string(text)
+			if result == HTTPRequest.RESULT_SUCCESS and code == 200 and json is Dictionary:
+				world_shared.emit(str(json.get("persistent_world", "")))
+			else:
+				error_occurred.emit("Could not enable world sharing."))
+
+
 func set_member_name(player_name: String) -> void:
 	if session_id.is_empty():
 		return
