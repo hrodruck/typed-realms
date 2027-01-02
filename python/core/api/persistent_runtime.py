@@ -23,6 +23,7 @@ from core.api.persistent_world import (
     inventory_key_for_body,
     world_entrypoint_room,
     new_player_token,
+    new_private_world_id,
     place_body_on_authored_tile,
     new_resume_code,
     player_record,
@@ -270,7 +271,9 @@ def save_player_from_room(
         return
     if entry.get("run_ended") and (entry.get("run_lost") or entry.get("run_won")):
         # Permadeath or win: never write the ended body back over the reset character.
-        reset_lost_character(meta, store=store)
+        if not entry.get("character_reset") and not meta.get("character_reset"):
+            reset_lost_character(meta, store=store)
+            entry["character_reset"] = True
         return
     session: GameSession = entry["session"]
     member = (mp.ensure_members(entry) or [{}])[0]
@@ -309,28 +312,67 @@ def _world_entry_room(world_id: str) -> str:
         return ENTRY_FALLBACK_ROOM
 
 
+def is_world_shared(world_id: str, *, store: Optional[WorldStore] = None) -> bool:
+    wid = str(world_id or "").strip()
+    if not wid:
+        return True
+    return _store(store).is_world_shared(wid)
+
+
+def mark_world_shared(world_id: str, *, store: Optional[WorldStore] = None) -> None:
+    wid = str(world_id or "").strip()
+    if not wid:
+        return
+    _store(store).set_world_shared(wid, True)
+
+
+def drop_private_world(world_id: str, *, store: Optional[WorldStore] = None) -> None:
+    """Drop a private world's live rooms and all saved room/world state."""
+    wid = str(world_id or "").strip()
+    if not wid:
+        return
+    for key in [k for k in list(_ROOM_SIDS) if k[0] == wid]:
+        room_sid = _ROOM_SIDS.pop(key, None)
+        if room_sid:
+            stop_empty_room_continuation(room_sid)
+            _ROOM_ENTRIES.pop(room_sid, None)
+            _OCCUPANTS.pop(room_sid, None)
+    _store(store).delete_world(wid)
+
+
 def reset_lost_character(
     meta: Dict[str, Any],
     *,
     store: Optional[WorldStore] = None,
 ) -> None:
-    """Drop a dead persistent character so the next join starts fresh at the entry room.
+    """Drop an ended persistent character so the next join starts fresh at the entry room.
 
-    Keeps player_token, resume_code, world_id, display name, and language so
-    ?world= shards and the player's identity stay intact.
+    In a shared world, only this player's character resets (the world stays intact).
+    In a private solo world, the whole world is dropped and the player gets a fresh private world.
     """
     token = str((meta or {}).get("player_token") or "").strip()
     if not token:
         return
     db = _store(store)
     saved = db.get_player(token) or {}
+    world_id = str(meta.get("world_id") or saved.get("world_id") or "")
+    resume_code = str(meta.get("resume_code") or saved.get("resume_code") or "")
+    if not resume_code or not world_id:
+        return
+    next_world_id = world_id
+    if not db.is_world_shared(world_id):
+        drop_private_world(world_id, store=db)
+        base_world = realm_template_world(world_id)
+        next_world_id = new_private_world_id(base_world, db)
+        db.ensure_world(next_world_id, {"world": next_world_id, "shared": False})
+        meta["world_id"] = next_world_id
     record = {
         "player_token": token,
-        "resume_code": str(meta.get("resume_code") or saved.get("resume_code") or ""),
-        "world_id": str(meta.get("world_id") or saved.get("world_id") or ""),
+        "resume_code": resume_code,
+        "world_id": next_world_id,
         "display_name": saved.get("display_name") or meta.get("display_name") or "",
         "language": saved.get("language") or meta.get("language") or "English",
-        "current_room": _world_entry_room(str(meta.get("world_id") or saved.get("world_id") or "")),
+        "current_room": _world_entry_room(next_world_id),
         "body_state": "",
         "sprite_description": "",
         "inventory": None,
@@ -338,9 +380,8 @@ def reset_lost_character(
         "hotkey_class": "",
         "last_seen": time.time(),
     }
-    if not record["resume_code"] or not record["world_id"]:
-        return
     db.save_player(record)
+    meta["character_reset"] = True
 
 
 def _load_trusted_room(session: GameSession, repo: Any, room_id: str) -> bool:

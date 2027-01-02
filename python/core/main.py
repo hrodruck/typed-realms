@@ -87,6 +87,9 @@ from .api import persistent_world as pw_world
 from .api.language import is_english, normalize_language, translate_render_fields
 from .api.persistent_world import (
     ENTRY_FALLBACK_ROOM,
+    new_private_world_id,
+    player_appearance_spec,
+    realm_default_access,
     requested_world_explicit,
     resolve_world_id,
     trusted_persistent_world_config,
@@ -891,6 +894,7 @@ def _mark_persistent_deaths(entry: Dict[str, Any], result: Dict[str, Any], sessi
             meta = other.get("persistent") or pw.player_meta(sid) or {}
             if meta:
                 pw.reset_lost_character(meta)
+            other["character_reset"] = True
             _remove_dead_character(sid, other)
 
 
@@ -1249,7 +1253,9 @@ async def _apply_player_language(
     state.language = language
     state.player_token = str(meta.get("player_token") or entry.get("player_token") or "")
     state.resume_code = str(meta.get("resume_code") or entry.get("resume_code") or "")
-    state.persistent_world = str(meta.get("world_id") or "")
+    wid = str(meta.get("world_id") or "")
+    state.persistent_world = wid
+    state.persistent_world_shared = pw.is_world_shared(wid) if wid else True
     from core.api.language import is_english, sprite_view_source
 
     if is_english(language):
@@ -1287,11 +1293,11 @@ async def _start_persistent_world(
     if not cfg:
         raise HTTPException(status_code=400, detail="That scene is not a persistent world.")
     base_world = cfg["world"]
+    default_access = realm_default_access(repo, base_world, chosen_level)
     requested_world = identity_src.get("world")
     if requested_world is None or str(requested_world).strip() == "":
         requested_world = entry.get("requested_world")
     explicit_world = requested_world_explicit(requested_world)
-    world_id = resolve_world_id(base_world, requested_world if explicit_world else None)
     resume_code = str(identity_src.get("resume_code") or entry.get("resume_code") or "").strip().upper()
     token = str(identity_src.get("player_token") or entry.get("player_token") or "").strip()
     store = get_world_store()
@@ -1300,13 +1306,31 @@ async def _start_persistent_world(
         raise HTTPException(status_code=404, detail="Resume code not found")
     if saved is None and token:
         saved = store.get_player(token)
-    if (
-        not explicit_world
-        and saved
-        and world_belongs_to_realm(str(saved.get("world_id") or ""), base_world)
-    ):
-        # Resume without ?world= returns the player to the shard they last saved.
-        world_id = str(saved.get("world_id") or world_id)
+    if explicit_world:
+        world_id = resolve_world_id(base_world, requested_world)
+        existing_world = store.get_world(world_id)
+        if existing_world is None:
+            store.ensure_world(world_id, {"world": world_id, "shared": True})
+        elif not store.is_world_shared(world_id):
+            same_world_owner = bool(saved and str(saved.get("world_id") or "") == world_id)
+            if not same_world_owner:
+                pw.mark_world_shared(world_id, store=store)
+    elif saved and world_belongs_to_realm(str(saved.get("world_id") or ""), base_world):
+        # Resume without ?world= returns the player to the world they last saved.
+        world_id = str(saved.get("world_id") or base_world)
+    elif default_access == "private":
+        world_id = new_private_world_id(base_world, store)
+        store.ensure_world(world_id, {"world": world_id, "shared": False})
+    else:
+        world_id = base_world
+        store.ensure_world(world_id, {"world": world_id, "shared": True})
+
+    existing_same_world = bool(saved and str(saved.get("world_id") or "") == world_id)
+    if existing_same_world:
+        from core.sprites import player_sprites as _player_sprites
+
+        if _player_sprites.player_sprite_regen_pending(str(saved.get("player_token") or "")):
+            existing_same_world = False
     async with _world_name_lock(world_id):
         try:
             identity = pw.resolve_identity(
@@ -1321,7 +1345,7 @@ async def _start_persistent_world(
     room_id = pw.starting_room_for(identity, chosen_level, repo, world_id)
     room_sid = pw.room_session_id(world_id, room_id)
     async with _turn_lock(room_sid):
-        return await _start_persistent_world_locked(
+        state = await _start_persistent_world_locked(
             session_id,
             entry,
             world_id=world_id,
@@ -1329,6 +1353,8 @@ async def _start_persistent_world(
             identity=identity,
             use_mock=use_mock,
         )
+    _schedule_player_sprite(session_id, new_player=not existing_same_world)
+    return state
 
 
 async def _start_persistent_world_locked(
@@ -1480,21 +1506,9 @@ async def start_session(
         member["language"] = lang
     chosen_preview = (starting_level or DEFAULT_STARTING_LEVEL or "00_prompt_warrior").strip()
     if trusted_persistent_world_config(_get_repo(), chosen_preview):
-        store = get_world_store()
-        tok = str(identity_src.get("player_token") or "").strip()
-        code = str(identity_src.get("resume_code") or "").strip().upper()
-        known = bool((code and store.get_player_by_resume_code(code)) or (tok and store.get_player(tok)))
-        if known:
-            from core.sprites import player_sprites as _player_sprites
-
-            saved_tok = tok or str((store.get_player_by_resume_code(code) or {}).get("player_token") or "")
-            if _player_sprites.player_sprite_regen_pending(saved_tok):
-                known = False
-        state = await _start_persistent_world(
+        return await _start_persistent_world(
             session_id, entry, chosen_level=chosen_preview, identity_src=identity_src, use_mock=use_mock
         )
-        _schedule_player_sprite(session_id, new_player=not known)
-        return state
     if is_lockstep_level(_get_repo().get_level(chosen_preview)):
         return await _start_lockstep_session(
             session_id, entry, chosen_level=chosen_preview, member=member, use_mock=use_mock
@@ -3974,7 +3988,9 @@ def _stamp_versions(state: RenderState, entry: Dict[str, Any],
         state.player_token = str(meta.get("player_token") or "")
         state.resume_code = str(meta.get("resume_code") or "")
         state.language = _player_language(entry, member)
-        state.persistent_world = str(meta.get("world_id") or "")
+        wid = str(meta.get("world_id") or "")
+        state.persistent_world = wid
+        state.persistent_world_shared = pw.is_world_shared(wid) if wid else True
     else:
         state.language = _player_language(entry, member)
     if member is not None:
@@ -5342,7 +5358,12 @@ async def _generate_player_sprite_task(session_id: str) -> None:
     room = _room_entry(entry, session_id) or entry
     session = room.get("session") or getattr(room.get("orchestrator"), "session", None)
     style = sprite_style_from_level(session.current_level_template()) if session is not None else ""
-    rec = await player_sprites.generate_player_sprite(token, str(obj.get("sprite_description") or ""), style)
+    level_name = str(meta.get("room_id") or (getattr(session, "current_level_name", "") if session is not None else ""))
+    world_id = str(meta.get("world_id") or "")
+    appearance = player_appearance_spec(_get_repo(), level_name, world_id)
+    rec = await player_sprites.generate_player_sprite(
+        token, str(obj.get("sprite_description") or ""), style, appearance_spec=appearance
+    )
     live = _sessions.get(session_id)
     if rec and live is not None and live.get("persistent"):
         obj = _player_body_obj(session_id, live)
@@ -5385,6 +5406,10 @@ async def _join_persistent_world(host_session_id: str, host_entry: Dict[str, Any
         raise HTTPException(status_code=409, detail="That game is not running anymore. Ask for a new link.")
     if host_entry.get("run_ended"):
         raise HTTPException(status_code=409, detail="That run has ended. Ask for a new link.")
+    if not pw.is_world_shared(world_id):
+        pw.mark_world_shared(world_id)
+        pw.bump_world_version()
+        _ws_push_persistent(host_session_id)
     new_sid = new_session_id()
     new_entry = _get_or_create_session(new_sid)
     new_entry["last_activity"] = time.time()
@@ -5426,6 +5451,30 @@ async def _join_persistent_world(host_session_id: str, host_entry: Dict[str, Any
         "player_token": str((new_entry.get("persistent") or {}).get("player_token") or ""),
         "resume_code": str((new_entry.get("persistent") or {}).get("resume_code") or ""),
     }
+
+
+@app.post("/sessions/{session_id}/share")
+async def share_world(
+    session_id: str,
+    x_game_token: str | None = None,
+    x_game_token_header: str | None = Header(default=None, alias="X-Game-Token"),
+    x_member_id: str | None = Header(default=None, alias="X-Member-Id"),
+) -> dict:
+    """Mark this session's persistent world shared so others can join via its link."""
+    provided = x_game_token or x_game_token_header
+    if GAME_CLIENT_TOKEN and provided != GAME_CLIENT_TOKEN:
+        raise HTTPException(status_code=401, detail="Invalid client token")
+    entry = _find_session(session_id)
+    if entry is None:
+        raise HTTPException(status_code=404, detail="Unknown session_id")
+    _member_or_403(entry, x_member_id)
+    meta = entry.get("persistent") or pw.player_meta(session_id) or {}
+    world_id = str(meta.get("world_id") or "")
+    if world_id:
+        pw.mark_world_shared(world_id)
+        pw.bump_world_version()
+        _ws_push_persistent(session_id)
+    return {"persistent_world": world_id, "persistent_world_shared": True}
 
 
 @app.post("/sessions/{session_id}/join")

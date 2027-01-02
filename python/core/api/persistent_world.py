@@ -6,6 +6,7 @@ import copy
 import os
 import random
 import re
+import secrets
 import time
 import uuid
 from typing import Any, Dict, List, Optional, Tuple
@@ -39,6 +40,9 @@ def persistent_world_config(level: Optional[Dict[str, Any]]) -> Optional[Dict[st
             cfg["reset_after_empty_seconds"] = max(0, int(raw["reset_after_empty_seconds"]))
         except (TypeError, ValueError):
             pass
+    access = str(raw.get("default_access") or "").strip().lower()
+    if access in ("private", "shared"):
+        cfg["default_access"] = access
     return cfg
 
 
@@ -155,6 +159,42 @@ def world_belongs_to_realm(world_id: str, base_world: str) -> bool:
     wid = str(world_id or "").strip()
     base = str(base_world or "").strip()
     return bool(base) and (wid == base or wid.startswith(f"{base}__"))
+
+
+def realm_default_access(repo: Any, base_world: str, chosen_level: str = "") -> str:
+    """What a link without ?world= does for this realm: 'private' or 'shared'."""
+    if chosen_level:
+        chosen_cfg = trusted_persistent_world_config(repo, chosen_level)
+        if chosen_cfg and chosen_cfg.get("default_access") in ("private", "shared"):
+            return str(chosen_cfg["default_access"])
+    entry_room = world_entrypoint_room(repo, base_world)
+    entry_cfg = trusted_persistent_world_config(repo, entry_room)
+    if entry_cfg and entry_cfg.get("default_access") in ("private", "shared"):
+        return str(entry_cfg["default_access"])
+    return "shared"
+
+
+def new_private_world_id(base_world: str, store: Optional[WorldStore] = None) -> str:
+    """Mint an unguessable runtime world_id for a private solo world."""
+    base = str(base_world or "").strip()
+    db = store or get_world_store()
+    for _ in range(32):
+        wid = f"{base}__{secrets.token_hex(8)}"
+        if db.get_world(wid) is None:
+            return wid
+    return f"{base}__{secrets.token_hex(12)}"
+
+
+def player_appearance_spec(repo: Any, level_name: str, world_id: str = "") -> Any:
+    """Realm-defined PlayerAppearance spec from the room or its realm's entry level."""
+    level = trusted_builtin_level(repo, level_name)
+    if isinstance(level, dict) and level.get("PlayerAppearance"):
+        return level.get("PlayerAppearance")
+    if world_id:
+        entry = trusted_builtin_level(repo, world_entrypoint_room(repo, world_id))
+        if isinstance(entry, dict) and entry.get("PlayerAppearance"):
+            return entry.get("PlayerAppearance")
+    return None
 
 
 def room_session_id(world_id: str, room_id: str) -> str:
